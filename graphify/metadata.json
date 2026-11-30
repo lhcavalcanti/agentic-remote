@@ -1039,7 +1039,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "8ef9e32f5cec5dcd8119fad5fb5f48a8fd4844a183237fb72cbf8d720d677ce4",
+    "package.json": "f18d111329f3f2e79be128c67a674ad986627575a92c67443bc35c1615bc882a",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -2025,16 +2025,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c5dca3f657ad83bc16c4214e7172554a183f98b6a0df4c10333d18c7807a8033",
+    "GRAPH_REPORT.md": "72aa3f33efe2fd436ebcd3f68ae9915977895629d2e6a22d5f2979daf8b2a132",
     "communities.json": "f2269220d96b11ce6e8b819e847076c1261a47d8d6fc3fe0c458a7a1b6dc5e1d",
-    "graph.html": "9012f897f478887502ee310197af483332c8aa16f2beaa6dda623e0b1b5265de",
-    "graph.json": "4b3c1d6fca4233b29e6dead7d29c44d986be93374d5915133132d16a0d726243"
+    "graph.html": "5dd13e3f513d3cac1f407399b1393f518c4044f93101e74ec54a09b78a0dfd42",
+    "graph.json": "5770f1dac1d91293d65e333793e24e043692b1a68cd55a62ff024ef4313aaf5b"
   },
   "schema_version": 1,
-  "source_commit": "ac4754ab53f98dbf7229d6d5db8b54056ed2d53e",
-  "source_fingerprint": "9f2744ee333f58f9f69cd95bb84ba82b70ba76f36e0daee49be1c7cc34458ac0",
+  "source_commit": "9629df7a878fc708c1b88926be9c16764c5d29ba",
+  "source_fingerprint": "16121d0191dbba7d66fec033f04858ebe20ff214df1b9d1fed73001726d79dff",
   "working_tree_changes": [
-    ".github/dependabot.yml",
     "package.json"
   ]
 }

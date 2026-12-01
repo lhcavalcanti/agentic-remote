@@ -10,6 +10,11 @@ updates:
       # pass. Keep 1.x until the voice runtime is migrated and verified (#531).
       - dependency-name: sherpa-onnx-node
         update-types: ["version-update:semver-major"]
+      # ws 8.23.1 accepts only a string Sec-WebSocket-Version, but the injectWS
+      # test helper of @fastify/websocket 11.3.7 sends the number 13, so every
+      # injected socket test gets a 400. Skip it until @fastify/websocket sends a string.
+      - dependency-name: ws
+        versions: ["8.23.1"]
     groups:
       production-dependencies:
         dependency-type: production

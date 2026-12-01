@@ -56,6 +56,39 @@ describe('readSessionEvents', () => {
       .toEqual(['large-event', 'partial-event'])
   })
 
+  it('keeps a bounded recent window from oversized retained logs', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'oversized-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'x'.repeat(1024 * 1024)
+    const event = (id: number) => JSON.stringify({
+      type: 'assistant.message',
+      id: `event-${id}`,
+      data: { content },
+    })
+    await writeFile(
+      logPath,
+      `${Array.from({ length: 20 }, (_, id) => event(id)).join('\n')}\n`,
+    )
+
+    const initial = await readSessionEvents('oversized-session')
+
+    expect(initial.some(({ id }) => id === 'event-0')).toBe(false)
+    expect(initial.at(-1)?.id).toBe('event-19')
+
+    await appendFile(
+      logPath,
+      `${Array.from({ length: 20 }, (_, offset) => event(offset + 20)).join('\n')}\n`,
+    )
+    const advanced = await readSessionEvents('oversized-session')
+
+    expect(advanced.some(({ id }) => id === 'event-19')).toBe(false)
+    expect(advanced.at(-1)?.id).toBe('event-39')
+  })
+
   it('stops at EOF when a large log shrinks between stat and open', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
     directories.push(directory)

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "f7141ce4cd7b577772694c0b5d5447b32aaa1981",
+  "built_at_commit": "1ec0712ddf3b37fcc551926d4b0d6861b6a0c5a5",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -91992,7 +91992,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L72",
+      "source_location": "L77",
       "target": "server_event_log_appendlines",
       "weight": 1.0
     },
@@ -92003,7 +92003,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L45",
+      "source_location": "L50",
       "target": "server_event_log_cachekey",
       "weight": 1.0
     },
@@ -92036,7 +92036,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L68",
+      "source_location": "L73",
       "target": "server_event_log_forgetsessionevents",
       "weight": 1.0
     },
@@ -92058,7 +92058,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L42",
+      "source_location": "L47",
       "target": "server_event_log_parsedlogs",
       "weight": 1.0
     },
@@ -92069,7 +92069,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L134",
+      "source_location": "L139",
       "target": "server_event_log_readappendedevents",
       "weight": 1.0
     },
@@ -92080,7 +92080,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L101",
+      "source_location": "L106",
       "target": "server_event_log_readat",
       "weight": 1.0
     },
@@ -92091,7 +92091,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L119",
+      "source_location": "L124",
       "target": "server_event_log_readsessionevents",
       "weight": 1.0
     },
@@ -92102,7 +92102,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L249",
+      "source_location": "L262",
       "target": "server_event_log_readsessionworkspacemetadata",
       "weight": 1.0
     },
@@ -92113,7 +92113,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L117",
+      "source_location": "L122",
       "target": "server_event_log_readsinflight",
       "weight": 1.0
     },
@@ -92124,7 +92124,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L208",
+      "source_location": "L221",
       "target": "server_event_log_sessioneventlogversion",
       "weight": 1.0
     },
@@ -92135,7 +92135,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L228",
+      "source_location": "L241",
       "target": "server_event_log_sessionworkspacemetadata",
       "weight": 1.0
     },
@@ -92146,7 +92146,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L280",
+      "source_location": "L293",
       "target": "server_event_log_sessionworkspaceversion",
       "weight": 1.0
     },
@@ -92157,7 +92157,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L57",
+      "source_location": "L62",
       "target": "server_event_log_storecached",
       "weight": 1.0
     },
@@ -92168,7 +92168,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L49",
+      "source_location": "L54",
       "target": "server_event_log_takecached",
       "weight": 1.0
     },
@@ -92179,7 +92179,7 @@
       "relation": "contains",
       "source": "server_event_log",
       "source_file": "server/event-log.ts",
-      "source_location": "L234",
+      "source_location": "L247",
       "target": "server_event_log_yamlscalar",
       "weight": 1.0
     },
@@ -92191,7 +92191,7 @@
       "relation": "calls",
       "source": "server_event_log_cachekey",
       "source_file": "server/event-log.ts",
-      "source_location": "L46",
+      "source_location": "L51",
       "target": "server_event_log_copilothome",
       "weight": 1.0
     },
@@ -92215,7 +92215,7 @@
       "relation": "calls",
       "source": "server_event_log_forgetsessionevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L69",
+      "source_location": "L74",
       "target": "server_event_log_cachekey",
       "weight": 1.0
     },
@@ -92227,7 +92227,7 @@
       "relation": "calls",
       "source": "server_event_log_readappendedevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L184",
+      "source_location": "L197",
       "target": "server_event_log_appendlines",
       "weight": 1.0
     },
@@ -92239,7 +92239,7 @@
       "relation": "calls",
       "source": "server_event_log_readappendedevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L138",
+      "source_location": "L143",
       "target": "server_event_log_eventlogpath",
       "weight": 1.0
     },
@@ -92251,7 +92251,7 @@
       "relation": "calls",
       "source": "server_event_log_readappendedevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L158",
+      "source_location": "L163",
       "target": "server_event_log_readat",
       "weight": 1.0
     },
@@ -92263,7 +92263,7 @@
       "relation": "calls",
       "source": "server_event_log_readappendedevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L188",
+      "source_location": "L201",
       "target": "server_event_log_storecached",
       "weight": 1.0
     },
@@ -92275,7 +92275,7 @@
       "relation": "calls",
       "source": "server_event_log_readappendedevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L155",
+      "source_location": "L160",
       "target": "server_event_log_takecached",
       "weight": 1.0
     },
@@ -92287,7 +92287,7 @@
       "relation": "calls",
       "source": "server_event_log_readsessionevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L122",
+      "source_location": "L127",
       "target": "server_event_log_cachekey",
       "weight": 1.0
     },
@@ -92299,7 +92299,7 @@
       "relation": "calls",
       "source": "server_event_log_readsessionevents",
       "source_file": "server/event-log.ts",
-      "source_location": "L125",
+      "source_location": "L130",
       "target": "server_event_log_readappendedevents",
       "weight": 1.0
     },
@@ -92311,7 +92311,7 @@
       "relation": "calls",
       "source": "server_event_log_readsessionworkspacemetadata",
       "source_file": "server/event-log.ts",
-      "source_location": "L253",
+      "source_location": "L266",
       "target": "server_event_log_copilothome",
       "weight": 1.0
     },
@@ -92323,7 +92323,7 @@
       "relation": "calls",
       "source": "server_event_log_readsessionworkspacemetadata",
       "source_file": "server/event-log.ts",
-      "source_location": "L264",
+      "source_location": "L277",
       "target": "server_event_log_yamlscalar",
       "weight": 1.0
     },
@@ -92335,7 +92335,7 @@
       "relation": "calls",
       "source": "server_event_log_sessioneventlogversion",
       "source_file": "server/event-log.ts",
-      "source_location": "L212",
+      "source_location": "L225",
       "target": "server_event_log_copilothome",
       "weight": 1.0
     },
@@ -92347,7 +92347,7 @@
       "relation": "calls",
       "source": "server_event_log_sessionworkspaceversion",
       "source_file": "server/event-log.ts",
-      "source_location": "L284",
+      "source_location": "L297",
       "target": "server_event_log_copilothome",
       "weight": 1.0
     },
@@ -92359,7 +92359,7 @@
       "relation": "imports_from",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "server_event_log",
       "weight": 1.0
     },
@@ -92371,7 +92371,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "server_event_log_forgetsessionevents",
       "weight": 1.0
     },
@@ -92383,7 +92383,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "server_event_log_readsessionevents",
       "weight": 1.0
     },
@@ -92395,7 +92395,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "server_event_log_readsessionworkspacemetadata",
       "weight": 1.0
     },
@@ -92407,7 +92407,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "server_event_log_sessioneventlogversion",
       "weight": 1.0
     },
@@ -92419,7 +92419,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "server_event_log_sessionworkspaceversion",
       "weight": 1.0
     },
@@ -92430,7 +92430,7 @@
       "relation": "contains",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L15",
+      "source_location": "L16",
       "target": "server_event_log_test_directories",
       "weight": 1.0
     },
@@ -92442,7 +92442,7 @@
       "relation": "imports_from",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L6",
+      "source_location": "L7",
       "target": "server_transcript_test_helpers",
       "weight": 1.0
     },
@@ -92454,7 +92454,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L6",
+      "source_location": "L7",
       "target": "server_transcript_test_helpers_checkedmessagesfromhistory",
       "weight": 1.0
     },
@@ -92466,7 +92466,7 @@
       "relation": "imports_from",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L5",
+      "source_location": "L6",
       "target": "src_composer_composer_state",
       "weight": 1.0
     },
@@ -92478,7 +92478,7 @@
       "relation": "imports",
       "source": "server_event_log_test",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L5",
+      "source_location": "L6",
       "target": "src_composer_composer_state_filtersentmessages",
       "weight": 1.0
     },
@@ -371556,7 +371556,7 @@
       "label": "appendLines()",
       "norm_label": "appendlines()",
       "source_file": "server/event-log.ts",
-      "source_location": "L72"
+      "source_location": "L77"
     },
     {
       "_callable": true,
@@ -371568,7 +371568,7 @@
       "label": "cacheKey()",
       "norm_label": "cachekey()",
       "source_file": "server/event-log.ts",
-      "source_location": "L45"
+      "source_location": "L50"
     },
     {
       "_callable": true,
@@ -371604,7 +371604,7 @@
       "label": "forgetSessionEvents()",
       "norm_label": "forgetsessionevents()",
       "source_file": "server/event-log.ts",
-      "source_location": "L68"
+      "source_location": "L73"
     },
     {
       "_callable": true,
@@ -371628,7 +371628,7 @@
       "label": "parsedLogs",
       "norm_label": "parsedlogs",
       "source_file": "server/event-log.ts",
-      "source_location": "L42"
+      "source_location": "L47"
     },
     {
       "_callable": true,
@@ -371640,7 +371640,7 @@
       "label": "readAppendedEvents()",
       "norm_label": "readappendedevents()",
       "source_file": "server/event-log.ts",
-      "source_location": "L134"
+      "source_location": "L139"
     },
     {
       "_callable": true,
@@ -371652,7 +371652,7 @@
       "label": "readAt()",
       "norm_label": "readat()",
       "source_file": "server/event-log.ts",
-      "source_location": "L101"
+      "source_location": "L106"
     },
     {
       "_callable": true,
@@ -371664,7 +371664,7 @@
       "label": "readSessionEvents()",
       "norm_label": "readsessionevents()",
       "source_file": "server/event-log.ts",
-      "source_location": "L119"
+      "source_location": "L124"
     },
     {
       "_callable": true,
@@ -371676,7 +371676,7 @@
       "label": "readSessionWorkspaceMetadata()",
       "norm_label": "readsessionworkspacemetadata()",
       "source_file": "server/event-log.ts",
-      "source_location": "L249"
+      "source_location": "L262"
     },
     {
       "_origin": "ast",
@@ -371687,7 +371687,7 @@
       "label": "readsInFlight",
       "norm_label": "readsinflight",
       "source_file": "server/event-log.ts",
-      "source_location": "L117"
+      "source_location": "L122"
     },
     {
       "_callable": true,
@@ -371699,7 +371699,7 @@
       "label": "sessionEventLogVersion()",
       "norm_label": "sessioneventlogversion()",
       "source_file": "server/event-log.ts",
-      "source_location": "L208"
+      "source_location": "L221"
     },
     {
       "_callable": true,
@@ -371712,7 +371712,7 @@
       "label": "SessionWorkspaceMetadata",
       "norm_label": "sessionworkspacemetadata",
       "source_file": "server/event-log.ts",
-      "source_location": "L228"
+      "source_location": "L241"
     },
     {
       "_callable": true,
@@ -371724,7 +371724,7 @@
       "label": "sessionWorkspaceVersion()",
       "norm_label": "sessionworkspaceversion()",
       "source_file": "server/event-log.ts",
-      "source_location": "L280"
+      "source_location": "L293"
     },
     {
       "_callable": true,
@@ -371736,7 +371736,7 @@
       "label": "storeCached()",
       "norm_label": "storecached()",
       "source_file": "server/event-log.ts",
-      "source_location": "L57"
+      "source_location": "L62"
     },
     {
       "_callable": true,
@@ -371748,7 +371748,7 @@
       "label": "takeCached()",
       "norm_label": "takecached()",
       "source_file": "server/event-log.ts",
-      "source_location": "L49"
+      "source_location": "L54"
     },
     {
       "_origin": "ast",
@@ -371770,7 +371770,7 @@
       "label": "directories",
       "norm_label": "directories",
       "source_file": "server/event-log.test.ts",
-      "source_location": "L15"
+      "source_location": "L16"
     },
     {
       "_callable": true,
@@ -371782,7 +371782,7 @@
       "label": "yamlScalar()",
       "norm_label": "yamlscalar()",
       "source_file": "server/event-log.ts",
-      "source_location": "L234"
+      "source_location": "L247"
     },
     {
       "_origin": "ast",

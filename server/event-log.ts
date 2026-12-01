@@ -20,6 +20,8 @@ function eventLogPath(sessionId: string): string {
 }
 
 type ParsedLog = {
+  /** Absolute byte offset where the retained event window begins. */
+  start: number
   /** Bytes of the file already folded into `events` and `remainder`. */
   consumed: number
   mtimeMs: number
@@ -33,6 +35,8 @@ type ParsedLog = {
 
 const headSampleBytes = 256
 const maxReadBytes = 1024 * 1024
+const retainedLogBytes = 16 * 1024 * 1024
+const maxCachedLogBytes = 32 * 1024 * 1024
 
 /**
  * Parsed tails are retained so an appended event log costs only the appended
@@ -165,12 +169,15 @@ async function readAppendedEvents(
       cached &&
       cached.ino === ino &&
       cached.consumed <= size &&
+      size - cached.start <= maxCachedLogBytes &&
       cached.head.equals(head) &&
       (cached.consumed < size || cached.mtimeMs === mtimeMs)
+    const start = Math.max(0, size - retainedLogBytes)
     const log: ParsedLog = reusable
       ? cached
       : {
-          consumed: 0,
+          start,
+          consumed: start,
           mtimeMs,
           ino,
           head,

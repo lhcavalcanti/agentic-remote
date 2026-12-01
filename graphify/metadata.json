@@ -728,9 +728,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 289,
+  "communities": 278,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29195,
+  "edges": 29198,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1039,7 +1039,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "f18d111329f3f2e79be128c67a674ad986627575a92c67443bc35c1615bc882a",
+    "package.json": "28e45f7c83335cde86f5397ec0721bd3bfc2e7c63607f39c1cdebe5502f9c376",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1077,8 +1077,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "319830dd32cba477f9f366119fa3c61a9f51097fba00b6406e0bfaa010602438",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
-    "server/agent-service.test.ts": "975a3ceeb65a77fe479f4905746a44c3634e7a59dac238988a2886d80c3eee61",
-    "server/agent-service.ts": "2c72d89c85d4ab19a666f844cec4ccbb1d9bd2735558ca86af8b15aa5e0ba579",
+    "server/agent-service.test.ts": "41c095d4a72330f2ca8fc14d8e0aa07f8a12e72d66d8009272a07e71a4e35caa",
+    "server/agent-service.ts": "da32dcd2e20bd1e104682e388de96fcbd87d3446b4079b2a5408b9ad14baf0d8",
     "server/api-origin.test.ts": "7834409881aae57cda9ed1927f8e69b047e6891a1c05047ab0eb298b6371b99d",
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1458,10 +1458,10 @@
     "shared/terminal-timing.ts": "911b7c377ae0b827e6a1e507c34a6ef6496cfb16367d2f2488e59524bcab4911",
     "shared/transcript-window.test.ts": "9395024e0d67371377bfef7e5d59d832f057d04986ea451b2b78e3d6a779e401",
     "shared/transcript-window.ts": "178f404654fc9453993b1ef1586ff192cb6a177bf9ff907239fe5e07d9d0bd48",
-    "shell/README.md": "07c0b0c8c2c42af926d61e96dc59ab2d8f15a2b06e842e76b9cc5f46c55b6c29",
+    "shell/README.md": "5d2a06b2fcbad32401b034dd3ce786a9f5350b876996be10baca3c1877a73fc4",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "cba1c83dd309353d003ae661a4cca0d4e64cf52e285f787ae92b628cf6d1702d",
-    "shell/src-tauri/Cargo.toml": "28b7d5d1e3bd715283441518c970c6fabab21949086844227baae985d06b001c",
+    "shell/package.json": "6dd89f99741784befb5d09f6dd8e86e17294330ddc571ee041faae485208cfd9",
+    "shell/src-tauri/Cargo.toml": "a15f7f3edc6c5fbc07aefd8f9d568a6c6b7f70b897b79baadb549deabfac126b",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -1469,7 +1469,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "efdd263fcca5edb6716afd692696c45e176fb91550ec5220f6d6a3c39d67ad3b",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "14e15ae388d81ef1bf30443e17d5d6675572120aee2a0a1e034de22abdaa7be3",
+    "shell/src-tauri/tauri.conf.json": "f15fe82c572945f116f99a6d675d519d9848fc0db1ec5841e54a291a89175d43",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -1742,7 +1742,7 @@
     "vite.config.ts": "f5f9c9456e1e1ad681742deda04b9f2c51ad0435a744ed680de29780011b819d"
   },
   "mode": "local-ast-only",
-  "nodes": 10188,
+  "nodes": 10189,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2025,15 +2025,21 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "72aa3f33efe2fd436ebcd3f68ae9915977895629d2e6a22d5f2979daf8b2a132",
-    "communities.json": "f2269220d96b11ce6e8b819e847076c1261a47d8d6fc3fe0c458a7a1b6dc5e1d",
-    "graph.html": "5dd13e3f513d3cac1f407399b1393f518c4044f93101e74ec54a09b78a0dfd42",
-    "graph.json": "5770f1dac1d91293d65e333793e24e043692b1a68cd55a62ff024ef4313aaf5b"
+    "GRAPH_REPORT.md": "d7af2d6693bace32e55f9b67aa10f168f458ac6d8c574c005e37347b194656fc",
+    "communities.json": "7441968478b671842ca578a38863dc6f82cfdf78f1fd4ba658b97db8fe1b9bc0",
+    "graph.html": "5ff04beea7ecf17f46587b6ef1d0afa6db5d365a3c1e16838ba0c18a5f5bc44e",
+    "graph.json": "4bdf7f3aa0a98788a08e60d90abc08c7dd2921c35dd70300bccf6347c837ad3a"
   },
   "schema_version": 1,
-  "source_commit": "9629df7a878fc708c1b88926be9c16764c5d29ba",
-  "source_fingerprint": "16121d0191dbba7d66fec033f04858ebe20ff214df1b9d1fed73001726d79dff",
+  "source_commit": "f7141ce4cd7b577772694c0b5d5447b32aaa1981",
+  "source_fingerprint": "36d123b91fa71e70fff39c334cda79b9d53a4403756ee9d249d212205d26f7c4",
   "working_tree_changes": [
-    "package.json"
+    "package.json",
+    "server/agent-service.test.ts",
+    "server/agent-service.ts",
+    "shell/README.md",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json"
   ]
 }

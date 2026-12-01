@@ -6377,6 +6377,55 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('bounds concurrent transcript reads during startup recovery', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const sessionIds = Array.from({ length: 9 }, () => randomUUID())
+    const client = new FakeCopilotClient()
+    let activeReads = 0
+    let maximumActiveReads = 0
+    let reads = 0
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(
+      store,
+      client,
+      async () => sessionIds.map((id) => ({
+        id,
+        cwd: directory,
+        title: 'Retained session',
+        updatedAt: new Date().toISOString(),
+      })),
+      async () => undefined,
+      async () => {
+        reads += 1
+        activeReads += 1
+        maximumActiveReads = Math.max(maximumActiveReads, activeReads)
+        await blocked
+        activeReads -= 1
+        return []
+      },
+      async (sessionId) => `events-${sessionId}`,
+      { has: async () => true, send: async () => false, cancel: async () => false },
+    )
+    const starting = service.start()
+    try {
+      await vi.waitFor(() => expect(reads).toBe(4))
+      expect(maximumActiveReads).toBe(4)
+      release()
+      await starting
+      expect(reads).toBe(sessionIds.length)
+      expect(maximumActiveReads).toBe(4)
+    } finally {
+      release()
+      await starting.catch(() => undefined)
+      await service.stop()
+    }
+  })
+
   it.each([
     // Taking a costly session in keeps the watcher's pace.
     { label: 'a costly session within the watcher’s interval', cost: 100, minimum: 750, maximum: Infinity },

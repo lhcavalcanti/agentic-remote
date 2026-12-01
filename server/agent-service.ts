@@ -441,6 +441,7 @@ function isUncertainDelivery(error: unknown): boolean {
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
 const TRANSCRIPT_WAKE_MS = 100
+const TRANSCRIPT_SYNC_CONCURRENCY = 4
 // A session whose changes keep coming is taken in again no sooner than this
 // many times what taking them in last cost, within the two intervals above.
 // Cheap sessions are seen within a wake; costly ones keep the watcher's
@@ -10064,9 +10065,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...this.pendingTerminalQueueSettlements.keys(),
       ...this.pendingTerminalQueueClaims.keys(),
     ])
-    await Promise.all(
-      [...sessionIds].map((sessionId) => this.syncSessionTranscript(sessionId, passStartedAt)),
+    await this.forEachTranscriptBatch(
+      sessionIds,
+      (sessionId) => this.syncSessionTranscript(sessionId, passStartedAt),
     )
+  }
+
+  private async forEachTranscriptBatch(
+    sessionIds: Iterable<string>,
+    run: (sessionId: string) => Promise<void>,
+  ): Promise<void> {
+    const ids = [...sessionIds]
+    for (let offset = 0; offset < ids.length; offset += TRANSCRIPT_SYNC_CONCURRENCY) {
+      if (this.stopped) return
+      await Promise.all(ids.slice(offset, offset + TRANSCRIPT_SYNC_CONCURRENCY).map(run))
+    }
   }
 
   /**
@@ -10081,12 +10094,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.stopped) return
     const wokeAt = Date.now()
     try {
-      await Promise.all([...this.externalSessionIds].map(async (sessionId) => {
+      await this.forEachTranscriptBatch(this.externalSessionIds, async (sessionId) => {
         if (this.transcriptSessionSyncs.has(sessionId) || this.transcriptPaced(sessionId, wokeAt)) return
         const version = await this.sessionEventVersion(sessionId)
         if (!version || this.eventLogVersions.get(sessionId) === version) return
         await this.syncSessionTranscript(sessionId, wokeAt)
-      }))
+      })
     } catch (error) {
       this.publishError('', error)
     }

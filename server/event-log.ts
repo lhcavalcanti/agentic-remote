@@ -32,6 +32,7 @@ type ParsedLog = {
 }
 
 const headSampleBytes = 256
+const maxReadBytes = 1024 * 1024
 
 /**
  * Parsed tails are retained so an appended event log costs only the appended
@@ -179,8 +180,13 @@ async function readAppendedEvents(
     log.mtimeMs = mtimeMs
     log.head = head
 
-    if (size > log.consumed) {
-      const chunk = await readAt(handle, log.consumed, size - log.consumed)
+    while (size > log.consumed) {
+      const chunk = await readAt(
+        handle,
+        log.consumed,
+        Math.min(maxReadBytes, size - log.consumed),
+      )
+      if (chunk.length === 0) break
       appendLines(log, chunk)
       log.consumed += chunk.length
     }

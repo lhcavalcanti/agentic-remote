@@ -1,4 +1,5 @@
 import { appendFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ import {
 const directories: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   await Promise.all(
     directories.splice(0).map((directory) =>
@@ -24,6 +26,63 @@ afterEach(async () => {
 })
 
 describe('readSessionEvents', () => {
+  it('reads large logs in bounded chunks and preserves events spanning chunks', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'large-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'large history '.repeat(200_000)
+    await writeFile(logPath, `${JSON.stringify({
+      type: 'user.message',
+      id: 'large-event',
+      data: { content },
+    })}\n{"id":"partial-event","data":`)
+    const handle = await fs.open(logPath, 'r')
+    const read = vi.spyOn(Object.getPrototypeOf(handle), 'read')
+    await handle.close()
+
+    const events = await readSessionEvents('large-session')
+
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ id: 'large-event', data: { content } })
+    expect(read.mock.calls.length).toBeGreaterThan(2)
+    for (const call of read.mock.calls) {
+      expect(call[2]).toBeLessThanOrEqual(1024 * 1024)
+    }
+    await appendFile(logPath, '{"content":"finished"}}\n')
+    expect((await readSessionEvents('large-session')).map((event) => event.id))
+      .toEqual(['large-event', 'partial-event'])
+  })
+
+  it('stops at EOF when a large log shrinks between stat and open', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'shrinking-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    await writeFile(logPath, ' '.repeat(2 * 1024 * 1024))
+    const handle = await fs.open(logPath, 'r')
+    const originalRead = handle.read
+    let truncated = false
+    vi.spyOn(Object.getPrototypeOf(handle), 'read').mockImplementation(async function (
+      this: fs.FileHandle,
+      ...args: unknown[]
+    ) {
+      if (!truncated) {
+        await writeFile(logPath, '{"id":"remaining-event"}\n')
+        truncated = true
+      }
+      return Reflect.apply(originalRead, this, args)
+    })
+    await handle.close()
+
+    expect((await readSessionEvents('shrinking-session')).map((event) => event.id))
+      .toEqual(['remaining-event'])
+  })
+
   it('reads complete tmux events as delivered history while ignoring an in-progress final line', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
     directories.push(directory)

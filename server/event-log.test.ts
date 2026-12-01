@@ -1,4 +1,5 @@
 import { appendFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ import {
 const directories: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   await Promise.all(
     directories.splice(0).map((directory) =>
@@ -24,6 +26,185 @@ afterEach(async () => {
 })
 
 describe('readSessionEvents', () => {
+  it('reads large logs in bounded chunks and preserves events spanning chunks', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'large-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'large history '.repeat(200_000)
+    await writeFile(logPath, `${JSON.stringify({
+      type: 'user.message',
+      id: 'large-event',
+      data: { content },
+    })}\n{"id":"partial-event","data":`)
+    const handle = await fs.open(logPath, 'r')
+    const read = vi.spyOn(Object.getPrototypeOf(handle), 'read')
+    await handle.close()
+
+    const events = await readSessionEvents('large-session')
+
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ id: 'large-event', data: { content } })
+    expect(read.mock.calls.length).toBeGreaterThan(2)
+    for (const call of read.mock.calls) {
+      expect(call[2]).toBeLessThanOrEqual(1024 * 1024)
+    }
+    await appendFile(logPath, '{"content":"finished"}}\n')
+    expect((await readSessionEvents('large-session')).map((event) => event.id))
+      .toEqual(['large-event', 'partial-event'])
+  })
+
+  it('keeps a bounded recent window from oversized retained logs', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'oversized-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'x'.repeat(1024 * 1024)
+    const event = (id: number) => JSON.stringify({
+      type: 'assistant.message',
+      id: `event-${id}`,
+      data: { content },
+    })
+    await writeFile(
+      logPath,
+      `${Array.from({ length: 20 }, (_, id) => event(id)).join('\n')}\n`,
+    )
+
+    const initial = await readSessionEvents('oversized-session')
+
+    expect(initial.some(({ id }) => id === 'event-0')).toBe(false)
+    expect(initial.at(-1)?.id).toBe('event-19')
+
+    await appendFile(
+      logPath,
+      `${Array.from({ length: 20 }, (_, offset) => event(offset + 20)).join('\n')}\n`,
+    )
+    const advanced = await readSessionEvents('oversized-session')
+
+    expect(advanced.some(({ id }) => id === 'event-19')).toBe(false)
+    expect(advanced.at(-1)?.id).toBe('event-39')
+  })
+
+  it('preserves foreground lifecycle state before the retained window', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'active-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'x'.repeat(1024 * 1024)
+    const filler = Array.from({ length: 20 }, (_, id) => JSON.stringify({
+      type: 'assistant.message',
+      id: `message-${id}`,
+      data: { content },
+    }))
+    await writeFile(logPath, [
+      JSON.stringify({ type: 'assistant.turn_start', id: 'foreground-start', data: {} }),
+      JSON.stringify({
+        type: 'session.idle',
+        id: 'background-idle',
+        agentId: 'background-agent',
+        data: {},
+      }),
+      ...filler,
+      '',
+    ].join('\n'))
+
+    const events = await readSessionEvents('active-session')
+
+    expect(events.some(({ id }) => id === 'foreground-start')).toBe(true)
+    expect(events.some(({ id }) => id === 'background-idle')).toBe(false)
+    expect(events.at(-1)?.id).toBe('message-19')
+  })
+
+  it('drops lifecycle state from before the latest session reset', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'resumed-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'x'.repeat(1024 * 1024)
+    await writeFile(logPath, [
+      JSON.stringify({ type: 'assistant.turn_start', id: 'stale-start', data: {} }),
+      JSON.stringify({ type: 'session.resume', id: 'latest-resume', data: {} }),
+      ...Array.from({ length: 20 }, (_, id) => JSON.stringify({
+        type: 'assistant.message',
+        id: `message-${id}`,
+        data: { content },
+      })),
+      '',
+    ].join('\n'))
+
+    const events = await readSessionEvents('resumed-session')
+
+    expect(events.some(({ id }) => id === 'stale-start')).toBe(false)
+    expect(events.at(-1)?.id).toBe('message-19')
+  })
+
+  it('bounds lifecycle events retained from before the recent window', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'lifecycle-heavy-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const lifecycle = Array.from({ length: 100 }, (_, id) => JSON.stringify({
+      type: id % 2 === 0 ? 'assistant.turn_start' : 'session.idle',
+      id: `lifecycle-${id}`,
+      data: {},
+    }))
+    const content = 'x'.repeat(1024 * 1024)
+    await writeFile(logPath, [
+      ...lifecycle,
+      ...Array.from({ length: 20 }, (_, id) => JSON.stringify({
+        type: 'assistant.message',
+        id: `message-${id}`,
+        data: { content },
+      })),
+      '',
+    ].join('\n'))
+
+    const events = await readSessionEvents('lifecycle-heavy-session')
+    const retainedLifecycle = events.filter(({ type }) =>
+      type === 'assistant.turn_start' || type === 'session.idle')
+
+    expect(retainedLifecycle).toHaveLength(32)
+    expect(retainedLifecycle.at(-1)?.id).toBe('lifecycle-99')
+    expect(events.at(-1)?.id).toBe('message-19')
+  })
+
+  it('stops at EOF when a large log shrinks between stat and open', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'shrinking-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    await writeFile(logPath, ' '.repeat(2 * 1024 * 1024))
+    const handle = await fs.open(logPath, 'r')
+    const originalRead = handle.read
+    let truncated = false
+    vi.spyOn(Object.getPrototypeOf(handle), 'read').mockImplementation(async function (
+      this: fs.FileHandle,
+      ...args: unknown[]
+    ) {
+      if (!truncated) {
+        await writeFile(logPath, '{"id":"remaining-event"}\n')
+        truncated = true
+      }
+      return Reflect.apply(originalRead, this, args)
+    })
+    await handle.close()
+
+    expect((await readSessionEvents('shrinking-session')).map((event) => event.id))
+      .toEqual(['remaining-event'])
+  })
+
   it('reads complete tmux events as delivered history while ignoring an in-progress final line', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
     directories.push(directory)

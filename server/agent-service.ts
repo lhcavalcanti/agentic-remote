@@ -441,6 +441,7 @@ function isUncertainDelivery(error: unknown): boolean {
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
 const TRANSCRIPT_WAKE_MS = 100
+const TRANSCRIPT_SYNC_CONCURRENCY = 4
 // A session whose changes keep coming is taken in again no sooner than this
 // many times what taking them in last cost, within the two intervals above.
 // Cheap sessions are seen within a wake; costly ones keep the watcher's
@@ -2852,6 +2853,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // One transcript sync per session at a time, whether the watcher or a wake
   // started it.
   private readonly transcriptSessionSyncs = new Map<string, Promise<void>>()
+  // Polls and change wakes share this pool, so overlapping passes cannot
+  // multiply transcript reads beyond the configured bound.
+  private transcriptSyncActive = 0
+  private readonly transcriptSyncWaiters: Array<() => void> = []
   // When each session last had a changed event log taken in.
   private readonly transcriptChangesTakenAt = new Map<string, number>()
   // What taking each session's changes in last cost, in milliseconds.
@@ -10064,9 +10069,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...this.pendingTerminalQueueSettlements.keys(),
       ...this.pendingTerminalQueueClaims.keys(),
     ])
-    await Promise.all(
-      [...sessionIds].map((sessionId) => this.syncSessionTranscript(sessionId, passStartedAt)),
+    await this.runTranscriptSyncs(
+      sessionIds,
+      (sessionId) => this.syncSessionTranscript(sessionId, passStartedAt),
     )
+  }
+
+  private async runTranscriptSyncs(
+    sessionIds: Iterable<string>,
+    run: (sessionId: string) => Promise<void>,
+  ): Promise<void> {
+    await Promise.all([...sessionIds].map(async (sessionId) => {
+      try {
+        await this.withTranscriptSyncSlot(() => run(sessionId))
+      } catch (error) {
+        this.publishError(sessionId, error)
+      }
+    }))
+  }
+
+  private async withTranscriptSyncSlot(run: () => Promise<void>): Promise<void> {
+    if (this.transcriptSyncActive < TRANSCRIPT_SYNC_CONCURRENCY) {
+      this.transcriptSyncActive += 1
+    } else {
+      await new Promise<void>((resolve) => this.transcriptSyncWaiters.push(resolve))
+    }
+    try {
+      if (!this.stopped) await run()
+    } finally {
+      const next = this.transcriptSyncWaiters.shift()
+      if (next) next()
+      else this.transcriptSyncActive -= 1
+    }
   }
 
   /**
@@ -10081,12 +10115,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.stopped) return
     const wokeAt = Date.now()
     try {
-      await Promise.all([...this.externalSessionIds].map(async (sessionId) => {
+      await this.runTranscriptSyncs(this.externalSessionIds, async (sessionId) => {
         if (this.transcriptSessionSyncs.has(sessionId) || this.transcriptPaced(sessionId, wokeAt)) return
         const version = await this.sessionEventVersion(sessionId)
         if (!version || this.eventLogVersions.get(sessionId) === version) return
         await this.syncSessionTranscript(sessionId, wokeAt)
-      }))
+      })
     } catch (error) {
       this.publishError('', error)
     }

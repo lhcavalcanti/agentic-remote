@@ -6426,6 +6426,97 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('shares the transcript read limit between a poll and an overlapping wake', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const sessionIds = Array.from({ length: 8 }, () => randomUUID())
+    let version = 1
+    let blockReads = false
+    let activeReads = 0
+    let maximumActiveReads = 0
+    let reads = 0
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => sessionIds.map((id) => ({
+        id,
+        cwd: directory,
+        title: 'Retained session',
+        updatedAt: new Date().toISOString(),
+      })),
+      async () => undefined,
+      async () => {
+        if (!blockReads) return []
+        reads += 1
+        activeReads += 1
+        maximumActiveReads = Math.max(maximumActiveReads, activeReads)
+        await blocked
+        activeReads -= 1
+        return []
+      },
+      async (sessionId) => `events-${sessionId}-${version}`,
+      { has: async () => true, send: async () => false, cancel: async () => false },
+    )
+    await service.start()
+    if (service['transcriptTimer']) clearInterval(service['transcriptTimer'])
+    if (service['transcriptWakeTimer']) clearInterval(service['transcriptWakeTimer'])
+    service['transcriptTimer'] = undefined
+    service['transcriptWakeTimer'] = undefined
+    service['transcriptChangesTakenAt'].clear()
+    blockReads = true
+    version += 1
+    const polling = service.refreshTranscripts()
+    try {
+      await vi.waitFor(() => expect(reads).toBe(4))
+      const waking = service['wakeChangedTranscripts']()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(activeReads).toBe(4)
+      expect(maximumActiveReads).toBe(4)
+      release()
+      await Promise.all([polling, waking])
+      expect(reads).toBe(sessionIds.length)
+      expect(maximumActiveReads).toBe(4)
+    } finally {
+      release()
+      await polling.catch(() => undefined)
+      await service.stop()
+    }
+  })
+
+  it('continues transcript recovery after one session read fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const sessionIds = Array.from({ length: 5 }, () => randomUUID())
+    const attempted = new Set<string>()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => sessionIds.map((id) => ({
+        id,
+        cwd: directory,
+        title: 'Retained session',
+        updatedAt: new Date().toISOString(),
+      })),
+      async () => undefined,
+      async (sessionId) => {
+        attempted.add(sessionId)
+        if (sessionId === sessionIds[0]) throw new Error('Unreadable event log')
+        return []
+      },
+      async (sessionId) => `events-${sessionId}`,
+      { has: async () => true, send: async () => false, cancel: async () => false },
+    )
+
+    await service.start()
+
+    expect(attempted).toEqual(new Set(sessionIds))
+    await service.stop()
+  })
+
   it.each([
     // Taking a costly session in keeps the watcher's pace.
     { label: 'a costly session within the watcher’s interval', cost: 100, minimum: 750, maximum: Infinity },

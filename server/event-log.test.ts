@@ -89,6 +89,38 @@ describe('readSessionEvents', () => {
     expect(advanced.at(-1)?.id).toBe('event-39')
   })
 
+  it('preserves foreground lifecycle state before the retained window', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'active-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'x'.repeat(1024 * 1024)
+    const filler = Array.from({ length: 20 }, (_, id) => JSON.stringify({
+      type: 'assistant.message',
+      id: `message-${id}`,
+      data: { content },
+    }))
+    await writeFile(logPath, [
+      JSON.stringify({ type: 'assistant.turn_start', id: 'foreground-start', data: {} }),
+      JSON.stringify({
+        type: 'session.idle',
+        id: 'background-idle',
+        agentId: 'background-agent',
+        data: {},
+      }),
+      ...filler,
+      '',
+    ].join('\n'))
+
+    const events = await readSessionEvents('active-session')
+
+    expect(events.some(({ id }) => id === 'foreground-start')).toBe(true)
+    expect(events.some(({ id }) => id === 'background-idle')).toBe(false)
+    expect(events.at(-1)?.id).toBe('message-19')
+  })
+
   it('stops at EOF when a large log shrinks between stat and open', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
     directories.push(directory)

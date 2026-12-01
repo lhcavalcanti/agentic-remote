@@ -37,6 +37,19 @@ const headSampleBytes = 256
 const maxReadBytes = 1024 * 1024
 const retainedLogBytes = 16 * 1024 * 1024
 const maxCachedLogBytes = 32 * 1024 * 1024
+const maxLifecycleLineBytes = maxReadBytes
+const foregroundLifecycleTypes = new Set<SessionEvent['type']>([
+  'assistant.turn_start',
+  'permission.requested',
+  'permission.completed',
+  'session.error',
+  'assistant.turn_end',
+  'session.idle',
+  'abort',
+  'session.shutdown',
+])
+const lifecycleTypeNeedles = [...foregroundLifecycleTypes]
+  .map((type) => Buffer.from(type))
 
 /**
  * Parsed tails are retained so an appended event log costs only the appended
@@ -116,6 +129,87 @@ async function readAt(
   return bytesRead === length ? buffer : Buffer.from(buffer.subarray(0, bytesRead))
 }
 
+function isForegroundLifecycleEvent(event: SessionEvent): boolean {
+  const record = event as SessionEvent & { agentId?: unknown }
+  const data = event.data && typeof event.data === 'object'
+    ? event.data as Record<string, unknown>
+    : undefined
+  const agentId =
+    (typeof record.agentId === 'string' && record.agentId) ||
+    (typeof data?.agentId === 'string' && data.agentId)
+  return !agentId && foregroundLifecycleTypes.has(event.type)
+}
+
+function lifecycleEvent(line: Buffer): SessionEvent | undefined {
+  if (!lifecycleTypeNeedles.some((needle) => line.includes(needle))) return undefined
+  try {
+    const event = JSON.parse(line.toString('utf8')) as SessionEvent
+    return isForegroundLifecycleEvent(event) ? event : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function lineAlignedStart(
+  handle: FileHandle,
+  desired: number,
+  size: number,
+): Promise<number> {
+  if (desired <= 0) return 0
+  let position = desired
+  while (position < size) {
+    const chunk = await readAt(handle, position, Math.min(maxReadBytes, size - position))
+    if (chunk.length === 0) return size
+    const newline = chunk.indexOf(0x0a)
+    if (newline !== -1) return position + newline + 1
+    position += chunk.length
+  }
+  return size
+}
+
+async function readLifecycleEventsBefore(
+  handle: FileHandle,
+  end: number,
+): Promise<SessionEvent[]> {
+  const events: SessionEvent[] = []
+  let position = 0
+  let remainder = Buffer.alloc(0)
+  let droppingOversizedLine = false
+  while (position < end) {
+    const chunk = await readAt(handle, position, Math.min(maxReadBytes, end - position))
+    if (chunk.length === 0) break
+    position += chunk.length
+    let start = 0
+    if (droppingOversizedLine) {
+      const newline = chunk.indexOf(0x0a)
+      if (newline === -1) continue
+      start = newline + 1
+      droppingOversizedLine = false
+    }
+    const buffer = remainder.length > 0
+      ? Buffer.concat([remainder, chunk.subarray(start)])
+      : chunk.subarray(start)
+    let lineStart = 0
+    for (
+      let newline = buffer.indexOf(0x0a, lineStart);
+      newline !== -1;
+      newline = buffer.indexOf(0x0a, lineStart)
+    ) {
+      const event = lifecycleEvent(buffer.subarray(lineStart, newline))
+      if (event) events.push(event)
+      lineStart = newline + 1
+    }
+    const trailing = buffer.subarray(lineStart)
+    if (trailing.length > maxLifecycleLineBytes) {
+      remainder = Buffer.alloc(0)
+      droppingOversizedLine = true
+    } else {
+      remainder = Buffer.from(trailing)
+    }
+  }
+  return events
+}
+
 // The read in flight for each log. A read takes the cached prefix for its
 // duration, so one that overlapped it would find nothing cached and parse the
 // whole log again; each read waits for the one before it instead.
@@ -172,18 +266,25 @@ async function readAppendedEvents(
       size - cached.start <= maxCachedLogBytes &&
       cached.head.equals(head) &&
       (cached.consumed < size || cached.mtimeMs === mtimeMs)
-    const start = Math.max(0, size - retainedLogBytes)
-    const log: ParsedLog = reusable
-      ? cached
-      : {
-          start,
-          consumed: start,
-          mtimeMs,
-          ino,
-          head,
-          events: [],
-          remainder: Buffer.alloc(0),
-        }
+    let log: ParsedLog
+    if (reusable) {
+      log = cached
+    } else {
+      const start = await lineAlignedStart(
+        handle,
+        Math.max(0, size - retainedLogBytes),
+        size,
+      )
+      log = {
+        start,
+        consumed: start,
+        mtimeMs,
+        ino,
+        head,
+        events: await readLifecycleEventsBefore(handle, start),
+        remainder: Buffer.alloc(0),
+      }
+    }
     log.mtimeMs = mtimeMs
     log.head = head
 

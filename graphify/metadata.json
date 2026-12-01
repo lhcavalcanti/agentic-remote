@@ -728,9 +728,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 278,
+  "communities": 281,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29198,
+  "edges": 29213,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1077,8 +1077,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "319830dd32cba477f9f366119fa3c61a9f51097fba00b6406e0bfaa010602438",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
-    "server/agent-service.test.ts": "41c095d4a72330f2ca8fc14d8e0aa07f8a12e72d66d8009272a07e71a4e35caa",
-    "server/agent-service.ts": "da32dcd2e20bd1e104682e388de96fcbd87d3446b4079b2a5408b9ad14baf0d8",
+    "server/agent-service.test.ts": "af077c1f76e94c27fe1a9bba29eada5eb38c2c7c3046d8388f0d679beaa678ee",
+    "server/agent-service.ts": "db236248d4650233a16cfc880afd3d340351cddaf4b12c875c069dcd8dcf4ad3",
     "server/api-origin.test.ts": "7834409881aae57cda9ed1927f8e69b047e6891a1c05047ab0eb298b6371b99d",
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1131,8 +1131,8 @@
     "server/dreamer-service.ts": "016521abf82222a27426c27789aba327188d4d70427aa4779cb0d9ed391d5039",
     "server/dreamer-store.test.ts": "7454ea83b799ac1d4830123a2cbde0f2e6e6e09ab2a091e0176b3cc84581c6d5",
     "server/dreamer-store.ts": "c522f463b699dc97ffd95f0f73ee27a92493c0a51f016960499d0d210c7831c5",
-    "server/event-log.test.ts": "481fda1ccf3b394b0ce22a0bb44262c795e900434c3a2fc1109542c4b8f545c9",
-    "server/event-log.ts": "4ff1463bf298ae12f432efb489a686c7fd9d92945fd37216eb0571b5742a981b",
+    "server/event-log.test.ts": "f54ef133cbc4a0acb3bf8ec254325a4a020422fa344ca41609be700f9a8635a1",
+    "server/event-log.ts": "a5aedcda3a940654518457a35be35bec92dfd54fad83306ed05d244d22787038",
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
@@ -1742,7 +1742,7 @@
     "vite.config.ts": "f5f9c9456e1e1ad681742deda04b9f2c51ad0435a744ed680de29780011b819d"
   },
   "mode": "local-ast-only",
-  "nodes": 10189,
+  "nodes": 10196,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2025,15 +2025,17 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ad3e647276570ea22222b80cd8dc93cbaa21a8de679d1af4d061206eacdd0943",
-    "communities.json": "7441968478b671842ca578a38863dc6f82cfdf78f1fd4ba658b97db8fe1b9bc0",
-    "graph.html": "b06a4b107a46de001d359b312cd48f6795809209704d56b9d5ed599350da4e4a",
-    "graph.json": "b52bbf2678b3c0120356d5a945510b9c31ba9430c442c573a8f50f64164cf94c"
+    "GRAPH_REPORT.md": "5d77098fc14de3715902ea50d478faffb7bf0ef9cadee379c62786c6a98f34ed",
+    "communities.json": "f8a0bd1be3569dbe60f147de72a23a17cc8655b2c0255008537307eb86a38444",
+    "graph.html": "3e5e03d9971d14b1adcb4d7d401b188687f351de9b5c6935cede4f6f33ca43d4",
+    "graph.json": "b85800d7f6fbf67ff6e06ab2c07c799fcd7a0a6a204e774441f45d9b063d06dc"
   },
   "schema_version": 1,
-  "source_commit": "1ec0712ddf3b37fcc551926d4b0d6861b6a0c5a5",
-  "source_fingerprint": "526bd01a40c516bf79966c7388789db23718e537e8b141bcb7c853996482cce4",
+  "source_commit": "838e9c0e449b28fbf7ac38a6c3b0d6b98f5266cb",
+  "source_fingerprint": "e49070bb79715ab48f8e77d7044a6cd8da02d8dde526abc4535044c409bd85f6",
   "working_tree_changes": [
+    "server/agent-service.test.ts",
+    "server/agent-service.ts",
     "server/event-log.test.ts",
     "server/event-log.ts"
   ]

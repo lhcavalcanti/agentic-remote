@@ -38,6 +38,7 @@ const maxReadBytes = 1024 * 1024
 const retainedLogBytes = 16 * 1024 * 1024
 const maxCachedLogBytes = 32 * 1024 * 1024
 const maxLifecycleLineBytes = maxReadBytes
+const maxRetainedLifecycleEvents = 32
 const foregroundLifecycleTypes = new Set<SessionEvent['type']>([
   'assistant.turn_start',
   'permission.requested',
@@ -48,7 +49,14 @@ const foregroundLifecycleTypes = new Set<SessionEvent['type']>([
   'abort',
   'session.shutdown',
 ])
-const lifecycleTypeNeedles = [...foregroundLifecycleTypes]
+const foregroundLifecycleResetTypes = new Set<SessionEvent['type']>([
+  'session.start',
+  'session.resume',
+])
+const lifecycleTypeNeedles = [
+  ...foregroundLifecycleTypes,
+  ...foregroundLifecycleResetTypes,
+]
   .map((type) => Buffer.from(type))
 
 /**
@@ -137,7 +145,11 @@ function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   const agentId =
     (typeof record.agentId === 'string' && record.agentId) ||
     (typeof data?.agentId === 'string' && data.agentId)
-  return !agentId && foregroundLifecycleTypes.has(event.type)
+  return (
+    !agentId &&
+    (foregroundLifecycleTypes.has(event.type) ||
+      foregroundLifecycleResetTypes.has(event.type))
+  )
 }
 
 function lifecycleEvent(line: Buffer): SessionEvent | undefined {
@@ -196,7 +208,14 @@ async function readLifecycleEventsBefore(
       newline = buffer.indexOf(0x0a, lineStart)
     ) {
       const event = lifecycleEvent(buffer.subarray(lineStart, newline))
-      if (event) events.push(event)
+      if (event) {
+        if (foregroundLifecycleResetTypes.has(event.type)) {
+          events.length = 0
+        } else {
+          events.push(event)
+          if (events.length > maxRetainedLifecycleEvents) events.shift()
+        }
+      }
       lineStart = newline + 1
     }
     const trailing = buffer.subarray(lineStart)

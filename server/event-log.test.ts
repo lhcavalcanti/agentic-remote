@@ -121,6 +121,63 @@ describe('readSessionEvents', () => {
     expect(events.at(-1)?.id).toBe('message-19')
   })
 
+  it('drops lifecycle state from before the latest session reset', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'resumed-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const content = 'x'.repeat(1024 * 1024)
+    await writeFile(logPath, [
+      JSON.stringify({ type: 'assistant.turn_start', id: 'stale-start', data: {} }),
+      JSON.stringify({ type: 'session.resume', id: 'latest-resume', data: {} }),
+      ...Array.from({ length: 20 }, (_, id) => JSON.stringify({
+        type: 'assistant.message',
+        id: `message-${id}`,
+        data: { content },
+      })),
+      '',
+    ].join('\n'))
+
+    const events = await readSessionEvents('resumed-session')
+
+    expect(events.some(({ id }) => id === 'stale-start')).toBe(false)
+    expect(events.at(-1)?.id).toBe('message-19')
+  })
+
+  it('bounds lifecycle events retained from before the recent window', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', directory)
+    const sessionDirectory = path.join(directory, 'session-state', 'lifecycle-heavy-session')
+    await mkdir(sessionDirectory, { recursive: true })
+    const logPath = path.join(sessionDirectory, 'events.jsonl')
+    const lifecycle = Array.from({ length: 100 }, (_, id) => JSON.stringify({
+      type: id % 2 === 0 ? 'assistant.turn_start' : 'session.idle',
+      id: `lifecycle-${id}`,
+      data: {},
+    }))
+    const content = 'x'.repeat(1024 * 1024)
+    await writeFile(logPath, [
+      ...lifecycle,
+      ...Array.from({ length: 20 }, (_, id) => JSON.stringify({
+        type: 'assistant.message',
+        id: `message-${id}`,
+        data: { content },
+      })),
+      '',
+    ].join('\n'))
+
+    const events = await readSessionEvents('lifecycle-heavy-session')
+    const retainedLifecycle = events.filter(({ type }) =>
+      type === 'assistant.turn_start' || type === 'session.idle')
+
+    expect(retainedLifecycle).toHaveLength(32)
+    expect(retainedLifecycle.at(-1)?.id).toBe('lifecycle-99')
+    expect(events.at(-1)?.id).toBe('message-19')
+  })
+
   it('stops at EOF when a large log shrinks between stat and open', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'event-log-test-'))
     directories.push(directory)

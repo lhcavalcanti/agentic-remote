@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -80,6 +80,20 @@ describe('automatic transcription engine', () => {
         missingFile: 'tokens.txt',
       },
     })
+  })
+
+  it.skipIf(process.getuid?.() === 0)('chooses Whisper when the model directory cannot be read', async () => {
+    const data = await installedModel()
+    const modelDirectory = installedParakeetModelDirectory(data)
+    await chmod(modelDirectory, 0o000)
+    try {
+      expect(readTranscriptionEngineConfig({}, data, 8)).toEqual({
+        engine: 'whisper',
+        automatic: { modelDirectory, missingFile: 'encoder.int8.onnx' },
+      })
+    } finally {
+      await chmod(modelDirectory, 0o700)
+    }
   })
 
   it('chooses Parakeet from a configured model directory that holds a model', async () => {

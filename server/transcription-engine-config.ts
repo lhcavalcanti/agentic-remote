@@ -68,8 +68,7 @@ export function readTranscriptionEngineConfig(
     : installedParakeetModelDirectory(dataDirectory)
   let automatic: AutomaticEngineChoice | undefined
   if (engine === 'auto') {
-    const missingFile = PARAKEET_MODEL_FILES.find((file) =>
-      !statSync(path.join(modelDirectory, file), { throwIfNoEntry: false })?.isFile())
+    const missingFile = PARAKEET_MODEL_FILES.find((file) => !isFile(path.join(modelDirectory, file)))
     if (missingFile) return { engine: 'whisper', automatic: { modelDirectory, missingFile } }
     automatic = { modelDirectory }
   }
@@ -80,6 +79,15 @@ export function readTranscriptionEngineConfig(
       threads: parakeetThreads(env.AGENTIC_REMOTE_PARAKEET_THREADS, cpuCount),
     },
     ...(automatic ? { automatic } : {}),
+  }
+}
+
+/** Unreadable counts as missing, so `auto` falls back to Whisper rather than failing startup. */
+function isFile(file: string): boolean {
+  try {
+    return statSync(file).isFile()
+  } catch {
+    return false
   }
 }
 

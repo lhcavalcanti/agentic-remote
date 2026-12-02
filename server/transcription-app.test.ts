@@ -1,7 +1,15 @@
+import { EventEmitter } from 'node:events'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from './app.js'
+import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
+import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
+import {
+  installedParakeetModelDirectory,
+  PARAKEET_MODEL_FILES,
+  type ParakeetConfig,
+} from './transcription-engine-config.js'
 
 const directories: string[] = []
 
@@ -66,6 +74,76 @@ async function fakeMediaTools(root: string): Promise<void> {
   vi.stubEnv('AGENTIC_REMOTE_WHISPER_MODEL', path.join(root, 'ggml-small.bin'))
 }
 
+/** Places a model where `voice-install parakeet-ultra` activates it. */
+async function installModel(dataDirectory: string): Promise<void> {
+  const directory = installedParakeetModelDirectory(dataDirectory)
+  await mkdir(directory, { recursive: true })
+  await Promise.all(PARAKEET_MODEL_FILES.map((file) => writeFile(path.join(directory, file), 'model')))
+}
+
+/** A worker child that loads, or fails to, and answers every decode. */
+class FakeParakeetChild extends EventEmitter implements ParakeetChildProcess {
+  readonly pid = 4_242
+
+  constructor(loads: boolean) {
+    super()
+    this.#post(loads ? { type: 'ready' } : { type: 'failed', message: 'model file is missing: tokens.txt' })
+  }
+
+  send(message: ParakeetParentMessage, callback?: (error: Error | null) => void): boolean {
+    callback?.(null)
+    this.#post({
+      type: 'result',
+      id: message.id,
+      result: { text: 'Parakeet transcript', tokens: [], timestamps: [], durations: [] },
+    })
+    return true
+  }
+
+  kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    setImmediate(() => this.emit('exit', null, signal))
+    return true
+  }
+
+  #post(message: ParakeetChildMessage): void {
+    setImmediate(() => this.emit('message', message))
+  }
+}
+
+/** Builds real Parakeet workers whose children are stand-ins, counting the ones started. */
+function parakeetWorkers(loads = true) {
+  const children: FakeParakeetChild[] = []
+  return {
+    children,
+    create: (config: ParakeetConfig) => new ParakeetWorker(config, {}, {
+      fork: () => {
+        const child = new FakeParakeetChild(loads)
+        children.push(child)
+        return child
+      },
+    }),
+  }
+}
+
+function logLines(): { lines: string[]; logger: { level: string; stream: { write: (line: string) => void } } } {
+  const lines: string[] = []
+  return { lines, logger: { level: 'info', stream: { write: (line: string) => lines.push(line) } } }
+}
+
+function nodeRecording(token: string) {
+  return {
+    method: 'POST' as const,
+    url: '/node-api/transcriptions',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/octet-stream',
+      'x-agentic-audio-filename': Buffer.from('note.webm').toString('base64url'),
+      'x-agentic-audio-type': 'audio/webm',
+    },
+    payload: Buffer.from('recorded audio'),
+  }
+}
+
 function recording(): { headers: Record<string, string>; payload: Buffer } {
   const boundary = 'transcription-app-boundary'
   return {
@@ -92,20 +170,32 @@ describe('transcription engine wiring', () => {
     const dataDirectory = await fixtureDirectory()
 
     await expect(buildApp({ dataDirectory, logger: false, managerAgent: false }))
-      .rejects.toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be whisper or parakeet')
+      .rejects.toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto, whisper or parakeet')
   })
 
-  it('ignores the engine on a hub that sends recordings to another computer', async () => {
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', 'gpu')
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'workstation')
-    const dataDirectory = await fixtureDirectory()
-    const runtime = await buildApp({ dataDirectory, logger: false, managerAgent: false })
-    try {
-      expect(runtime.transcriptionEngine).toEqual({ config: { engine: 'whisper' } })
-    } finally {
-      await runtime.app.close()
-    }
-  })
+  it.each([undefined, 'gpu'])(
+    'loads no engine on a hub that sends recordings to another computer, with the engine %j',
+    async (engine) => {
+      if (engine) vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', engine)
+      vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'workstation')
+      const dataDirectory = await fixtureDirectory()
+      await installModel(dataDirectory)
+      const parakeet = parakeetWorkers()
+      const runtime = await buildApp({
+        dataDirectory,
+        logger: false,
+        managerAgent: false,
+        parakeetWorkerFactory: parakeet.create,
+      })
+      try {
+        await runtime.app.ready()
+        expect(runtime.transcriptionEngine).toEqual({ config: { engine: 'whisper' } })
+        expect(parakeet.children).toHaveLength(0)
+      } finally {
+        await runtime.app.close()
+      }
+    },
+  )
 
   it('reads the engine on a hub assigned to transcribe for itself', async () => {
     vi.stubEnv('AGENTIC_REMOTE_NODE_NAME', 'hub-host')
@@ -114,14 +204,128 @@ describe('transcription engine wiring', () => {
     const dataDirectory = await fixtureDirectory()
 
     await expect(buildApp({ dataDirectory, logger: false, managerAgent: false }))
-      .rejects.toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be whisper or parakeet')
+      .rejects.toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto, whisper or parakeet')
   })
 
-  it('keeps Whisper without a Parakeet worker by default', async () => {
+  it('chooses Whisper without a Parakeet worker when no model is installed, and says why', async () => {
     const dataDirectory = await fixtureDirectory()
-    const runtime = await buildApp({ dataDirectory, logger: false, managerAgent: false })
+    const { lines, logger } = logLines()
+    const runtime = await buildApp({ dataDirectory, logger, managerAgent: false })
     try {
-      expect(runtime.transcriptionEngine).toEqual({ config: { engine: 'whisper' } })
+      const modelDirectory = installedParakeetModelDirectory(dataDirectory)
+      expect(runtime.transcriptionEngine).toEqual({
+        config: { engine: 'whisper', automatic: { modelDirectory, missingFile: 'encoder.int8.onnx' } },
+      })
+      expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
+        engine: 'whisper',
+        modelDirectory,
+        missingFile: 'encoder.int8.onnx',
+        msg: 'Transcription engine auto chose Whisper: no Parakeet model is installed',
+      }))
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
+  it('warms Parakeet at startup on a hub that transcribes for itself, and says why', async () => {
+    const dataDirectory = await fixtureDirectory()
+    await installModel(dataDirectory)
+    const parakeet = parakeetWorkers()
+    const { lines, logger } = logLines()
+    const runtime = await buildApp({
+      dataDirectory,
+      logger,
+      managerAgent: false,
+      parakeetWorkerFactory: parakeet.create,
+    })
+    try {
+      const modelDirectory = installedParakeetModelDirectory(dataDirectory)
+      expect(runtime.transcriptionEngine.config).toMatchObject({ engine: 'parakeet', automatic: { modelDirectory } })
+      expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
+        engine: 'parakeet',
+        modelDirectory,
+        msg: 'Transcription engine auto chose Parakeet: its model is installed',
+      }))
+      await runtime.app.ready()
+      expect(parakeet.children).toHaveLength(1)
+      expect(runtime.transcriptionEngine.worker?.state).toBe('starting')
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
+  it('starts Parakeet on a node at its first recording and keeps it warm', async () => {
+    const root = await fixtureDirectory()
+    await fakeMediaTools(root)
+    const dataDirectory = path.join(root, 'data')
+    await installModel(dataDirectory)
+    const parakeet = parakeetWorkers()
+    const { lines, logger } = logLines()
+    const runtime = await buildApp({
+      role: 'node',
+      dataDirectory,
+      logger,
+      managerAgent: false,
+      parakeetWorkerFactory: parakeet.create,
+    })
+    try {
+      await runtime.app.ready()
+      expect(runtime.transcriptionEngine.worker?.state).toBe('stopped')
+      expect(lines.map((line) => JSON.parse(line).msg))
+        .toContain('Parakeet transcription engine loads on its first recording or live dictation')
+      const capabilities = await runtime.app.inject({
+        method: 'GET',
+        url: '/node-api/dictation/capabilities',
+        headers: { authorization: `Bearer ${runtime.identity.token}` },
+      })
+      expect(capabilities.json()).toMatchObject({ live: true })
+      expect(parakeet.children).toHaveLength(0)
+
+      const first = await runtime.app.inject(nodeRecording(runtime.identity.token))
+      const second = await runtime.app.inject(nodeRecording(runtime.identity.token))
+
+      expect(first.statusCode, first.body).toBe(200)
+      expect(first.json()).toEqual({ transcript: 'Parakeet transcript', durationSeconds: 1, engine: 'parakeet' })
+      expect(second.json()).toMatchObject({ engine: 'parakeet' })
+      expect(parakeet.children).toHaveLength(1)
+      expect(runtime.transcriptionEngine.worker?.state).toBe('ready')
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
+  it('reports live dictation unavailable on a node only once its worker has failed', async () => {
+    const root = await fixtureDirectory()
+    await fakeMediaTools(root)
+    const dataDirectory = path.join(root, 'data')
+    await installModel(dataDirectory)
+    const parakeet = parakeetWorkers(false)
+    const runtime = await buildApp({
+      role: 'node',
+      dataDirectory,
+      logger: false,
+      managerAgent: false,
+      parakeetWorkerFactory: parakeet.create,
+    })
+    const capabilities = async () => (await runtime.app.inject({
+      method: 'GET',
+      url: '/node-api/dictation/capabilities',
+      headers: { authorization: `Bearer ${runtime.identity.token}` },
+    })).json()
+    try {
+      await runtime.app.ready()
+      expect(runtime.transcriptionEngine.worker?.state).toBe('stopped')
+      expect(await capabilities()).toMatchObject({ live: true })
+
+      const recorded = await runtime.app.inject(nodeRecording(runtime.identity.token))
+
+      expect(recorded.json()).toMatchObject({ transcript: 'Whisper fallback transcript', engine: 'whisper' })
+      expect(runtime.transcriptionEngine.worker?.state).toBe('failed')
+      expect(await capabilities()).toEqual({
+        live: false,
+        reason: `Parakeet is unavailable on ${runtime.identity.info.name}`,
+        computerName: runtime.identity.info.name,
+      })
     } finally {
       await runtime.app.close()
     }

@@ -1,6 +1,11 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { readTranscriptionEngineConfig } from './transcription-engine-config.js'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  installedParakeetModelDirectory,
+  PARAKEET_MODEL_FILES,
+  readTranscriptionEngineConfig,
+} from './transcription-engine-config.js'
 
 const dataDirectory = '/srv/agentic-remote'
 const installedModelDirectory = path.join(
@@ -8,12 +13,131 @@ const installedModelDirectory = path.join(
   'models/oracle-voice/active/parakeet-ultra',
   'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8',
 )
+const directories: string[] = []
 
-describe('transcription engine configuration', () => {
-  it.each([undefined, '', '   '])('selects Whisper when the engine is %j', (engine) => {
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) =>
+    rm(directory, { recursive: true, force: true })))
+})
+
+async function temporaryDirectory(): Promise<string> {
+  const parent = path.join(process.cwd(), '.agentic-remote')
+  await mkdir(parent, { recursive: true })
+  const directory = await mkdtemp(path.join(parent, 'engine-config-test-'))
+  directories.push(directory)
+  return directory
+}
+
+async function writeModel(directory: string, files: readonly string[] = PARAKEET_MODEL_FILES) {
+  await mkdir(directory, { recursive: true })
+  await Promise.all(files.map((file) => writeFile(path.join(directory, file), 'model')))
+}
+
+/** A data directory where `voice-install parakeet-ultra` activated the model. */
+async function installedModel(files: readonly string[] = PARAKEET_MODEL_FILES): Promise<string> {
+  const directory = await temporaryDirectory()
+  await writeModel(installedParakeetModelDirectory(directory), files)
+  return directory
+}
+
+describe('automatic transcription engine', () => {
+  it.each([undefined, '', '   ', 'auto', ' AUTO '])(
+    'chooses Parakeet for %j when the installed model is present',
+    async (engine) => {
+      const data = await installedModel()
+      const modelDirectory = installedParakeetModelDirectory(data)
+
+      expect(readTranscriptionEngineConfig(
+        { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: engine },
+        data,
+        8,
+      )).toEqual({
+        engine: 'parakeet',
+        parakeet: { modelDirectory, threads: 4 },
+        automatic: { modelDirectory },
+      })
+    },
+  )
+
+  it.each([undefined, '', 'auto'])('chooses Whisper for %j when no model is installed', (engine) => {
     expect(readTranscriptionEngineConfig(
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: engine },
       dataDirectory,
+      8,
+    )).toEqual({
+      engine: 'whisper',
+      automatic: { modelDirectory: installedModelDirectory, missingFile: 'encoder.int8.onnx' },
+    })
+  })
+
+  it('chooses Whisper when the installed model lacks a file', async () => {
+    const data = await installedModel(PARAKEET_MODEL_FILES.filter((file) => file !== 'tokens.txt'))
+
+    expect(readTranscriptionEngineConfig({}, data, 8)).toEqual({
+      engine: 'whisper',
+      automatic: {
+        modelDirectory: installedParakeetModelDirectory(data),
+        missingFile: 'tokens.txt',
+      },
+    })
+  })
+
+  it('chooses Parakeet from a configured model directory that holds a model', async () => {
+    const data = await temporaryDirectory()
+    await writeModel(path.join(data, 'models/parakeet'))
+
+    expect(readTranscriptionEngineConfig(
+      {
+        AGENTIC_REMOTE_PARAKEET_MODEL_DIR: 'models/parakeet',
+        AGENTIC_REMOTE_PARAKEET_THREADS: '2',
+      },
+      data,
+      8,
+    )).toEqual({
+      engine: 'parakeet',
+      parakeet: { modelDirectory: path.join(data, 'models/parakeet'), threads: 2 },
+      automatic: { modelDirectory: path.join(data, 'models/parakeet') },
+    })
+  })
+
+  it('keeps to a configured model directory that lacks the model', async () => {
+    const data = await installedModel()
+    const configured = path.join(data, 'models/parakeet')
+    await writeModel(configured, PARAKEET_MODEL_FILES.filter((file) => file !== 'joiner.int8.onnx'))
+
+    expect(readTranscriptionEngineConfig(
+      { AGENTIC_REMOTE_PARAKEET_MODEL_DIR: configured },
+      data,
+      8,
+    )).toEqual({
+      engine: 'whisper',
+      automatic: { modelDirectory: configured, missingFile: 'joiner.int8.onnx' },
+    })
+  })
+
+  it('reads Parakeet threads only when it chooses Parakeet', async () => {
+    const data = await installedModel()
+
+    expect(() => readTranscriptionEngineConfig(
+      { AGENTIC_REMOTE_PARAKEET_THREADS: 'x' },
+      data,
+      8,
+    )).toThrow('AGENTIC_REMOTE_PARAKEET_THREADS must be an integer from 1 to 16')
+    expect(readTranscriptionEngineConfig(
+      { AGENTIC_REMOTE_PARAKEET_THREADS: 'x' },
+      dataDirectory,
+      8,
+    )).toMatchObject({ engine: 'whisper' })
+  })
+})
+
+describe('explicit transcription engine', () => {
+  it('keeps Whisper when it is named, even with the model installed', async () => {
+    const data = await installedModel()
+
+    expect(readTranscriptionEngineConfig(
+      { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'whisper' },
+      data,
       8,
     )).toEqual({ engine: 'whisper' })
   })
@@ -47,7 +171,7 @@ describe('transcription engine configuration', () => {
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'gpu' },
       dataDirectory,
       8,
-    )).toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be whisper or parakeet')
+    )).toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto, whisper or parakeet')
   })
 
   it.each(['0', '17', 'x', '2.5'])('rejects %j Parakeet threads', (threads) => {
@@ -89,9 +213,12 @@ describe('transcription engine configuration', () => {
     })
   })
 
-  it('ignores Parakeet settings while Whisper is selected', () => {
+  it('ignores Parakeet settings while Whisper is named', () => {
     expect(readTranscriptionEngineConfig(
-      { AGENTIC_REMOTE_PARAKEET_THREADS: 'x' },
+      {
+        AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'whisper',
+        AGENTIC_REMOTE_PARAKEET_THREADS: 'x',
+      },
       dataDirectory,
       8,
     )).toEqual({ engine: 'whisper' })

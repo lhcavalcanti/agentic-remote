@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -9,13 +10,28 @@ export interface ParakeetConfig {
   threads: number
 }
 
+/** Where `auto`, the default engine setting, looked for a Parakeet model, and what it found. */
+export interface AutomaticEngineChoice {
+  modelDirectory: string
+  /** The first model file the directory lacks; absent when it chose Parakeet. */
+  missingFile?: string
+}
+
 export type TranscriptionEngineConfig =
-  | { engine: 'whisper' }
-  | { engine: 'parakeet'; parakeet: ParakeetConfig }
+  | { engine: 'whisper'; automatic?: AutomaticEngineChoice }
+  | { engine: 'parakeet'; parakeet: ParakeetConfig; automatic?: AutomaticEngineChoice }
 
 /** The `voice-install` profile that installs the Parakeet model. */
 export const PARAKEET_PROFILE_ID = 'parakeet-ultra'
 export const PARAKEET_MODEL_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8'
+
+/** The files the Parakeet worker loads from its model directory. */
+export const PARAKEET_MODEL_FILES = [
+  'encoder.int8.onnx',
+  'decoder.int8.onnx',
+  'joiner.int8.onnx',
+  'tokens.txt',
+] as const
 
 const MAX_DEFAULT_THREADS = 4
 
@@ -34,26 +50,36 @@ export function installedParakeetModelDirectory(dataDirectory: string): string {
 /**
  * Reads the engine this computer transcribes with. Only the computer that
  * transcribes reads it, so a hub delegating elsewhere ignores its own value.
+ * Unset or `auto` chooses Parakeet when its model directory holds a model.
  */
 export function readTranscriptionEngineConfig(
   env: NodeJS.ProcessEnv,
   dataDirectory: string,
   cpuCount: number = os.availableParallelism(),
 ): TranscriptionEngineConfig {
-  const engine = env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim().toLowerCase() || 'whisper'
+  const engine = env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim().toLowerCase() || 'auto'
   if (engine === 'whisper') return { engine: 'whisper' }
-  if (engine !== 'parakeet') {
-    throw new Error('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be whisper or parakeet')
+  if (engine !== 'parakeet' && engine !== 'auto') {
+    throw new Error('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto, whisper or parakeet')
   }
-  const modelDirectory = env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()
+  const configuredDirectory = env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()
+  const modelDirectory = configuredDirectory
+    ? path.resolve(dataDirectory, configuredDirectory)
+    : installedParakeetModelDirectory(dataDirectory)
+  let automatic: AutomaticEngineChoice | undefined
+  if (engine === 'auto') {
+    const missingFile = PARAKEET_MODEL_FILES.find((file) =>
+      !statSync(path.join(modelDirectory, file), { throwIfNoEntry: false })?.isFile())
+    if (missingFile) return { engine: 'whisper', automatic: { modelDirectory, missingFile } }
+    automatic = { modelDirectory }
+  }
   return {
     engine: 'parakeet',
     parakeet: {
-      modelDirectory: modelDirectory
-        ? path.resolve(dataDirectory, modelDirectory)
-        : installedParakeetModelDirectory(dataDirectory),
+      modelDirectory,
       threads: parakeetThreads(env.AGENTIC_REMOTE_PARAKEET_THREADS, cpuCount),
     },
+    ...(automatic ? { automatic } : {}),
   }
 }
 

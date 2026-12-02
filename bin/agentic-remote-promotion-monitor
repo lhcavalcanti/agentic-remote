@@ -43,6 +43,7 @@ readonly RELEASE_ROOT="$(profile_value AGENTIC_REMOTE_MONITOR_RELEASE_ROOT "$USE
 readonly HEALTH_URL="$(profile_value AGENTIC_REMOTE_MONITOR_HEALTH_URL '')"
 readonly EXTERNAL_URL="$(profile_value AGENTIC_REMOTE_MONITOR_EXTERNAL_URL '')"
 readonly EXTERNAL_STATUS="$(profile_value AGENTIC_REMOTE_MONITOR_EXTERNAL_STATUS '')"
+readonly SESSION_ORIGINS="$(profile_value AGENTIC_REMOTE_MONITOR_SESSION_ORIGINS '')"
 readonly DOWNSTREAM_HOSTS="$(profile_value AGENTIC_REMOTE_MONITOR_DOWNSTREAM_HOSTS '')"
 readonly DOWNSTREAM_ROOT="$(profile_value AGENTIC_REMOTE_MONITOR_DOWNSTREAM_ROOT '')"
 readonly DOWNSTREAM_HEALTH_URL="$(profile_value AGENTIC_REMOTE_MONITOR_DOWNSTREAM_HEALTH_URL '')"
@@ -399,13 +400,16 @@ rollback_runtime() {
     log "WARNING: no previous healthy release to restore"
     return 1
   fi
-  if ! systemctl --user restart "$SERVICE_NAME"; then
+  # A repeatedly crashing candidate may have exhausted the unit's start budget.
+  if ! systemctl --user reset-failed "$SERVICE_NAME" ||
+    ! systemctl --user restart "$SERVICE_NAME"; then
     log "WARNING: could not restart $SERVICE_NAME"
     return 1
   fi
   for attempt in $(seq 1 "$READY_ATTEMPTS"); do
     if systemctl --user is-active --quiet "$SERVICE_NAME" &&
       curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null; then
+      verify_session_origins >&2 || return 1
       return 0
     fi
     sleep "$READY_INTERVAL"
@@ -445,6 +449,27 @@ quarantine_failed_release() {
   log "quarantined rejected release at $target"
 }
 
+verify_session_origins() {
+  [[ -n "$SESSION_ORIGINS" ]] || return 0
+  local base origin authority response
+  local -a origins
+  base="$(base_url "$HEALTH_URL")" || return 1
+  IFS=, read -r -a origins <<<"$SESSION_ORIGINS"
+  for origin in "${origins[@]}"; do
+    if [[ ! "$origin" =~ ^https?://([A-Za-z0-9.-]+(:[0-9]+)?)$ ]]; then
+      printf '%s\n' "invalid session probe origin in AGENTIC_REMOTE_MONITOR_SESSION_ORIGINS"
+      return 1
+    fi
+    authority="${BASH_REMATCH[1]}"
+    if ! response="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+      -H "Host: $authority" -H "Origin: $origin" "$base/api/sessions")" ||
+      [[ "$response" != 200 ]]; then
+      printf 'session list for %s returned HTTP %s; expected 200\n' "$origin" "${response:-unavailable}"
+      return 1
+    fi
+  done
+}
+
 verify_local_promotion() {
   local commit="$1" release="$2" installed_commit installed_branch installed_changes
   local attempt healthy=0 external_status
@@ -475,6 +500,7 @@ verify_local_promotion() {
     printf '%s' "production release pointer does not identify this candidate"
     return 1
   fi
+  verify_session_origins || return 1
   if [[ -n "$EXTERNAL_URL" ]]; then
     if ! external_status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$EXTERNAL_URL")"; then
       printf '%s' "external access check failed: $EXTERNAL_URL"

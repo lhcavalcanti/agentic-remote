@@ -659,6 +659,37 @@ Every destination shares one `DOWNSTREAM_ROOT` and one
 health address that is valid from each host. Machines that differ need separate
 profiles on separate monitor hosts.
 
+### Read-only hub recovery
+
+Use this when the hub cannot start against its saved state, including after a
+rollback. Recovery mode serves a static page at `/recovery` (also `/` if the
+browser has no cached app shell) and a metadata-only `/api/recovery/sessions`
+snapshot.
+It reads the hub's saved local Copilot and Claude rosters, not live status,
+paired computers, or transcript history. A checkpoint that is missing (except
+an unused Claude store), unreadable, invalid, or over 64 MiB is reported as
+unavailable. The normal hub, providers, scheduler and queues are not started.
+The normal health and session APIs deliberately return `503` so clients and
+promotion cannot treat this as a healthy production deployment.
+
+Preconditions: the installed release supports recovery mode; the private
+tunnel forwards to the hub on the same host and port; its exact origin is
+already allowed. The recovery listener binds IPv4 loopback and applies the
+normal Host and Origin policy even to its HTML. Do not change the ACL or make
+the tunnel anonymous.
+
+1. Pause the installed promotion monitor using `bin/agentic-remote-promotion-setup disable --reason "Read-only hub recovery"`. Check `systemctl --user show agentic-remote-promotion-monitor.service -p ActiveState -p Result` and the configured promotion state directory. Do not proceed while a rollout owns the hub or a pending promotion remains unreconciled.
+2. Create `~/.config/systemd/user/agentic-remote.service.d/recovery-mode.conf`
+   with the following content:
+
+   ```ini
+   [Service]
+   Environment=AGENTIC_REMOTE_RECOVERY_MODE=on
+   ```
+
+3. Run `systemctl --user daemon-reload`, then `systemctl --user reset-failed agentic-remote.service` if it hit its restart limit, and `systemctl --user restart agentic-remote.service`. Verify `503` with `mode: recovery` at `/api/health` and open `/recovery` from the signed-in private tunnel. No deployment, state copy, or queue replay is required. Do not treat a tunnel login redirect as a successful roster check.
+4. To return to normal, remove only `recovery-mode.conf`, reload systemd, and restart the service. Verify normal `/api/health`, the session list through the tunnel, and session ownership before resending anything. Resume promotion only when explicitly authorized. If normal startup still fails, restore the recovery drop-in rather than repeatedly restarting.
+
 ### Host canary
 
 Validation runs only where the monitor builds, but hosts differ (for example in
@@ -681,6 +712,13 @@ dependencies.
 
 `AGENTIC_REMOTE_MONITOR_CANARY=0` turns it off for every host; any other value
 leaves it on.
+
+For private-tunnel hubs set `AGENTIC_REMOTE_MONITOR_SESSION_ORIGINS` to the
+comma-separated browser origins that must work. Promotion and local rollback
+probe `/api/sessions` through the local health address using each corresponding
+Host and Origin. This catches allowlist drift even when the external probe
+returns the expected sign-in redirect. It does not replace signed-in tunnel
+verification.
 
 ### Refusal counts
 

@@ -24,6 +24,7 @@ import {
   rebaseKnowledgeRelativePath,
 } from '../shared/knowledge-path.js'
 import { ComputerManager } from './computer-manager.js'
+import { originPolicy, requestOriginAllowed } from './api-origin.js'
 import { toolCallIdSchema } from './activity-details.js'
 import { KnowledgeStore } from './knowledge-store.js'
 import { noteRefusalReason } from './refusal-metrics.js'
@@ -297,105 +298,6 @@ interface SessionParams {
   sessionId: string
 }
 
-type OriginPolicy = {
-  origins: Set<string>
-  /**
-   * Loopback names cannot be pointed at the hub by an attacker-controlled DNS
-   * record, so they stay allowed on any port while the policy is derived. An
-   * explicit allowlist is honoured verbatim instead.
-   */
-  allowLoopback: boolean
-}
-
-const wildcardHosts = new Set(['0.0.0.0', '::', '*'])
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
-
-function isLoopbackHost(host: string): boolean {
-  const withoutPort = host.startsWith('[')
-    ? host.slice(0, host.indexOf(']') + 1)
-    : host.split(':')[0]
-  return loopbackHosts.has(withoutPort.toLowerCase())
-}
-
-function originPolicy(): OriginPolicy {
-  const configured = (process.env.AGENTIC_REMOTE_ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean)
-  if (configured.length > 0) {
-    const origins = new Set<string>()
-    for (const value of configured) {
-      let parsed: URL
-      try {
-        parsed = new URL(value)
-      } catch {
-        throw new Error(
-          `Invalid AGENTIC_REMOTE_ALLOWED_ORIGINS entry: ${value}`,
-        )
-      }
-      // `localhost:4317` parses as a URL whose origin is the opaque "null",
-      // which would otherwise fail on every request instead of at startup.
-      if (
-        (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-        !parsed.host ||
-        parsed.origin === 'null'
-      ) {
-        throw new Error(
-          `Invalid AGENTIC_REMOTE_ALLOWED_ORIGINS entry: ${value} (expected http(s)://host[:port])`,
-        )
-      }
-      origins.add(parsed.origin)
-    }
-    return { origins, allowLoopback: false }
-  }
-  // Fail closed on the hub's own address so a hub started without an explicit
-  // allowlist still rejects DNS rebinding instead of accepting any Host.
-  const host = process.env.HOST?.trim() || '127.0.0.1'
-  const port = process.env.PORT?.trim() || '4318'
-  const origins = new Set<string>()
-  if (!wildcardHosts.has(host)) {
-    const formatted = host.includes(':') && !host.startsWith('[')
-      ? `[${host}]`
-      : host
-    try {
-      origins.add(new URL(`http://${formatted}:${port}`).origin)
-    } catch {
-      // An unusable HOST leaves only the loopback allowance below.
-    }
-  }
-  return { origins, allowLoopback: true }
-}
-
-function hostAllowed(host: string | undefined, policy: OriginPolicy): boolean {
-  if (!host) {
-    return false
-  }
-  if (policy.allowLoopback && isLoopbackHost(host)) {
-    return true
-  }
-  return [...policy.origins].some((origin) => new URL(origin).host === host)
-}
-
-function originAllowed(
-  origin: string,
-  host: string | undefined,
-  policy: OriginPolicy,
-): boolean {
-  if (!hostAllowed(host, policy)) {
-    return false
-  }
-  let parsed: URL
-  try {
-    parsed = new URL(origin)
-  } catch {
-    return false
-  }
-  if (policy.allowLoopback && isLoopbackHost(parsed.host)) {
-    return true
-  }
-  return policy.origins.has(parsed.origin)
-}
-
 /**
  * The part of the notification state a cleared conversation has to carry with
  * it. Kept to what the clear route needs so the routes do not depend on the
@@ -523,11 +425,7 @@ export async function registerHubRoutes(
     const isApiRoute =
       request.routeOptions.url?.startsWith('/api/') ||
       request.url.startsWith('/api/')
-    if (
-      isApiRoute &&
-      (!hostAllowed(request.headers.host, policy) ||
-        (origin && !originAllowed(origin, request.headers.host, policy)))
-    ) {
+    if (isApiRoute && !requestOriginAllowed(request.headers.host, origin, policy)) {
       return reply.code(403).send({ error: 'Origin is not allowed' })
     }
   })

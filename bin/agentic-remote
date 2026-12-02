@@ -1676,6 +1676,8 @@ write_service() {
 Description=Agentic Remote
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec=5min
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -2100,6 +2102,8 @@ rollback_service() {
   ln -s "$previous_release" "$temporary_link"
   mv -Tf "$temporary_link" "$releases_dir/current"
   sync_release_paths directories "$releases_dir"
+  # A rejected release may have exhausted the unit's rate limit.
+  systemctl --user reset-failed "$SERVICE_NAME"
   systemctl --user restart "$SERVICE_NAME"
   quarantine_inactive_rejected_releases ||
     die "the previous release was activated, but inactive rejected releases could not be quarantined"

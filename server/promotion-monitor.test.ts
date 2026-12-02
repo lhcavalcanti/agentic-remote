@@ -196,6 +196,10 @@ async function fixture(overrides: Record<string, string> = {}): Promise<Fixture>
     bin,
     'curl',
     [
+      'if [[ "$*" == *"/api/sessions"* ]]; then',
+      '  if [[ -f "$RELEASE_ROOT/current/fixture-candidate" && "$*" == *"Origin: https://blocked.example.test"* ]]; then printf 403; else printf 200; fi',
+      '  exit 0',
+      'fi',
       'if [[ "$*" == *"/api/diagnostics/refusals"* ]]; then',
       '  if [[ -n "${REMOTE_HOST:-}" && -n "${REMOTE_REFUSALS_EXIT:-}" ]]; then exit "$REMOTE_REFUSALS_EXIT"; fi',
       '  printf "%s" "${REFUSALS_JSON:-}"',
@@ -1898,6 +1902,25 @@ describe('promotion monitor host canary', () => {
   }
 
   const state = (context: Fixture, name: string) => path.join(context.root, 'state', name)
+
+  it('rejects a healthy candidate whose browser origin cannot load sessions and verifies rollback', async () => {
+    const { context, previous } = await healthyReleaseFixture(true)
+    const result = await monitor(context, {
+      AGENTIC_REMOTE_MONITOR_SESSION_ORIGINS: 'https://allowed.example.test,https://blocked.example.test',
+    })
+    expect(result.code).not.toBe(0)
+    expect(result.output).toContain('session list for https://blocked.example.test returned HTTP 403')
+    expect(result.output).toContain('the previous runtime was restored')
+    expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
+    const probes = (await calls(context)).filter((line) => line.startsWith('curl ') && line.includes('/api/sessions'))
+    expect(probes.filter((line) => line.includes('Host: blocked.example.test') &&
+      line.includes('Origin: https://blocked.example.test'))).toHaveLength(2)
+    expect(await canaryRuns(context)).toEqual([])
+    const systemd = (await calls(context)).filter((line) => line.startsWith('systemctl '))
+    const reset = systemd.indexOf('systemctl --user reset-failed fixture.service')
+    expect(reset).toBeGreaterThanOrEqual(0)
+    expect(systemd[reset + 1]).toBe('systemctl --user restart fixture.service')
+  })
 
   it('runs the canary in each host checkout after its health check passes', async () => {
     const context = await fixture()

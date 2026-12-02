@@ -114,8 +114,10 @@ recording artifact is persisted. A restart or disconnect ends the stream and
 stale audio or finalized transcripts cannot be replayed.
 
 The feature is disabled unless `AGENTIC_REMOTE_ORACLE_VOICE=on`. Setup
-preserves existing voice configuration but downloads nothing. Profiles are
-installed only by `agentic-remote voice-install <profile>`, with pinned
+preserves existing voice configuration and downloads no Conversation profile;
+the only model it installs is the `parakeet-ultra` dictation profile.
+Conversation profiles are installed only by
+`agentic-remote voice-install <profile>`, with pinned
 compressed/expanded limits, regular-file/directory-only extraction,
 per-profile publication locking, and atomic activation. The pt-BR profile is
 research-only and requires `--accept-research-only` before network access.

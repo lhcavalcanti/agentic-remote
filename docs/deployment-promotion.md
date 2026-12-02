@@ -196,6 +196,14 @@ location and runs before quarantine, so moving a rejected release cannot free
 its identity for reuse. A retry must use a fresh identifier; retained rejection
 markers and archived data are never overwritten by a new build.
 
+Setup on each host also installs the default dictation model (`parakeet-ultra`)
+before it restarts the service, unless that host is a hub sending its
+recordings to another computer or is opted out with
+`AGENTIC_REMOTE_VOICE_MODEL=off`. The first install downloads 487 MB; later
+setups reuse the verified model offline. A failed download or verification only
+warns, so it never fails a promotion or triggers a rollback: transcription falls
+back to Whisper, the next setup retries, and `agentic-remote doctor` reports it.
+
 Graduate only what `origin/main` already contains. A clean local `main` can sit
 ahead of its upstream, so comparing `HEAD` against `refs/remotes/origin/main`
 after the fetch is what prevents promoting an unmerged commit.

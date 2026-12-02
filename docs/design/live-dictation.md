@@ -5,6 +5,8 @@
 Implements #722 on top of the Parakeet worker from #721. It does not replace
 record-and-upload dictation, which remains the fallback, and it is separate
 from Oracle Conversation mode: nothing it hears is sent to Oracle or spoken.
+Since #736 it works out of the box: setup installs the Parakeet model on every
+computer that transcribes, and the default `auto` engine finds it.
 
 ## Goal
 
@@ -83,7 +85,7 @@ a word, the earlier of their end times counts.
 | Stop → final timeout | 30 s server side; the client waits 35 s, then keeps the committed text and shows the error |
 | Concurrency | At most one active live stream per transcription computer. A second `start` gets fatal `busy`, and that client falls back to record-and-upload. The node enforces it; the hub also tracks it to fail fast. |
 | Tickets | A separate `VoiceTicketStore` instance (30 s TTL, single use, origin/address bound) |
-| Engine warm-up | A stream started while the worker is still starting waits up to 60 s for it; a stopped worker, before its first use or after a crash, is started first. The browser waits 75 s for `ready`, so a hub that takes 10 s to reach the node still outlasts the warm-up |
+| Engine warm-up | A hub that transcribes for itself starts the worker at startup; a node starts it for its first recording or stream and keeps it loaded. Until then capabilities report it as live. A stream started while the worker is still starting waits up to 60 s for it; a stopped worker, before its first use or after a crash, is started first. The browser waits 75 s for `ready`, so a hub that takes 10 s to reach the node still outlasts the warm-up |
 
 Audio frames reuse the Oracle voice codec (`shared/oracle-voice.ts`) as
 microphone frames of generation 1, numbered from 1 with no gaps; a gap or a
@@ -130,7 +132,7 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
 
 | Situation | Result |
 |---|---|
-| The transcription computer has no Parakeet engine, or it failed | Records and uploads; the reason is announced |
+| The transcription computer has no Parakeet engine (no model installed, setup opted out, or `whisper` selected), or it failed | Records and uploads; the reason is announced |
 | That computer is unpaired or offline | Records and uploads ("… is offline") |
 | That computer runs a release without live dictation | Records and uploads ("Update … to use live dictation") |
 | Another live stream is running there | Records and uploads ("… already in use") |

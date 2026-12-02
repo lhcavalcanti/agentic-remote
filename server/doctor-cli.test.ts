@@ -10,6 +10,7 @@ import {
   readlink,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -17,6 +18,11 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
+import {
+  installedParakeetModelDirectory,
+  PARAKEET_MODEL_FILES,
+  PARAKEET_PROFILE_ID,
+} from './transcription-engine-config.js'
 
 const exec = promisify(execFile)
 const CLI = new URL('../bin/agentic-remote', import.meta.url).pathname
@@ -89,6 +95,15 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
   await stub('claude', '[[ "$*" == "auth status" ]] || exit 99\nprintf "%s\\n" "${TEST_CLAUDE:-{\\"loggedIn\\":true}}"')
   await stub('whisper-cli', 'exit 99')
   await stub('piper', 'exit 99')
+  await writeFile(path.join(bin, 'uname'), [
+    '#!/usr/bin/env bash',
+    'case "$1" in',
+    '  -s) printf "%s\\n" "${TEST_UNAME_S:-Linux}" ;;',
+    '  -m) printf "%s\\n" "${TEST_UNAME_M:-x86_64}" ;;',
+    '  *) exit 64 ;;',
+    'esac',
+    '',
+  ].join('\n'), { mode: 0o755 })
   if (options.devtunnel !== false) {
     await stub('devtunnel', [
       'case "$*" in',
@@ -112,6 +127,10 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
   await writeFile(path.join(root, 'whisper.bin'), 'fixture')
   await writeFile(path.join(root, 'data/models/voice.onnx'), 'fixture')
   await writeFile(path.join(root, 'data/models/voice.json'), '{"audio":{"sample_rate":22050}}')
+  // Setup's default voice model, where voice-install activates it.
+  const modelDirectory = installedParakeetModelDirectory(path.join(root, 'data'))
+  await mkdir(modelDirectory, { recursive: true })
+  await Promise.all(PARAKEET_MODEL_FILES.map((file) => writeFile(path.join(modelDirectory, file), 'model')))
   const configuration: Record<string, string> = {
     HOST: '127.0.0.1',
     PORT: String(port),
@@ -153,7 +172,7 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
       return { code: failure.code ?? 1, stdout: failure.stdout ?? '', stderr: failure.stderr ?? '' }
     }
   }
-  return { root, bin, environment, unit, calls, journal, port, configure, close, run }
+  return { root, bin, environment, unit, calls, journal, port, modelDirectory, configure, close, run }
 }
 
 const checks = (result: { stdout: string }) => JSON.parse(result.stdout) as Check[]
@@ -537,5 +556,126 @@ describe('read-only doctor CLI', () => {
     expect(help.stdout).toContain('--tunnel ID')
     expect((await context.run(['--tunnel'])).code).toBe(1)
     expect((await context.run(['--unknown'])).code).toBe(1)
+  })
+})
+
+describe('doctor voice model', () => {
+  const failureRecord = (root: string) =>
+    path.join(root, 'data/models/oracle-voice/setup-failures', PARAKEET_PROFILE_ID)
+
+  it('reports the active default model and its directory', async () => {
+    const context = await fixture()
+
+    expect(check(await context.run(), 'voice.model')).toEqual({
+      check: 'voice.model',
+      status: 'ok',
+      detail: `active: ${PARAKEET_PROFILE_ID} at ${context.modelDirectory}`,
+    })
+  })
+
+  it('warns when the model is missing, without failing the diagnosis', async () => {
+    const context = await fixture()
+    await rm(path.join(context.root, 'data/models/oracle-voice'), { recursive: true })
+
+    const result = await context.run()
+
+    expect(result.code).toBe(0)
+    expect(check(result, 'voice.model')).toMatchObject({
+      status: 'warn',
+      detail: `missing: ${PARAKEET_PROFILE_ID} is not installed; setup installs it`,
+    })
+  })
+
+  it('warns with the reason when the last setup could not install it', async () => {
+    const context = await fixture()
+    await rm(path.join(context.root, 'data/models/oracle-voice'), { recursive: true })
+    await mkdir(path.dirname(failureRecord(context.root)), { recursive: true })
+    await writeFile(failureRecord(context.root), 'download failed after 3 attempts for parakeet-model\n')
+
+    const result = await context.run()
+
+    expect(result.code).toBe(0)
+    expect(check(result, 'voice.model')).toMatchObject({
+      status: 'warn',
+      detail: `failed: the last setup could not install ${PARAKEET_PROFILE_ID} `
+        + '(download failed after 3 attempts for parakeet-model); the next setup retries',
+    })
+  })
+
+  it('reports a failure as settled once the model is activated again', async () => {
+    const context = await fixture()
+    await mkdir(path.dirname(failureRecord(context.root)), { recursive: true })
+    await writeFile(failureRecord(context.root), 'integrity check failed\n')
+    const active = path.join(context.root, 'data/models/oracle-voice/active', PARAKEET_PROFILE_ID)
+    await utimes(failureRecord(context.root), new Date(1_000_000), new Date(1_000_000))
+
+    expect(check(await context.run(), 'voice.model')?.status).toBe('ok')
+
+    await utimes(active, new Date(500_000), new Date(500_000))
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'warn', detail: expect.stringContaining('(integrity check failed)'),
+    })
+  })
+
+  it('reports an active model that lost a file as failed', async () => {
+    const context = await fixture()
+    await rm(path.join(context.modelDirectory, 'tokens.txt'))
+
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'warn',
+      detail: `failed: the active ${PARAKEET_PROFILE_ID} model lacks tokens.txt`,
+    })
+  })
+
+  it.each([
+    [
+      'an opt-out',
+      { AGENTIC_REMOTE_VOICE_MODEL: 'off' },
+      {},
+      'skipped: turned off by AGENTIC_REMOTE_VOICE_MODEL=off',
+    ],
+    [
+      'a hub that sends recordings to another computer',
+      { AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER: 'workstation' },
+      {},
+      'skipped: this hub sends recordings to workstation',
+    ],
+    [
+      'a platform without a pinned model',
+      {},
+      { TEST_UNAME_S: 'Darwin', TEST_UNAME_M: 'arm64' },
+      `skipped: ${PARAKEET_PROFILE_ID} has no model for Darwin arm64`,
+    ],
+  ])('skips the model for %s', async (_case, configuration, shell, detail) => {
+    const context = await fixture()
+    await context.configure(configuration)
+
+    expect(check(await context.run(['--json'], shell), 'voice.model')).toEqual({
+      check: 'voice.model', status: 'skip', detail,
+    })
+  })
+
+  it('skips when an assignment cannot be compared with an unreadable identity', async () => {
+    const context = await fixture()
+    await writeFile(path.join(context.root, 'data/node.json'), '{')
+    await context.configure({ AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER: 'workstation' })
+
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'skip',
+      detail: 'skipped: cannot tell whether AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=workstation '
+        + 'names this computer: its identity is unreadable',
+    })
+  })
+
+  it.each([
+    ['a hub assigned to itself by name', { AGENTIC_REMOTE_NODE_NAME: 'studio', AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER: ' STUDIO ' }],
+    ['a hub assigned to itself by id', { AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER: 'NODE-ID' }],
+    ['a node, which ignores an assignment', { AGENTIC_REMOTE_ROLE: 'node', AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER: 'workstation' }],
+  ])('reports the model on %s', async (_case, configuration) => {
+    const context = await fixture()
+    await writeFile(path.join(context.root, 'data/node.json'), JSON.stringify({ version: 2, id: 'node-id', name: 'fixture' }))
+    await context.configure(configuration)
+
+    expect(check(await context.run(), 'voice.model')?.status).toBe('ok')
   })
 })

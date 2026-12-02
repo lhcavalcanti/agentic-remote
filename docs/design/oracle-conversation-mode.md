@@ -278,7 +278,7 @@ timeouts/retries, verifies SHA-256 plus archive entry/expanded limits, rejects
 all archive types except regular files/directories, validates the final tree,
 and publishes under a per-profile lock. The research-only pt-BR profile also
 requires `--accept-research-only`. Setup and server startup never download
-models.
+Conversation models.
 
 ## Turn and interruption semantics
 

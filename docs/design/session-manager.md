@@ -466,7 +466,8 @@ runtime makes after Stop has drained it belongs to the next turn.
 
 Conversation mode is off unless `AGENTIC_REMOTE_ORACLE_VOICE=on` and a complete
 profile is configured. `agentic-remote voice-install <profile>` is the only
-model installation path; ordinary setup and startup do not download assets.
+Conversation model installation path; setup and startup download no
+Conversation assets.
 The selected speech computer performs STT and TTS locally without persisting
 raw PCM, synthesized audio, or partial transcripts. Each finalized transcript
 is submitted exactly once through normal `ManagerAgent.send` with hub-trusted

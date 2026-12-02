@@ -93,6 +93,7 @@ import { ChildVoiceEngine } from './oracle-voice-worker.js'
 import { ParakeetWorker } from './parakeet-worker.js'
 import {
   readTranscriptionEngineConfig,
+  type ParakeetConfig,
   type TranscriptionEngineConfig,
 } from './transcription-engine-config.js'
 import {
@@ -146,6 +147,8 @@ export interface BuildAppOptions {
    * Parakeet engine, and browsers record and upload instead.
    */
   liveDecoder?: LiveDictationEngine
+  /** Builds the Parakeet worker; tests give it a stand-in child process. */
+  parakeetWorkerFactory?: (config: ParakeetConfig) => ParakeetWorker
   /** Pass timing for live dictation streams; tests shorten it. */
   liveDictationSession?: Partial<LiveDictationOptions>
   /**
@@ -383,8 +386,30 @@ export async function buildApp(
       'AGENTIC_REMOTE_TRANSCRIPTION_ENGINE is ignored: this hub sends recordings to another computer',
     )
   }
+  if (transcriptionEngine.automatic) {
+    const { modelDirectory, missingFile, setupFailed } = transcriptionEngine.automatic
+    if (transcriptionEngine.engine === 'parakeet') {
+      app.log.info(
+        { engine: 'parakeet', modelDirectory },
+        'Transcription engine auto chose Parakeet: its model is installed',
+      )
+    } else if (setupFailed) {
+      app.log.info(
+        { engine: 'whisper', modelDirectory, setupFailed },
+        'Transcription engine auto chose Whisper: the last setup could not verify the Parakeet model'
+          + ' (agentic-remote doctor says why)',
+      )
+    } else {
+      app.log.info(
+        { engine: 'whisper', modelDirectory, missingFile },
+        'Transcription engine auto chose Whisper: no Parakeet model is installed',
+      )
+    }
+  }
+  const createParakeetWorker = options.parakeetWorkerFactory
+    ?? ((config: ParakeetConfig) => new ParakeetWorker(config))
   const parakeetWorker = !options.transcriptionService && transcriptionEngine.engine === 'parakeet'
-    ? new ParakeetWorker(transcriptionEngine.parakeet)
+    ? createParakeetWorker(transcriptionEngine.parakeet)
     : undefined
   const localTranscription =
     options.transcriptionService ??
@@ -395,7 +420,11 @@ export async function buildApp(
       logger: app.log,
     })
   await localTranscription.initialize()
-  if (parakeetWorker && transcriptionEngine.engine === 'parakeet') {
+  if (parakeetWorker && role === 'node') {
+    // Only a hub assigning it audio uses a node's engine, so the model loads
+    // on the first recording or stream and stays loaded.
+    app.log.info({ engine: 'parakeet' }, 'Parakeet transcription engine loads on its first recording or live dictation')
+  } else if (parakeetWorker && transcriptionEngine.engine === 'parakeet') {
     const { modelDirectory, threads } = transcriptionEngine.parakeet
     // The model loads in the background; recordings meanwhile wait for it.
     app.addHook('onReady', async () => {

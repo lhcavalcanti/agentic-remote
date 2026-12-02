@@ -67,6 +67,7 @@ async function publicationFixture() {
       pnpm() { printf '%s\\n' "$*" >> "$REPO_ROOT/setup-commands"; }
       write_service() { :; }
       enable_linger() { :; }
+      install_default_voice_model() { :; }
       systemctl() { printf '%s\\n' "$*" > "$CONFIG_DIR/service-call"; }
       mv() {
         if [[ "\${FAIL_ACTIVATION:-0}" == 1 ]]; then return 9; fi

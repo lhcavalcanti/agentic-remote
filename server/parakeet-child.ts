@@ -13,14 +13,7 @@ import {
   type ParakeetChildMessage,
   type ParakeetDecodeResult,
 } from './parakeet-worker-protocol.js'
-import type { ParakeetConfig } from './transcription-engine-config.js'
-
-export const PARAKEET_MODEL_FILES = [
-  'encoder.int8.onnx',
-  'decoder.int8.onnx',
-  'joiner.int8.onnx',
-  'tokens.txt',
-] as const
+import { PARAKEET_MODEL_FILES, type ParakeetConfig } from './transcription-engine-config.js'
 
 export interface ParakeetOfflineStream {
   acceptWaveform(input: { samples: Float32Array; sampleRate: number }): void

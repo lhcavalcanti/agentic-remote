@@ -12,6 +12,9 @@ readonly CONFIG_DIR="$HOME/.config/agentic-remote"
 readonly ENV_FILE="$CONFIG_DIR/environment"
 readonly COMMAND_LINK="$HOME/.local/bin/agentic-remote"
 readonly VOICE_PROFILE_MANIFEST="$REPO_ROOT/config/oracle-voice-profiles.json"
+# Setup installs this transcription profile where the server's automatic engine
+# looks for it (PARAKEET_PROFILE_ID in server/transcription-engine-config.ts).
+readonly DEFAULT_TRANSCRIPTION_PROFILE="parakeet-ultra"
 VOICE_INSTALL_CLEANUP_PATH=""
 VOICE_INSTALL_CLEANUP_LINK=""
 
@@ -21,7 +24,11 @@ Usage: agentic-remote <command> [options]
 
 Commands:
   setup [--host ADDRESS] [--port PORT] [--role hub|node] [--name NAME] [--release-id ID]
-      Install dependencies, build the app, install and start the user service.
+        [--no-voice-model]
+      Install dependencies, build the app, install the default voice model
+      on a computer that transcribes, and install and start the user service.
+      --no-voice-model skips the model on this and later setups, as
+      AGENTIC_REMOTE_VOICE_MODEL=off does.
   pair-info
       Print this node's URL, identity, and pairing token.
   start
@@ -104,6 +111,69 @@ function startupSignals(items) {
     if (item.event === 'fail') lastFailure = { phase: item.startupPhase, index }
   }
   return { lastFailure, unfinished: [...pending.values()].at(-1) }
+}
+// The default transcription model setup installs and doctor reports: why this
+// computer skips it, or whether it is active, missing, or failed at the last
+// setup. As on the server, a hub whose AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER
+// names another computer loads no engine, and the automatic engine looks for
+// these model files where voice-install activates the profile.
+function voiceModelState({ manifest, profile: id, platform, role, name, assignment, setting, dataDirectory }) {
+  const skipped = (detail) => ({ state: 'skipped', detail })
+  const choice = String(setting ?? '').trim()
+  if (['off', 'false', '0', 'no', 'disabled'].includes(choice.toLowerCase())) {
+    return skipped(`turned off by AGENTIC_REMOTE_VOICE_MODEL=${choice}`)
+  }
+  const assigned = String(assignment ?? '').trim()
+  if (role === 'hub' && assigned && String(name ?? '').trim().toLowerCase() !== assigned.toLowerCase()) {
+    let identity
+    try {
+      identity = JSON.parse(fs.readFileSync(path.join(dataDirectory, 'node.json'), 'utf8'))
+    } catch (error) {
+      // Without an identity yet, this computer has no id the assignment could name.
+      identity = error?.code === 'ENOENT' ? {} : undefined
+    }
+    if (!record(identity) || (identity.id !== undefined && typeof identity.id !== 'string')) {
+      return skipped(`cannot tell whether AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=${assigned} names this computer: its identity is unreadable`)
+    }
+    if (identity.id?.toLowerCase() !== assigned.toLowerCase()) {
+      return skipped(`this hub sends recordings to ${assigned}`)
+    }
+  }
+  let profile
+  try {
+    profile = JSON.parse(fs.readFileSync(manifest, 'utf8')).profiles.find((candidate) => candidate?.id === id)
+  } catch {}
+  const modelName = profile?.configuration?.AGENTIC_REMOTE_PARAKEET_MODEL_DIR
+  if (!record(profile) || !Array.isArray(profile.platforms) || typeof modelName !== 'string') {
+    return { state: 'failed', detail: `the voice profile manifest has no usable ${id} profile` }
+  }
+  if (!profile.platforms.includes(platform)) return skipped(`${id} has no model for ${platform}`)
+  const inspect = (file, follow = true) => {
+    try { return follow ? fs.statSync(file) : fs.lstatSync(file) } catch {}
+  }
+  const voiceRoot = path.join(dataDirectory, 'models/oracle-voice')
+  const active = path.join(voiceRoot, 'active', id)
+  const directory = path.join(active, modelName)
+  // PARAKEET_MODEL_FILES in server/transcription-engine-config.ts.
+  const missing = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']
+    .find((file) => !inspect(path.join(directory, file))?.isFile())
+  const failure = path.join(voiceRoot, 'setup-failures', id)
+  const failed = inspect(failure)
+  const activated = inspect(active, false)
+  // A later voice-install that activates the model settles an earlier failure.
+  if (failed && (missing || !(activated?.mtimeMs > failed.mtimeMs))) {
+    let reason = ''
+    try { reason = fs.readFileSync(failure, 'utf8').trim() } catch {}
+    return {
+      state: 'failed',
+      detail: `the last setup could not install ${id}${reason ? ` (${reason})` : ''}; the next setup retries`,
+    }
+  }
+  if (!missing) return { state: 'active', detail: `${id} at ${directory}` }
+  if (inspect(active)?.isDirectory()) {
+    return { state: 'failed', detail: `the active ${id} model lacks ${missing}` }
+  }
+  return { state: 'missing', detail: `${id} is not installed; setup installs it` }
 }
 NODE
     cat
@@ -404,10 +474,13 @@ EOF
     return 1
   fi
 
-  diagnostic_node "$REPO_ROOT" "$ENV_FILE" "$SERVICE_FILE" "$SERVICE_NAME" "$json" "$tunnel" <<'NODE'
+  diagnostic_node "$REPO_ROOT" "$ENV_FILE" "$SERVICE_FILE" "$SERVICE_NAME" "$json" "$tunnel" \
+    "$DEFAULT_TRANSCRIPTION_PROFILE" "$(voice_platform)" <<'NODE'
 const http = require('node:http')
 const { isIP } = require('node:net')
-const [repository, environmentFile, serviceFile, serviceName, json, tunnelOption] = process.argv.slice(2)
+const os = require('node:os')
+const [repository, environmentFile, serviceFile, serviceName, json, tunnelOption, voiceProfile, voicePlatform] =
+  process.argv.slice(2)
 const results = []
 const add = (check, status, detail) => results.push({ check, status, detail: text(detail) })
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -608,6 +681,25 @@ function assetChecks() {
     missing.length ? `Missing or unusable voice assets: ${missing.join(', ')}` : 'Configured local STT and TTS assets are present')
 }
 
+function voiceModelCheck() {
+  let identity
+  try { identity = readJson(path.join(dataDirectory, 'node.json')) } catch {}
+  const { state, detail } = voiceModelState({
+    manifest: path.join(repository, 'config/oracle-voice-profiles.json'),
+    profile: voiceProfile,
+    platform: voicePlatform,
+    role: value('AGENTIC_REMOTE_ROLE', 'hub'),
+    // The name the server takes: the configured one, else the saved one, else the host's.
+    name: value('AGENTIC_REMOTE_NODE_NAME') ||
+      (record(identity) && typeof identity.name === 'string' ? identity.name : '') || os.hostname(),
+    assignment: value('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER'),
+    setting: value('AGENTIC_REMOTE_VOICE_MODEL'),
+    dataDirectory,
+  })
+  // Transcription falls back to Whisper without it, so it never fails the diagnosis.
+  add('voice.model', { active: 'ok', skipped: 'skip' }[state] || 'warn', `${state}: ${detail}`)
+}
+
 function originCheck() {
   try {
     const entries = value('AGENTIC_REMOTE_ALLOWED_ORIGINS').split(',').map((item) => item.trim()).filter(Boolean)
@@ -712,6 +804,7 @@ async function main() {
   await healthCheck()
   providerChecks()
   assetChecks()
+  voiceModelCheck()
   originCheck()
   tunnelChecks()
   startupCheck(active)
@@ -725,6 +818,21 @@ main().catch(() => add('doctor', 'fail', 'Diagnostics could not complete')).then
   process.exitCode = results.some((result) => result.status === 'fail') ? 1 : 0
 })
 NODE
+}
+
+# The platform voice profiles pin assets for, else this kernel and machine.
+voice_platform() {
+  local system machine
+  system="$(uname -s)"
+  machine="$(uname -m)"
+  case "$system:$machine" in
+    Linux:x86_64 | Linux:amd64)
+      printf '%s\n' linux-x64
+      ;;
+    *)
+      printf '%s %s\n' "$system" "$machine"
+      ;;
+  esac
 }
 
 voice_manifest_query() {
@@ -1363,6 +1471,13 @@ cleanup_voice_install() {
 
 print_voice_configuration() {
   local profile_id="$1" kind="$2" data_directory="$3"
+  if [[ "$profile_id" == "$DEFAULT_TRANSCRIPTION_PROFILE" ]]; then
+    printf '%s\n' \
+      "" \
+      "AGENTIC_REMOTE_TRANSCRIPTION_ENGINE defaults to auto, which finds this model by itself." \
+      "Restart Agentic Remote on this computer to load it; Whisper remains the fallback."
+    return
+  fi
   printf '\nSet these values in %s:\n' "$ENV_FILE"
   local key value
   while IFS='=' read -r key value; do
@@ -1430,14 +1545,9 @@ voice_install() {
   profile_entry_count="$(sed -n '6p' <<<"$metadata")"
   profile_kind="$(sed -n '7p' <<<"$metadata")"
   local platform
-  case "$(uname -s):$(uname -m)" in
-    Linux:x86_64 | Linux:amd64)
-      platform="linux-x64"
-      ;;
-    *)
-      die "voice profile $profile_id has no asset for $(uname -s) $(uname -m)"
-      ;;
-  esac
+  platform="$(voice_platform)"
+  [[ "$platform" != *" "* ]] ||
+    die "voice profile $profile_id has no asset for $platform"
   [[ ",$platforms," == *",$platform,"* ]] ||
     die "voice profile $profile_id does not support $platform"
 
@@ -1584,6 +1694,73 @@ voice_install() {
 
   printf 'Installed and activated voice profile %s %s.\n' "$profile_id" "$version"
   print_voice_configuration "$profile_id" "$profile_kind" "$data_directory"
+}
+
+# Prints the default transcription model's state on this computer, then its
+# detail: skipped, active, missing or failed (see voiceModelState).
+default_voice_model_state() {
+  local role="$1" name="$2" assignment="$3" setting="$4" data_directory="$5"
+  diagnostic_node \
+    "$VOICE_PROFILE_MANIFEST" "$DEFAULT_TRANSCRIPTION_PROFILE" "$(voice_platform)" \
+    "$role" "$name" "$assignment" "$setting" "$data_directory" <<'NODE'
+const [manifest, profile, platform, role, name, assignment, setting, dataDirectory] = process.argv.slice(2)
+const { state, detail } = voiceModelState({
+  manifest, profile, platform, role, name, assignment, setting, dataDirectory,
+})
+console.log(`${state}\n${text(detail)}`)
+NODE
+}
+
+# Setup's step: installs, or reuses with no network, the default transcription
+# profile on a computer that transcribes. A failure is only a warning, so setup
+# and promotions still succeed; transcription falls back to Whisper meanwhile.
+install_default_voice_model() {
+  local role="$1" name="$2" assignment="$3" setting="$4" data_directory="$5"
+  local failure_record="$data_directory/models/oracle-voice/setup-failures/$DEFAULT_TRANSCRIPTION_PROFILE"
+  local report state detail
+  if ! report="$(default_voice_model_state "$role" "$name" "$assignment" "$setting" "$data_directory")"; then
+    printf 'Warning: could not check the voice model %s; the next setup retries.\n' \
+      "$DEFAULT_TRANSCRIPTION_PROFILE" >&2
+    return 0
+  fi
+  state="${report%%$'\n'*}"
+  detail="${report#*$'\n'}"
+  if [[ "$state" == skipped ]]; then
+    printf 'Voice model: skipped; %s.\n' "$detail"
+    return 0
+  fi
+  printf 'Voice model: installing %s, or reusing it when already installed...\n' \
+    "$DEFAULT_TRANSCRIPTION_PROFILE"
+  # On a fresh computer this runs before the server first creates its data
+  # directory, so create it owner-only, as the server does.
+  if [[ ! -e "$data_directory" ]]; then
+    mkdir -p -m 0700 -- "$data_directory" 2>/dev/null || true
+  fi
+  # A separate process, so its own errexit, traps and exits cannot end setup.
+  # Its output stays live; its errors are kept to report why it failed.
+  local errors="" status=0
+  {
+    errors="$(AGENTIC_REMOTE_DATA_DIR="$data_directory" \
+      "$BASH" "$SCRIPT_PATH" voice-install "$DEFAULT_TRANSCRIPTION_PROFILE" 2>&1 1>&3 3>&-)" || status=$?
+  } 3>&1
+  if [[ -n "$errors" ]]; then
+    printf '%s\n' "$errors" >&2
+  fi
+  if ((status == 0)); then
+    rm -f -- "$failure_record" 2>/dev/null || true
+    return 0
+  fi
+  local reason
+  reason="$(printf '%s\n' "$errors" | sed -n 's/^agentic-remote: //p' | tail -n 1)"
+  if [[ -z "$reason" ]]; then
+    reason="$(printf '%s\n' "$errors" | awk 'NF' | tail -n 1)"
+  fi
+  reason="${reason:-voice-install exited with status $status}"
+  # Doctor reports the failure until a later setup or voice-install settles it.
+  { mkdir -p -- "${failure_record%/*}" && printf '%s\n' "$reason" >"$failure_record"; } 2>/dev/null || true
+  printf 'Warning: could not install the voice model %s: %s. %s\n' \
+    "$DEFAULT_TRANSCRIPTION_PROFILE" "$reason" \
+    "Transcription falls back to Whisper, and the next setup retries." >&2
 }
 
 append_preserved_voice_configuration() {
@@ -1904,6 +2081,7 @@ setup_service() {
   local transcription_computer=""
   local devtunnel_id=""
   local release_id=""
+  local voice_model_off=0
   while (($# > 0)); do
     case "$1" in
       --host)
@@ -1931,6 +2109,10 @@ setup_service() {
         release_id="$2"
         validate_release_id "$release_id"
         shift 2
+        ;;
+      --no-voice-model)
+        voice_model_off=1
+        shift
         ;;
       *)
         die "unknown setup option: $1"
@@ -2026,10 +2208,17 @@ setup_service() {
   if [[ -n "$manager_structured_memory" ]]; then
     printf 'AGENTIC_REMOTE_MANAGER_STRUCTURED_MEMORY=%s\n' "$manager_structured_memory" >>"$environment_tmp"
   fi
+  if ((voice_model_off)); then
+    # Saved with the other voice settings, so later setups and promotions skip it too.
+    export AGENTIC_REMOTE_VOICE_MODEL=off
+  fi
   append_preserved_voice_configuration "$environment_tmp"
   printf 'AGENTIC_REMOTE_ALLOWED_ORIGINS=%s\n' "$allowed_origins" >>"$environment_tmp"
   install -m 0600 "$environment_tmp" "$ENV_FILE"
   rm -f -- "$environment_tmp"
+
+  install_default_voice_model "$role" "$name" "$transcription_computer" \
+    "$(config_value AGENTIC_REMOTE_VOICE_MODEL)" "${data_directory:-$HOME/.agentic-remote}"
 
   write_service
   ln -sfn "$REPO_ROOT/bin/agentic-remote" "$COMMAND_LINK"

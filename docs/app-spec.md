@@ -899,8 +899,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   a duplicate.
 - A separate **Conversation** control MAY stream speech continuously only when
   `AGENTIC_REMOTE_ORACLE_VOICE=on` and a complete explicitly installed profile
-  is available. There MUST be no automatic/default profile, and setup and
-  startup MUST NOT download models or enable the feature.
+  is available. There MUST be no automatic/default Conversation profile, and
+  setup and startup MUST NOT download Conversation models or enable the
+  feature.
 - Conversation microphone PCM MUST travel only to the hub and, when selected,
   one authenticated paired node. The selected computer MUST perform STT and
   TTS locally. Conversation mode MUST NOT persist raw PCM, synthesized audio,
@@ -2116,12 +2117,20 @@ clear replacement IDs without losing, duplicating, or reordering content.
   forward the recording over the authenticated node API and MUST NOT retain it.
 - An assignment naming an unpaired or offline computer MUST fail the recording
   with an actionable error instead of silently transcribing elsewhere.
-- The computer that transcribes MAY select the Parakeet engine. It MUST load the
-  model once in a worker process isolated from the server, decode one recording
-  at a time with at most one more waiting, and refuse further concurrent
-  recordings with `429`. An unknown engine MUST fail that computer's startup; a
-  hub that assigns transcription to another computer MUST NOT read or load an
-  engine of its own.
+- The computer that transcribes selects its engine with
+  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE`: `auto` (the default) MUST select
+  Parakeet when its model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else
+  the installed `parakeet-ultra` profile) holds the model files, unless the last
+  setup could not install or verify that installed profile, and Whisper
+  otherwise; startup MUST log which it chose and why. `whisper` and
+  `parakeet` MUST select that engine. An unknown engine MUST fail that
+  computer's startup; a hub that assigns transcription to another computer
+  MUST NOT read or load an engine of its own.
+- Parakeet MUST load the model once in a worker process isolated from the
+  server, decode one recording at a time with at most one more waiting, and
+  refuse further concurrent recordings with `429`. A hub that transcribes for
+  itself MUST load the model at startup; a node MUST load it on its first
+  recording or live-dictation stream and keep it loaded.
 - When the Parakeet model is missing, or its worker exits, stops responding, or
   exceeds the 10-minute decode deadline, transcription MUST fall back to
   Whisper. When Whisper is unavailable or fails too, the error MUST name both
@@ -2129,9 +2138,20 @@ clear replacement IDs without losing, duplicating, or reordering content.
   deadline and a Whisper fallback together.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
   without recognized speech MUST fail with `422`.
-- The Parakeet model MUST be installed only explicitly, by
-  `agentic-remote voice-install parakeet-ultra` with the voice installer's
-  pinned and verified download; setup and startup MUST NOT download it.
+- Setup, and so update and promotion, MUST install the `parakeet-ultra`
+  profile with the voice installer's pinned and verified download before it
+  restarts the service, printing the model's licence notices before any
+  network access, and MUST reuse a verified installation without network
+  access. It MUST skip a hub whose assignment names another computer, matched
+  against this computer's name and id as the server matches it, and say so; it
+  MUST also skip, saying why, when that identity cannot be read, on a platform
+  without a pinned model, and when opted out with `setup --no-voice-model` or
+  `AGENTIC_REMOTE_VOICE_MODEL=off`, an opt-out it MUST keep for later setups.
+  A failed download or verification MUST only warn: setup and promotion MUST
+  still succeed, and the next setup MUST retry. Setup MUST NOT write engine
+  settings, and startup MUST NOT download the model.
+- `agentic-remote doctor` MUST report that model as active with its directory,
+  missing, skipped with the reason, or failed, without failing the diagnosis.
 - Source, converted WAV, and transcript artifacts MUST use private temporary
   storage and MUST be deleted after success or failure.
 - Only transcript text MAY be retained in the draft.
@@ -2160,7 +2180,9 @@ clear replacement IDs without losing, duplicating, or reordering content.
   to Oracle or synthesize speech.
 - Live dictation MUST decode with the transcription computer's Parakeet worker,
   and a live pass MUST run only while that worker is idle, so recordings never
-  wait behind it.
+  wait behind it. A worker that has not started, or has stopped and can start
+  again, MUST count as available and be started for the stream, which waits up
+  to 60 s for it; only a failed worker makes live dictation unavailable.
 - A transcription computer MUST run at most one live stream; another start
   MUST be refused as busy. Streams MUST be bounded: frames of at most 32 KiB,
   15 minutes of audio (then a final text), at most 12 s of backlog, 5 s

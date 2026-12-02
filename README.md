@@ -22,10 +22,12 @@ This single command:
 
 1. Installs dependencies and builds the app.
 2. Creates an immutable release.
-3. Installs and starts `agentic-remote.service`.
-4. Serves the browser UI.
-5. Runs development-local agent sessions.
-6. Listens on `192.168.1.10:4317` for LAN access.
+3. Downloads the dictation model, so voice works out of the box (see
+   [Parakeet engine](#parakeet-engine)).
+4. Installs and starts `agentic-remote.service`.
+5. Serves the browser UI.
+6. Runs development-local agent sessions.
+7. Listens on `192.168.1.10:4317` for LAN access.
 
 Open <http://192.168.1.10:4317/>.
 
@@ -285,9 +287,9 @@ agentic-remote rollback
 agentic-remote uninstall
 ```
 
-`setup` and `update` build an immutable release and restart the service.
-`rollback` activates the previous release. Application data is preserved under
-`~/.agentic-remote/`.
+`setup` and `update` build an immutable release, install the default
+dictation model where it is used, and restart the service. `rollback` activates
+the previous release. Application data is preserved under `~/.agentic-remote/`.
 
 Release 2.0 removes suspended sessions; Close and Reopen cover them. When each
 computer first starts on it, every session an older release suspended becomes
@@ -295,7 +297,7 @@ a closed session that keeps the messages still waiting for it, so it is listed
 under **Recently closed** and can be reopened for 14 days. Rolling back to 1.x
 reads these records as the closed sessions that release already supports.
 
-`doctor` is read-only and works with the service down. It checks the installed service, local health, provider tools, configured transcription/voice assets, origins, and recent startup phases. `--tunnel ID` (or `AGENTIC_REMOTE_DEVTUNNEL_ID` in the shell or service environment file, preserved by setup/update) also checks Dev Tunnel login and both tunnel and port ACLs: empty or deny-only ACLs pass; any allow entry, unknown JSON, or missing `devtunnel` binary fails closed. Tunnel checks skip only when no tunnel is selected. The origin check warns unless the allowlist includes the selected tunnel's HTTPS hostname, configured port, and region (when included in its ID); another tunnel's origin does not satisfy it. It reports the login provider without requiring a particular one and never changes ACLs. `--json` emits `{check, status, detail}` records; exit status is 1 if any check fails, otherwise 0. No package manager is executed: the pinned pnpm version must already be locally resolvable through its installation metadata or Corepack cache.
+`doctor` is read-only and works with the service down. It checks the installed service, local health, provider tools, configured transcription/voice assets, the default dictation model, origins, and recent startup phases. `--tunnel ID` (or `AGENTIC_REMOTE_DEVTUNNEL_ID` in the shell or service environment file, preserved by setup/update) also checks Dev Tunnel login and both tunnel and port ACLs: empty or deny-only ACLs pass; any allow entry, unknown JSON, or missing `devtunnel` binary fails closed. Tunnel checks skip only when no tunnel is selected. The origin check warns unless the allowlist includes the selected tunnel's HTTPS hostname, configured port, and region (when included in its ID); another tunnel's origin does not satisfy it. It reports the login provider without requiring a particular one and never changes ACLs. `--json` emits `{check, status, detail}` records; exit status is 1 if any check fails, otherwise 0. No package manager is executed: the pinned pnpm version must already be locally resolvable through its installation metadata or Corepack cache.
 
 ### Feature flags
 
@@ -448,9 +450,10 @@ binaries means the digest did not match the table in
 
 ### Transcribing on another computer
 
-By default the hub transcribes audio itself and needs `whisper-cli` and a model.
-Set `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` to the name or id of a paired
-computer to run transcription there instead:
+By default the hub transcribes audio itself, with the Parakeet model that setup
+installs and with `whisper-cli` and its model as the fallback. Set
+`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` to the name or id of a paired computer
+to run transcription there instead:
 
 ```bash
 AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=workstation
@@ -460,7 +463,8 @@ The hub streams the recording to that computer's authenticated node API and
 keeps nothing on disk; only the transcript comes back. Sessions, uploads, and
 Knowledge are unaffected, and naming the hub's own computer matches the default.
 
-- Whisper and its model belong on the named computer, not the hub.
+- The engines and their models belong on the named computer, not the hub: a
+  hub that names another computer downloads and loads no model.
 - `setup` reads the assignment back from the environment file it replaces, so it
   survives updates. Clear it by deleting the line and re-running setup.
 - An unpaired or offline computer fails the recording with a `503`; one on a
@@ -470,33 +474,43 @@ Knowledge are unaffected, and naming the hub's own computer matches the default.
 
 #### Parakeet engine
 
-Whisper is the default engine. The computer that transcribes can instead keep
-Parakeet TDT 0.6B (Moondream's Parakeet Ultra post-training of NVIDIA's v3)
-loaded in a warm worker process. On four CPU threads it turns a ten-second
-dictation into text in about 0.7 s, where Whisper small takes about 4 s.
-Install it only on that computer, the hub itself or the one
-`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names:
+Voice works out of the box: the computer that transcribes keeps Parakeet TDT
+0.6B (Moondream's Parakeet Ultra post-training of NVIDIA's v3) loaded in a warm
+worker process. On four CPU threads it turns a ten-second dictation into text
+in about 0.7 s, where Whisper small takes about 4 s.
 
-```bash
-agentic-remote voice-install parakeet-ultra
-```
+`setup`, and so `update` and every promotion, installs the model before it
+restarts the service, on any computer that may transcribe: a hub that
+transcribes for itself, and every node, since a hub can name it in
+`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`. It shows the CC-BY-4.0 notices before
+downloading 487 MB, verifies the archive like the voice profiles, and activates
+it in `<data dir>/models/oracle-voice/active/parakeet-ultra/` (671 MB; the data
+directory is `~/.agentic-remote` unless `AGENTIC_REMOTE_DATA_DIR` names
+another). A later setup reuses the verified model without network access, and
+setup adds nothing to the environment file. To install or reactivate it by
+hand, run `agentic-remote voice-install parakeet-ultra` and restart.
 
-The installer shows the CC-BY-4.0 notices before downloading 487 MB, verifies
-the archive like the voice profiles, and prints the two settings to add to that
-computer's environment file:
-
-```text
-AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=parakeet
-AGENTIC_REMOTE_PARAKEET_MODEL_DIR=<data dir>/models/oracle-voice/active/parakeet-ultra/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8
-```
-
-Restart the service to load the model. Neither setup nor startup downloads it,
-and setup keeps these settings across updates.
-
-- `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` is `whisper` (default) or `parakeet`;
-  any other value stops the service from starting. Only the computer that
-  transcribes reads it: a hub that sends recordings to another computer
-  ignores its own and loads no model.
+- A hub whose `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names another computer
+  downloads nothing. Only Linux x86-64 has a pinned model; on other platforms
+  setup reports that it skipped the model.
+- `setup --no-voice-model`, or `AGENTIC_REMOTE_VOICE_MODEL=off`, skips it, and
+  setup keeps that setting for later setups and promotions; set it to `on` to
+  install the model again. Opting out leaves an installed model in place,
+  where `auto` still finds it.
+- A download or verification failure is a warning, not a failed setup or
+  promotion: `auto` transcribes with Whisper until a later setup succeeds, and
+  the next setup retries. `agentic-remote doctor` reports the model as active,
+  missing, skipped (and why), or failed at the last setup.
+- `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` is `auto` (default), `whisper` or
+  `parakeet`; any other value stops the service from starting. `auto` uses
+  Parakeet when its model directory holds the model, otherwise Whisper, and
+  logs which and why at startup. `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` points
+  either at another model directory instead of the installed one. Only the
+  computer that transcribes reads these: a hub that sends recordings to another
+  computer ignores its own and loads no model.
+- A hub that transcribes for itself loads the model at startup. A node loads it
+  on its first recording or live dictation and keeps it loaded, so a node that
+  is sent no audio never spends the memory.
 - `AGENTIC_REMOTE_PARAKEET_THREADS` sets its CPU threads, 1 to 16 (default 4,
   or fewer on a smaller CPU).
 - The worker holds about 1.4 GiB of memory. It decodes one recording at a time
@@ -509,7 +523,7 @@ and setup keeps these settings across updates.
   Parakeet until the next restart. A hub waits for the assigned computer
   longer than both deadlines together.
 - Parakeet covers 25 European languages, including English and Portuguese.
-  Keep Whisper as the engine for other languages.
+  For other languages, set `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper`.
 
 ### Live dictation
 
@@ -581,7 +595,7 @@ files untouched.
 ### Oracle Conversation mode
 
 Conversation mode must be installed and enabled explicitly; `setup` never
-downloads speech models:
+downloads its speech profiles (it installs only the dictation model):
 
 ```bash
 agentic-remote voice-install fast-en
@@ -638,7 +652,7 @@ agentic-remote logs
 curl http://192.168.1.10:4317/api/health
 ```
 
-Start with `doctor` even if startup fails. It shows the last failed startup phase, or an unfinished phase when the service is not active, from the last two hours (up to 2,000 journal lines). Optional Claude auth is checked only when `CLAUDE_BIN` is configured or its default `~/.local/bin/claude` installation exists; Whisper assets are checked when their paths are configured, and local voice assets only with `AGENTIC_REMOTE_ORACLE_VOICE=on`. A hub delegating voice through `AGENTIC_REMOTE_VOICE_COMPUTER` skips local voice assets; a node always needs its own assets when voice is on. A recovered startup failure is a warning. Health probes stay on loopback; a non-loopback `HOST` is explicitly skipped. Use `doctor --help` for options.
+Start with `doctor` even if startup fails. It shows the last failed startup phase, or an unfinished phase when the service is not active, from the last two hours (up to 2,000 journal lines). Optional Claude auth is checked only when `CLAUDE_BIN` is configured or its default `~/.local/bin/claude` installation exists; Whisper assets are checked when their paths are configured, and local voice assets only with `AGENTIC_REMOTE_ORACLE_VOICE=on`. A hub delegating voice through `AGENTIC_REMOTE_VOICE_COMPUTER` skips local voice assets; a node always needs its own assets when voice is on. The dictation model is reported as active (with its directory), missing, skipped (and why), or failed at the last setup; a missing or failed model is a warning, since Whisper transcribes meanwhile. A recovered startup failure is a warning. Health probes stay on loopback; a non-loopback `HOST` is explicitly skipped. Use `doctor --help` for options.
 
 Use `logs --why` to explain the most recent startup failure, unfinished startup, structured error, or systemd failure. While the service is not active, an unfinished startup newer than the last startup failure is reported; otherwise the newest failure is, but a startup failure, then a structured error, logged in the two minutes before it takes precedence, so an error just before a crash explains it. Explicit numeric or recognized named levels take precedence over `err` or `type: "error"` fields, so a handled warning does not hide a unit failure. It reads the whole window (default six hours, up to 64 MB of journal output; narrow `--since` if it is larger) without needing a running service or reading environment files. It shows local timestamps, correlation keys, up to 20 preceding lines with the same session/request/phase/computer, the last 20 other lines in the preceding two minutes (with a count of omitted lines), and up to five following lines. Obvious credentials, whole cookie and authorization header values, URL userinfo and secret query parameters, and multiline PEM private keys are redacted in human and JSON output, including in coloured or byte-encoded journal messages; split or unterminated private-key records are suppressed before context is selected. Review output before sharing. `--since TIME` accepts journalctl times; `--json` emits `{failure, correlation, omittedWindowLines, before, after}` with ISO timestamps (`failure: null` when none). Exit status is 0 with or without a failure, 2 for usage errors, and 1 if the journal cannot be read. Plain `logs` still follows the journal.
 

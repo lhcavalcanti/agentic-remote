@@ -88,7 +88,6 @@ async function setupFixture() {
     'setup_service',
     'update_service',
   ].map((name) => shellFunction(script, name)).filter(Boolean).join('\n')
-  const curlMarker = path.join(root, 'curl-called')
   const runner = path.join(root, 'run-setup')
   await writeFile(
     runner,
@@ -104,8 +103,9 @@ async function setupFixture() {
       'refresh_promotion_lifecycle_if_installed() { :; }',
       'enable_linger() { :; }',
       'quarantine_inactive_rejected_releases() { :; }',
+      // server/voice-model-setup.test.ts runs setup with the voice model.
+      'install_default_voice_model() { :; }',
       'systemctl() { :; }',
-      'curl() { touch "$CURL_MARKER"; return 99; }',
       functions,
       '"$@"',
     ].join('\n'),
@@ -121,11 +121,10 @@ async function setupFixture() {
       SYSTEMD_DIR: path.join(root, 'systemd'),
       COMMAND_LINK: path.join(root, 'agentic-remote'),
       SERVICE_NAME: 'fixture.service',
-      CURL_MARKER: curlMarker,
       ...env,
     },
   })
-  return { environment, curlMarker, run }
+  return { environment, run }
 }
 
 // Behavior of the monitor is covered by executing it in
@@ -351,14 +350,6 @@ describe('reproducible promotion setup', () => {
     const result = await fixture.run()
     expect(await readFile(fixture.environment, 'utf8')).toContain('AGENTIC_REMOTE_DEVTUNNEL_ID=fixture.usw2\n')
     expect(result.stdout).not.toContain('fixture.usw2')
-  })
-
-  it('never downloads voice models during setup', async () => {
-    const fixture = await setupFixture()
-
-    await fixture.run()
-
-    await expect(stat(fixture.curlMarker)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it.each(['setup_service', 'update_service'])('preserves every feature variable across %s and later promotions', async (command) => {

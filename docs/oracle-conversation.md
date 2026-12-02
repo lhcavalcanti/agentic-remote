@@ -42,8 +42,9 @@ the existing pairing token.
 
 ## Install
 
-There is deliberately no automatic or default profile. On each computer that
-needs the profile:
+There is deliberately no automatic or default Conversation profile; setup
+installs only the `parakeet-ultra` dictation profile. On each computer that
+needs a Conversation profile:
 
 ```bash
 agentic-remote voice-install fast-en
@@ -84,7 +85,8 @@ installer's complete printed configuration and enable voice locally.
 
 Run `agentic-remote setup` or restart the service after editing the protected
 environment file. `setup` preserves existing voice values with mode `0600`;
-it never downloads a model, selects a profile, or enables Conversation mode.
+it never downloads a Conversation profile, selects one, or enables
+Conversation mode.
 
 ### Shipped profiles
 
@@ -92,7 +94,7 @@ it never downloads a model, selects a profile, or enables Conversation mode.
 | --- | --- | --- | ---: |
 | `fast-en` | sherpa-onnx Zipformer English 20M int8; resident sherpa VITS; Piper `en_US-ljspeech-medium` | `en` | 195,057,566 bytes |
 | `multilingual-quality` | sherpa-onnx Nemotron 3.5 0.6B 160 ms int8; resident sherpa VITS; Faber medium (**research-only ancestry**) | `pt-BR` | 542,456,707 bytes |
-| `parakeet-ultra` | **Transcription profile, not used by Conversation mode**: sherpa-onnx Parakeet TDT 0.6B Ultra int8 for dictation (see the README's Parakeet engine) | 25 European languages | 487,134,290 bytes |
+| `parakeet-ultra` | **Transcription profile, not used by Conversation mode**: sherpa-onnx Parakeet TDT 0.6B Ultra int8 for dictation, which setup installs on every computer that transcribes (see the README's Parakeet engine) | 25 European languages | 487,134,290 bytes |
 
 `multilingual-quality` names the STT model's multilingual capability. Its
 shipped TTS voice is specifically Brazilian Portuguese, so the generated
@@ -249,7 +251,8 @@ rm -f ~/.agentic-remote/models/oracle-voice/active/fast-en
 
 Use the configured `AGENTIC_REMOTE_DATA_DIR` instead of
 `~/.agentic-remote` when set. Re-running `voice-install` for the same pinned
-version is idempotent and reactivates it without downloading again.
+version is idempotent and reactivates it without downloading again. Setup
+installs `parakeet-ultra` again unless `AGENTIC_REMOTE_VOICE_MODEL=off`.
 
 ## Troubleshooting
 

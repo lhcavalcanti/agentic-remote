@@ -5,10 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createParakeetChild,
   normalizeParakeetSherpaModule,
-  PARAKEET_MODEL_FILES,
   type ParakeetSherpaModule,
 } from './parakeet-child.js'
 import type { ParakeetChildMessage } from './parakeet-worker-protocol.js'
+import { PARAKEET_MODEL_FILES } from './transcription-engine-config.js'
 
 const directories: string[] = []
 

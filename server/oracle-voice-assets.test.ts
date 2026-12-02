@@ -456,7 +456,7 @@ async function installerFixture(options: {
 }
 
 describe('Oracle voice profile manifest', () => {
-  it('has no automatic or default profile', async () => {
+  it('declares no default profile; setup names the transcription one itself', async () => {
     const manifest = await readManifest()
 
     expect(manifest).not.toHaveProperty('defaultProfile')

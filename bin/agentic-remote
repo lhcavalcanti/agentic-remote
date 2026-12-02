@@ -1731,6 +1731,11 @@ install_default_voice_model() {
   fi
   printf 'Voice model: installing %s, or reusing it when already installed...\n' \
     "$DEFAULT_TRANSCRIPTION_PROFILE"
+  # On a fresh computer this runs before the server first creates its data
+  # directory, so create it owner-only, as the server does.
+  if [[ ! -e "$data_directory" ]]; then
+    mkdir -p -m 0700 -- "$data_directory" 2>/dev/null || true
+  fi
   # A separate process, so its own errexit, traps and exits cannot end setup.
   # Its output stays live; its errors are kept to report why it failed.
   local errors="" status=0

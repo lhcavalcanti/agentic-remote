@@ -187,6 +187,8 @@ describe('setup installs the default voice model', () => {
     for (const file of PARAKEET_MODEL_FILES) {
       expect(await readFile(path.join(computer.modelDirectory, file), 'utf8')).toBe(`${file}\n`)
     }
+    // Setup creates the data directory before the server would, as owner-only as it does.
+    expect((await stat(computer.data)).mode & 0o777).toBe(0o700)
     const commands = await computer.commands()
     expect(commands.findIndex((line) => line.startsWith('curl ')))
       .toBeLessThan(commands.indexOf('systemctl --user restart agentic-remote.service'))

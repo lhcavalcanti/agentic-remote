@@ -729,9 +729,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 275,
+  "communities": 289,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29285,
+  "edges": 29296,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -762,7 +762,7 @@
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-12-report.md": "2304e949b2a567547acea0bce1391c2ef9cc1e28031cec4d9b1febfb2155f49a",
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-9-report.md": "ac55441561d6ec7420901aa98bf892c545ebb5b8c9919db34eabdca53cde729f",
     "LICENSE": "e4ab62476ac56875016485266f64f70fd18fbb0fa0a0df295d8ffe69b5d85e91",
-    "README.md": "12cdad1a86787f8b00a0ebebd13637442be2d80ab11d456c45955e06d2d4f8d4",
+    "README.md": "5c601b2e79132f10f1bc4b03cb6cff57f0455da89f3728d3b84238d651f8e615",
     "SECURITY.md": "0ca9e2f11fcae48c9e7b9d701246a82dff710da83fd457044cacf551a99ad1fc",
     "bin/agentic-remote": "0bc586e11392916cc8b78383307d7cc594bf95bcba3278c02aaf5a58a8df8047",
     "bin/agentic-remote-gate": "a6e8d2b46bf441c15a4b698a68e9ccfef0c359a346e63d8d5e18e511e1a040bf",
@@ -771,7 +771,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "c2e0bb196eb5a4110ae2b6e4730e5732b991b7d1839e449e6f199580d3ee26da",
+    "docs/app-spec.md": "38f590a28d7d4233c2f26c9be190b31830a18f1b1bf60af1ca904844df416ec2",
     "docs/architecture.md": "e0985970ab73646f35ef2a4f81899ef371906dd97c3f36faab965682a10b6529",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1084,7 +1084,7 @@
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
     "server/app-provenance.test.ts": "6698943be1ec6fe6f59e714c4330463a69dd8bf396566327d0fe34b6676a1496",
-    "server/app.ts": "c6941ff5e0801a660ae033be8a65d11d2827aedc7f92b54e5811c5fc3b7462f0",
+    "server/app.ts": "d09274c335e40050d62d2118613243b9b5b4d95050418636636c1a0c941b76ec",
     "server/background-task-adapter.test.ts": "fbde847eb45823cd722c6b413f4937d4ca091bc6733d22f7bad6c9ce5cbf51e9",
     "server/background-task-adapter.ts": "c74ccff43cd73ea6b46d2c2c0f04360b3d4e83efafe547a43a068cf6d90f0f60",
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
@@ -1394,9 +1394,9 @@
     "server/tmux-test-helpers.ts": "5d9b2331b786b6c1dcd8641767affd536641eddb93c13d2b874af076ad1804b0",
     "server/transcript-test-helpers.ts": "4ce718e633ba153c02b01cf80c3674fb1e3bbc1dec793829669a248910f1cb75",
     "server/transcript-window-query.ts": "48d1c3060920f58dc4edaf9799d78bcabd4fbba613ed2ed8d854dd25cec90e8b",
-    "server/transcription-app.test.ts": "b09bf36fb55094553b49be1c2c99ef03a3b18f57ba61b4750257b128e81794ec",
-    "server/transcription-engine-config.test.ts": "8d257e15bbe36f743d331ccff4746787ec023841be1b54cb32899d0f4d3a8964",
-    "server/transcription-engine-config.ts": "ce223ae089baa6bc18e94a12ed8fb6abf691e8f2e62561c8cd6d88bd157cd341",
+    "server/transcription-app.test.ts": "3898e1edd887a92f13df6498a94fd673d78d8d00444d5f4b2d646b4ed9872ef6",
+    "server/transcription-engine-config.test.ts": "987251d6792e84b50813912ef272bc9185741e02c8215a918c8b467d96a15d6d",
+    "server/transcription-engine-config.ts": "cdd5e4bb9d7c2307cd3bde22927fa7e70fc7d00958c7364ab3a4377d9d496d47",
     "server/transcription-media-digests.test.ts": "dc7e6f6658dc2bdab766874a8e850c8fe837fb25252e82c8e6f255c0254ddd8d",
     "server/transcription-routes.test.ts": "60c7b050221db2d94015c288f29d422fb2aab628ce6e7e43a60f4f8073d16b09",
     "server/transcription-routes.ts": "ec42a48a512934c3dd4c613ea112886a1bf59d07aa277661ec3fddd40de29a56",
@@ -1404,7 +1404,7 @@
     "server/transcription-service.ts": "b790a0dd32847c74435516d462c45ce21d09de34b626b511370840a979c2ff9d",
     "server/upload-storage.ts": "cba85d6849e19f40f9ecd67e4080f04e656e589c7a89a8de0a4892b1673434a3",
     "server/version-policy.test.ts": "dc3af030f41b75cda97fbc1068e7f846a8f1d65061d3723619060b09de0f6577",
-    "server/voice-model-setup.test.ts": "d455c5eadf38e14970de3ce254faa1768b92e2f90ae435398698679fe04b1c37",
+    "server/voice-model-setup.test.ts": "37472bb24e31a9351643d992b629b3e120f3fe6b005b96d7b84908e971df67f9",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
     "server/workspace-browser.test.ts": "215a108a617a397f7469821e96e490dd61588764a79dc18a5d9c1ca314867a09",
     "server/workspace-browser.ts": "76cebd0e7b66a9e523008e8a4a897160108bd88fab3a1cd4cf0f962bae4d305f",
@@ -1744,7 +1744,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10223,
+  "nodes": 10226,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2027,13 +2027,21 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "48c7e7f750ead078bd6ea12f0dcac06e1a52b9b9af68f52f1a597fca83ffe0c5",
-    "communities.json": "cab6504305c29ca8bd6473f5bb1374d18431f8030f9439e71e52eef30d20d86e",
-    "graph.html": "ed0aafa4c6c1e5a106729cca38229e57b3ba3625c8a412840f7cf44593163f34",
-    "graph.json": "fd3955a9efe79275bb9c2c9832d4e5b71bd57915d4979a5a215ba7090368bc12"
+    "GRAPH_REPORT.md": "3a1c774aeaa4fc4b6eb3517918b6cc34daae3e7077ab1af4c9ae1c56e8ea7361",
+    "communities.json": "5d47d213665b6d5ef1115e449a2e7397f05c08146e40a0f5ba556a09b5a87a8b",
+    "graph.html": "517849fb237e21cc930a1650b7e6c4088146d39da22fd625464db0886abd7dd5",
+    "graph.json": "c798d0cca6046bcd2a23a29a65b7fe7f7a92551d7651d78120412873fb6e9644"
   },
   "schema_version": 1,
-  "source_commit": "94e4c273dc042717b2f2d29ae6071a96e7a03ca8",
-  "source_fingerprint": "3ccfb55c54f349e96bbc363ac5471c38d48d870d800aa1fd903343af9291836f",
-  "working_tree_changes": []
+  "source_commit": "df83709d3c477228979fa0a9f817fddb4605abbc",
+  "source_fingerprint": "46bbae9bc20249a57bc4161936e67fb22e345197bb2484f8e594dfd466b30ef8",
+  "working_tree_changes": [
+    "README.md",
+    "docs/app-spec.md",
+    "server/app.ts",
+    "server/transcription-app.test.ts",
+    "server/transcription-engine-config.test.ts",
+    "server/transcription-engine-config.ts",
+    "server/voice-model-setup.test.ts"
+  ]
 }

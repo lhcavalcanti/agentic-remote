@@ -387,16 +387,22 @@ export async function buildApp(
     )
   }
   if (transcriptionEngine.automatic) {
-    const { modelDirectory, missingFile } = transcriptionEngine.automatic
-    if (missingFile) {
-      app.log.info(
-        { engine: 'whisper', modelDirectory, missingFile },
-        'Transcription engine auto chose Whisper: no Parakeet model is installed',
-      )
-    } else {
+    const { modelDirectory, missingFile, setupFailed } = transcriptionEngine.automatic
+    if (transcriptionEngine.engine === 'parakeet') {
       app.log.info(
         { engine: 'parakeet', modelDirectory },
         'Transcription engine auto chose Parakeet: its model is installed',
+      )
+    } else if (setupFailed) {
+      app.log.info(
+        { engine: 'whisper', modelDirectory, setupFailed },
+        'Transcription engine auto chose Whisper: the last setup could not verify the Parakeet model'
+          + ' (agentic-remote doctor says why)',
+      )
+    } else {
+      app.log.info(
+        { engine: 'whisper', modelDirectory, missingFile },
+        'Transcription engine auto chose Whisper: no Parakeet model is installed',
       )
     }
   }

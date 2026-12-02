@@ -9,6 +9,7 @@ import {
   PARAKEET_MODEL_FILES,
   PARAKEET_MODEL_NAME,
   PARAKEET_PROFILE_ID,
+  readTranscriptionEngineConfig,
 } from './transcription-engine-config.js'
 
 const exec = promisify(execFile)
@@ -280,6 +281,26 @@ describe('setup installs the default voice model', () => {
     expect(await exists(path.join(computer.modelDirectory, 'tokens.txt'))).toBe(true)
     expect(await exists(computer.failureRecord)).toBe(false)
     expect(await computer.downloads()).toHaveLength(4)
+  })
+
+  it('leaves transcription to Whisper when an installed model fails verification', async () => {
+    const computer = await freshComputer()
+    expect(await computer.run()).toMatchObject({ code: 0 })
+    expect(readTranscriptionEngineConfig({}, computer.data)).toMatchObject({ engine: 'parakeet' })
+    await writeFile(path.join(computer.modelDirectory, 'tokens.txt'), 'tampered\n')
+
+    const result = await computer.run()
+
+    expect(result, result.stderr).toMatchObject({ code: 0 })
+    expect(result.stderr).toContain(
+      `Warning: could not install the voice model ${PARAKEET_PROFILE_ID}: `
+      + `voice profile integrity check failed: ${PARAKEET_PROFILE_ID} fixture-1. `
+      + 'Transcription falls back to Whisper, and the next setup retries.',
+    )
+    expect(readTranscriptionEngineConfig({}, computer.data)).toMatchObject({
+      engine: 'whisper',
+      automatic: { setupFailed: true },
+    })
   })
 
   it('skips the download on a platform without a pinned model', async () => {

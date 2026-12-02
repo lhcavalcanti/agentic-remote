@@ -1,9 +1,10 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   installedParakeetModelDirectory,
   PARAKEET_MODEL_FILES,
+  parakeetSetupFailureRecord,
   readTranscriptionEngineConfig,
 } from './transcription-engine-config.js'
 
@@ -96,6 +97,38 @@ describe('automatic transcription engine', () => {
     }
   })
 
+  it('chooses Whisper while the last setup could not verify the installed model', async () => {
+    const data = await installedModel()
+    const record = parakeetSetupFailureRecord(data)
+    await mkdir(path.dirname(record), { recursive: true })
+    await writeFile(record, 'voice profile integrity check failed: parakeet-ultra 1\n')
+    // setup records a failure after the profile was last activated
+    await utimes(path.dirname(installedParakeetModelDirectory(data)), new Date(1_000_000), new Date(1_000_000))
+
+    expect(readTranscriptionEngineConfig({}, data, 8)).toEqual({
+      engine: 'whisper',
+      automatic: { modelDirectory: installedParakeetModelDirectory(data), setupFailed: true },
+    })
+    expect(readTranscriptionEngineConfig(
+      { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'parakeet' },
+      data,
+      8,
+    )).toMatchObject({ engine: 'parakeet' })
+  })
+
+  it('chooses Parakeet again once the model is activated after the failure', async () => {
+    const data = await installedModel()
+    const record = parakeetSetupFailureRecord(data)
+    await mkdir(path.dirname(record), { recursive: true })
+    await writeFile(record, 'download failed after 3 attempts for parakeet-ultra\n')
+    await utimes(record, new Date(1_000_000), new Date(1_000_000))
+
+    expect(readTranscriptionEngineConfig({}, data, 8)).toMatchObject({
+      engine: 'parakeet',
+      automatic: { modelDirectory: installedParakeetModelDirectory(data) },
+    })
+  })
+
   it('chooses Parakeet from a configured model directory that holds a model', async () => {
     const data = await temporaryDirectory()
     await writeModel(path.join(data, 'models/parakeet'))
@@ -112,6 +145,20 @@ describe('automatic transcription engine', () => {
       parakeet: { modelDirectory: path.join(data, 'models/parakeet'), threads: 2 },
       automatic: { modelDirectory: path.join(data, 'models/parakeet') },
     })
+  })
+
+  it('leaves a configured model directory to its own files after a failed setup', async () => {
+    const data = await installedModel()
+    const record = parakeetSetupFailureRecord(data)
+    await mkdir(path.dirname(record), { recursive: true })
+    await writeFile(record, 'download failed after 3 attempts for parakeet-ultra\n')
+    await writeModel(path.join(data, 'models/parakeet'))
+
+    expect(readTranscriptionEngineConfig(
+      { AGENTIC_REMOTE_PARAKEET_MODEL_DIR: 'models/parakeet' },
+      data,
+      8,
+    )).toMatchObject({ engine: 'parakeet' })
   })
 
   it('keeps to a configured model directory that lacks the model', async () => {

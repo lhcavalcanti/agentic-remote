@@ -2120,8 +2120,9 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - The computer that transcribes selects its engine with
   `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE`: `auto` (the default) MUST select
   Parakeet when its model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else
-  the installed `parakeet-ultra` profile) holds the model files and Whisper
-  otherwise, and startup MUST log which it chose and why; `whisper` and
+  the installed `parakeet-ultra` profile) holds the model files, unless the last
+  setup could not install or verify that installed profile, and Whisper
+  otherwise; startup MUST log which it chose and why. `whisper` and
   `parakeet` MUST select that engine. An unknown engine MUST fail that
   computer's startup; a hub that assigns transcription to another computer
   MUST NOT read or load an engine of its own.

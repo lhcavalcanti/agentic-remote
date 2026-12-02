@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from './app.js'
@@ -8,6 +8,7 @@ import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
 import {
   installedParakeetModelDirectory,
   PARAKEET_MODEL_FILES,
+  parakeetSetupFailureRecord,
   type ParakeetConfig,
 } from './transcription-engine-config.js'
 
@@ -222,6 +223,36 @@ describe('transcription engine wiring', () => {
         missingFile: 'encoder.int8.onnx',
         msg: 'Transcription engine auto chose Whisper: no Parakeet model is installed',
       }))
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
+  it('keeps Whisper while the last setup could not verify the model, and says why', async () => {
+    const dataDirectory = await fixtureDirectory()
+    await installModel(dataDirectory)
+    const record = parakeetSetupFailureRecord(dataDirectory)
+    await mkdir(path.dirname(record), { recursive: true })
+    await writeFile(record, 'voice profile integrity check failed: parakeet-ultra 1\n')
+    await utimes(path.dirname(installedParakeetModelDirectory(dataDirectory)), new Date(1_000_000), new Date(1_000_000))
+    const parakeet = parakeetWorkers()
+    const { lines, logger } = logLines()
+    const runtime = await buildApp({
+      dataDirectory,
+      logger,
+      managerAgent: false,
+      parakeetWorkerFactory: parakeet.create,
+    })
+    try {
+      await runtime.app.ready()
+      expect(runtime.transcriptionEngine.worker).toBeUndefined()
+      expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
+        engine: 'whisper',
+        setupFailed: true,
+        msg: 'Transcription engine auto chose Whisper: the last setup could not verify the Parakeet model'
+          + ' (agentic-remote doctor says why)',
+      }))
+      expect(parakeet.children).toHaveLength(0)
     } finally {
       await runtime.app.close()
     }

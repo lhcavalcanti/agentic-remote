@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs'
+import { lstatSync, statSync, type Stats } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -13,8 +13,10 @@ export interface ParakeetConfig {
 /** Where `auto`, the default engine setting, looked for a Parakeet model, and what it found. */
 export interface AutomaticEngineChoice {
   modelDirectory: string
-  /** The first model file the directory lacks; absent when it chose Parakeet. */
+  /** The first model file the directory lacks. */
   missingFile?: string
+  /** The last setup could not install or verify the installed model. */
+  setupFailed?: true
 }
 
 export type TranscriptionEngineConfig =
@@ -34,6 +36,15 @@ export const PARAKEET_MODEL_FILES = [
 ] as const
 
 const MAX_DEFAULT_THREADS = 4
+
+/**
+ * Where setup records that it could not install or verify the installed
+ * model, until a later setup or voice-install activates it again; `setup`
+ * and `doctor` in bin/agentic-remote use the same path.
+ */
+export function parakeetSetupFailureRecord(dataDirectory: string): string {
+  return path.join(dataDirectory, 'models', 'oracle-voice', 'setup-failures', PARAKEET_PROFILE_ID)
+}
 
 /** Where `agentic-remote voice-install parakeet-ultra` activates the model. */
 export function installedParakeetModelDirectory(dataDirectory: string): string {
@@ -70,6 +81,9 @@ export function readTranscriptionEngineConfig(
   if (engine === 'auto') {
     const missingFile = PARAKEET_MODEL_FILES.find((file) => !isFile(path.join(modelDirectory, file)))
     if (missingFile) return { engine: 'whisper', automatic: { modelDirectory, missingFile } }
+    if (!configuredDirectory && setupFailedSinceActivation(dataDirectory)) {
+      return { engine: 'whisper', automatic: { modelDirectory, setupFailed: true } }
+    }
     automatic = { modelDirectory }
   }
   return {
@@ -84,10 +98,23 @@ export function readTranscriptionEngineConfig(
 
 /** Unreadable counts as missing, so `auto` falls back to Whisper rather than failing startup. */
 function isFile(file: string): boolean {
+  return metadata(file, statSync)?.isFile() === true
+}
+
+/** Whether setup failed to install or verify the model after it was last activated. */
+function setupFailedSinceActivation(dataDirectory: string): boolean {
+  const failed = metadata(parakeetSetupFailureRecord(dataDirectory), statSync)
+  if (!failed) return false
+  // voice-install replaces this link each time it activates the profile.
+  const activated = metadata(path.dirname(installedParakeetModelDirectory(dataDirectory)), lstatSync)
+  return !activated || activated.mtimeMs <= failed.mtimeMs
+}
+
+function metadata(file: string, read: (file: string) => Stats): Stats | undefined {
   try {
-    return statSync(file).isFile()
+    return read(file)
   } catch {
-    return false
+    return undefined
   }
 }
 

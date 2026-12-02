@@ -498,9 +498,9 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   install the model again. Opting out leaves an installed model in place,
   where `auto` still finds it.
 - A download or verification failure is a warning, not a failed setup or
-  promotion: transcription falls back to Whisper and the next setup retries.
-  `agentic-remote doctor` reports the model as active, missing, skipped (and
-  why), or failed at the last setup.
+  promotion: `auto` transcribes with Whisper until a later setup succeeds, and
+  the next setup retries. `agentic-remote doctor` reports the model as active,
+  missing, skipped (and why), or failed at the last setup.
 - `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` is `auto` (default), `whisper` or
   `parakeet`; any other value stops the service from starting. `auto` uses
   Parakeet when its model directory holds the model, otherwise Whisper, and

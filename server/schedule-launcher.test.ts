@@ -130,6 +130,23 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
 }
 
 describe('schedule runner', () => {
+  it('fails closed without asking a replacement pairing to recover or stop an old run', async () => {
+    const f = await fixture()
+    const reconcile = f.host.reconcileLaunch
+    const cancel = f.host.cancelWithAck
+    f.host.listComputers = () => [{
+      id: 'hub', name: 'Fictional studio', isLocal: true, online: true, lifecycleGeneration: 'pair-b',
+      providers,
+    }]
+    expect(await f.runner.reconcile(f.run)).toEqual({
+      state: 'unknown',
+      error: 'Target pairing changed; recovery requires the pinned pairing',
+    })
+    expect(await f.runner.stop(f.run)).toEqual({ outcome: 'unknown' })
+    expect(reconcile).not.toHaveBeenCalled()
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
   it('keeps the slot of an owner-deleted session until termination is proven or the run is abandoned', async () => {
     const f = await fixture({ workspace: 'worktree' })
     await f.runner.launch(f.run, f.schedule)

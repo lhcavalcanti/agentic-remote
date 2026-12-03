@@ -549,6 +549,7 @@ export async function buildApp(
       scheduler = new SchedulerDispatcher(scheduleStore,
         options.scheduleLauncher ?? new SessionScheduleLauncher(manager, scheduleStore, managerStore), {
         targetOnline: (computerId) => manager!.listComputers().some((computer) => computer.id === computerId && computer.online),
+        targetGeneration: (computerId) => manager!.listComputers().find((computer) => computer.id === computerId)?.lifecycleGeneration,
         warn: (message) => app.log.warn(message),
       })
       await startupPhases.run('scheduler.initialize', () => scheduleStore.initialize())

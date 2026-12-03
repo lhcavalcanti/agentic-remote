@@ -45,13 +45,17 @@ class FakeLauncher implements ScheduleLauncher {
   })
 }
 
-async function fixture(options: Parameters<typeof createInput>[0] = {}, online: (computerId: string) => boolean = () => true) {
+async function fixture(
+  options: Parameters<typeof createInput>[0] = {},
+  online: (computerId: string) => boolean = () => true,
+  generation?: (computerId: string) => string | undefined,
+) {
   const directory = await root()
   const store = new SchedulerStore(directory)
   await store.initialize()
   const schedule = await store.create(createInput(options))
   const launcher = new FakeLauncher()
-  const dispatcher = new SchedulerDispatcher(store, launcher, { targetOnline: online })
+  const dispatcher = new SchedulerDispatcher(store, launcher, { targetOnline: online, targetGeneration: generation })
   dispatchers.push(dispatcher)
   return { directory, store, schedule, launcher, dispatcher }
 }
@@ -92,6 +96,36 @@ afterEach(async () => {
 })
 
 describe('scheduler durable store', () => {
+  it('pins runs to a pairing generation and lets only explicitly retargeted work proceed', async () => {
+    const { store, schedule, launcher, dispatcher } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'pair-a' },
+    }, () => true, () => 'pair-b')
+    await dispatcher.start()
+    const fenced = await dispatcher.runNow(schedule.id)
+    expect(store.getRun(fenced.id)).toMatchObject({
+      status: 'pending',
+      lifecycleGeneration: 'pair-a',
+      error: 'Target pairing changed; retarget the schedule before delivery',
+    })
+    expect(launcher.launch).not.toHaveBeenCalled()
+
+    await store.update(schedule.id, {
+      revision: schedule.revision,
+      target: { ...schedule.target, lifecycleGeneration: 'pair-b' },
+    })
+    const retargeted = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(retargeted.lifecycleGeneration).toBe('pair-b')
+    expect(launcher.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: retargeted.id, lifecycleGeneration: 'pair-b' }),
+      expect.objectContaining({ target: expect.objectContaining({ lifecycleGeneration: 'pair-b' }) }),
+    )
+    expect(launcher.launch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: fenced.id }),
+      expect.anything(),
+    )
+  })
+
   it('bounds public manual-trigger identities by retained history even while its due cursor is stationary', async () => {
     const { store: seed, schedule, directory } = await retainedHistory('never', 'failed')
     const saved = JSON.parse(await readFile(seed.statePath, 'utf8'))

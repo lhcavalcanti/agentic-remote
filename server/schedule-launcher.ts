@@ -86,6 +86,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async launch(run: ScheduleRun, schedule: Schedule): Promise<void> {
+    this.assertCurrentPairing(run)
     this.assertNotAbandoned(run)
     const providerReason = scheduleProviderUnavailableReason(schedule.target.provider)
     if (providerReason) throw new ScheduleLaunchRefusedError(providerReason)
@@ -140,6 +141,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
     } catch (error) {
       if (this.store.isLaunchAbandoned(run.launchId)) return
       if (this.store.getRun(run.id).worktreeIntent) {
+        this.assertNotAbandoned(run)
         const owned = await this.host.readScheduleWorktree(run.computerId, run.launchId).catch(() => undefined)
         if (this.store.isLaunchAbandoned(run.launchId)) return
         if (owned) await this.store.changeRun(run.id, { worktree: {
@@ -198,6 +200,9 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
+    if (!this.currentPairing(run)) {
+      return { state: 'unknown', error: 'Target pairing changed; recovery requires the pinned pairing' }
+    }
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
     const schedule = this.store.scheduleForRun(run.id)
     const providerReason = scheduleProviderUnavailableReason(schedule.target.provider)
@@ -302,10 +307,26 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
 
   private assertNotAbandoned(run: ScheduleRun): void {
     if (this.store.isLaunchAbandoned(run.launchId)) throw new ScheduleLaunchRefusedError(SCHEDULE_ABANDONED_REASON)
+    this.assertCurrentPairing(run)
+  }
+
+  private currentPairing(run: ScheduleRun): boolean {
+    const computer = this.host.listComputers().find((entry) => entry.id === run.computerId)
+    if (!computer) return false
+    return computer.lifecycleGeneration === undefined || computer.lifecycleGeneration === run.lifecycleGeneration
+  }
+
+  private assertCurrentPairing(run: ScheduleRun): void {
+    if (!this.currentPairing(run)) {
+      throw new ScheduleTargetUnavailableError('Target pairing changed; retarget the schedule before delivery')
+    }
   }
 
   private async terminal(run: ScheduleRun, result: ScheduleReconciliation, fenced = true, cleanupReason?: string): Promise<ScheduleReconciliation> {
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
+    if (!this.currentPairing(run)) {
+      return { ...result, state: 'unknown', error: 'Target pairing changed; cleanup requires the pinned pairing' }
+    }
     if (this.store.scheduleForRun(run.id).workspace !== 'worktree') return result
     let owned = this.store.getRun(run.id).worktree
     if (!owned) {
@@ -347,6 +368,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     const launch = await this.sessions.reconcileLaunch(run.computerId, run.launchId)
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
@@ -365,7 +387,9 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       if (result.worktree) await this.store.changeRun(run.id, { worktree: result.worktree })
       return { outcome: 'stopped', sessionId: launch.sessionId }
     }
+    this.assertCurrentPairing(run)
     await this.store.changeRun(run.id, { sessionId: launch.sessionId })
+    this.assertCurrentPairing(run)
     const ack = await this.sessions.cancelWithAck({ computerId: run.computerId, id: launch.sessionId })
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     if (ack.sessionId !== launch.sessionId || ack.outcome !== 'stopped') return { outcome: 'unknown', sessionId: launch.sessionId }

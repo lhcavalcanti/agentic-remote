@@ -876,6 +876,10 @@ export interface AddComputerInput {
   name?: string
 }
 
+export interface ReplaceComputerInput extends AddComputerInput {
+  confirm: true
+}
+
 export interface SlashCommand {
   name: string
   aliases?: string[]

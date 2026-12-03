@@ -88,6 +88,9 @@ const addComputerSchema = z.object({
   token: z.string().trim().min(1).max(500),
   name: z.string().trim().min(1).max(100).optional(),
 })
+const replaceComputerSchema = addComputerSchema.extend({
+  confirm: z.literal(true),
+})
 
 const sideQuestionSchema = z.object({
   question: z.string().trim().min(1).max(SIDE_QUESTION_MAX_LENGTH),
@@ -545,9 +548,28 @@ export async function registerHubRoutes(
 
   app.post('/api/computers', async (request, reply) => {
     const input = addComputerSchema.parse(request.body)
-    const computer = await manager.registerComputer(input)
+    const computer = await manager.addComputer(input)
     return reply.code(201).send({ computer })
   })
+
+  app.post<{ Params: { computerId: string } }>(
+    '/api/computers/:computerId/reconnect',
+    async (request) => ({
+      computer: await manager.reconnectComputer(request.params.computerId),
+    }),
+  )
+
+  app.post<{ Params: { computerId: string } }>(
+    '/api/computers/:computerId/replace',
+    async (request) => {
+      const input = replaceComputerSchema.parse(request.body)
+      const computer = await manager.replaceComputer(request.params.computerId, input)
+      // Knowledge roots contain the old pairing's remote paths. They are not
+      // valid after an explicit replacement, even when the computer ID stays.
+      await knowledge.removeRootsForComputer(request.params.computerId)
+      return { computer }
+    },
+  )
 
   app.delete<{ Params: { computerId: string } }>(
     '/api/computers/:computerId',

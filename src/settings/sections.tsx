@@ -224,13 +224,13 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     icon: MonitorCog,
     scope: 'hub',
     searchLabels: ({ computers }) => [
-      'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
+      'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Reconnect', 'Replace', 'Confirm replacement', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
       ...computers.map((computer) => `Remove ${computer.name}`),
     ],
-    render: ({ computers, onComputerAdded, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
+    render: ({ computers, onComputerAdded, onComputerReplaced, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
       <>
         {onOpenHostMonitor ? <button className="secondary-button" onClick={onOpenHostMonitor} type="button">Open Host monitor</button> : null}
-        <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)}
+        <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)} onReplaced={onComputerReplaced}
           onRemoved={onComputerRemoved ?? (() => undefined)} onCheckConnection={onCheckComputerConnections} />
       </>
     ),

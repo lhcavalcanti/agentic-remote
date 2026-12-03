@@ -149,6 +149,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         Object.keys(next.cursors).some((id) => !ids.has(id)) ||
         next.runs.some((run) => !ids.has(run.scheduleId) || next.runSchedules[run.id]?.id !== run.scheduleId ||
           next.runSchedules[run.id]?.target.computerId !== run.computerId ||
+          next.runSchedules[run.id]?.target.lifecycleGeneration !== run.lifecycleGeneration ||
           next.occurrences[occurrenceKey(run.scheduleId, run.occurrenceAt)] !== run.id)) {
       throw new Error('Invalid scheduler identities')
     }
@@ -522,7 +523,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       }
       const run = scheduleRunSchema.parse({
         id: randomUUID(), scheduleId, occurrenceAt, trigger, status,
-        launchId: randomUUID(), computerId: schedule.target.computerId, createdAt: this.now(),
+        launchId: randomUUID(), computerId: schedule.target.computerId,
+        ...(schedule.target.lifecycleGeneration ? { lifecycleGeneration: schedule.target.lifecycleGeneration } : {}),
+        createdAt: this.now(),
         ...(!['pending', 'launching', 'running', 'needs-input', 'stopping'].includes(status) ? { endedAt: this.now() } : {}),
         ...(error ? { error } : {}),
       })
@@ -626,7 +629,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       const change = { result: stopping, scheduleId: run.scheduleId, runIds: [] as string[] }
       if (run.status !== 'pending') return change
       const previous = next.runs.slice(0, position).filter((other) =>
-        other.scheduleId === run.scheduleId && isInFlight(other))
+        other.scheduleId === run.scheduleId && other.lifecycleGeneration === run.lifecycleGeneration && isInFlight(other))
       if (!previous.length) return change
       const policy = next.runSchedules[id].overlap
       const endedAt = this.now()

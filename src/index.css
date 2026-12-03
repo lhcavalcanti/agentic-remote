@@ -8547,6 +8547,22 @@ button {
   gap: 2px;
 }
 
+.computer-row__actions {
+  flex-direction: row !important;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px !important;
+}
+
+.computer-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
 .computer-row strong,
 .computer-row small {
   overflow: hidden;

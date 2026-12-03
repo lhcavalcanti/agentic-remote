@@ -14091,6 +14091,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     discardUnpairedComputers(new Set([computerId]))
   }
 
+  function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
+    if (previousComputerId !== computer.id) computerRemoved(previousComputerId)
+    computerAdded(computer)
+  }
+
 
   /**
    * Browser-held state for a computer that is no longer paired: its sessions
@@ -15694,6 +15699,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <AppSettingsDialog
         onDisplayNameChange={(name) => saveSetting('displayName', name)}
         onComputerAdded={computerAdded}
+        onComputerReplaced={computerReplaced}
         onComputerRemoved={computerRemoved}
         onCheckComputerConnections={checkComputerConnections}
         onOpenHostMonitor={hostMonitorView ? () => {

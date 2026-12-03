@@ -34,6 +34,23 @@ Open <http://192.168.1.10:4317/>.
 `--role hub` enables the UI. `--host` only chooses the address to bind. They
 are options for the same service, not separate setup steps.
 
+## Use on a phone or desktop
+
+The browser and installed Progressive Web App (PWA) are the only supported
+clients. Open the hub URL in a current browser on either a phone or desktop.
+The installed PWA uses the same web app and stays current with the hub.
+
+- **iPhone or iPad:** open the HTTPS hub URL in Safari, choose **Share → Add to
+  Home Screen**, then launch Agentic Remote from the Home Screen.
+- **Desktop:** open the HTTPS hub URL in a current browser. To install it as a
+  PWA, use the browser's install-app action when available; otherwise keep
+  using it in a browser tab.
+
+PWA installation requires HTTPS, except for browser-recognized local
+development origins. The server still runs on the hub computer; installing the
+PWA does not install provider runtimes, repositories, or a second server on the
+client device.
+
 ## Architecture
 
 ```mermaid
@@ -388,8 +405,8 @@ a subset:
 The remaining real-tmux files form the `tmux` project. A new test file that
 needs tmux must be added to `canaryTests` or `tmuxTests` in `vite.config.ts`.
 
-After changing `src/app-icon-design.ts`, regenerate the committed PWA and
-native bundle icons:
+After changing `src/app-icon-design.ts`, regenerate the committed PWA icons and
+the retained compatibility-shell icons:
 
 ```bash
 pnpm icons:pwa
@@ -631,8 +648,6 @@ research-only Faber/Lessac ancestry, OpenMDW, GPL/eSpeak, and model terms.
   differences
 - [SDK and architecture roadmap](docs/sdk-architecture-roadmap.md) — proposed
   small-PR sequence, compatibility gates, and performance work
-- [Native shell plan](docs/native-shell.md) — Tauri decision, alternatives,
-  and the iPhone readiness gate
 - [Background tasks](docs/background-tasks.md) — SDK review, UI gaps, and
   visual states
 - [Slash command feedback](docs/slash-command-feedback.md) — what terminal-backed

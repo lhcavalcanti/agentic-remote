@@ -1042,11 +1042,24 @@ button {
   background: var(--panel-raised);
 }
 
+/* The document being read: tinted, with the same rounded mark the open
+   session row has, in the accent; the indent guide keeps ::before. */
 .knowledge-node--active {
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 10%, var(--navigation));
-  box-shadow: inset 2px 0 var(--accent-foreground);
   font-weight: 600;
+}
+
+.knowledge-node--active::after {
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  left: 2px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent-foreground);
+  content: '';
+  pointer-events: none;
 }
 
 .knowledge-node:focus-visible,

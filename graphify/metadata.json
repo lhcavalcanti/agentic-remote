@@ -729,9 +729,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 289,
+  "communities": 284,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29296,
+  "edges": 29306,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1040,7 +1040,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "b4f6adc7af1bdae092e7fb507365b9851aef0999f73cb2d2d8e2235be9f7aae8",
+    "package.json": "c854d4619873c026cedeadb5f36e9b779a8e8aea746a6183561e263f49c56929",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1406,8 +1406,8 @@
     "server/version-policy.test.ts": "dc3af030f41b75cda97fbc1068e7f846a8f1d65061d3723619060b09de0f6577",
     "server/voice-model-setup.test.ts": "37472bb24e31a9351643d992b629b3e120f3fe6b005b96d7b84908e971df67f9",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
-    "server/workspace-browser.test.ts": "215a108a617a397f7469821e96e490dd61588764a79dc18a5d9c1ca314867a09",
-    "server/workspace-browser.ts": "76cebd0e7b66a9e523008e8a4a897160108bd88fab3a1cd4cf0f962bae4d305f",
+    "server/workspace-browser.test.ts": "60b301155ef3cecf1522c066cb9418d0c309bf47881e2c676547f1adf7bcedac",
+    "server/workspace-browser.ts": "973fa899bc1f264d893e2d9ba3b334e86e3e3f34a208cb0a664a9c9d943bd5b9",
     "shared/activity-details.ts": "0ae04ed9ff7326e454fa8672283a2494aaecdf8b6ad820c8aeb630b565beda55",
     "shared/app-version.ts": "5ba68ef40e41824d0f07d2fb249c10b03c1d43eb725eb72013905915040426c4",
     "shared/background-tasks.test.ts": "f2db2ae1c48e4977cd39de7c1ec35985cb404ceeee25c0e9f9f9bac827e4c21c",
@@ -1460,10 +1460,10 @@
     "shared/terminal-timing.ts": "911b7c377ae0b827e6a1e507c34a6ef6496cfb16367d2f2488e59524bcab4911",
     "shared/transcript-window.test.ts": "9395024e0d67371377bfef7e5d59d832f057d04986ea451b2b78e3d6a779e401",
     "shared/transcript-window.ts": "178f404654fc9453993b1ef1586ff192cb6a177bf9ff907239fe5e07d9d0bd48",
-    "shell/README.md": "00d52a7279b255ea43a1d7eae8328bd2838aa7aebc8ee617a8aef4d7e0666534",
+    "shell/README.md": "032da14a33d1c66859752f05a64fdd843abc036b88f07fa53dd39a10ec75f1e9",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "9e05dabe776f9878a3f6fdad22f9ac76d1e2d617f4f23a0f4c88dc215da271d0",
-    "shell/src-tauri/Cargo.toml": "2b9cef7980b82ade9979f7253fec595f4567bf57a3f5e444fb7840eec1b294e5",
+    "shell/package.json": "c8273f116ef3441893defc66cdb2ee28d6826a67ef5ceee9e5e4f1aebfe97749",
+    "shell/src-tauri/Cargo.toml": "c28323a11d928d057a9d0998d8c7e1bc492db27db3f7415b24780fa8d35f5f3e",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -1471,7 +1471,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "efdd263fcca5edb6716afd692696c45e176fb91550ec5220f6d6a3c39d67ad3b",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "20b3296f70561a8b6fb58042bbd9d4e93af0a4bb54ce4c3cb370e5fa24151bbd",
+    "shell/src-tauri/tauri.conf.json": "acbea9a6704689c8e10e7a4be364cbea7690fab77f3825795283eac4d0191c90",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -1744,7 +1744,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10226,
+  "nodes": 10228,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2027,21 +2027,21 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3a1c774aeaa4fc4b6eb3517918b6cc34daae3e7077ab1af4c9ae1c56e8ea7361",
-    "communities.json": "5d47d213665b6d5ef1115e449a2e7397f05c08146e40a0f5ba556a09b5a87a8b",
-    "graph.html": "517849fb237e21cc930a1650b7e6c4088146d39da22fd625464db0886abd7dd5",
-    "graph.json": "c798d0cca6046bcd2a23a29a65b7fe7f7a92551d7651d78120412873fb6e9644"
+    "GRAPH_REPORT.md": "861d018707fc0da9ee76ac537fc99beb54455bab8baa57a4d6e048e9c57f74b2",
+    "communities.json": "e6c2153aa1ca5f19a3856e9ed0c9023d93251c203ad5292ea53d331d648765ee",
+    "graph.html": "cbed53ab670ac8bd8590a810b647dfa92f1aefe0c57f217cd06536ca606b8d74",
+    "graph.json": "f1e9636ef27c10a1b77df8a8d079c184b01471794fa8a4254dd04a7db7e5863c"
   },
   "schema_version": 1,
-  "source_commit": "df83709d3c477228979fa0a9f817fddb4605abbc",
-  "source_fingerprint": "46bbae9bc20249a57bc4161936e67fb22e345197bb2484f8e594dfd466b30ef8",
+  "source_commit": "73a9caf1f3f75d56fb27656b4416c8e52d97499f",
+  "source_fingerprint": "5c609d42c607ed45d2f387ca71a36461a2bd972273f75fc0c552b07302824a80",
   "working_tree_changes": [
-    "README.md",
-    "docs/app-spec.md",
-    "server/app.ts",
-    "server/transcription-app.test.ts",
-    "server/transcription-engine-config.test.ts",
-    "server/transcription-engine-config.ts",
-    "server/voice-model-setup.test.ts"
+    "package.json",
+    "server/workspace-browser.test.ts",
+    "server/workspace-browser.ts",
+    "shell/README.md",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json"
   ]
 }

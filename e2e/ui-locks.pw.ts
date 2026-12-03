@@ -1414,8 +1414,8 @@ function sessionRowLayout(row: Element) {
 
 /**
  * Where a row's badges, title text and folder line start, the middle of the
- * title's line, its unread dot, and the inner edge of the row's leading bar,
- * where the gutter for that dot begins.
+ * title's line, its unread dot, and where the gutter for that dot begins:
+ * past the row's border and the room it keeps for a starting session's mark.
  */
 function sessionRowText(row: Element) {
   const title = row.querySelector('.session-item__text > strong')!
@@ -1427,15 +1427,14 @@ function sessionRowText(row: Element) {
   const line = range.getClientRects()[0]
   const left = (selector: string) => row.querySelector(selector)!.getBoundingClientRect().left
   const dot = row.querySelector('.session-item__unread-dot')?.getBoundingClientRect()
-  const bar = getComputedStyle(row, '::before')
+  const style = getComputedStyle(row)
   return {
     name: title.textContent ?? '',
     badges: left('.session-item__badges > :first-child'),
     title: line.left,
     titleMiddle: (line.top + line.bottom) / 2,
     folder: left('.session-item__where > :first-child'),
-    gutter: row.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(row).borderLeftWidth) +
-      Number.parseFloat(bar.left) + Number.parseFloat(bar.width),
+    gutter: row.getBoundingClientRect().left + Number.parseFloat(style.getPropertyValue('--session-bar')),
     dot: dot ? { left: dot.left, right: dot.right, top: dot.top, bottom: dot.bottom } : undefined,
   }
 }

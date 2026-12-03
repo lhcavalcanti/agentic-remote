@@ -260,18 +260,23 @@ for (const device of devices) {
           // Background work adds no edge of its own.
           expect(await edges(tasks)).toEqual({ ...dashed, opacity: 1 })
 
-          // The open session keeps its bars once it is hidden too: they stand
-          // inside the outline, which stays dashed all round.
+          // Opened once it is hidden, it stays chosen: its outline, still
+          // dashed all round, takes the chosen row's accent.
           const selected = row(list, 'Plan the knowledge workspace')
           await selected.hover()
           await selected.getByRole('button', { name: 'Hide Plan the knowledge workspace from the list' })
             .click()
           await expect(selected).toHaveCSS('border-top-style', 'dashed')
-          const text = await token(page, '--text')
-          expect(await edges(selected)).toEqual({ ...dashed, opacity: 1 })
-          expect(await selected.evaluate((element) => ['::before', '::after'].map(
-            (pseudo) => getComputedStyle(element, pseudo).backgroundColor,
-          ))).toEqual([text, text])
+          // The app shell defines the accent tokens, so resolve it inside the row.
+          const chosen = await selected.evaluate((element) => {
+            const probe = document.createElement('i')
+            probe.style.color = 'var(--accent-border-chosen)'
+            element.append(probe)
+            const color = getComputedStyle(probe).color
+            probe.remove()
+            return color
+          })
+          expect(await edges(selected)).toEqual({ ...dashed, colors: [chosen, chosen, chosen, chosen], opacity: 1 })
 
           // The outline keeps the text where it is on an ordinary row.
           const place = await inset(ordinary)

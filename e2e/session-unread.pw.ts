@@ -120,7 +120,7 @@ async function overflow(locator: Locator) {
   return locator.evaluate((element) => element.scrollWidth - element.clientWidth)
 }
 
-/** Each side's computed border, the row's own background, and its leading and trailing bars. */
+/** Each side's computed border, the row's own background, and whether it draws a mark before or after itself. */
 async function edges(item: Locator) {
   return item.evaluate((element) => {
     const style = getComputedStyle(element)
@@ -129,48 +129,18 @@ async function edges(item: Locator) {
       style: style.getPropertyValue(`border-${name}-style`),
       color: style.getPropertyValue(`border-${name}-color`),
     })
-    const mark = (pseudo: string) => {
-      const drawn = getComputedStyle(element, pseudo)
-      return { width: drawn.width, color: drawn.backgroundColor }
-    }
     return {
       top: side('top'),
       right: side('right'),
       bottom: side('bottom'),
       left: side('left'),
       background: style.backgroundColor,
-      start: mark('::before'),
-      end: mark('::after'),
+      marks: ['::before', '::after'].map((pseudo) => getComputedStyle(element, pseudo).content),
     }
   })
 }
 
 const NONE = 'rgba(0, 0, 0, 0)'
-
-function bar(color: string) {
-  return { width: '3px', color }
-}
-
-/**
- * Where each bar stands: how far it is from the row's top and bottom and from
- * its own side, and whether its ends are rounded.
- */
-async function placement(item: Locator) {
-  return item.evaluate((element) => {
-    const row = element.getBoundingClientRect()
-    const border = Number.parseFloat(getComputedStyle(element).borderTopWidth)
-    return (['::before', '::after'] as const).map((pseudo) => {
-      const drawn = getComputedStyle(element, pseudo)
-      const top = border + Number.parseFloat(drawn.top)
-      return {
-        above: top,
-        below: row.height - top - Number.parseFloat(drawn.height),
-        side: Number.parseFloat(pseudo === '::before' ? drawn.left : drawn.right),
-        rounded: Number.parseFloat(drawn.borderTopLeftRadius) >= 1.5,
-      }
-    })
-  })
-}
 
 /** Where a row's content sits inside it, so a cue that pushes text aside shows. */
 async function inset(item: Locator) {
@@ -319,7 +289,7 @@ for (const device of devices) {
     }
 
     for (const appearance of ['graphite', 'light'] as const) {
-      test(`bars unread and open rows on both sides without moving their text in the ${appearance} theme`, async ({ page }, testInfo) => {
+      test(`marks unread rows by their dot and title and the open row as chosen, without moving their text, in the ${appearance} theme`, async ({ page }, testInfo) => {
         const { fixture, list } = await open(page, testInfo.project.use.baseURL!, device.name === 'phone', {
           appearance,
           state: edgeState(),
@@ -338,57 +308,49 @@ for (const device of devices) {
             (element) => getComputedStyle(element).backgroundColor,
           )
           expect(dot).toBe(await resolved(unread, 'var(--accent-foreground)'))
-          const text = await resolved(selected, 'var(--text)')
+          const chosen = await resolved(selected, 'var(--accent-border-chosen)')
           const outline = await resolved(list, 'var(--border-strong)')
           const plain = await edges(ordinary)
           for (const side of [plain.top, plain.right, plain.bottom, plain.left]) expect(side.color).toBe(NONE)
-          expect([plain.start.color, plain.end.color]).toEqual([NONE, NONE])
 
-          // Unread: a bar on each side in the dot's own colour, and no tint or outline.
+          // No row is bracketed by bars: unread is its dot and bold title,
+          // with no outline or tint of its own.
+          for (const item of [ordinary, unread, selected, hidden]) {
+            expect((await edges(item)).marks).toEqual(['none', 'none'])
+          }
           const marked = await edges(unread)
-          expect(marked.start).toEqual(bar(dot))
-          expect(marked.end).toEqual(bar(dot))
           for (const side of [marked.top, marked.right, marked.bottom, marked.left]) expect(side.color).toBe(NONE)
           expect(marked.background).toBe(plain.background)
 
-          // Open: the same bars in the text colour whatever the computer, on its tint.
+          // Open: chosen as options are chosen elsewhere in the app, the accent
+          // tint inside a thin accent border, whatever the computer.
           const current = await edges(selected)
-          expect(current.start).toEqual(bar(text))
-          expect(current.end).toEqual(bar(text))
-          expect(current.start.color).not.toBe(await resolved(selected, 'var(--computer-accent)'))
-          expect(current.background).not.toBe(plain.background)
+          for (const side of [current.top, current.right, current.bottom, current.left]) {
+            expect(side).toEqual({ width: '1px', style: 'solid', color: chosen })
+          }
+          expect(chosen).not.toBe(await resolved(selected, 'var(--computer-accent)'))
+          expect(current.background).toBe(await resolved(selected, 'var(--accent-tint)'))
 
-          // Hidden and unread: the bars stand inside the dashed outline, which goes all round.
+          // Hidden and unread: the dashed outline goes all round.
           const listed = await edges(hidden)
-          expect(listed.start).toEqual(bar(dot))
-          expect(listed.end).toEqual(bar(dot))
           for (const side of [listed.top, listed.right, listed.bottom, listed.left]) {
             expect(side).toEqual({ width: '1px', style: 'dashed', color: outline })
           }
 
-          // Rounded marks clear of the row's edges and centred on it, rather
-          // than an outline bent round its corners.
-          for (const item of [unread, selected, hidden]) {
-            for (const placed of await placement(item)) {
-              expect(placed.rounded).toBe(true)
-              expect(placed.side).toBeGreaterThanOrEqual(1)
-              expect(placed.above).toBeGreaterThanOrEqual(8)
-              expect(Math.abs(placed.above - placed.below)).toBeLessThanOrEqual(1)
-            }
+          // The dot is readable against its row and the list, and the open
+          // row's border against the list around it.
+          for (const item of [unread, hidden]) {
+            expect(await contrast(item, dot)).toBeGreaterThanOrEqual(3)
+            expect(await contrast(item.locator('..'), dot)).toBeGreaterThanOrEqual(3)
           }
+          expect(await contrast(selected.locator('..'), chosen)).toBeGreaterThanOrEqual(3)
 
-          // Readable against the row and against the list around it.
-          for (const [item, colour] of [[unread, dot], [selected, text], [hidden, dot]] as const) {
-            expect(await contrast(item, colour)).toBeGreaterThanOrEqual(3)
-            expect(await contrast(item.locator('..'), colour)).toBeGreaterThanOrEqual(3)
-          }
-
-          // Every row keeps room for the bars, so nothing moves between states.
+          // Every row keeps room for its border, so nothing moves between states.
           const place = await inset(ordinary)
           for (const item of [unread, selected, hidden]) expect(await inset(item)).toEqual(place)
 
-          // Marked unread while open, it keeps the open bars; the dot and the
-          // bold title still say unread.
+          // Marked unread while open, it stays chosen; the dot and the bold
+          // title say unread.
           await selected.hover()
           await selected.getByRole('button', { name: 'Mark Plan the knowledge workspace as unread' }).click()
           await expect(selected).toHaveClass(/session-item--unread/)
@@ -396,8 +358,9 @@ for (const device of devices) {
           await expect(selected.locator('.session-item__unread-dot')).toHaveCSS('background-color', dot)
           await expect(selected.locator('.session-item__text > strong')).toHaveCSS('font-weight', '700')
           const both = await edges(selected)
-          expect(both.start).toEqual(bar(text))
-          expect(both.end).toEqual(bar(text))
+          for (const side of [both.top, both.right, both.bottom, both.left]) {
+            expect(side).toEqual({ width: '1px', style: 'solid', color: chosen })
+          }
           expect(await inset(selected)).toEqual(place)
           await page.mouse.move(0, 0)
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())

@@ -369,25 +369,21 @@ for (const device of devices) {
             .toBeLessThanOrEqual((await bounds(category.locator('.session-category__header'))).height + 1)
           expect((await bounds(header)).height).toBeGreaterThanOrEqual(device.target)
         }
-        // Marked as the open row is: tinted, with a bar at each side.
+        // Chosen as the open row is: the accent tint inside a thin accent border.
         const marker = await list.locator('.session-category--holds-selected > .session-category__header').evaluate((element) => {
           const style = getComputedStyle(element)
           const probe = document.createElement('i')
-          probe.style.color = 'var(--text)'
           element.append(probe)
-          const text = getComputedStyle(probe).color
-          probe.remove()
-          return {
-            background: style.backgroundColor,
-            text,
-            bars: ['::before', '::after'].map((pseudo) => {
-              const drawn = getComputedStyle(element, pseudo)
-              return { width: drawn.width, color: drawn.backgroundColor }
-            }),
+          const token = (name: string) => {
+            probe.style.color = `var(${name})`
+            return getComputedStyle(probe).color
           }
+          const tokens = { tint: token('--accent-tint'), chosen: token('--accent-border-chosen') }
+          probe.remove()
+          return { background: style.backgroundColor, ring: style.boxShadow, ...tokens }
         })
-        expect(marker.background).not.toBe('rgba(0, 0, 0, 0)')
-        expect(marker.bars).toEqual([{ width: '3px', color: marker.text }, { width: '3px', color: marker.text }])
+        expect(marker.background).toBe(marker.tint)
+        expect(marker.ring).toBe(`${marker.chosen} 0px 0px 0px 1px inset`)
         expect(await list.locator('.session-list__scroll').evaluate(
           (element) => element.scrollWidth - element.clientWidth,
         )).toBeLessThanOrEqual(0)

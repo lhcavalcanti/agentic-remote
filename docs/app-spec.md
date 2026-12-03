@@ -103,22 +103,22 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   MUST NOT. Each row MUST offer Mark as read or Mark as unread under Hide; an
   open session marked unread MUST stay unread until it is opened again or the
   app becomes visible again. Unread rows MUST carry a bold title, an accent dot,
-  a bar on each side in the dot's colour, and "unread" in their accessible
-  name, distinct from the status, attention, and hidden cues. The dot MUST sit
-  in a gutter every row reserves before its text, so a title, its badges and
-  its folder start at the same place whether the session is read or not.
+  and "unread" in their accessible name, distinct from the status, attention,
+  and hidden cues. The dot MUST sit in a gutter every row reserves before its
+  text, so a title, its badges and its folder start at the same place whether
+  the session is read or not.
   Unread state is hub-owned and shared by every browser like hidden state: it
   MUST follow Clear and Recover replacements and MUST be dropped on close,
   delete, and unpair. The Unread filter MUST show its count, counting hidden
   sessions only as the hidden-count rules above allow. A hub that predates
   unread state sends none, and nothing is unread.
-- The selected session's row MUST keep its tint, under the pointer too, and
-  carry a bar on each side in the text colour, alike on every computer; these
-  win over unread bars, while its dot and bold title still say unread. Bars
-  are rounded marks clear of the row's edges and centred on it; a hidden row's
-  dashed outline goes all round with any bars inside it, and every row MUST
-  reserve the bar width so its content does not shift between states. Rows,
-  categories, and the rule under them MUST share the search box's edges.
+- The selected session's row MUST look chosen as chosen options do elsewhere
+  in the app: the accent tint, kept under the pointer, inside a 1px accent
+  border with at least 3:1 contrast against the list, alike on every computer.
+  Marked unread, it stays chosen while its dot and bold title say unread. A
+  hidden row's dashed outline goes all round, in that accent when it is
+  selected, and no state may shift a row's content. Rows, categories, and the
+  rule under them MUST share the search box's edges.
 - Session ordering MUST be explicit. Custom order remains the backward-
   compatible default; Recent activity, Attention first, and Name views MAY
   reorder the displayed sessions within each computer without rewriting the

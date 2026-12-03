@@ -2528,7 +2528,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
   - **Skills**: per-computer skill discovery and explicitly confirmed enable/disable changes.
-  - **App**: Display name, Settings sync, Health, Hub connection, App updates.
+  - **App**: Display name, Settings sync, Health, Hub connection (retained
+    compatibility shell only), App updates.
 - Each section whose scope is not obvious MUST say whether it is **Synced** or
   kept on **This device**.
 - Searchable categories and a content pane MUST provide access to each group. Phones MUST offer a category list and an All settings button on each category page.

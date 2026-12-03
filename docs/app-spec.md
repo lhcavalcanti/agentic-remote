@@ -112,11 +112,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   delete, and unpair. The Unread filter MUST show its count, counting hidden
   sessions only as the hidden-count rules above allow. A hub that predates
   unread state sends none, and nothing is unread.
-- The selected session's row MUST keep its tint and carry a bar on each side in
-  the text colour, alike on every computer; these win over unread bars, while
-  its dot and bold title still say unread. Unread and selected bars replace a
-  hidden row's side dashes, and every row MUST reserve the bar width so its
-  content does not shift between states.
+- The selected session's row MUST keep its tint, under the pointer too, and
+  carry a bar on each side in the text colour, alike on every computer; these
+  win over unread bars, while its dot and bold title still say unread. Bars
+  are rounded marks clear of the row's edges and centred on it; a hidden row's
+  dashed outline goes all round with any bars inside it, and every row MUST
+  reserve the bar width so its content does not shift between states. Rows,
+  categories, and the rule under them MUST share the search box's edges.
 - Session ordering MUST be explicit. Custom order remains the backward-
   compatible default; Recent activity, Attention first, and Name views MAY
   reorder the displayed sessions within each computer without rewriting the

@@ -372,10 +372,22 @@ for (const device of devices) {
         // Marked as the open row is: tinted, with a bar at each side.
         const marker = await list.locator('.session-category--holds-selected > .session-category__header').evaluate((element) => {
           const style = getComputedStyle(element)
-          return { background: style.backgroundColor, bars: style.boxShadow }
+          const probe = document.createElement('i')
+          probe.style.color = 'var(--text)'
+          element.append(probe)
+          const text = getComputedStyle(probe).color
+          probe.remove()
+          return {
+            background: style.backgroundColor,
+            text,
+            bars: ['::before', '::after'].map((pseudo) => {
+              const drawn = getComputedStyle(element, pseudo)
+              return { width: drawn.width, color: drawn.backgroundColor }
+            }),
+          }
         })
         expect(marker.background).not.toBe('rgba(0, 0, 0, 0)')
-        expect(marker.bars).toMatch(/inset.*inset/)
+        expect(marker.bars).toEqual([{ width: '3px', color: marker.text }, { width: '3px', color: marker.text }])
         expect(await list.locator('.session-list__scroll').evaluate(
           (element) => element.scrollWidth - element.clientWidth,
         )).toBeLessThanOrEqual(0)

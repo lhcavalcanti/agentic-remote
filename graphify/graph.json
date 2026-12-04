@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "73a9caf1f3f75d56fb27656b4416c8e52d97499f",
+  "built_at_commit": "46d2af69aec8d804d841f9d57b90154c853f182d",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -245437,7 +245437,7 @@
       "relation": "contains",
       "source": "server_workspace_browser",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L407",
+      "source_location": "L409",
       "target": "server_workspace_browser_assertopenedfilepath",
       "weight": 1.0
     },
@@ -245448,7 +245448,7 @@
       "relation": "contains",
       "source": "server_workspace_browser",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L441",
+      "source_location": "L443",
       "target": "server_workspace_browser_filekind",
       "weight": 1.0
     },
@@ -245470,7 +245470,7 @@
       "relation": "contains",
       "source": "server_workspace_browser",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L450",
+      "source_location": "L452",
       "target": "server_workspace_browser_iswithin",
       "weight": 1.0
     },
@@ -245503,7 +245503,7 @@
       "relation": "contains",
       "source": "server_workspace_browser",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L313",
+      "source_location": "L314",
       "target": "server_workspace_browser_readverifiedworkspacefile",
       "weight": 1.0
     },
@@ -245525,7 +245525,7 @@
       "relation": "contains",
       "source": "server_workspace_browser",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L458",
+      "source_location": "L460",
       "target": "server_workspace_browser_relativepath",
       "weight": 1.0
     },
@@ -245536,7 +245536,7 @@
       "relation": "contains",
       "source": "server_workspace_browser",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L379",
+      "source_location": "L381",
       "target": "server_workspace_browser_resolveworkspacepath",
       "weight": 1.0
     },
@@ -245699,7 +245699,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_assertopenedfilepath",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L433",
+      "source_location": "L435",
       "target": "server_workspace_browser_iswithin",
       "weight": 1.0
     },
@@ -245711,7 +245711,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_assertopenedfilepath",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L419",
+      "source_location": "L421",
       "target": "server_workspace_browser_workspacebrowsererror",
       "weight": 1.0
     },
@@ -245795,7 +245795,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_readverifiedworkspacefile",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L366",
+      "source_location": "L368",
       "target": "server_workspace_browser_assertopenedfilepath",
       "weight": 1.0
     },
@@ -245807,7 +245807,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_readverifiedworkspacefile",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L323",
+      "source_location": "L325",
       "target": "server_workspace_browser_filekind",
       "weight": 1.0
     },
@@ -245819,7 +245819,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_readverifiedworkspacefile",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L320",
+      "source_location": "L322",
       "target": "server_workspace_browser_workspacebrowsererror",
       "weight": 1.0
     },
@@ -245891,7 +245891,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_resolveworkspacepath",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L398",
+      "source_location": "L400",
       "target": "server_workspace_browser_iswithin",
       "weight": 1.0
     },
@@ -245903,7 +245903,7 @@
       "relation": "calls",
       "source": "server_workspace_browser_resolveworkspacepath",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L390",
+      "source_location": "L392",
       "target": "server_workspace_browser_workspacebrowsererror",
       "weight": 1.0
     },
@@ -426820,7 +426820,7 @@
       "label": "assertOpenedFilePath()",
       "norm_label": "assertopenedfilepath()",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L407"
+      "source_location": "L409"
     },
     {
       "_callable": true,
@@ -426832,7 +426832,7 @@
       "label": "fileKind()",
       "norm_label": "filekind()",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L441"
+      "source_location": "L443"
     },
     {
       "_origin": "ast",
@@ -426855,7 +426855,7 @@
       "label": "isWithin()",
       "norm_label": "iswithin()",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L450"
+      "source_location": "L452"
     },
     {
       "_callable": true,
@@ -426890,7 +426890,7 @@
       "label": "readVerifiedWorkspaceFile()",
       "norm_label": "readverifiedworkspacefile()",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L313"
+      "source_location": "L314"
     },
     {
       "_callable": true,
@@ -426914,7 +426914,7 @@
       "label": "relativePath()",
       "norm_label": "relativepath()",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L458"
+      "source_location": "L460"
     },
     {
       "_callable": true,
@@ -426926,7 +426926,7 @@
       "label": "resolveWorkspacePath()",
       "norm_label": "resolveworkspacepath()",
       "source_file": "server/workspace-browser.ts",
-      "source_location": "L379"
+      "source_location": "L381"
     },
     {
       "_origin": "ast",

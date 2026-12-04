@@ -292,6 +292,47 @@ describe('workspace browser', () => {
       truncated: false,
     })
   })
+
+  it('searches an allowed text alias without broadening refused alias types', async () => {
+    const { root } = await fixture()
+    const extensionless = path.join(root, 'docs', 'content')
+    await writeFile(extensionless, 'Aliased target line\n')
+    await symlink(extensionless, path.join(root, 'docs', 'content.txt'))
+    await symlink(
+      path.join(root, 'docs', 'notes.txt'),
+      path.join(root, 'docs', 'notes'),
+    )
+
+    await expect(searchWorkspace(root, 'aliased')).resolves.toEqual({
+      results: [
+        {
+          name: 'content.txt',
+          path: 'docs/content',
+          kind: 'file',
+          line: 1,
+          snippet: 'Aliased target line',
+        },
+      ],
+      truncated: false,
+    })
+    await expect(searchWorkspace(root, 'search target')).resolves.toEqual({
+      results: [
+        {
+          name: 'notes.txt',
+          path: 'docs/notes.txt',
+          kind: 'file',
+          line: 1,
+          snippet: 'Search target line',
+        },
+      ],
+      truncated: false,
+    })
+    await expect(
+      readWorkspaceFile(root, 'docs/content.txt'),
+    ).rejects.toMatchObject({
+      statusCode: 415,
+    })
+  })
 })
 
 describe('workspace images', () => {

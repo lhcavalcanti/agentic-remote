@@ -1406,8 +1406,8 @@
     "server/version-policy.test.ts": "dc3af030f41b75cda97fbc1068e7f846a8f1d65061d3723619060b09de0f6577",
     "server/voice-model-setup.test.ts": "37472bb24e31a9351643d992b629b3e120f3fe6b005b96d7b84908e971df67f9",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
-    "server/workspace-browser.test.ts": "70480d9b142675c9f940087c220d665c056c905cd11e75f8c82f14c936f439a3",
-    "server/workspace-browser.ts": "0b9f8e343782068bf742531728f2df929044e6590b7426eed7ca9d21c04ae4c5",
+    "server/workspace-browser.test.ts": "48b9dae0826b1ba83238a3abc7bb48bdd8d8f2bad62b7ac2801c24e9e7daa1f6",
+    "server/workspace-browser.ts": "91bfd1c6759e39b3e0cadddf2576c5f23a70999e3c380fe19ce0d9708ed8632a",
     "shared/activity-details.ts": "0ae04ed9ff7326e454fa8672283a2494aaecdf8b6ad820c8aeb630b565beda55",
     "shared/app-version.ts": "5ba68ef40e41824d0f07d2fb249c10b03c1d43eb725eb72013905915040426c4",
     "shared/background-tasks.test.ts": "f2db2ae1c48e4977cd39de7c1ec35985cb404ceeee25c0e9f9f9bac827e4c21c",
@@ -2027,21 +2027,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "50a52726a07c3b68258cc84c9b47bc09bfec3e7bae027e747618c3e1310a57d6",
+    "GRAPH_REPORT.md": "3c30ea6f08c1108fd0ec952753eb0da70853b03b275b5b2e9982c2d538d96b93",
     "communities.json": "30d716312377060ef4e4b960e0017ef71db4ecd3578062f0131ae7a3d22181cd",
-    "graph.html": "1fece297f0f7d87bf1b8e9215689a72fd44a32c0183e7556e69a9f90dccd1688",
-    "graph.json": "461839494bb9729713abe22a112e04e5313d3ea30a7833e341758f8f2dc98ef7"
+    "graph.html": "0bb90b94387f47e325546237ac5cfdaed8a4c514ac178d33073046d55bfd6086",
+    "graph.json": "7d90088e8397c5726632d337dd4aad7891abb88922abf4ac925af4070d36f18a"
   },
   "schema_version": 1,
-  "source_commit": "73a9caf1f3f75d56fb27656b4416c8e52d97499f",
-  "source_fingerprint": "f43db395b7ab9616214a47ff35e8011060824a413fc4f0a517d3abfe2b047037",
+  "source_commit": "46d2af69aec8d804d841f9d57b90154c853f182d",
+  "source_fingerprint": "0bb4a349b0a9cde24db9b25290644b05b3d6ee4ca6bb7761b9d626739c372b8a",
   "working_tree_changes": [
-    "package.json",
     "server/workspace-browser.test.ts",
-    "server/workspace-browser.ts",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/workspace-browser.ts"
   ]
 }

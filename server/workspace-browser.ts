@@ -276,6 +276,7 @@ export async function searchWorkspace(
             candidate,
             metadata,
             searchReadPolicy,
+            entry.name,
           )
           content = openedFile.data.toString('utf8')
         } catch (error) {
@@ -315,12 +316,13 @@ async function readVerifiedWorkspaceFile(
   resolved: string,
   metadata: Stats,
   policy: VerifiedReadPolicy,
+  typePath = resolved,
 ): Promise<{ data: Buffer; size: number }> {
   if (!metadata.isFile()) {
     throw new WorkspaceBrowserError('Workspace path must be a file', 400)
   }
-  const extension = path.extname(resolved).toLowerCase()
-  const kind = fileKind(resolved)
+  const extension = path.extname(typePath).toLowerCase()
+  const kind = fileKind(typePath)
   const limit = policy.byteLimit(extension, kind)
   if (metadata.size > limit) {
     throw new WorkspaceBrowserError(policy.tooLargeMessage(limit), 413)

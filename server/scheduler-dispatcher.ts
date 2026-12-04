@@ -371,9 +371,7 @@ export class SchedulerDispatcher {
   private targetMatches(run: ScheduleRun): boolean {
     if (!this.options.targetGeneration) return true
     const current = this.options.targetGeneration(run.computerId)
-    // Test and legacy hosts without generation metadata retain their previous
-    // behavior; production pairings always expose a durable generation.
-    return current === undefined || run.lifecycleGeneration === current
+    return current !== undefined && run.lifecycleGeneration === current
   }
 
   private async fencePending(run: ScheduleRun): Promise<void> {

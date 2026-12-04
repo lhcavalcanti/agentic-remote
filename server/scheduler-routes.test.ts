@@ -116,6 +116,7 @@ describe('scheduler hub API', () => {
     const host = runtime.manager!
     vi.spyOn(host, 'listComputers').mockReturnValue([{
       id: computerId, name: detail.computerName, online: true, isLocal: true,
+      lifecycleGeneration: runtime.identity.lifecycleGeneration,
       providers: [{ id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true }],
     }])
     vi.spyOn(host, 'validateSessionDirectory').mockResolvedValue(detail.cwd)
@@ -173,7 +174,9 @@ describe('scheduler hub API', () => {
 
   it('settles and journals a Run now revision refusal before admitting a run', async () => {
     const server = await app()
-    const schedule = await runtime.scheduler!.store.create(input() as never)
+    const schedule = await runtime.scheduler!.store.create({
+      ...input(), target: { ...input().target, computerId: runtime.identity.info.id },
+    } as never)
     const proposal = await runtime.scheduler!.store.propose({ operation: 'run-now', scheduleId: schedule.id, baseRevision: 1, payload: {} })
     await runtime.scheduler!.store.update(schedule.id, { revision: 1, prompt: 'User-edited guide review' })
     const response = await server.inject({ method: 'POST', url: `/api/schedules/proposals/${proposal.id}/approve`, headers })
@@ -187,7 +190,10 @@ describe('scheduler hub API', () => {
   })
   it('lists and resolves proposals without accepting payload substitutions and enforces hostile origins', async () => {
     const server = await app()
-    const proposal = await runtime.scheduler!.store.propose({ operation: 'create', payload: input() as never })
+    const proposal = await runtime.scheduler!.store.propose({
+      operation: 'create',
+      payload: { ...input(), target: { ...input().target, computerId: runtime.identity.info.id } } as never,
+    })
     const listed = await server.inject({ url: '/api/schedules/proposals', headers })
     expect(listed.headers['cache-control']).toBe('no-store')
     expect(listed.json().proposals).toHaveLength(1)
@@ -203,6 +209,8 @@ describe('scheduler hub API', () => {
     expect((await server.inject({ method: 'POST', url: path, headers, payload: { payload: { name: 'Substitute' } } })).statusCode).toBe(400)
     expect(runtime.scheduler!.store.list()).toEqual([])
     expect((await server.inject({ method: 'POST', url: path, headers })).json().proposal.status).toBe('applied')
+    expect(runtime.scheduler!.store.list()[0]?.target.lifecycleGeneration)
+      .toBe(runtime.identity.lifecycleGeneration)
     expect((await server.inject({ method: 'POST', url: path, headers })).json().proposal.status).toBe('applied')
     const rejected = await runtime.scheduler!.store.propose({ operation: 'create', payload: { ...input(), name: 'Another' } as never })
     expect((await server.inject({ method: 'POST', url: `/api/schedules/proposals/${rejected.id}/reject`, headers })).json().proposal.status).toBe('rejected')
@@ -210,7 +218,10 @@ describe('scheduler hub API', () => {
   })
   it('creates, lists, reads and updates with revision, enable/archive and deletion checks', async () => {
     const server = await app()
-    const create = await server.inject({ method: 'POST', url: '/api/schedules', headers, payload: input() })
+    const create = await server.inject({
+      method: 'POST', url: '/api/schedules', headers,
+      payload: { ...input(), target: { ...input().target, computerId: runtime.identity.info.id } },
+    })
     expect(create.statusCode).toBe(201)
     let schedule: Schedule = create.json().schedule
     const base = `/api/schedules/${schedule.id}`
@@ -226,7 +237,7 @@ describe('scheduler hub API', () => {
     expect(schedule.revision).toBe(2)
     expect((await server.inject({ method: 'PATCH', url: base, headers, payload: { revision: 1, prompt: 'Stale' } })).statusCode).toBe(409)
     expect((await server.inject({ method: 'POST', url: '/api/schedules', headers,
-      payload: { ...input(), name: 'UPDATED REVIEW' } })).statusCode).toBe(409)
+      payload: { ...input(), name: 'UPDATED REVIEW', target: { ...input().target, computerId: runtime.identity.info.id } } })).statusCode).toBe(409)
     const disabled = await server.inject({ method: 'POST', url: `${base}/enabled`, headers, payload: { revision: 2, enabled: false } })
     expect(disabled.json().schedule).toMatchObject({ revision: 3, enabled: false })
     const enabled = await server.inject({ method: 'POST', url: `${base}/enabled`, headers, payload: { revision: 3, enabled: true } })
@@ -240,6 +251,48 @@ describe('scheduler hub API', () => {
     await server.inject({ method: 'POST', url: `${base}/archived`, headers, payload: { revision: 6, archived: true } })
     expect((await server.inject({ method: 'DELETE', url: base, headers, payload: { revision: 7 } })).json()).toEqual({ ok: true })
     expect((await server.inject({ url: base, headers })).statusCode).toBe(404)
+  })
+
+  it('pins API schedules to current ownership and requires explicit retargeting', async () => {
+    const server = await app()
+    const computerId = runtime.identity.info.id
+    const target = { ...input().target, computerId }
+    const created = await server.inject({ method: 'POST', url: '/api/schedules', headers, payload: { ...input(), target } })
+    expect(created.statusCode).toBe(201)
+    let schedule: Schedule = created.json().schedule
+    expect(schedule.target.lifecycleGeneration).toBe(runtime.identity.lifecycleGeneration)
+
+    const staleTarget = { ...target, lifecycleGeneration: 'old-pairing' }
+    expect((await server.inject({
+      method: 'PATCH', url: `/api/schedules/${schedule.id}`, headers,
+      payload: { revision: schedule.revision, target: staleTarget },
+    })).statusCode).toBe(409)
+    const refreshed = await server.inject({
+      method: 'PATCH', url: `/api/schedules/${schedule.id}`, headers,
+      payload: {
+        revision: schedule.revision,
+        target: { ...target, lifecycleGeneration: runtime.identity.lifecycleGeneration },
+      },
+    })
+    expect(refreshed.statusCode).toBe(200)
+    schedule = refreshed.json().schedule
+
+    const nextGeneration = 'new-pairing'
+    vi.spyOn(runtime.manager!, 'listComputers').mockReturnValue([{
+      id: computerId, name: runtime.identity.info.name, isLocal: true, online: true,
+      lifecycleGeneration: nextGeneration, providers: [],
+    }])
+    expect((await server.inject({
+      method: 'PATCH', url: `/api/schedules/${schedule.id}`, headers,
+      payload: { revision: schedule.revision, target: { ...target, lifecycleGeneration: undefined } },
+    })).statusCode).toBe(409)
+    const retargeted = await server.inject({
+      method: 'PATCH', url: `/api/schedules/${schedule.id}`, headers,
+      payload: { revision: schedule.revision, target: { ...target, lifecycleGeneration: nextGeneration } },
+    })
+    expect(retargeted.statusCode).toBe(200)
+    schedule = retargeted.json().schedule
+    expect(schedule.target.lifecycleGeneration).toBe(nextGeneration)
   })
 
   it('accepts Run now while disabled, respects overlap, and pages/stops runs', async () => {
@@ -280,7 +333,10 @@ describe('scheduler hub API', () => {
     ['GET', '?archived=maybe', undefined],
   ] as const)('rejects invalid %s /api/schedules%s', async (method, suffix, payload) => {
     const server = await app()
-    const response = await server.inject({ method, url: `/api/schedules${suffix}`, headers, ...(payload ? { payload } : {}) })
+    const requestPayload = payload && method === 'POST' && 'target' in payload
+      ? { ...payload, target: { ...payload.target, computerId: runtime.identity.info.id } }
+      : payload
+    const response = await server.inject({ method, url: `/api/schedules${suffix}`, headers, ...(requestPayload ? { payload: requestPayload } : {}) })
     expect(response.statusCode).toBe(400)
     expect(runtime.scheduler!.store.list()).toEqual([])
   })
@@ -300,7 +356,10 @@ describe('scheduler hub API', () => {
     const socket = await server.injectWS('/api/events', { headers })
     try {
       const event = new Promise<string>((resolve) => socket.once('message', (data) => resolve(data.toString())))
-      const response = await server.inject({ method: 'POST', url: '/api/schedules', headers, payload: input() })
+      const response = await server.inject({
+        method: 'POST', url: '/api/schedules', headers,
+        payload: { ...input(), target: { ...input().target, computerId: runtime.identity.info.id } },
+      })
       expect(JSON.parse(await event)).toMatchObject({
         type: 'schedules.changed', revision: 1, scheduleId: response.json().schedule.id,
       })

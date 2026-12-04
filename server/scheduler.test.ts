@@ -126,6 +126,30 @@ describe('scheduler durable store', () => {
     )
   })
 
+  it('fences ownerless runs instead of backfilling their ownership', async () => {
+    const { store, schedule, launcher, dispatcher } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'pair-a' },
+    }, () => true, () => undefined)
+    await dispatcher.start()
+    const run = await dispatcher.runNow(schedule.id)
+    expect(store.getRun(run.id)).toMatchObject({
+      status: 'pending',
+      error: 'Target pairing changed; retarget the schedule before delivery',
+    })
+    expect(launcher.launch).not.toHaveBeenCalled()
+  })
+
+  it('does not backfill a legacy run with the current pairing generation', async () => {
+    const { store, schedule, launcher, dispatcher } = await fixture({}, () => true, () => 'pair-a')
+    await dispatcher.start()
+    const run = await dispatcher.runNow(schedule.id)
+    expect(store.getRun(run.id)).toMatchObject({
+      status: 'pending',
+      error: 'Target pairing changed; retarget the schedule before delivery',
+    })
+    expect(launcher.launch).not.toHaveBeenCalled()
+  })
+
   it('bounds public manual-trigger identities by retained history even while its due cursor is stationary', async () => {
     const { store: seed, schedule, directory } = await retainedHistory('never', 'failed')
     const saved = JSON.parse(await readFile(seed.statePath, 'utf8'))

@@ -38,6 +38,7 @@ import type {
   WorkspaceSearchResponse,
   SideQuestionExchange,
 } from '../shared/contracts.js'
+import type { ScheduleTarget } from '../shared/schedules.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
 import {
   ComputerRegistry,
@@ -192,6 +193,29 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return computerId === this.identity.info.id
       ? local
       : this.requireClient(computerId).hostTelemetryTarget()
+  }
+
+  bindScheduleTarget(target: ScheduleTarget, explicitRetarget = false): ScheduleTarget {
+    const computer = this.listComputers().find((entry) => entry.id === target.computerId)
+    if (!computer?.lifecycleGeneration) {
+      throw Object.assign(
+        new Error('The target computer is not paired; retarget the schedule to a current pairing'),
+        { statusCode: 409 },
+      )
+    }
+    if (explicitRetarget && !target.lifecycleGeneration) {
+      throw Object.assign(
+        new Error('Retargeting requires the current pairing generation'),
+        { statusCode: 409 },
+      )
+    }
+    if (target.lifecycleGeneration && target.lifecycleGeneration !== computer.lifecycleGeneration) {
+      throw Object.assign(
+        new Error('The schedule targets an older pairing; retarget it before saving'),
+        { statusCode: 409 },
+      )
+    }
+    return { ...target, lifecycleGeneration: computer.lifecycleGeneration }
   }
 
   async addComputer(input: AddComputerInput): Promise<ComputerSummary> {

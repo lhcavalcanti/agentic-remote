@@ -937,7 +937,8 @@ export async function buildApp(
     }
     await registerNotificationRoutes(app, notificationCenter)
     if (scheduler) await registerSchedulerRoutes(app, scheduler,
-      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true)
+      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+      (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget))
     const delegate = transcriptionComputerName()
     transcriptionService = delegate
       ? new DelegatedTranscriptionService({

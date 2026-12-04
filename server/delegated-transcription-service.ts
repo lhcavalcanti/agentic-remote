@@ -1,6 +1,12 @@
 import type { AudioTranscription } from '../shared/contracts.js'
 import type { ComputerManager } from './computer-manager.js'
 import {
+  migrateLegacyAudioOwner,
+  sameAudioOwner,
+  validateAudioOwner,
+  type AudioOwnerSetting,
+} from '../shared/audio-owners.js'
+import {
   MAX_AUDIO_BYTES,
   supportsAudioUpload,
   TranscriptionError,
@@ -10,7 +16,9 @@ import {
 
 export interface DelegatedTranscriptionOptions {
   manager: ComputerManager
-  computerName: string
+  owner?: () => AudioOwnerSetting
+  /** One-time compatibility input; resolved to a durable binding at construction. */
+  computerName?: string
   local: TranscriptionService
 }
 
@@ -29,13 +37,18 @@ const MAX_FORWARDED_RECORDINGS = 2
 export class DelegatedTranscriptionService implements TranscriptionService {
   private readonly manager: ComputerManager
   private readonly local: TranscriptionService
+  private readonly owner: () => AudioOwnerSetting
   private readonly active = new Set<AbortController>()
-
-  readonly computerName: string
 
   constructor(options: DelegatedTranscriptionOptions) {
     this.manager = options.manager
-    this.computerName = options.computerName
+    const migrated = options.computerName
+      ? migrateLegacyAudioOwner(options.computerName, options.manager.listComputers())
+      : undefined
+    if (!options.owner && !migrated) {
+      throw new Error('A transcription owner is required')
+    }
+    this.owner = options.owner ?? (() => migrated!)
     this.local = options.local
   }
 
@@ -47,14 +60,10 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     upload: AudioUpload,
     signal?: AbortSignal,
   ): Promise<AudioTranscription> {
-    const computer = this.manager.findComputer(this.computerName)
-    if (!computer) {
-      throw new TranscriptionError(
-        `Audio transcription is assigned to "${this.computerName}", which is not a paired computer`,
-        503,
-      )
-    }
+    const initial = this.requireOwner()
+    const computer = initial.computer
     if (computer.isLocal) {
+      this.requireOwner()
       return this.local.transcribe(upload, signal)
     }
     if (!computer.online) {
@@ -82,8 +91,15 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     }
     try {
       const audio = await collect(upload, controller.signal)
+      const current = this.requireOwner()
+      if (!sameAudioOwner(current.binding, initial.binding)) {
+        throw new TranscriptionError(
+          'The transcription computer changed while the recording was uploading',
+          409,
+        )
+      }
       return await this.manager.transcribeAudio(
-        computer.id,
+        current.binding,
         upload.filename,
         upload.mimeType,
         audio,
@@ -119,6 +135,17 @@ export class DelegatedTranscriptionService implements TranscriptionService {
   async stop(): Promise<void> {
     for (const controller of this.active) controller.abort()
     await this.local.stop()
+  }
+
+  private requireOwner() {
+    const validation = validateAudioOwner(
+      this.owner(),
+      this.manager.listComputers(),
+    )
+    if (!validation.valid) {
+      throw new TranscriptionError(validation.message, 409)
+    }
+    return validation
   }
 }
 

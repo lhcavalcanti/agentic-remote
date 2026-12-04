@@ -451,9 +451,10 @@ binaries means the digest did not match the table in
 ### Transcribing on another computer
 
 By default the hub transcribes audio itself, with the Parakeet model that setup
-installs and with `whisper-cli` and its model as the fallback. Set
-`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` to the name or id of a paired computer
-to run transcription there instead:
+installs and with `whisper-cli` and its model as the fallback. Choose the
+dictation and transcription computer in **App settings → Oracle → Audio
+computers**. `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` remains a one-time legacy
+name-or-ID import:
 
 ```bash
 AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=workstation
@@ -461,7 +462,8 @@ AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=workstation
 
 The hub streams the recording to that computer's authenticated node API and
 keeps nothing on disk; only the transcript comes back. Sessions, uploads, and
-Knowledge are unaffected, and naming the hub's own computer matches the default.
+Knowledge are unaffected. The saved choice is tied to that exact pairing, so a
+rename is safe and removing or replacing the computer requires reselection.
 
 - The engines and their models belong on the named computer, not the hub: a
   hub that names another computer downloads and loads no model.
@@ -620,6 +622,10 @@ offer dictation. See
 measured limitations, removal, and troubleshooting, and
 [voice asset notices](docs/licenses/oracle-voice.md) for LJSpeech, the
 research-only Faber/Lessac ancestry, OpenMDW, GPL/eSpeak, and model terms.
+Choose Conversation's computer independently in **App settings → Oracle →
+Audio computers**. `AGENTIC_REMOTE_VOICE_COMPUTER` is imported once for
+existing installations; a missing, ambiguous, removed, or replaced pairing
+requires reselection before any microphone audio is sent.
 
 ## Documentation
 

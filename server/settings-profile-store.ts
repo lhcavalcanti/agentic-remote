@@ -10,6 +10,9 @@ import {
   settingsValuesFrom,
   validateSettingsChanges,
   validateSettingsImport,
+  SETTINGS_PROFILE_MAX_BYTES,
+  SettingsRequestError,
+  type SettingsProfileValues,
   type SettingsProfileRecord,
   type SettingsProfileSnapshot,
   type SettingsUpdateResult,
@@ -130,6 +133,42 @@ export class SettingsProfileStore {
   async import(values: Record<string, unknown>, deviceId?: string): Promise<SettingsProfileSnapshot> {
     const parsed = validateSettingsImport(values)
     return this.commit((record) => applySettingsImport(record, parsed, deviceId))
+  }
+
+  /**
+   * Adds startup-migrated defaults without advancing the user-edit revision.
+   * Routes are not registered yet, so no client can observe the transition;
+   * keeping the revision preserves every existing key's conflict base.
+   */
+  async seed(values: SettingsProfileValues): Promise<SettingsProfileSnapshot> {
+    const input: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(values)) input[key] = value
+    const parsed = validateSettingsImport(input)
+    const run = this.commits.then(async () => {
+      const additions = parsed.filter(([key]) => this.state.values[key] === undefined)
+      if (additions.length === 0) return this.snapshot()
+      const next: SettingsProfileState = {
+        ...this.state,
+        values: {
+          ...this.state.values,
+          ...Object.fromEntries(additions),
+        },
+      }
+      if (
+        new TextEncoder().encode(JSON.stringify(next.values)).length
+        > SETTINGS_PROFILE_MAX_BYTES
+      ) {
+        throw new SettingsRequestError(
+          `Settings would exceed ${SETTINGS_PROFILE_MAX_BYTES / 1024} KB`,
+          413,
+        )
+      }
+      await this.persist(next)
+      this.state = next
+      return this.snapshot()
+    })
+    this.commits = run.catch(() => undefined)
+    return run
   }
 
   /**

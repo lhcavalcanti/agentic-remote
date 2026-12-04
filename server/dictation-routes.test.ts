@@ -287,6 +287,26 @@ async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name
     baseUrl: node.baseUrl, token: node.token, name,
   })
   expect(paired.statusCode).toBe(201)
+  const computer = (paired.body as { computer: {
+    id: string
+    name: string
+    lifecycleGeneration: string
+  } }).computer
+  const settings = await requestJson(hub.baseUrl, 'GET', '/api/settings', trusted)
+  const revision = (settings.body as { settings: { revision: number } }).settings.revision
+  const selected = await requestJson(hub.baseUrl, 'PATCH', '/api/settings', trusted, {
+    changes: {
+      transcriptionOwner: {
+        value: {
+          computerId: computer.id,
+          lifecycleGeneration: computer.lifecycleGeneration,
+          computerName: computer.name,
+        },
+        baseRevision: revision,
+      },
+    },
+  })
+  expect(selected.statusCode).toBe(200)
 }
 
 /** A paired computer released before live dictation: it has no dictation routes. */
@@ -495,7 +515,9 @@ describe('live dictation routes', () => {
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Speech node')
     const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
     expect((await requestJson(hub.baseUrl, 'GET', '/api/dictation/capabilities')).body).toEqual({
-      live: false, reason: 'Speech node is not paired', computerName: 'Speech node',
+      live: false,
+      reason: '"Speech node" did not identify one paired computer. Choose it again.',
+      computerName: 'Speech node',
     })
     const unpaired = await open(hub)
     start(unpaired)

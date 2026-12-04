@@ -553,6 +553,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     data: Buffer,
     signal?: AbortSignal,
   ): Promise<AudioTranscription> {
+    const requestSignal = signal
+      ? AbortSignal.any([signal, this.resourceLifetime.signal])
+      : this.resourceLifetime.signal
     return this.request<AudioTranscription>(
       '/node-api/transcriptions',
       {
@@ -563,7 +566,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
           [AUDIO_TYPE_HEADER]: headerSafe(mimeType),
         },
         body: requestBytes(data),
-        signal,
+        signal: requestSignal,
       },
       TRANSCRIPTION_TIMEOUT_MS,
     )

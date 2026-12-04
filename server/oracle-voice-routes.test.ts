@@ -19,6 +19,7 @@ import type {
   ManagerSnapshot,
 } from '../shared/manager.js'
 import type { VoiceBackendCapability } from '../shared/contracts.js'
+import type { AudioOwnerBinding } from '../shared/audio-owners.js'
 import { buildApp } from './app.js'
 import type { ManagerAgent } from './manager-agent.js'
 import type { OracleVoiceManager } from './oracle-voice-coordinator.js'
@@ -414,15 +415,17 @@ describe('Oracle voice hub routes', () => {
     await registerOracleVoiceRoutes(app, {
       identity: {
         info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+        lifecycleGeneration: 'hub-generation',
       },
       computers: {
         listComputers: () => [
-          { id: 'hub', name: 'Hub', isLocal: true, online: true },
+          { id: 'hub', name: 'Hub', isLocal: true, online: true, lifecycleGeneration: 'hub-generation' },
           {
             id: 'lowercase',
             name: 'speech node',
             isLocal: false,
             online: true,
+            lifecycleGeneration: 'lowercase-generation',
             voice: { ...availableVoice, ttsVoice: 'wrong-case' },
           },
           {
@@ -430,13 +433,19 @@ describe('Oracle voice hub routes', () => {
             name: 'Speech node',
             isLocal: false,
             online: true,
+            lifecycleGeneration: 'exact-generation',
             voice: { ...availableVoice, ttsVoice: 'exact-match' },
           },
         ],
         connectVoice: vi.fn(),
       },
       manager: new RouteManager() as unknown as OracleVoiceManager,
-      selectedComputerName: 'Speech node',
+      enabled: true,
+      owner: () => ({
+        computerId: 'exact',
+        lifecycleGeneration: 'exact-generation',
+        computerName: 'Speech node',
+      }),
       unavailableReason: 'Voice unavailable',
     })
 
@@ -473,6 +482,7 @@ describe('Oracle voice hub routes', () => {
     await registerOracleVoiceRoutes(app, {
       identity: {
         info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+        lifecycleGeneration: 'hub-generation',
       },
       computers: {
         listComputers: () => [],
@@ -481,6 +491,12 @@ describe('Oracle voice hub routes', () => {
       manager: manager as unknown as OracleVoiceManager,
       managerEvents: manager,
       localBackend: new RouteVoiceBackend(),
+      enabled: true,
+      owner: () => ({
+        computerId: 'hub',
+        lifecycleGeneration: 'hub-generation',
+        computerName: 'Hub',
+      }),
       unavailableReason: 'Voice unavailable',
     })
     const issued = await app.inject({
@@ -649,7 +665,7 @@ describe('Oracle voice hub routes', () => {
     })
     const connectVoice = vi.fn(
       async (
-        _computerId: string,
+        _owner: AudioOwnerBinding,
         _streamId: string,
         signal?: AbortSignal,
       ): Promise<never> => {
@@ -674,6 +690,7 @@ describe('Oracle voice hub routes', () => {
     await registerOracleVoiceRoutes(app, {
       identity: {
         info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+        lifecycleGeneration: 'hub-generation',
       },
       computers: {
         listComputers: () => [{
@@ -681,6 +698,7 @@ describe('Oracle voice hub routes', () => {
           name: 'Speech node',
           isLocal: false,
           online: true,
+          lifecycleGeneration: 'speech-generation',
           voice: {
             available: true,
             sampleRate: ORACLE_VOICE_SAMPLE_RATE,
@@ -695,7 +713,12 @@ describe('Oracle voice hub routes', () => {
       },
       manager: manager as unknown as OracleVoiceManager,
       managerEvents: manager,
-      selectedComputerName: 'Speech node',
+      enabled: true,
+      owner: () => ({
+        computerId: 'speech-node',
+        lifecycleGeneration: 'speech-generation',
+        computerName: 'Speech node',
+      }),
       unavailableReason: 'Voice unavailable',
     })
     const endpoint = await listen(app as Awaited<ReturnType<typeof buildApp>>['app'])

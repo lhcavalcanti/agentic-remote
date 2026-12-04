@@ -50,7 +50,13 @@ afterEach(() => {
 
 async function fixture() {
   const registered = new Map<string, RegisteredComputer>(['worker', 'unrelated'].map((id) => [
-    id, { id, name: id, baseUrl: `http://${id}.example.test`, token: 'synthetic-test-token' },
+    id, {
+      id,
+      name: id,
+      baseUrl: `http://${id}.example.test`,
+      token: 'synthetic-test-token',
+      lifecycleGeneration: `${id}-generation`,
+    },
   ]))
   const service = Object.assign(new EventEmitter<{ event: [ServerEvent] }>(), {
     providers: () => [],
@@ -187,13 +193,34 @@ describe('ComputerManager passive session metadata', () => {
 
   it('does not reuse a previous registration’s passive metadata cache', async () => {
     const { manager, worker } = await fixture()
+    const previousGeneration = manager.listComputers()
+      .find((computer) => computer.id === 'worker')?.lifecycleGeneration
     worker.active.mockResolvedValue([session('old')])
     await manager.lookupSessionMetadata('worker', 'old')
     await manager.registerComputer({ baseUrl: 'http://worker.example.test', token: 'new-synthetic-token' })
+    expect(manager.listComputers().find((computer) => computer.id === 'worker')?.lifecycleGeneration)
+      .not.toBe(previousGeneration)
     worker.active.mockRejectedValue(new Error('New node unavailable'))
     worker.history.mockRejectedValue(new Error('New history unavailable'))
     expect(await manager.lookupSessionMetadata('worker', 'old')).toEqual({
       session: undefined, relatedSessions: [], activeAuthoritative: false, historyAuthoritative: false,
+    })
+  })
+
+  it('keeps the durable pairing generation when only its display name changes', async () => {
+    const { manager } = await fixture()
+    const before = manager.listComputers().find((computer) => computer.id === 'worker')!
+
+    const renamed = await manager.registerComputer({
+      baseUrl: 'http://worker.example.test',
+      token: 'synthetic-test-token',
+      name: 'Recording room',
+    })
+
+    expect(renamed).toMatchObject({
+      id: 'worker',
+      name: 'Recording room',
+      lifecycleGeneration: before.lifecycleGeneration,
     })
   })
 

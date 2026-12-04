@@ -83,9 +83,12 @@ Scheduler change events retain the single-run `runId` and include `runIds` for e
 Live dictation streams 16 kHz microphone PCM from the browser to a ticketed
 `/api/dictation` WebSocket on the hub. The hub attaches it to its own
 `LiveDictationHost` when it transcribes audio itself, or relays it to
-`/node-api/dictation` on the computer named by
-`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`, checking and bounding each message
-and closing either side with the other. The host runs one stream at a time: a
+`/node-api/dictation` on the independently selected transcription owner. The
+hub stores that owner as computer ID plus pairing lifecycle generation and
+revalidates it at capabilities, connection, and every relay frame, checking
+and bounding each message and closing either side with the other. A legacy
+`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` name or ID is resolved once into that
+binding. The host runs one stream at a time: a
 `LiveDictationSession` re-decodes the unconfirmed audio, with a second of
 confirmed audio before it, with the warm Parakeet worker about every 750 ms
 and confirms the words consecutive passes agree on,
@@ -98,7 +101,10 @@ Conversation mode is an optional extension of the hub-owned Oracle
 conversation. The browser sends 16 kHz microphone PCM to a same-origin,
 single-use-ticket WebSocket on the hub. The hub either uses its local voice
 backend or relays the stream over the authenticated node API to the paired
-computer named by `AGENTIC_REMOTE_VOICE_COMPUTER`. Both roles isolate native
+computer selected independently for Conversation. That owner is also stored
+as computer ID plus pairing lifecycle generation and is revalidated before
+capabilities, tickets, connection, and each audio frame. A legacy
+`AGENTIC_REMOTE_VOICE_COMPUTER` value is resolved once. Both roles isolate native
 STT/TTS in a child process; the node never receives Oracle's manager state.
 The hub parses that selection before local engine paths: a remote selection
 therefore needs no hub-local model inventory. The selected node independently

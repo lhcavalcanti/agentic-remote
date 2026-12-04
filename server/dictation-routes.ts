@@ -20,30 +20,36 @@ import {
 } from './live-dictation-host.js'
 import { isWebSocketUpgrade, ticketClient } from './oracle-voice-routes.js'
 import { VoiceTicketStore } from './oracle-voice-tickets.js'
+import {
+  validateAudioOwner,
+  sameAudioOwner,
+  type AudioOwnerBinding,
+  type AudioOwnerSetting,
+} from '../shared/audio-owners.js'
 
 const CAPABILITIES_TIMEOUT_MS = 5_000
 const OPEN = 1
 
 export interface DictationComputers {
-  findComputer(nameOrId: string): ComputerSummary | undefined
-  connectDictation(computerId: string, signal?: AbortSignal): Promise<WebSocket>
-  dictationCapabilities(computerId: string, signal?: AbortSignal): Promise<DictationCapabilities>
+  listComputers(): ComputerSummary[]
+  connectDictation(owner: AudioOwnerBinding, signal?: AbortSignal): Promise<WebSocket>
+  dictationCapabilities(owner: AudioOwnerBinding, signal?: AbortSignal): Promise<DictationCapabilities>
 }
 
 export interface DictationRouteOptions {
   /** Live dictation on this hub. */
   host: LiveDictationHost
   computers: DictationComputers
-  /** The computer that transcribes audio (AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER); this hub when unset. */
-  computerName?: string
+  /** Durable owner of recorded and live dictation audio. */
+  owner: () => AudioOwnerSetting
   log: LiveDictationLog
   /** A store of its own, so dictation and Oracle voice tickets never redeem each other. */
   tickets?: VoiceTicketStore
 }
 
 type DictationTarget =
-  | { kind: 'local' }
-  | { kind: 'remote'; computer: ComputerSummary }
+  | { kind: 'local'; binding: AudioOwnerBinding; computer: ComputerSummary }
+  | { kind: 'remote'; binding: AudioOwnerBinding; computer: ComputerSummary }
   | { kind: 'unavailable'; computerName: string; reason: string }
 
 /**
@@ -69,9 +75,13 @@ export async function registerDictationRoutes(
     const computerName = target.computer.name
     try {
       const reported = await options.computers.dictationCapabilities(
-        target.computer.id,
+        target.binding,
         AbortSignal.timeout(CAPABILITIES_TIMEOUT_MS),
       )
+      const current = validateTarget(target, options.computers, options.owner)
+      if (!current.valid) {
+        return { live: false, reason: current.reason, computerName: current.computerName }
+      }
       if (typeof reported?.live !== 'boolean') {
         return { live: false, reason: `${computerName} sent invalid dictation capabilities`, computerName }
       }
@@ -127,11 +137,17 @@ export async function registerDictationRoutes(
     (socket) => {
       const target = dictationTarget(options)
       if (target.kind === 'local') {
+        const current = validateTarget(target, options.computers, options.owner)
+        if (!current.valid) {
+          socket.close(1008, closeReason(current.reason))
+          return
+        }
         options.host.attach(socket)
         return
       }
       const relay = new DictationRelay(socket, target, {
         computers: options.computers,
+        owner: options.owner,
         log: options.log,
         claim: (claimant) => {
           if (relaying && relaying !== claimant) return false
@@ -153,15 +169,53 @@ export async function registerDictationRoutes(
 }
 
 function dictationTarget(options: DictationRouteOptions): DictationTarget {
-  const name = options.computerName
-  if (!name) return { kind: 'local' }
-  const computer = options.computers.findComputer(name)
-  if (!computer) return { kind: 'unavailable', computerName: name, reason: `${name} is not paired` }
-  if (computer.isLocal) return { kind: 'local' }
+  const validation = validateAudioOwner(
+    options.owner(),
+    options.computers.listComputers(),
+  )
+  if (!validation.valid) {
+    return {
+      kind: 'unavailable',
+      computerName: validation.computerName,
+      reason: validation.message,
+    }
+  }
+  const { binding, computer } = validation
+  if (computer.isLocal) return { kind: 'local', binding, computer }
   if (!computer.online) {
     return { kind: 'unavailable', computerName: computer.name, reason: `${computer.name} is offline` }
   }
-  return { kind: 'remote', computer }
+  return { kind: 'remote', binding, computer }
+}
+
+function validateTarget(
+  target: Exclude<DictationTarget, { kind: 'unavailable' }>,
+  computers: DictationComputers,
+  owner?: () => AudioOwnerSetting,
+): { valid: true } | { valid: false; computerName: string; reason: string } {
+  if (owner && !sameAudioOwner(target.binding, owner())) {
+    return {
+      valid: false,
+      computerName: target.computer.name,
+      reason: 'The transcription computer changed. Start dictation again.',
+    }
+  }
+  const validation = validateAudioOwner(target.binding, computers.listComputers())
+  if (!validation.valid) {
+    return {
+      valid: false,
+      computerName: validation.computerName,
+      reason: validation.message,
+    }
+  }
+  if (!validation.computer.online) {
+    return {
+      valid: false,
+      computerName: validation.computer.name,
+      reason: `${validation.computer.name} is offline`,
+    }
+  }
+  return { valid: true }
 }
 
 function outdatedReason(computerName: string): string {
@@ -170,6 +224,7 @@ function outdatedReason(computerName: string): string {
 
 interface RelayContext {
   computers: DictationComputers
+  owner: () => AudioOwnerSetting
   log: LiveDictationLog
   claim: (relay: DictationRelay) => boolean
   release: (relay: DictationRelay) => void
@@ -221,6 +276,17 @@ class DictationRelay {
 
   #fromBrowser(data: WebSocket.RawData, isBinary: boolean): void {
     if (this.#phase === 'ended') return
+    if (this.#target.kind === 'remote') {
+      const current = validateTarget(
+        this.#target,
+        this.#context.computers,
+        this.#context.owner,
+      )
+      if (!current.valid) {
+        this.#fatal('node_offline', current.reason)
+        return
+      }
+    }
     if (this.#phase !== 'relaying') this.#armBrowserStall()
     const buffer = rawBuffer(data)
     if (isBinary) {
@@ -285,7 +351,7 @@ class DictationRelay {
     let node: WebSocket
     try {
       node = await this.#context.computers.connectDictation(
-        this.#target.computer.id,
+        this.#target.binding,
         this.#connecting.signal,
       )
     } catch (error) {
@@ -296,6 +362,16 @@ class DictationRelay {
     }
     if (this.#phase !== 'connecting') {
       node.close(1000, 'Dictation ended')
+      return
+    }
+    const current = validateTarget(
+      this.#target,
+      this.#context.computers,
+      this.#context.owner,
+    )
+    if (!current.valid) {
+      node.close(1001, 'Dictation owner changed')
+      this.#fatal('node_offline', current.reason)
       return
     }
     this.#node = node
@@ -311,6 +387,17 @@ class DictationRelay {
 
   #fromNode(data: WebSocket.RawData, isBinary: boolean): void {
     if (this.#phase === 'ended') return
+    if (this.#target.kind === 'remote') {
+      const current = validateTarget(
+        this.#target,
+        this.#context.computers,
+        this.#context.owner,
+      )
+      if (!current.valid) {
+        this.#fatal('node_offline', current.reason)
+        return
+      }
+    }
     this.#armNodeStall()
     let message: DictationServerMessage
     try {

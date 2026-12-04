@@ -39,6 +39,10 @@ import type {
 } from '../shared/contracts.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
 import {
+  validateAudioOwner,
+  type AudioOwnerBinding,
+} from '../shared/audio-owners.js'
+import {
   ComputerRegistry,
   type RegisteredComputer,
 } from './computer-registry.js'
@@ -217,7 +221,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       baseUrl,
       token,
       lifecycleGeneration:
-        previousPairing?.lifecycleGeneration ?? randomUUID(),
+        previousPairing?.baseUrl === baseUrl && previousPairing.token === token
+          ? previousPairing.lifecycleGeneration
+          : randomUUID(),
     }
     await this.registry.upsert(computer)
     const previous = this.clients.get(computer.id)
@@ -797,39 +803,39 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     )
   }
 
-  connectVoice(computerId: string, streamId: string, signal?: AbortSignal) {
-    const computer = this.requireComputer(computerId)
+  connectVoice(owner: AudioOwnerBinding, streamId: string, signal?: AbortSignal) {
+    const computer = this.requireAudioOwner(owner)
     if (computer.isLocal) {
       throw new Error('The local voice backend does not use a remote connection')
     }
-    return this.requireClient(computerId).connectVoice(streamId, { signal })
+    return this.requireClient(computer.id).connectVoice(streamId, { signal })
   }
 
-  connectDictation(computerId: string, signal?: AbortSignal) {
-    const computer = this.requireComputer(computerId)
+  connectDictation(owner: AudioOwnerBinding, signal?: AbortSignal) {
+    const computer = this.requireAudioOwner(owner)
     if (computer.isLocal) {
       throw new Error('Local live dictation does not use a remote connection')
     }
-    return this.requireClient(computerId).connectDictation(signal)
+    return this.requireClient(computer.id).connectDictation(signal)
   }
 
-  dictationCapabilities(computerId: string, signal?: AbortSignal) {
-    const computer = this.requireComputer(computerId)
+  dictationCapabilities(owner: AudioOwnerBinding, signal?: AbortSignal) {
+    const computer = this.requireAudioOwner(owner)
     if (computer.isLocal) {
       throw new Error('Local live dictation does not use a remote connection')
     }
-    return this.requireClient(computerId).dictationCapabilities(signal)
+    return this.requireClient(computer.id).dictationCapabilities(signal)
   }
 
   async transcribeAudio(
-    computerId: string,
+    owner: AudioOwnerBinding,
     filename: string,
     mimeType: string,
     data: Buffer,
     signal?: AbortSignal,
   ): Promise<AudioTranscription> {
-    this.requireComputer(computerId)
-    return this.requireClient(computerId).transcribe(
+    const computer = this.requireAudioOwner(owner)
+    return this.requireClient(computer.id).transcribe(
       filename,
       mimeType,
       data,
@@ -1627,6 +1633,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw new Error('Computer not found')
     }
     return computer
+  }
+
+  private requireAudioOwner(owner: AudioOwnerBinding): ComputerSummary {
+    const validation = validateAudioOwner(owner, this.listComputers())
+    if (!validation.valid) {
+      throw Object.assign(new Error(validation.message), { statusCode: 409 })
+    }
+    return validation.computer
   }
 
   private requireClient(id: string): RemoteNodeClient {

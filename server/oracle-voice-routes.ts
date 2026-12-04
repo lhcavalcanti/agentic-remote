@@ -41,6 +41,12 @@ import type {
   RemoteVoiceClient,
   RemoteVoiceDisconnectError,
 } from './remote-voice-client.js'
+import {
+  validateAudioOwner,
+  sameAudioOwner,
+  type AudioOwnerBinding,
+  type AudioOwnerSetting,
+} from '../shared/audio-owners.js'
 
 const VOICE_OUTPUT_DRAIN_TIMEOUT_MS = 1_000
 const VOICE_BROWSER_SEND_TIMEOUT_MS = 5_000
@@ -48,19 +54,20 @@ const VOICE_BROWSER_SEND_TIMEOUT_MS = 5_000
 export interface OracleVoiceComputerManager {
   listComputers(): ComputerSummary[]
   connectVoice(
-    computerId: string,
+    owner: AudioOwnerBinding,
     streamId: string,
     signal?: AbortSignal,
   ): Promise<RemoteVoiceClient>
 }
 
 export interface OracleVoiceRouteOptions {
-  identity: { info: NodeInfo }
+  identity: { info: NodeInfo; lifecycleGeneration: string }
   computers: OracleVoiceComputerManager
   manager?: OracleVoiceManager
   managerEvents?: ManagerEventSource
   localBackend?: VoiceBackend
-  selectedComputerName?: string
+  owner: () => AudioOwnerSetting
+  enabled: boolean
   unavailableReason: string
   tickets?: VoiceTicketStore
 }
@@ -71,6 +78,7 @@ interface SelectedVoiceBackend {
   connector?: OracleVoiceBackendConnector
   limits: VoiceBackendSessionLimits
   releasesPendingStart: boolean
+  validate?: () => string | undefined
 }
 
 interface ActiveConversation {
@@ -196,6 +204,12 @@ export async function registerOracleVoiceRoutes(
       let inputClosed = false
       socket.on('message', (data, isBinary) => {
         if (inputClosed) return
+        const ownerFailure = reservation.selection.validate?.()
+        if (ownerFailure) {
+          inputClosed = true
+          socket.close(1008, closeReason(ownerFailure))
+          return
+        }
         const bytes = rawDataBuffer(data).byteLength
         if (isBinary && bytes > reservation.selection.limits.maxFrameBytes) {
           inputClosed = true
@@ -276,18 +290,32 @@ function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
       'Oracle is unavailable, so Conversation mode cannot start.',
     )
   }
-  if (options.selectedComputerName) {
-    const selected = options.computers.listComputers().find(
-      (computer) =>
-        !computer.isLocal && computer.name === options.selectedComputerName,
+  if (!options.enabled) {
+    return unavailableSelection(options, options.unavailableReason)
+  }
+  const owner = options.owner()
+  const validation = validateAudioOwner(owner, voiceComputers(options))
+  if (!validation.valid) {
+    return unavailableSelection(
+      options,
+      validation.message,
+      validation.computerName,
+      'computerId' in owner ? owner.computerId : options.identity.info.id,
     )
-    if (!selected) {
-      return unavailableSelection(
-        options,
-        `Configured voice computer "${options.selectedComputerName}" is not paired.`,
-        options.selectedComputerName,
-      )
+  }
+  const selected = validation.computer
+  const validate = () => {
+    const configured = options.owner()
+    if (!sameAudioOwner(owner, configured)) {
+      return 'The Conversation computer changed. Start Conversation again.'
     }
+    const current = validateAudioOwner(configured, voiceComputers(options))
+    if (!current.valid) return current.message
+    if (!current.computer.online) return `${current.computer.name} is offline.`
+    return undefined
+  }
+
+  if (!selected.isLocal) {
     if (!selected.online) {
       return unavailableSelection(
         options,
@@ -322,7 +350,8 @@ function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
     return {
       capability: availableCapabilities(selected, selected.voice, limits),
       busy: false,
-      connector: remoteConnector(options.computers, selected.id),
+      connector: remoteConnector(options.computers, validation.binding, validate),
+      validate,
       limits,
       releasesPendingStart: false,
     }
@@ -345,18 +374,39 @@ function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
       limits,
     ),
     busy: local.busy(),
-    connector: localConnector(local, options.identity.info),
+    connector: localConnector(local, options.identity.info, validate),
+    validate,
     limits,
     releasesPendingStart: true,
   }
 }
 
+function voiceComputers(options: OracleVoiceRouteOptions): ComputerSummary[] {
+  const listed = options.computers.listComputers()
+  const local = listed.find((computer) => computer.id === options.identity.info.id)
+  if (local?.lifecycleGeneration) return listed
+  const hub: ComputerSummary = {
+    id: options.identity.info.id,
+    name: options.identity.info.name,
+    isLocal: true,
+    online: true,
+    version: options.identity.info.version,
+    lifecycleGeneration: options.identity.lifecycleGeneration,
+  }
+  return local
+    ? listed.map((computer) => computer.id === hub.id ? { ...computer, ...hub } : computer)
+    : [hub, ...listed]
+}
+
 export function localConnector(
   backend: VoiceBackend,
   info: NodeInfo,
+  validateOwner?: () => string | undefined,
 ): OracleVoiceBackendConnector {
   return {
     async connect(options): Promise<OracleVoiceBackendConnection> {
+      const ownerFailure = validateOwner?.()
+      if (ownerFailure) throw new VoiceSessionError(ownerFailure, 1008)
       const capability = backend.capability()
       if (!capability.available) throw new VoiceSessionError(capability.reason, 1011)
       const relay = backendOutputRelay(
@@ -376,6 +426,11 @@ export function localConnector(
           void options.disconnect(failure).catch(() => undefined)
         },
       })
+      const changedOwner = validateOwner?.()
+      if (changedOwner) {
+        await session.close(changedOwner)
+        throw new VoiceSessionError(changedOwner, 1008)
+      }
       return {
         capabilities: availableCapabilities(
           { id: info.id, name: info.name },
@@ -398,15 +453,23 @@ export function localConnector(
 
 function remoteConnector(
   computers: OracleVoiceComputerManager,
-  computerId: string,
+  owner: AudioOwnerBinding,
+  validateOwner: () => string | undefined,
 ): OracleVoiceBackendConnector {
   return {
     async connect(options): Promise<OracleVoiceBackendConnection> {
+      const ownerFailure = validateOwner()
+      if (ownerFailure) throw new VoiceSessionError(ownerFailure, 1008)
       const client = await computers.connectVoice(
-        computerId,
+        owner,
         options.streamId,
         options.signal,
       )
+      const changedOwner = validateOwner()
+      if (changedOwner) {
+        await client.close(changedOwner)
+        throw new VoiceSessionError(changedOwner, 1008)
+      }
       const relay = backendOutputRelay(
         options.output,
         options.disconnect,

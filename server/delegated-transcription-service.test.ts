@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AudioTranscription, ComputerSummary } from '../shared/contracts.js'
 import type { ComputerManager } from './computer-manager.js'
 import { DelegatedTranscriptionService } from './delegated-transcription-service.js'
+import { audioOwnerBinding } from '../shared/audio-owners.js'
 import {
   MAX_AUDIO_BYTES,
   TranscriptionError,
@@ -47,6 +48,7 @@ function manager(
   }),
 ): ComputerManager {
   return {
+    listComputers: () => computers,
     findComputer: (nameOrId: string) =>
       computers.find(
         (computer) =>
@@ -62,6 +64,7 @@ const workstation: ComputerSummary = {
   name: 'workstation',
   isLocal: false,
   online: true,
+  lifecycleGeneration: 'workstation-generation',
 }
 
 const hubComputer: ComputerSummary = {
@@ -69,6 +72,7 @@ const hubComputer: ComputerSummary = {
   name: 'hub-host',
   isLocal: true,
   online: true,
+  lifecycleGeneration: 'hub-generation',
 }
 
 describe('delegated transcription service', () => {
@@ -87,7 +91,7 @@ describe('delegated transcription service', () => {
     })
     expect(local.transcribe).not.toHaveBeenCalled()
     expect(hub.transcribeAudio).toHaveBeenCalledWith(
-      'computer-1',
+      audioOwnerBinding(workstation),
       'idea.m4a',
       'audio/x-m4a',
       Buffer.from('audio data'),
@@ -132,8 +136,8 @@ describe('delegated transcription service', () => {
     })
 
     await expect(service.transcribe(audio())).rejects.toMatchObject({
-      statusCode: 503,
-      message: expect.stringContaining('not a paired computer'),
+      statusCode: 409,
+      message: expect.stringContaining('did not identify one paired computer'),
     })
   })
 
@@ -315,5 +319,41 @@ describe('delegated transcription service', () => {
     await service.stop()
     expect(local.initialize).toHaveBeenCalled()
     expect(local.stop).toHaveBeenCalled()
+  })
+
+  it('sends no recording after the selected pairing is replaced during upload', async () => {
+    const computers = [hubComputer, workstation]
+    let release!: () => void
+    let reading!: () => void
+    const started = new Promise<void>((resolve) => {
+      reading = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const upload = audio()
+    upload.stream = Readable.from((async function* () {
+      yield Buffer.from('first')
+      reading()
+      await gate
+      yield Buffer.from('second')
+    })())
+    const hub = manager(computers)
+    const service = new DelegatedTranscriptionService({
+      manager: hub,
+      owner: () => audioOwnerBinding(workstation),
+      local: localService(),
+    })
+
+    const pending = service.transcribe(upload)
+    await started
+    computers[1] = {
+      ...workstation,
+      lifecycleGeneration: 'replacement-generation',
+    }
+    release()
+
+    await expect(pending).rejects.toMatchObject({ statusCode: 409 })
+    expect(hub.transcribeAudio).not.toHaveBeenCalled()
   })
 })

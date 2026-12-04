@@ -17,6 +17,7 @@ import {
   updateDreamerPlan,
 } from './dreamer-api'
 import type { DreamerPlanEdit } from './dreamer-api'
+import { createBrowserUuid } from './browser-uuid'
 import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
@@ -347,6 +348,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
       DreamerPlanEdit,
       'order' | 'item' | 'completion' | 'investigate' | 'taskCompletion'
     >,
+    keepAvailableOnFailure = false,
   ) {
     if (!snapshot || !plan || readOnly) return
     setSaving(true)
@@ -357,7 +359,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
       setConfirmingCompletion(undefined)
       setSaved(true)
     } catch (caught) {
-      failMutation(caught)
+      if (!keepAvailableOnFailure) failMutation(caught)
       if (caught instanceof DreamerApiError && caught.status === 409) {
         if (await refresh()) {
           setError('The morning plan changed elsewhere. Review the refreshed plan before trying again.')
@@ -397,13 +399,20 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   async function investigate(item: DreamerPlanItem) {
     if (!snapshot || !plan || readOnly) return
     setActiveTask(item.id)
-    await edit({
-      investigate: {
-        itemId: item.id,
-        requestId: crypto.randomUUID(),
-      },
-    })
-    setActiveTask(undefined)
+    setError(undefined)
+    setSaved(false)
+    try {
+      await edit({
+        investigate: {
+          itemId: item.id,
+          requestId: createBrowserUuid(),
+        },
+      }, true)
+    } catch (caught) {
+      setError(reason(caught))
+    } finally {
+      setActiveTask(undefined)
+    }
   }
   async function dispatchTask(task: OracleTaskView) {
     if (!snapshot || readOnly || activeTask) return
@@ -411,12 +420,12 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     setError(undefined)
     setSaved(false)
     try {
+      const requestId = createBrowserUuid()
       setSnapshot(await dispatchDreamerTask(task.id, {
         revision: task.revision,
-        requestId: crypto.randomUUID(),
+        requestId,
       }))
     } catch (caught) {
-      failMutation(caught)
       if (caught instanceof DreamerApiError && caught.status === 409) {
         if (await refresh()) {
           setError('This follow-up changed elsewhere. Review its current status before trying again.')

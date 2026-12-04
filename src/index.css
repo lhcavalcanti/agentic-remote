@@ -8584,6 +8584,24 @@ button {
   border-top: 1px solid var(--border);
 }
 
+@media (max-width: 599px) {
+  .computer-list {
+    max-height: none;
+  }
+
+  .computer-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .computer-row__actions {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+}
+
 .folder-picker {
   margin-top: 14px;
   overflow: hidden;

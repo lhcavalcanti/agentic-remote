@@ -106,6 +106,34 @@ for (const device of [desktop, phone]) {
   })
 }
 
+test.describe('live dictation before other text on a phone', () => {
+  test.use({ hasTouch: true, viewport: phone.viewport })
+
+  test('keeps the newest words in view as they push the text below down', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+    const lines = Array.from({ length: 40 }, (_, index) => `Earlier note ${index + 1}`)
+    await composer.fill(lines.join('\n'))
+    // The caret at the end of the tenth line, at the bottom of the view.
+    const before = await composer.evaluate((textarea: HTMLTextAreaElement, caret: number) => {
+      textarea.setSelectionRange(caret, caret)
+      const style = getComputedStyle(textarea)
+      const px = (value: string) => Number.parseFloat(value) || 0
+      textarea.scrollTop = px(style.paddingTop) + 10 * px(style.lineHeight) + px(style.paddingBottom) - textarea.clientHeight
+      return { top: textarea.scrollTop, height: textarea.scrollHeight }
+    }, lines.slice(0, 10).join('\n').length)
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect(composer).not.toBeFocused()
+    await expect(composer).toHaveValue(/^(.*\n){9}Earlier note 10 draft the release notes for friday\nEarlier note 11\n/, { timeout: 15_000 })
+    const after = await composer.evaluate((textarea: HTMLTextAreaElement) => ({ top: textarea.scrollTop, height: textarea.scrollHeight }))
+    // The words wrapped their line, pushing the lines below down; the view moved with them.
+    expect(after.height).toBeGreaterThan(before.height)
+    expect(after.top - before.top).toBeGreaterThanOrEqual(after.height - before.height - 2)
+    await page.getByRole('button', { name: 'Cancel dictation' }).click()
+    await expect(composer).toHaveValue(lines.join('\n'))
+    fixture.assertHealthy()
+  })
+})
+
 test.describe('live dictation', () => {
   test.use({ hasTouch: false, viewport: desktop.viewport })
 

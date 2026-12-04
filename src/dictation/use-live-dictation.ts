@@ -15,6 +15,7 @@ import {
   fetchDictationCapabilities,
   type LiveDictationCallbacks,
 } from './live-dictation-client'
+import { caretLine } from './caret-line'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
 
@@ -41,6 +42,8 @@ export interface LiveDictationDependencies {
   audioWorkletSupported(): boolean
   /** False outside a secure context, where browsers offer no microphone. */
   microphoneSupported(): boolean
+  /** Where the line holding a position sits in the text box's scrolled content. */
+  caretLine(textarea: HTMLTextAreaElement, index: number): { top: number; bottom: number }
 }
 
 export interface UseLiveDictationOptions {
@@ -88,6 +91,26 @@ const defaultDependencies: LiveDictationDependencies = {
   createClient: (callbacks) => new LiveDictationClient(callbacks),
   audioWorkletSupported: () => typeof globalThis.AudioWorkletNode === 'function',
   microphoneSupported: () => typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function',
+  caretLine,
+}
+
+/** How a text box's lines are measured: as the page lays them out, unless a test lays them out itself. */
+function lineMeasure(options: UseLiveDictationOptions): LiveDictationDependencies['caretLine'] {
+  return options.dependencies?.caretLine ?? caretLine
+}
+
+/** Whether the dictated words, which end at `rendered.end`, are in view in the text box. */
+function wordsInView(
+  textarea: HTMLTextAreaElement,
+  rendered: RenderedSpan,
+  measure: LiveDictationDependencies['caretLine'],
+): boolean {
+  if (rendered.end === rendered.draft.length) {
+    return textarea.scrollHeight - textarea.scrollTop - textarea.clientHeight <= FOLLOW_SLACK_PX
+  }
+  const line = measure(textarea, rendered.end)
+  return line.top >= textarea.scrollTop - FOLLOW_SLACK_PX &&
+    line.bottom <= textarea.scrollTop + textarea.clientHeight + FOLLOW_SLACK_PX
 }
 
 /**
@@ -106,8 +129,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   const streamRef = useRef<Stream | undefined>(undefined)
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const selectionRef = useRef<[number, number] | undefined>(undefined)
-  // Whether the next words should be scrolled into view.
-  const followRef = useRef(false)
+  // Where the next words end, when they are to be scrolled into view.
+  const followRef = useRef<{ end: number; atEnd: boolean } | undefined>(undefined)
 
   const stopTimer = useCallback(() => {
     if (timerRef.current !== undefined) clearInterval(timerRef.current)
@@ -154,10 +177,12 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const next = renderSpan(stream.span!, text)
     const textarea = optionsRef.current.textarea()
     selectionRef.current = undefined
-    // Words at the end of a box scrolled to its end stay in view as they run
-    // past its bottom; a reader who scrolled back to reread is left there.
-    followRef.current = Boolean(textarea) && next.end === next.draft.length &&
-      textarea!.scrollHeight - textarea!.scrollTop - textarea!.clientHeight <= FOLLOW_SLACK_PX
+    // The newest words stay in view as they run past the bottom of the box,
+    // at its end or before text that follows them; a reader who scrolled away
+    // from them is left there.
+    followRef.current = textarea && wordsInView(textarea, previous, lineMeasure(optionsRef.current))
+      ? { end: next.end, atEnd: next.end === next.draft.length }
+      : undefined
     if (textarea && textarea === globalThis.document?.activeElement) {
       const caret = textarea.selectionStart
       const caretEnd = textarea.selectionEnd
@@ -177,8 +202,18 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const selection = selectionRef.current
     selectionRef.current = undefined
     if (selection) textarea?.setSelectionRange(selection[0], selection[1])
-    if (followRef.current && textarea) textarea.scrollTop = textarea.scrollHeight
-    followRef.current = false
+    const follow = followRef.current
+    followRef.current = undefined
+    if (!follow || !textarea) return
+    if (follow.atEnd) {
+      textarea.scrollTop = textarea.scrollHeight
+      return
+    }
+    // Their line, and the box's padding below it, come into view.
+    const line = lineMeasure(optionsRef.current)(textarea, follow.end)
+    const padding = Number.parseFloat(getComputedStyle(textarea).paddingBottom) || 0
+    const below = line.bottom + padding - textarea.scrollTop - textarea.clientHeight
+    if (below > 0) textarea.scrollTop += below
   }, [view])
 
   const finish = useCallback((stream: Stream, text: string) => {

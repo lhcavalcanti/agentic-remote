@@ -960,11 +960,14 @@ export function ManagerAssistant({
     setDraftStorageError(error)
   }, [draft, editing, attachments.uploaded])
 
-  // A closed panel never keeps the microphone on. Dictation keeps what it heard.
+  // A closed panel never keeps the microphone on. Dictation keeps what it
+  // heard, and a send waiting for its final words is dropped with the panel.
   const { status: dictationStatus, stop: stopDictation } = dictation
   useEffect(() => {
-    if (!open && voiceRecording) stopVoice(true)
-    if (!open && (dictationStatus === 'connecting' || dictationStatus === 'listening')) stopDictation()
+    if (open) return
+    dictationSendRef.current = undefined
+    if (voiceRecording) stopVoice(true)
+    if (dictationStatus === 'connecting' || dictationStatus === 'listening') stopDictation()
   }, [open, voiceRecording, stopVoice, dictationStatus, stopDictation])
 
   const editingId = editing?.id

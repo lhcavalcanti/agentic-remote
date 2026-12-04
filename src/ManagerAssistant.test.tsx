@@ -1754,6 +1754,23 @@ describe('ManagerAssistant', () => {
         expect(screen.getByRole('button', { name: 'Stop dictation' })).toHaveFocus()
       })
 
+      it('sends nothing when Oracle closes while a send waits for the final words, even if reopened', async () => {
+        setup()
+        await openPanel()
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        const client = liveDictationFake.clients[0]
+        await screen.findByText('Listening · 0:00')
+        act(() => client.callbacks.onText({ committed: 'what is', tentative: 'running' }))
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Oracle' }), { key: 'Enter' })
+        expect(client.stop).toHaveBeenCalledOnce()
+        fireEvent.click(screen.getByRole('button', { name: 'Close Oracle' }))
+        await openPanel()
+        act(() => client.callbacks.onFinal('what is running now'))
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Oracle' })).toHaveValue('what is running now'))
+        expect(sendManagerMessage).not.toHaveBeenCalled()
+      })
+
       it('asks a suggestion clicked while dictating as Ask only, keeping the dictated words', async () => {
         setup()
         await openPanel()

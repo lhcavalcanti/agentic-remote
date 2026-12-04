@@ -2169,8 +2169,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
   the text box while the user speaks: confirmed and tentative words at the
   caret, replacing any selection. Nothing MAY be sent or queued automatically.
   The text box MUST grow with the dictated words up to its maximum height and,
-  past it, keep the newest words in view unless the reader has scrolled away
-  from them.
+  past it, keep the newest words in view, also before text that follows them,
+  unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
   takes a single-use ticket bound to its Origin and address, under the hub's
   Host and Origin policy. The hub MUST route the stream to the computer that
@@ -2195,8 +2195,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
   state in words. Enter, Send, Ctrl/⌘+Enter, and Queue MUST stop dictation,
   wait for the final text, then send or queue it as they would typed text,
   from the session it was dictated into and only while that session is still
-  open; a cancelled or failed dictation MUST send nothing and keep its text in
-  the draft. Send and Queue MUST wait while the final text arrives. On a
+  open, or for Oracle while its panel stays open; a cancelled or failed
+  dictation MUST send nothing and keep its text in the draft. Send and Queue MUST wait while the final text arrives. On a
   desktop, a click that starts dictation MUST hand the keyboard to the text box
   once listening begins, unless it was moved elsewhere meanwhile, and a click
   on Stop MUST leave it there, so Enter sends; a key press on the microphone

@@ -76,6 +76,8 @@ function setup(options: {
           clients.push(client)
           return client
         },
+        // As laid out by `layOut`: a 20px line for every 20 characters.
+        caretLine: (_textarea, index) => ({ top: Math.floor(index / 20) * 20, bottom: Math.floor(index / 20) * 20 + 20 }),
       },
     })
     return <textarea aria-label="Message" onChange={() => undefined} ref={textarea} value={hook.current.draft ?? value} />
@@ -388,5 +390,40 @@ describe('following the newest words', () => {
     harness.textarea.scrollTop = end(harness.textarea)
     harness.text('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen', 'sixteen')
     expect(harness.textarea.scrollTop).toBe(end(harness.textarea))
+  })
+
+  describe('before text that follows them', () => {
+    const draft = `Start. ${'The notes that come after them stay below. '.repeat(3)}`
+    /** Where the dictated words end, on the 20-character lines `layOut` models. */
+    const wordsEnd = (textarea: HTMLTextAreaElement, last: string) => textarea.value.indexOf(last) + last.length
+    const inView = (textarea: HTMLTextAreaElement, index: number) => {
+      const top = Math.floor(index / 20) * 20
+      return top >= textarea.scrollTop && top + 20 <= textarea.scrollTop + textarea.clientHeight
+    }
+
+    it('keeps the newest words in view as they push that text down, on an unfocused box', async () => {
+      const harness = setup({ draft, caret: [7, 7] })
+      layOut(harness.textarea, 0)
+      await harness.begin()
+      harness.text('one two three four five six seven eight nine ten', 'eleven')
+      expect(document.activeElement).not.toBe(harness.textarea)
+      expect(harness.textarea.scrollTop).toBeGreaterThan(0)
+      expect(inView(harness.textarea, wordsEnd(harness.textarea, 'eleven'))).toBe(true)
+      harness.text('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen', 'sixteen')
+      expect(inView(harness.textarea, wordsEnd(harness.textarea, 'sixteen'))).toBe(true)
+      expect(harness.textarea.value.endsWith(draft.slice(7))).toBe(true)
+    })
+
+    it('leaves a reader who scrolled away from them where they are', async () => {
+      const harness = setup({ draft, caret: [7, 7] })
+      layOut(harness.textarea, 0)
+      await harness.begin()
+      harness.text('one two three', '')
+      harness.textarea.scrollTop = end(harness.textarea)
+      const away = harness.textarea.scrollTop
+      expect(inView(harness.textarea, wordsEnd(harness.textarea, 'three'))).toBe(false)
+      harness.text('one two three four five six seven eight nine ten eleven', 'twelve')
+      expect(harness.textarea.scrollTop).toBe(away)
+    })
   })
 })

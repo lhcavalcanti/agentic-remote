@@ -568,6 +568,7 @@
     "src/dictation/DictationStatus.tsx",
     "src/dictation/capture.test.ts",
     "src/dictation/capture.ts",
+    "src/dictation/caret-line.ts",
     "src/dictation/draft-span.test.ts",
     "src/dictation/draft-span.ts",
     "src/dictation/live-dictation-client.test.ts",
@@ -730,9 +731,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 289,
+  "communities": 291,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29319,
+  "edges": 29323,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1575,6 +1576,7 @@
     "src/dictation/DictationStatus.tsx": "961c7dd7c3282447636ba3314993cb8f3498ad72c65d3bb1a55b5c470d764454",
     "src/dictation/capture.test.ts": "a838b5c1c9c85e77b2599a7e273161186a69445e1aa96720d2e65adb1a3f07ea",
     "src/dictation/capture.ts": "90f5c3575c910aa295c31c739880f916e26866acdb229c048523e95226351233",
+    "src/dictation/caret-line.ts": "da2d8bbf95f3af792f1d46c0361a22d62e42e60d2d27b34a7aed65b1a7173c09",
     "src/dictation/draft-span.test.ts": "98f3b9db6b6814e4c8581763b49657a479876bacc070b7e9955dbf567f5bef0c",
     "src/dictation/draft-span.ts": "4e24a321152b6082683bcb77377be790b09060e8a7352890dd52c7e1fb99a071",
     "src/dictation/live-dictation-client.test.ts": "ec276dbc1407025863de734d7f59d4c94b8a062ffb1ee4f8d38d1802a598535b",
@@ -1746,7 +1748,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10236,
+  "nodes": 10239,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2029,21 +2031,13 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "9731f4f1749601154fd4bc9ca05268f0338307fcf8d4e718d26b1ae1c1008df1",
-    "communities.json": "c006fcb7dc4a65a8b38546107cddd0ed0e26118f9532610db2493264b38d4f45",
-    "graph.html": "1f51823d572dd0d3614dff7b2ba1d40c49fc6763e6bb63b0eeae041d4c70fa24",
-    "graph.json": "c14e0d78d7f183446c55b4affce3ac4b0d6bdd9fd0330a23aa1a5abd536d8ecb"
+    "GRAPH_REPORT.md": "291cf2423fb25f1e84d6ed9593f2ffe9aa515017cad8a576f38926fe613a8b3f",
+    "communities.json": "16ba0dcdeada1f440b50e9cfcc4a9a3680e49064e1e6d3661e231065a785555b",
+    "graph.html": "9456a4e45009a7e0095783e07817fb0252c90fe53c6f921cb2cf9ad2cfd0e6cd",
+    "graph.json": "451fcd747a8415eeef001203d79f024465cb65b03104c0016c47aacf5507ac51"
   },
   "schema_version": 1,
-  "source_commit": "c5a38a0b6928d9c12cac104f170039da5dc353b5",
-  "source_fingerprint": "ac3296560723a5ff8cf4181d6936ebdaa8d780227882fef1de08f39510193261",
-  "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/live-dictation.md",
-    "e2e/live-dictation.pw.ts",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/dictation/use-live-dictation.test.tsx",
-    "src/dictation/use-live-dictation.ts"
-  ]
+  "source_commit": "dc7c59383cc2649a568fa493e4d876d7dd693363",
+  "source_fingerprint": "f6ff730d126f1d964afc89c1de1fadf28027cdea5aa50d20f2cef41842511e22",
+  "working_tree_changes": []
 }

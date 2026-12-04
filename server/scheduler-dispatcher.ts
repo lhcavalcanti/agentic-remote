@@ -46,6 +46,8 @@ export class NoopScheduleLauncher implements ScheduleLauncher {
 export interface SchedulerDispatcherOptions {
   now?: () => number
   targetOnline?: (computerId: string) => boolean
+  /** Returns the current durable pairing generation for a target. */
+  targetGeneration?: (computerId: string) => string | undefined
   warn?: (message: string) => void
 }
 
@@ -235,6 +237,10 @@ export class SchedulerDispatcher {
         await this.finish(run, 'stopped', 'Schedule was archived before launch')
         continue
       }
+      if (!this.targetMatches(run)) {
+        await this.fencePending(run)
+        continue
+      }
       const schedule = this.store.scheduleForRun(run.id)
       if (run.retryUntil && this.now() > Date.parse(run.retryUntil)) {
         await this.finish(run, 'missed', run.error ?? 'Target did not return before the launch deadline')
@@ -250,7 +256,7 @@ export class SchedulerDispatcher {
       // even when an earlier pending run does not hold a concurrency slot.
       if (runs.filter(holdsSlot).length >= SCHEDULER_CONCURRENCY ||
           runs.some((other, index) => other.id !== run.id && other.scheduleId === run.scheduleId &&
-            (holdsSlot(other) || (other.status === 'pending' && index < position)))) continue
+            (holdsSlot(other) || (other.status === 'pending' && index < position && this.targetMatches(other))))) continue
       const launching = await this.store.beginLaunch(run.id, this.at())
       if (launching.status !== 'launching') continue
       // The write above is the uncertainty boundary. Never call launch twice
@@ -293,6 +299,13 @@ export class SchedulerDispatcher {
   }
 
   private async reconcile(run: ScheduleRun): Promise<void> {
+    if (!this.targetMatches(run)) {
+      await this.store.changeRun(run.id, {
+        outcomeUnknown: true,
+        error: 'Target pairing changed; retarget the schedule before recovery',
+      })
+      return
+    }
     let result: ScheduleReconciliation
     try { result = await this.launcher.reconcile(run) }
     catch { result = { state: 'unknown' } }
@@ -334,6 +347,13 @@ export class SchedulerDispatcher {
       return
     }
     const stopping = run.status === 'stopping' ? run : await this.store.changeRun(run.id, { status: 'stopping', outcomeUnknown: true })
+    if (!this.targetMatches(stopping)) {
+      await this.store.changeRun(stopping.id, {
+        outcomeUnknown: true,
+        error: 'Target pairing changed; stopping requires the pinned pairing',
+      })
+      return
+    }
     if (this.launches.has(run.id) && !stopping.sessionId) return
     let ack: ScheduleStopAcknowledgement
     try { ack = await this.launcher.stop(stopping) }
@@ -346,6 +366,23 @@ export class SchedulerDispatcher {
 
   private async finish(run: ScheduleRun, status: ScheduleRun['status'], error?: string): Promise<void> {
     await this.store.changeRun(run.id, { status, endedAt: this.at(), outcomeUnknown: undefined, ...(error ? { error } : {}) })
+  }
+
+  private targetMatches(run: ScheduleRun): boolean {
+    if (!this.options.targetGeneration) return true
+    const current = this.options.targetGeneration(run.computerId)
+    return current !== undefined && run.lifecycleGeneration === current
+  }
+
+  private async fencePending(run: ScheduleRun): Promise<void> {
+    if (run.status !== 'pending') return
+    if (run.error === 'Target pairing changed; retarget the schedule before delivery' &&
+        run.retryUntil === undefined) return
+    await this.store.changeRun(run.id, {
+      error: 'Target pairing changed; retarget the schedule before delivery',
+      retryUntil: undefined,
+      outcomeUnknown: undefined,
+    })
   }
 
   private wake(): void {

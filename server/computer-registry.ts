@@ -86,6 +86,11 @@ export class ComputerRegistry {
     return structuredClone(this.state.computers)
   }
 
+  get(id: string): DurableRegisteredComputer | undefined {
+    const computer = this.state.computers.find((entry) => entry.id === id)
+    return computer ? structuredClone(computer) : undefined
+  }
+
   async upsert(computer: RegisteredComputer): Promise<void> {
     const durable: DurableRegisteredComputer = {
       ...computer,
@@ -94,6 +99,23 @@ export class ComputerRegistry {
     this.state.computers = [
       durable,
       ...this.state.computers.filter((entry) => entry.id !== computer.id),
+    ]
+    await this.persist()
+  }
+
+  async replace(id: string, computer: RegisteredComputer): Promise<void> {
+    const existing = this.state.computers.find((entry) => entry.id === id)
+    if (!existing) throw new Error('Computer is not registered')
+    if (computer.id !== id && this.state.computers.some((entry) => entry.id === computer.id)) {
+      throw Object.assign(new Error('The replacement computer is already registered'), { statusCode: 409 })
+    }
+    const durable: DurableRegisteredComputer = {
+      ...computer,
+      lifecycleGeneration: computer.lifecycleGeneration ?? this.nextUUID(),
+    }
+    this.state.computers = [
+      durable,
+      ...this.state.computers.filter((entry) => entry.id !== id && entry.id !== computer.id),
     ]
     await this.persist()
   }

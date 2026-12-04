@@ -87,7 +87,10 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
     sessionId: detail.id, outcome: 'stopped', checkedAt: at, scope: 'provider-owned',
   }
   const host: ScheduleLauncherHost = {
-    listComputers: () => [{ id: schedule.target.computerId, name: 'Fictional studio', isLocal: true, online: true, providers }],
+    listComputers: () => [{
+      id: schedule.target.computerId, name: 'Fictional studio', isLocal: true, online: true,
+      lifecycleGeneration: schedule.target.lifecycleGeneration, providers,
+    }],
     validateSessionDirectory: vi.fn(async (_computer, folder) => folder),
     providerRuntimeOptions: vi.fn(async (_computerId: string, provider: 'copilot' | 'claude') => ({
       models: [{
@@ -130,6 +133,46 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
 }
 
 describe('schedule runner', () => {
+  it('serializes recovery across a replacement committed during owner reconciliation', async () => {
+    const f = await fixture({
+      target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', lifecycleGeneration: 'pair-a' },
+    })
+    let generation = 'pair-a'
+    let pairingWork = Promise.resolve()
+    let replacement: Promise<void> | undefined
+    const calls: string[] = []
+    f.host.withPairingExclusive = <T>(operation: () => Promise<T>) => {
+      const task = pairingWork.then(operation)
+      pairingWork = task.then(() => undefined, () => undefined)
+      return task
+    }
+    f.host.listComputers = () => [{
+      id: 'hub', name: 'Fictional studio', isLocal: true, online: true,
+      lifecycleGeneration: generation, providers,
+    }]
+    vi.mocked(f.host.reconcileLaunch!).mockImplementation(async () => {
+      calls.push(`reconcile:${generation}`)
+      replacement = f.host.withPairingExclusive!(async () => {
+        generation = 'pair-b'
+        calls.push('replace')
+      })
+      return {
+        launchId: f.run.launchId, sessionId: 'new-session', sessionStatus: 'idle',
+        receipts: [{ ...f.receipt, sessionId: 'new-session' }],
+      }
+    })
+    vi.mocked(f.host.readSession).mockImplementation(async () => {
+      calls.push(`observe:${generation}`)
+      return session({ id: 'new-session', replacedSessionIds: ['old-session'] })
+    })
+
+    const result = await f.runner.reconcile({ ...f.run, sessionId: 'old-session' })
+    await replacement
+
+    expect(result).toMatchObject({ state: 'running', sessionId: 'new-session' })
+    expect(calls).toEqual(['reconcile:pair-a', 'observe:pair-a', 'observe:pair-a', 'replace'])
+  })
+
   it('fails closed without asking a replacement pairing to recover or stop an old run', async () => {
     const f = await fixture()
     const reconcile = f.host.reconcileLaunch

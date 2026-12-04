@@ -311,11 +311,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       // Authentication completed before this serialized swap. The old client
       // is never asked to stop its work; only the hub's binding is retired.
       await this.registry.replace(id, computer)
-      this.swapClient(id, computer)
+      this.swapClient(id, computer, true)
       const summary = this.computerSummary(computer)
-      if (id !== computer.id) {
-        this.emit('event', { type: 'computer.removed', computerId: id })
-      }
+      this.emit('event', { type: 'computer.removed', computerId: id })
       this.emit('event', { type: 'computer.updated', computer: summary })
       return summary
     })
@@ -361,11 +359,15 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return task
   }
 
-  private swapClient(previousId: string, computer: RegisteredComputer): void {
+  withPairingExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    return this.pairingExclusive(operation)
+  }
+
+  private swapClient(previousId: string, computer: RegisteredComputer, retireState = false): void {
     const previous = this.clients.get(previousId)
     this.clients.delete(previousId)
     this.invalidateRemoteReads(previousId)
-    if (previousId !== computer.id) {
+    if (retireState || previousId !== computer.id) {
       this.sessionCache.delete(previousId)
       this.metadataClients.delete(previousId)
     }

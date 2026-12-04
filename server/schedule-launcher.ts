@@ -21,7 +21,8 @@ export interface ScheduleProvenance {
 }
 export type ScheduleLauncherHost = SessionLauncherHost & Pick<ComputerManager,
   'listComputers' | 'validateSessionDirectory' | 'listBackgroundTasks' | 'providerRuntimeOptions'
-  | 'allocateScheduleWorktree' | 'readScheduleWorktree' | 'cleanupScheduleWorktree'>
+  | 'allocateScheduleWorktree' | 'readScheduleWorktree' | 'cleanupScheduleWorktree'
+> & Partial<Pick<ComputerManager, 'withPairingExclusive'>>
 type LaunchPrimitives = Pick<SessionLauncher<ScheduleProvenance>,
   'createSession' | 'deliverPrompt' | 'observeSession' | 'reconcileLaunch' | 'cancelWithAck' | 'trustFolder'>
 
@@ -86,6 +87,10 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async launch(run: ScheduleRun, schedule: Schedule): Promise<void> {
+    return this.withPairingExclusive(() => this.launchExclusive(run, schedule))
+  }
+
+  private async launchExclusive(run: ScheduleRun, schedule: Schedule): Promise<void> {
     this.assertCurrentPairing(run)
     this.assertNotAbandoned(run)
     const providerReason = scheduleProviderUnavailableReason(schedule.target.provider)
@@ -200,6 +205,10 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
+    return this.withPairingExclusive(() => this.reconcileExclusive(run))
+  }
+
+  private async reconcileExclusive(run: ScheduleRun): Promise<ScheduleReconciliation> {
     if (!this.currentPairing(run)) {
       return { state: 'unknown', error: 'Target pairing changed; recovery requires the pinned pairing' }
     }
@@ -305,6 +314,10 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       (session.pendingUserInput && !session.pendingUserInput.stale))
   }
 
+  private withPairingExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    return this.host.withPairingExclusive?.(operation) ?? operation()
+  }
+
   private assertNotAbandoned(run: ScheduleRun): void {
     if (this.store.isLaunchAbandoned(run.launchId)) throw new ScheduleLaunchRefusedError(SCHEDULE_ABANDONED_REASON)
     this.assertCurrentPairing(run)
@@ -368,6 +381,10 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+    return this.withPairingExclusive(() => this.stopExclusive(run))
+  }
+
+  private async stopExclusive(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
     if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     const launch = await this.sessions.reconcileLaunch(run.computerId, run.launchId)

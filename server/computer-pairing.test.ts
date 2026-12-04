@@ -26,6 +26,7 @@ describe('computer pairing lifecycle', () => {
     const peers: Record<string, NodeInfo> = {
       'http://peer-a.test': { id: 'peer-a', name: 'Peer A', version: 'test' },
       'http://peer-b.test': { id: 'peer-b', name: 'Peer B', version: 'test' },
+      'http://peer-c.test': { id: 'peer-b', name: 'Peer B replacement', version: 'test' },
     }
     vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockImplementation(async function (this: RemoteNodeClient) {
       const info = peers[this.computer.baseUrl]
@@ -65,6 +66,20 @@ describe('computer pairing lifecycle', () => {
     expect(replaced.id).toBe('peer-b')
     expect(replaced.lifecycleGeneration).not.toBe(firstGeneration)
     expect(registry.list().map((computer) => computer.id)).toEqual(['peer-b'])
+
+    const currentClient = manager['clients'].get('peer-b')!
+    manager['sessionCache'].set('peer-b', [])
+    manager['metadataClients'].set('peer-b', currentClient)
+    const events: Array<{ type: string; computerId?: string }> = []
+    manager.on('event', (event) => {
+      if (event.type === 'computer.removed') events.push(event)
+    })
+    await manager.replaceComputer('peer-b', {
+      baseUrl: 'http://peer-c.test', token: 'token-c', confirm: true,
+    })
+    expect(manager['sessionCache'].has('peer-b')).toBe(false)
+    expect(manager['metadataClients'].has('peer-b')).toBe(false)
+    expect(events).toContainEqual({ type: 'computer.removed', computerId: 'peer-b' })
     manager.stop()
   })
 })

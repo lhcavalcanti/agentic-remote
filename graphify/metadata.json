@@ -730,9 +730,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 285,
+  "communities": 294,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29395,
+  "edges": 29413,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1103,8 +1103,8 @@
     "server/command-catalog-cache.test.ts": "3b404c10cc04ceaffb87e873de0bf62501c467b3471e41b6f76352d09db05889",
     "server/composer-layout.test.ts": "0b7caf9e806f4e775c5e60a228c8b780f230a8a61ebabf84a0d3ad1ee4ece80d",
     "server/computer-manager-metadata.test.ts": "cb5f212b40f7046006645ab5957e28c4d4a3a4f5c2b0d836184153394445687d",
-    "server/computer-manager.ts": "43845b8c43be089223304598f65473018da93d0e2d9a31d75d7a89b192ff7fd1",
-    "server/computer-pairing.test.ts": "ba89b998a76bd828229eefe088a1b08d6ee5077d8d531092fe15262e63d74f65",
+    "server/computer-manager.ts": "a4aeef14b9ce61b7c676a8b49f5b9b0b271dead66b45770c0f967be6553f5536",
+    "server/computer-pairing.test.ts": "0cb7c8e5c10d0cacdb9b2ff5c7ee2174d75143369374de2d439191fd134160f4",
     "server/computer-registry.test.ts": "05827b99365d9ca64b2ca155d30c9e8926237870f6c737d0bfeeb4d87df133bf",
     "server/computer-registry.ts": "407d280ea7d8fd90da0f94170bbc910bd0710fd0eee719cc291291fdae3e2950",
     "server/conversation-recovery.test.ts": "fad449ecc076fe9358ec4900fce359b8e84b03d31e6abf853663c1a1c7c0af0d",
@@ -1293,8 +1293,8 @@
     "server/response-compression.test.ts": "d674c69f574e9eed431d9825862beb87f55e8458ba33f317f8158abe4a53c749",
     "server/response-compression.ts": "deb78e4776d088d0c09cf02aac794bdc62dc1cbd74aa197184b1e1573e4ba5f6",
     "server/safe-area.test.ts": "528bbfad9c5cf4dca776d0e5e35933790d0a283de02acbc3cb7e88ffcbdf325c",
-    "server/schedule-launcher.test.ts": "1428e59e1ef927fd18339e37573315394931532650c3a8c283d2c4b895b25f62",
-    "server/schedule-launcher.ts": "9f9df2b5df00461bf5e5dede09eed7d2b6531966d228f4f0054635b61b737006",
+    "server/schedule-launcher.test.ts": "78caf9d321bcd321aac32845a430ab3114fe1dfc7e3d1fd5187d290a4c625433",
+    "server/schedule-launcher.ts": "15b192cb76f87a69f2256c55713a4463a4a80eef53b1adda075e6194650b4237",
     "server/schedule-notification-service.test.ts": "bb8b18d374d60c6a04423ae9cec71d6c6c6aac561310f094ddfdf9c0803a2dc2",
     "server/schedule-notification-service.ts": "b6605a5d3d5eb29f49abe8ac2e35a12f7bd87fc9127a2456eec1aceb856dede0",
     "server/schedule-notifications.integration.test.ts": "474e29482b363cf8ce518a0e9ce6504f587463b4346901509f4de6e93d168b7b",
@@ -1746,7 +1746,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10248,
+  "nodes": 10253,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2029,15 +2029,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "861fdc860512c3a0c6f9ac9cc0980c15a390bff45fda4a954dd77c4a4e0e7b7a",
-    "communities.json": "68726766da5490512813498a0fd3753acebd46650e264d3a8a93b92c83de6f62",
-    "graph.html": "28665673c03f34298f60c0a0a9435b6d137cdfed8c070a4722c5fbba5d23eb9c",
-    "graph.json": "78132b55d0d9e7e6487fcb422a3285f5f48f5125d0d9c7a2eb1073aeee8cc2b1"
+    "GRAPH_REPORT.md": "091a857617c3741c4cd7afbd6d88eda93ad456898f91f9e4cfb7956b4b9697a9",
+    "communities.json": "e5e8dbee440c474871a4d8a6d26e477e35a0e5652e3b163e6ca40ccc85a8391a",
+    "graph.html": "1435fb65dd997042e27e7c3798fec0791b8e24da6a60daea7a564e23a734d285",
+    "graph.json": "cd572bcda99511d4aae370c94d5105b5463d54c60e65d82ba02ff8952ef79627"
   },
   "schema_version": 1,
-  "source_commit": "34a95db50032b720f33f1842d39e88bd0a9462e0",
-  "source_fingerprint": "634092ac46324153db9434e7a1a43483d7683afcea063b9018b3cff6641fc206",
+  "source_commit": "0ea6f3ebb32a65a0d426174dbb92f395f6fcedd3",
+  "source_fingerprint": "58eccf4d2a0ab78648f9d8d8c273388f0534a896940851a0bcabf7985326326d",
   "working_tree_changes": [
-    "server/scheduler-store.ts"
+    "server/computer-manager.ts",
+    "server/computer-pairing.test.ts",
+    "server/schedule-launcher.test.ts",
+    "server/schedule-launcher.ts"
   ]
 }

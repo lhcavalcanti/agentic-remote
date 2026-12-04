@@ -120,7 +120,8 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
   the keyboard in Chromium, where Enter only stops, and Safari would drop it.
   Started from the keyboard, the microphone keeps focus, so pressing again
   stops; a phone keeps its keyboard down. The hand-off waits for listening, so
-  a start that falls back to recording leaves the text box alone.
+  a start that falls back to recording leaves the text box alone, and it is
+  skipped if the keyboard was moved elsewhere meanwhile.
 - Stop puts the final text in the span. Cancel restores the draft and any
   selection it replaced, keeping edits made beside the span.
 - The saved draft can still change underneath, as when a send that failed

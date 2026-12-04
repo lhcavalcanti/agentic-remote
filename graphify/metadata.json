@@ -573,6 +573,7 @@
     "src/dictation/live-dictation-client.test.ts",
     "src/dictation/live-dictation-client.ts",
     "src/dictation/pcm-capture-worklet.js",
+    "src/dictation/use-dictation-keyboard.ts",
     "src/dictation/use-live-dictation.test.tsx",
     "src/dictation/use-live-dictation.ts",
     "src/dreamer-api.test.ts",
@@ -729,9 +730,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 303,
+  "communities": 282,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29303,
+  "edges": 29313,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -771,7 +772,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "54705a221ba4befea34bff9b57dec149a3cced810d44cb723f1cd17c30ccb07e",
+    "docs/app-spec.md": "0f01507d17cffb33b2cc71f2a83d132584d796239c94d1556308da82228f667d",
     "docs/architecture.md": "e0985970ab73646f35ef2a4f81899ef371906dd97c3f36faab965682a10b6529",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -784,7 +785,7 @@
     "docs/design/host-monitor.md": "270da6e183ba84fdf5a2f27f949f264865b91f5b6fc736ca6b3284b572d482bf",
     "docs/design/host-telemetry.md": "0f24296e58fd30f2cac64c4eafef5fdc2bb92d3862f468f18c96f5c76f832417",
     "docs/design/launch-identity.md": "469c8a2841cf80c2e9372b1204e4a5e9311dd429f39cdce00be395302e5207f8",
-    "docs/design/live-dictation.md": "5f95f953df9e6e993de34e36ba651c0488a306b467ec1ad125c144969d68216f",
+    "docs/design/live-dictation.md": "dc847f7d284ff168178ae72e650ef9ff138f17bed891a8fd06a978c78bc8e852",
     "docs/design/notification-center.md": "c77796f38285810eb8d496f5c42b70e568b09647c3cf11c143efc1e5acb90bec",
     "docs/design/oracle-conversation-mode.md": "0609d167ac009a4cd6253640ae48735b1bd56fd35ad494db4920ee5caff04d0a",
     "docs/design/oracle-dreamer.md": "c641c69c99e492eb0f15f9b93888a2d3cabf1d92d95d4be2ed75c1578f1844e4",
@@ -1490,7 +1491,7 @@
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
     "src/ManagerAssistant.test.tsx": "d62e3168197c911d22fd44536ed120c3958be0aea101a93ae2937d6c49a57f52",
-    "src/ManagerAssistant.tsx": "d6d89f6b5552c3859d135e92654dc052911ff49f9d99cf910e715af5472d8a43",
+    "src/ManagerAssistant.tsx": "3ac27f384edc8500006e63b1f9829b054a3125402cf6323551624de61561390d",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -1551,8 +1552,8 @@
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
     "src/composer/Composer.test.tsx": "23c3cb0efcbfa8d09bb84858157e2cfe71d5821aa0bf108b1e44f244e1824045",
     "src/composer/Composer.tsx": "ad62321f4575f728051fe61b8764eecf8dad8732db9d6fb9d666a4637be2b610",
-    "src/composer/ComposerActions.test.tsx": "4937d9e1a0719f4e53872d67cfc1d2bdf86ad1bbc7058905a8cd7e0c3f329e0f",
-    "src/composer/ComposerActions.tsx": "d2c5fba5c62629a3501afbb991e574e52818413e340a6b2adfbd7a59de9ce36e",
+    "src/composer/ComposerActions.test.tsx": "24ccae527d2231fb8d771af6a76e9ee5a1dc1a2d2239dea4cf8129d6cb004cbb",
+    "src/composer/ComposerActions.tsx": "22999d2d1e1125a58e06e2dde72eb9580ae104cc0939e5e5c76c7d597b705226",
     "src/composer/ContextRing.tsx": "c732bba8225410dd60b6eb61a60b539ccbe130e539682c218e6f114b8ccc53b4",
     "src/composer/HeldMessageList.tsx": "b9af499d7a4aa46fc71004f758e06b14329952e8c6324bc76141afa055ceeea1",
     "src/composer/QueuedPromptList.tsx": "730a0d18cb8158e56009cf5f0339cab7234bdd286df54543028fe8e9c9bacd15",
@@ -1579,6 +1580,7 @@
     "src/dictation/live-dictation-client.test.ts": "ec276dbc1407025863de734d7f59d4c94b8a062ffb1ee4f8d38d1802a598535b",
     "src/dictation/live-dictation-client.ts": "61e2129142b0b2706133cf9070676c908512b797c0bdab2672c07936f95b5025",
     "src/dictation/pcm-capture-worklet.js": "d0d93d256c16926f7d34be3a505e7f7eea30332eb135117e9e06fa1f4088d7c6",
+    "src/dictation/use-dictation-keyboard.ts": "a99aac03440d11e00077104b31397c537d95edf0f984fef1bcc29e0788e47046",
     "src/dictation/use-live-dictation.test.tsx": "9383647a2213ba9f5197ff980ff1db4475ac498fcacc36eea0c207da3ec5dfd6",
     "src/dictation/use-live-dictation.ts": "00e97bc5ae57bf331328a2773cf52715deb8c95a1cc70ba56a0f63ba3f7a92dd",
     "src/dreamer-api.test.ts": "87858e73b7083a0724e11e98ed1c0562d4a13062e55e6a980d60431602f3636f",
@@ -1744,7 +1746,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10231,
+  "nodes": 10233,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2027,21 +2029,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f88c91dcd01ce5110426fe55599ebdf70bcd374cdf44a76e0432e5c4b0ee493e",
-    "communities.json": "b34346f53f7778bb2b020438f0ffce6d2c90669a8a1245d566fce1b8b6f992e8",
-    "graph.html": "1c44fbb59a483b68264ea747bf26460d781aaeb9f88b18f7c6b767972b192441",
-    "graph.json": "9be10465935450c7dca184142b6fcd81c21f562e18b9b4c8c560311427919fd5"
+    "GRAPH_REPORT.md": "e203446dcd3b5b050c738295ef1e18589800235194d87d0e307ca073b393bf24",
+    "communities.json": "e9a64c043b1f4b7078cdc27e634f721002fab3888e012a6e3b08c5ca38329508",
+    "graph.html": "f8945ff3adba5ce7c1bf0dfd757267aa5d44518323cf969b00d1bb35caf4189c",
+    "graph.json": "b6b922c8a25819f4c0c98a1743d358f983cbc842e033a4ea797f5a1b911b4b04"
   },
   "schema_version": 1,
-  "source_commit": "cf9b9a6ac4d3bccd56ac1fc3b011c69a1620a5aa",
-  "source_fingerprint": "6686e9880f013b167ab5b9f6d60b7cdb2554537902e2d1715720652701e20317",
+  "source_commit": "30e7696d3088c1dbbc3793eb5be1a13296314ea4",
+  "source_fingerprint": "476338acf0191a7bc0c9d003ec89a90013065abf33f95bb0431257f22d4d26bb",
   "working_tree_changes": [
     "docs/app-spec.md",
     "docs/design/live-dictation.md",
-    "e2e/live-dictation.pw.ts",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
     "src/composer/ComposerActions.test.tsx",
-    "src/composer/ComposerActions.tsx"
+    "src/dictation/use-dictation-keyboard.ts"
   ]
 }

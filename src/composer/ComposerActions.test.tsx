@@ -125,6 +125,22 @@ describe('refreshed composer actions', () => {
       expect(messageBox).toHaveFocus()
     })
 
+    it('leaves the keyboard where it was moved while connecting', () => {
+      const { messageBox, callbacks } = withMessageBox()
+      const search = document.createElement('input')
+      document.body.append(search)
+      onTestFinished(() => search.remove())
+      const { rerender } = render(<ComposerActions {...callbacks} />)
+      const microphone = screen.getByRole('button', { name: 'Start microphone recording' })
+      microphone.focus()
+      fireEvent.click(microphone, { detail: 1 })
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'connecting', seconds: 0 }} />)
+      search.focus()
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'listening', seconds: 0 }} />)
+      expect(search).toHaveFocus()
+      expect(messageBox).not.toHaveFocus()
+    })
+
     it('keeps focus on a microphone started from the keyboard, so pressing again stops', () => {
       const { messageBox, callbacks } = withMessageBox()
       startWith(0, callbacks)

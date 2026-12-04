@@ -367,7 +367,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       })
     } else {
       const previous = this.requireSchedule(next, proposal.scheduleId, proposal.baseRevision)
-      const changes = proposal.operation === 'update' ? proposal.payload
+      const changes: Partial<Schedule> = proposal.operation === 'update' ? proposal.payload
         : proposal.operation === 'enable' ? { enabled: true }
           : proposal.operation === 'disable' ? { enabled: false }
             : proposal.operation === 'archive' ? { archived: true, enabled: false } : {}

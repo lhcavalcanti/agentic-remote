@@ -1304,7 +1304,7 @@
     "server/scheduler-proposals.test.ts": "fb5c9cca90f67f6e7a613462ea71ba213cce733caa9db0efa6d0eb13b6f81eb0",
     "server/scheduler-routes.test.ts": "099a7a8d1525cb665f584b8e052c5a57bb1918095285f8e6bc58036ff81e31b6",
     "server/scheduler-routes.ts": "bb48fda190b55769a0ffaa2d98563b2a68f88695da5c8fe6bf531a8b4198f09e",
-    "server/scheduler-store.ts": "ff1a4a0ce72fb6e6e28e1330213d0fb8dfee0867f99ec47e34c04663e07dd3d4",
+    "server/scheduler-store.ts": "2195715a95c8bdcb5b5a0fb54443537451d3363f0dd1c93f99fa745e70e92587",
     "server/scheduler.test.ts": "1448b9d043ca154499af110d3bbe157d359264f16697df475a26c0a98a49ca05",
     "server/send-matrix.integration.test.ts": "07c24c032017ed5667b6e8bc705d70d8d598160882d2737f168985b558ebae7c",
     "server/service-unit.test.ts": "7b78bab1401fe1ebeec3cedee090e354c4c28b0adabd92c7c1f5e9e9a1803601",
@@ -2029,15 +2029,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "45bca746f017fc9748ceb9e819caf7c0885583afc92dd555796f14ad9561fe71",
+    "GRAPH_REPORT.md": "861fdc860512c3a0c6f9ac9cc0980c15a390bff45fda4a954dd77c4a4e0e7b7a",
     "communities.json": "68726766da5490512813498a0fd3753acebd46650e264d3a8a93b92c83de6f62",
-    "graph.html": "3d2b7e48e411dab7cc22620bc621d9ef5b667a44b0ac718d0370865fa66614e9",
-    "graph.json": "8c8ee90051b6f77aeaa6012563c5ce8e79c50f104b0a4ccba8677f0e0785c94d"
+    "graph.html": "28665673c03f34298f60c0a0a9435b6d137cdfed8c070a4722c5fbba5d23eb9c",
+    "graph.json": "78132b55d0d9e7e6487fcb422a3285f5f48f5125d0d9c7a2eb1073aeee8cc2b1"
   },
   "schema_version": 1,
-  "source_commit": "b1bcfc84ba99abafef2f6786801dbd437dd972c8",
-  "source_fingerprint": "6bf03f5ec558c2a4d3a49f4c7a710095cf887c0ed13eba126d930acf491c9702",
+  "source_commit": "34a95db50032b720f33f1842d39e88bd0a9462e0",
+  "source_fingerprint": "634092ac46324153db9434e7a1a43483d7683afcea063b9018b3cff6641fc206",
   "working_tree_changes": [
-    "server/schedule-notifications.integration.test.ts"
+    "server/scheduler-store.ts"
   ]
 }

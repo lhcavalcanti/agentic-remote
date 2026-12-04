@@ -142,7 +142,10 @@ export async function registerDictationRoutes(
           socket.close(1008, closeReason(current.reason))
           return
         }
-        options.host.attach(socket)
+        options.host.attach(socket, () => {
+          const owner = validateTarget(target, options.computers, options.owner)
+          return owner.valid ? undefined : owner.reason
+        })
         return
       }
       const relay = new DictationRelay(socket, target, {

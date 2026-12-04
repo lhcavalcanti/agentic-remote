@@ -142,6 +142,7 @@ interface Runtime {
   root: string
   identity: Awaited<ReturnType<typeof buildApp>>['identity']
   transcriptionEngine: Awaited<ReturnType<typeof buildApp>>['transcriptionEngine']
+  settingsProfileStore: Awaited<ReturnType<typeof buildApp>>['settingsProfileStore']
   close(): Promise<unknown>
 }
 
@@ -186,6 +187,7 @@ async function runtime(options: {
     root,
     identity: built.identity,
     transcriptionEngine: built.transcriptionEngine,
+    settingsProfileStore: built.settingsProfileStore,
     close: () => built.app.close(),
   }
 }
@@ -435,6 +437,46 @@ describe('live dictation routes', () => {
     expect(written).toContain('Live dictation stream ended')
     expect(written).not.toMatch(/hello/)
   })
+
+  it.each(['start', 'audio'] as const)(
+    'revalidates the local transcription owner before %s',
+    async (boundary) => {
+      const engine = new FakeEngine()
+      const hub = await runtime({ role: 'hub', engine })
+      const browser = await open(hub)
+      if (boundary === 'audio') {
+        start(browser)
+        await browser.waitFor((message) => message.type === 'ready')
+      }
+      const settings = hub.settingsProfileStore!.snapshot()
+      await hub.settingsProfileStore!.update({
+        transcriptionOwner: {
+          value: {
+            computerId: 'replacement',
+            lifecycleGeneration: 'replacement-generation',
+            computerName: 'Replacement',
+          },
+          baseRevision: settings.revision,
+        },
+      })
+
+      if (boundary === 'start') start(browser)
+      else speak(browser)
+
+      expect(await browser.waitFor((message) => message.type === 'error')).toEqual({
+        protocol: 1,
+        type: 'error',
+        code: 'node_offline',
+        message: 'The transcription computer changed. Start dictation again.',
+        fatal: true,
+      })
+      expect(await browser.closed).toEqual({
+        code: 1011,
+        reason: 'The transcription computer changed. Start dictation again.',
+      })
+      expect(engine.windows).toEqual([])
+    },
+  )
 
   it('relays a stream through the paired transcription computer', async () => {
     const engine = new FakeEngine()

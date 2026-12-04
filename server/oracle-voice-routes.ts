@@ -8,6 +8,7 @@ import {
   encodeVoiceAudioFrame,
   isVoiceClientControl,
   voiceAudioFrameByteLength,
+  type VoiceAudioFrame,
   type VoiceCapabilities,
 } from '../shared/oracle-voice.js'
 import type {
@@ -438,7 +439,7 @@ export function localConnector(
           backend.limits(),
         ),
         control: (message) => session.control(message),
-        audio: (frame) => session.audio(frame),
+        audio: validatedAudioSender(validateOwner, (frame) => session.audio(frame)),
         close: async (reason) => {
           await session.close(reason)
           await shutdownBackendOutput(
@@ -499,7 +500,7 @@ function remoteConnector(
       return {
         capabilities: client.capabilities,
         control: (message) => client.control(message),
-        audio: (frame) => client.audio(frame),
+        audio: validatedAudioSender(validateOwner, (frame) => client.audio(frame)),
         close: async (reason) => {
           if (closed) return
           closed = true
@@ -513,6 +514,17 @@ function remoteConnector(
         },
       }
     },
+  }
+}
+
+function validatedAudioSender(
+  validateOwner: (() => string | undefined) | undefined,
+  send: (frame: VoiceAudioFrame) => Promise<void>,
+): (frame: VoiceAudioFrame) => Promise<void> {
+  return async (frame) => {
+    const ownerFailure = validateOwner?.()
+    if (ownerFailure) throw new VoiceSessionError(ownerFailure, 1008)
+    await send(frame)
   }
 }
 

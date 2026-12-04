@@ -896,6 +896,9 @@ export function ManagerAssistant({
     onFinalTranscript: returnFinalTranscript,
     onError: announce,
   })
+  // Enter or Send while listening stops dictation; its final words are then sent.
+  const dictationSendRef = useRef(false)
+  const [sendAfterDictation, setSendAfterDictation] = useState(false)
   const dictation = useLiveDictation({
     textarea: () => inputRef.current,
     getDraft: () => draftRef.current,
@@ -911,8 +914,21 @@ export function ManagerAssistant({
     startFallback: () => void voice.start(),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
+    onEnd: (outcome) => {
+      const pending = dictationSendRef.current
+      dictationSendRef.current = false
+      if (!pending) return
+      if (outcome === 'finished') setSendAfterDictation(true)
+      else announce('Not sent: dictation did not finish')
+    },
   })
   const dictating = dictation.status !== 'idle'
+  // Once dictation has stored its final words, sends them as Enter or Send would have.
+  useEffect(() => {
+    if (!sendAfterDictation || dictating) return
+    setSendAfterDictation(false)
+    void send()
+  }, [sendAfterDictation, dictating, send])
   // The microphone control becomes Stop while dictating, so focus stays on it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
   const { recording: voiceRecording, stop: stopVoice } = voice
@@ -1236,7 +1252,10 @@ export function ManagerAssistant({
 
   async function send(content = draft, onlyOracle = answerOnly) {
     if (dictating) {
-      announce('Finish dictation first')
+      // Stops listening; the final words are sent once they are stored.
+      dictationSendRef.current = true
+      announce('Sending once dictation finishes')
+      if (dictation.status !== 'finishing') dictation.stop()
       return
     }
     const text = content.trim()
@@ -1904,8 +1923,10 @@ export function ManagerAssistant({
             <button
               aria-label={working ? 'Queue message' : 'Send message'}
               className="manager-composer__send"
-              disabled={!draft.trim() || sending || tooLong || Boolean(draftStorageError) || attachments.blocked || dictating}
-              title={dictating ? 'Finish dictation first' : working ? 'Queue (answered after the current reply)' : 'Send'}
+              disabled={!(dictation.draft ?? draft).trim() || sending || tooLong || Boolean(draftStorageError) ||
+                attachments.blocked || dictation.status === 'finishing'}
+              title={dictation.status === 'finishing' ? 'Finishing dictation'
+                : dictating ? 'Stop dictation and send' : working ? 'Queue (answered after the current reply)' : 'Send'}
               type="submit"
             >
               {sending ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} /> : <ArrowUp aria-hidden="true" size={18} />}

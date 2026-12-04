@@ -47,8 +47,8 @@ for (const device of [desktop, phone]) {
       await expect(page.getByText(/^Listening · 0:0\d$/)).toBeVisible()
       await expect(composer).toHaveValue(/^Notes: draft the release/, { timeout: 15_000 })
       const send = page.getByRole('button', { name: 'Send message' })
-      await expect(send).toBeDisabled()
-      await expect(send).toHaveAttribute('title', 'Finish dictation first')
+      await expect(send).toBeEnabled()
+      await expect(send).toHaveAttribute('title', /^Stop dictation and send/)
       await shot(page, `${device.name}-listening`)
 
       await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
@@ -56,6 +56,44 @@ for (const device of [desktop, phone]) {
       await expect(composer).toHaveValue('Notes: Draft the release notes for Friday.', { timeout: 15_000 })
       await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
       await shot(page, `${device.name}-finalized`)
+      fixture.assertHealthy()
+    })
+
+    test(`${device.hasTouch ? 'Send' : 'Enter'} while listening stops and sends the final text`, async ({ page }, testInfo) => {
+      const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+      await composer.fill('Notes: ')
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
+      const sent = page.waitForRequest((request) =>
+        request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
+      if (device.hasTouch) await page.getByRole('button', { name: 'Send message' }).click()
+      else await composer.press('Enter')
+      const body = (await sent).postDataJSON() as { content: string; enqueue?: boolean }
+      expect(body).toMatchObject({ content: 'Notes: Draft the release notes for Friday.' })
+      expect(body.enqueue).toBeFalsy()
+      await expect(composer).toHaveValue('')
+      await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      fixture.assertHealthy()
+    })
+
+    test('keeps the newest words in view in a full text box', async ({ page }, testInfo) => {
+      const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+      await composer.fill(`${Array.from({ length: 40 }, (_, index) => `Earlier note ${index + 1}`).join('\n')}\n`)
+      // The caret and the view at the end, as typing leaves them.
+      await composer.evaluate((textarea: HTMLTextAreaElement) => {
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+        textarea.scrollTop = textarea.scrollHeight
+      })
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
+      const view = await composer.evaluate((textarea: HTMLTextAreaElement) => ({
+        overflow: textarea.scrollHeight - textarea.clientHeight,
+        belowView: textarea.scrollHeight - textarea.scrollTop - textarea.clientHeight,
+      }))
+      expect(view.overflow).toBeGreaterThan(0)
+      expect(view.belowView).toBeLessThanOrEqual(2)
+      await shot(page, `${device.name}-following`)
+      await page.getByRole('button', { name: 'Cancel dictation' }).click()
       fixture.assertHealthy()
     })
   })

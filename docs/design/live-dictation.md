@@ -107,8 +107,13 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
   user's text stays, and "Dictation stopped" is announced.
 - The microphone control becomes **Stop dictation**, with **Cancel
   dictation** beside it and a status that says *Connecting…*, *Listening ·
-  0:07* or *Finishing…*. The composer has an accent edge. Send and Queue wait
-  until the final text arrives ("Finish dictation first").
+  0:07* or *Finishing…*. The composer has an accent edge, grows with the words
+  up to its maximum height, and past it keeps the newest words in view unless
+  the reader scrolled back to reread.
+- Enter, Send, Ctrl/⌘+Enter and Queue stop dictation and, once the final text
+  arrives (*Finishing…*), send or queue it as they would typed text. Nothing
+  is sent if dictation is cancelled or fails, or if another session was opened
+  meanwhile; the text stays in the draft.
 - Stop puts the final text in the span. Cancel restores the draft and any
   selection it replaced, keeping edits made beside the span.
 - The saved draft can still change underneath, as when a send that failed

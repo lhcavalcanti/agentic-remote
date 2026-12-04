@@ -294,3 +294,99 @@ describe('falling back to recording', () => {
     expect(harness.hook.current.status).toBe('idle')
   })
 })
+
+describe('saying how it ended', () => {
+  it('finishes when the final words arrive', async () => {
+    const harness = setup({ draft: 'Note: ' })
+    await harness.begin()
+    harness.text('', 'ship it')
+    act(() => harness.hook.current.stop())
+    act(() => harness.client().callbacks.onFinal('ship it'))
+    expect(harness.onEnd).toHaveBeenCalledExactlyOnceWith('finished')
+  })
+
+  it('is cancelled by Cancel', async () => {
+    const harness = setup({ draft: 'Keep ' })
+    await harness.begin()
+    harness.text('', 'not this')
+    act(() => harness.hook.current.cancel())
+    expect(harness.onEnd).toHaveBeenCalledExactlyOnceWith('cancelled')
+  })
+
+  it('is cancelled by an edit that takes the dictated words over', async () => {
+    const harness = setup({ draft: 'Hi there', caret: [8, 8] })
+    await harness.begin()
+    harness.text('my friend')
+    harness.edit('Hi there my fiend', 13)
+    expect(harness.onEnd).toHaveBeenCalledExactlyOnceWith('cancelled')
+  })
+
+  it('fails when the stream fails, keeping its confirmed words', async () => {
+    const harness = setup()
+    await harness.begin()
+    act(() => {
+      const { callbacks } = harness.client()
+      callbacks.onError({ code: 'engine_failed', message: 'Live dictation could not decode three times in a row', fatal: true })
+      callbacks.onFinal('kept words')
+    })
+    expect(harness.stored.at(-1)?.draft).toBe('kept words')
+    expect(harness.onEnd).toHaveBeenCalledExactlyOnceWith('failed')
+  })
+
+  it('fails when it cannot start, or records instead', async () => {
+    const refused = setup({ failure: new LiveDictationStartError('permission-denied', 'Microphone permission was denied', false) })
+    await refused.begin()
+    expect(refused.onEnd).toHaveBeenCalledExactlyOnceWith('failed')
+    cleanup()
+    const recording = setup({ audioWorklet: false })
+    await recording.begin()
+    expect(recording.onEnd).toHaveBeenCalledExactlyOnceWith('failed')
+  })
+})
+
+describe('following the newest words', () => {
+  const view = 60
+  /** Lays the text box out as a 60px view of 20px lines, one line per 20 characters, scrolled to `top`. */
+  function layOut(textarea: HTMLTextAreaElement, top: number) {
+    let scrollTop = 0
+    const height = () => Math.max(view, Math.ceil(textarea.value.length / 20) * 20)
+    Object.defineProperties(textarea, {
+      clientHeight: { configurable: true, get: () => view },
+      scrollHeight: { configurable: true, get: height },
+      scrollTop: {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => { scrollTop = Math.max(0, Math.min(value, height() - view)) },
+      },
+    })
+    textarea.scrollTop = top
+  }
+  const end = (textarea: HTMLTextAreaElement) => textarea.scrollHeight - textarea.clientHeight
+  const longDraft = 'Earlier notes that already fill the box '.repeat(3)
+
+  it('keeps the newest words in view as they run past the bottom of the box', async () => {
+    const harness = setup({ draft: longDraft })
+    layOut(harness.textarea, 1_000)
+    expect(harness.textarea.scrollTop).toBe(end(harness.textarea))
+    await harness.begin()
+    harness.text('one two three four five six seven', 'eight')
+    expect(harness.textarea.scrollTop).toBeGreaterThan(0)
+    expect(harness.textarea.scrollTop).toBe(end(harness.textarea))
+    harness.text('one two three four five six seven eight nine ten eleven twelve', 'thirteen fourteen')
+    expect(harness.textarea.scrollTop).toBe(end(harness.textarea))
+  })
+
+  it('leaves a reader who scrolled back to reread where they are', async () => {
+    const harness = setup({ draft: longDraft })
+    layOut(harness.textarea, 1_000)
+    await harness.begin()
+    harness.text('one two three', '')
+    harness.textarea.scrollTop = 0
+    harness.text('one two three four five six seven eight nine ten eleven', 'twelve')
+    expect(harness.textarea.scrollTop).toBe(0)
+    // Back at the end, it follows again.
+    harness.textarea.scrollTop = end(harness.textarea)
+    harness.text('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen', 'sixteen')
+    expect(harness.textarea.scrollTop).toBe(end(harness.textarea))
+  })
+})

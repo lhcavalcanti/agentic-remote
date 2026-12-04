@@ -14,8 +14,8 @@ import type { ComposerProps } from './types'
 /** Why files cannot be attached to a session that is still starting. */
 export const startingAttachmentReason = 'Attach files once the session has started'
 const recordWaitReason = 'Record once the session has started'
-/** Why Send and Queue wait while words are still arriving. */
-export const dictationSendReason = 'Finish dictation first'
+/** Why Send and Queue wait while the last dictated words arrive. */
+export const dictationFinishingReason = 'Finishing dictation'
 
 export function ComposerActions({
   selected,
@@ -78,7 +78,10 @@ export function ComposerActions({
     !readonlyResourceCommand && !editingQueuedPromptId && !expandedComposer.trim().startsWith('/')
   // Where Return adds a line, as on a phone, no keyboard shortcut is named.
   const shortcut = (keys: string) => phoneEnterCreatesNewline ? '' : ` (${keys})`
-  const sendDisabled = !composer.trim() || sending || transcribing || uploadingFile || Boolean(dictation) ||
+  // While listening, Send and Queue stop dictation first and act on its final
+  // words; while those words arrive, they wait.
+  const dictationFinishing = dictation?.status === 'finishing'
+  const sendDisabled = !composer.trim() || sending || transcribing || uploadingFile || dictationFinishing ||
     (!readonlyResourceCommand && (
       Boolean(queueActionId) || Boolean(selected.queuedDispatch) ||
       queuedEditUnconfirmed ||
@@ -225,10 +228,10 @@ export function ComposerActions({
           aria-description="Queues this message for later delivery"
           aria-label="Queue message"
           className="send-button send-button--queue"
-          disabled={!composer.trim() || sending || transcribing || uploadingFile || Boolean(dictation) ||
+          disabled={!composer.trim() || sending || transcribing || uploadingFile || dictationFinishing ||
             Boolean(queueActionId) || Boolean(selected.queuedDispatch) || queuedEditUnconfirmed}
           onClick={() => onSubmitMessage(true)}
-          title={dictation ? dictationSendReason
+          title={dictationFinishing ? dictationFinishingReason : dictation ? `Stop dictation and queue${shortcut('Ctrl/⌘+Enter')}`
             : `${startingSession ? 'Queue once the session has started' : 'Queue for later delivery'}${shortcut('Ctrl/⌘+Enter')}`}
           type="button"
         >
@@ -252,7 +255,7 @@ export function ComposerActions({
         disabled={sendDisabled}
         {...triggerProps}
         title={
-          dictation ? dictationSendReason : readonlyResourceCommand
+          dictationFinishing ? dictationFinishingReason : dictation ? `Stop dictation and send${shortcut('Enter')}` : readonlyResourceCommand
             ? 'Open the read-only resource view without sending a prompt'
             : editingQueuedPromptId
               ? supportsQueuedPromptDispatch ? 'Send this queued message now' : 'Put this back in the queue'

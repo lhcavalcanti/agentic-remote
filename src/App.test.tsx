@@ -10302,10 +10302,8 @@ describe('App', () => {
       expect(localStorage.getItem('agentic-remote:composer-drafts') ?? '').not.toContain('login')
 
       const send = screen.getByRole('button', { name: 'Send message' })
-      expect(send).toBeDisabled()
-      expect(send).toHaveAttribute('title', 'Finish dictation first')
-      fireEvent.keyDown(textarea, { key: 'Enter' })
-      expect(sendMessage).not.toHaveBeenCalled()
+      expect(send).toBeEnabled()
+      expect(send).toHaveAttribute('title', 'Stop dictation and send (Enter)')
 
       fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
       expect(client.stop).toHaveBeenCalledOnce()
@@ -10317,6 +10315,59 @@ describe('App', () => {
       await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-drafts') || '{}'))
         .toMatchObject({ 'computer-1:session-1': 'Please fix the login page' }))
       expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('stops listening on Enter and sends the final words', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Please ')
+      act(() => client.callbacks.onText({ committed: 'fix the', tentative: 'login' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+      expect(await screen.findByText('Finishing…')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+      expect(sendMessage).not.toHaveBeenCalled()
+
+      act(() => client.callbacks.onFinal('fix the login page'))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(
+        'computer-1', 'session-1', expect.objectContaining({ content: 'Please fix the login page', enqueue: false }),
+      ))
+      expect(sendMessage).toHaveBeenCalledOnce()
+    })
+
+    it('queues the final words after Ctrl+Enter', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Later: ')
+      act(() => client.callbacks.onText({ committed: 'check the', tentative: 'logs' }))
+      fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true })
+      expect(client.stop).toHaveBeenCalledOnce()
+      act(() => client.callbacks.onFinal('check the logs'))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(
+        'computer-1', 'session-1', expect.objectContaining({ content: 'Later: check the logs', enqueue: true }),
+      ))
+    })
+
+    it('sends nothing when dictation fails before its last words arrive, and keeps them', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Please ')
+      act(() => client.callbacks.onText({ committed: 'fix the', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      act(() => {
+        client.callbacks.onError({ code: 'engine_failed', message: 'Live dictation could not decode', fatal: true })
+        client.callbacks.onFinal('fix the')
+      })
+      await waitFor(() => expect(textarea).toHaveValue('Please fix the'))
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('grows the text box with the dictated words', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Please ')
+      // 20px a line, ten characters to a line.
+      const contentHeight = () => 20 * Math.ceil(textarea.value.length / 10)
+      Object.defineProperty(textarea, 'scrollHeight', { configurable: true, get: contentHeight })
+      act(() => client.callbacks.onText({ committed: 'fix the login page and the signup page', tentative: 'too' }))
+      expect(textarea).toHaveValue('Please fix the login page and the signup page too')
+      expect(textarea.style.height).toBe(`${contentHeight()}px`)
     })
 
     it('restores the draft on Cancel', async () => {

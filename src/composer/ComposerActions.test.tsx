@@ -73,6 +73,32 @@ describe('refreshed composer actions', () => {
     expect(callbacks.onCancelSentMessage).not.toHaveBeenCalled()
     expect(Boolean(screen.queryByRole('dialog', { name: 'Sent messages' }))).toBe(!saved)
   })
+  it('stops dictation and sends or queues from the same buttons, then waits while the last words arrive', () => {
+    const listening = { ...props(), foregroundTurnActive: false, dictation: { status: 'listening' as const, seconds: 4 } }
+    const { rerender } = render(<ComposerActions {...listening} />)
+    const send = screen.getByRole('button', { name: 'Send message' })
+    const queue = screen.getByRole('button', { name: 'Queue message' })
+    expect(send).toBeEnabled()
+    expect(send).toHaveAttribute('title', 'Stop dictation and send (Enter)')
+    expect(queue).toBeEnabled()
+    expect(queue).toHaveAttribute('title', 'Stop dictation and queue (Ctrl/⌘+Enter)')
+    fireEvent.click(send)
+    expect(listening.onSubmitMessage).toHaveBeenCalledExactlyOnceWith()
+    fireEvent.click(queue)
+    expect(listening.onSubmitMessage).toHaveBeenLastCalledWith(true)
+
+    rerender(<ComposerActions {...listening} dictation={{ status: 'finishing', seconds: 4 }} />)
+    for (const button of [screen.getByRole('button', { name: 'Send message' }), screen.getByRole('button', { name: 'Queue message' })]) {
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('title', 'Finishing dictation')
+    }
+  })
+
+  it('offers nothing to send until dictation has words', () => {
+    render(<ComposerActions {...props()} composer="" expandedComposer="" dictation={{ status: 'connecting', seconds: 0 }} />)
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+  })
+
   it('reuses attachment, microphone, setup, queue, send and stop handlers', () => {
     const callbacks = props()
     render(<ComposerActions {...callbacks} />)

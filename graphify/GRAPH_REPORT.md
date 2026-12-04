@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `46bbae9bc20249a57bc4161936e67fb22e345197bb2484f8e594dfd466b30ef8`
+Snapshot: `34f55a4c2513a59b7948d618cb6b4eccb68a9ba4bf38cc5dc8378617a17d98ae`
 
-Source checkout: `df83709d3c477228979fa0a9f817fddb4605abbc`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `73a9caf1f3f75d56fb27656b4416c8e52d97499f`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 728 files · ~1,277,055 words
+- 728 files · ~1,277,056 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -1401,7 +1401,6 @@ _Questions this graph is uniquely positioned to answer:_
 - `docs/licenses/oracle-voice.md`
 - `docs/mockups/activity-view.html`
 - `docs/mockups/brand-logo.html`
-- `docs/native-shell.md`
 - `docs/oracle-conversation.md`
 - `docs/provider-compatibility.md`
 - `docs/sdk-architecture-roadmap.md`

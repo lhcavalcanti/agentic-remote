@@ -735,9 +735,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 300,
+  "communities": 281,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29462,
+  "edges": 29467,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1120,7 +1120,7 @@
     "server/delegated-transcription-service.ts": "abb8ca90777c8352a7c6fd20a74b091ad8f62e92b79316f12d6298dedc99a476",
     "server/dictation-agreement.test.ts": "a00851d0b262df2c2b6db9c3737544821d6513782bedde342f1eb074a1cba4a9",
     "server/dictation-agreement.ts": "e80b585cfe24bbb5cab9a73bee457984fe82dce9d81a4a3853e85d7f8af4e1cf",
-    "server/dictation-routes.test.ts": "894c87b3617f38f530b3b7e0a7a67fa4bde43ef6126a0cdbd9c149d90983826c",
+    "server/dictation-routes.test.ts": "3cf66f5bd515489c87e8ae2407cdfafddb42cf89b41158ffe47ac6e33f79b7e4",
     "server/dictation-routes.ts": "7849993efb3bc38ba46087fe303ae088e65d80bc4341fa5e744e898541bbe413",
     "server/directory-browser.test.ts": "9952e56f0dbc161daaa8e5ad8da3498629d83e2b934963266f6ee87ab9385ccb",
     "server/directory-browser.ts": "5d730a0c7bb9447c4308f744ed724af55d838c7e9f56fbdf89f403195142a26b",
@@ -1181,7 +1181,7 @@
     "server/launch-identity.test.ts": "73e10c6736160f7bf99dd23c02da08f25b9415d8ad4fd288b68481d412388682",
     "server/launch-identity.ts": "8405fbda74eab16c2dbe63049a5d9838275d75cea8d1b725f89e994c9e23cba2",
     "server/live-dictation-host.test.ts": "26c63aa688b36fdfdafb9e8cc6da3ce08e7047e80a7cc1c0f55fbebd546c53cd",
-    "server/live-dictation-host.ts": "c404afdf7bab1333e2a883335b2cb067660a9a24f2756f72ac6e5d780f685d5b",
+    "server/live-dictation-host.ts": "a6555ebb2a6974630a3faee41da4feb575ae79d127367f14a57ba451c89e5f12",
     "server/live-dictation-session.test.ts": "eadb6c3021081caa5350f99ecd513ac679b7a4c49af5d80fc5db85229254e8a2",
     "server/live-dictation-session.ts": "8e8a0563176d423855c805a396238f709000c1067b04db85657c0ce376dfa548",
     "server/logs-cli.test.ts": "0f4b763c5cae889eef4f632698947778b66d4b79120b3a85cbb3fc68b28f8c6d",
@@ -1756,7 +1756,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10263,
+  "nodes": 10267,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2039,19 +2039,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3e9d2e6fb95adb216ca8a3c6f9c0ed95ce5ca54c944e7c32b185fe5b3f487547",
-    "communities.json": "5a2461e609609513a94166c204d9b85c02740b4e56b601185151aea76df563eb",
-    "graph.html": "ad38533fdf74e0391a51f3601bbda6b841ac5341e47c443a94d115625ea256fc",
-    "graph.json": "7bea2713d859cdcc91452104442ff5210bfb416e080a6a195542a0c2c33ce18c"
+    "GRAPH_REPORT.md": "e334ba5b221480beff4603738e87bb55645e46b6a5c95da93535c2fbf72fd7af",
+    "communities.json": "e3bc0ef0667d35a01aad85906cf2561a9ae65dd9608414b9d7e5f6b3b42e304f",
+    "graph.html": "d39bf7847c5087428085f4c9f4284682c5dd4f228e560f38e1a09e3f7acd347a",
+    "graph.json": "ee1da1d86d66bbbc08ec02dc31b8099b5bc39d465a658b0dde1ce78c0192f831"
   },
   "schema_version": 1,
-  "source_commit": "5274a3864f7d3d1e16510f60f647911d35b0d6cf",
-  "source_fingerprint": "7e3ff5c5b01d4826995f83114b9dda3c260a8ca6ddc06159a3820d70eed4d507",
+  "source_commit": "08ac8fcf941af53be723155a82c2365376e9d436",
+  "source_fingerprint": "b29e558b333447b00988dc75f448a553330f8d8d3f3fa1c0120eee270b598785",
   "working_tree_changes": [
     "server/dictation-routes.test.ts",
-    "server/dictation-routes.ts",
-    "server/live-dictation-host.ts",
-    "server/oracle-voice-routes.test.ts",
-    "server/oracle-voice-routes.ts"
+    "server/live-dictation-host.ts"
   ]
 }

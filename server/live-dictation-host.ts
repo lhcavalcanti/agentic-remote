@@ -234,6 +234,11 @@ class DictationConnection {
     }
     this.#phase = 'warming'
     if (!await this.#engineReady(engine) || this.#phase !== 'warming') return
+    const ownerFailure = this.#context.validateOwner?.()
+    if (ownerFailure) {
+      this.#fatal('node_offline', ownerFailure)
+      return
+    }
     const session = new LiveDictationSession(
       engine,
       (update) => {

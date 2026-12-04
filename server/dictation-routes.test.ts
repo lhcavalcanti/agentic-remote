@@ -64,6 +64,39 @@ class FakeEngine implements LiveDictationEngine {
   }
 }
 
+class BlockingStartEngine extends FakeEngine {
+  readonly started: Promise<void>
+  readonly #reportStarted: () => void
+  readonly #ready: Promise<void>
+  readonly #reportReady: () => void
+
+  constructor() {
+    super()
+    this.state = 'stopped'
+    let reportStarted: () => void = () => undefined
+    this.started = new Promise<void>((resolve) => {
+      reportStarted = resolve
+    })
+    this.#reportStarted = reportStarted
+    let reportReady: () => void = () => undefined
+    this.#ready = new Promise<void>((resolve) => {
+      reportReady = resolve
+    })
+    this.#reportReady = reportReady
+  }
+
+  async start(): Promise<void> {
+    this.state = 'starting'
+    this.#reportStarted()
+    await this.#ready
+    this.state = 'ready'
+  }
+
+  finishStart(): void {
+    this.#reportReady()
+  }
+}
+
 function spoken(text: string): LiveDecodeResult {
   const words = text.split(' ')
   return {
@@ -477,6 +510,56 @@ describe('live dictation routes', () => {
       expect(engine.windows).toEqual([])
     },
   )
+
+  it('revalidates the local transcription owner after engine warm-up', async () => {
+    const engine = new BlockingStartEngine()
+    const hub = await runtime({ role: 'hub', engine })
+    const browser = await open(hub)
+    start(browser)
+    await engine.started
+
+    const initial = hub.settingsProfileStore!.snapshot()
+    const originalOwner = initial.values.transcriptionOwner
+    expect(originalOwner).toBeDefined()
+    await hub.settingsProfileStore!.update({
+      transcriptionOwner: {
+        value: {
+          computerId: 'replacement',
+          lifecycleGeneration: 'replacement-generation',
+          computerName: 'Replacement',
+        },
+        baseRevision: initial.revision,
+      },
+    })
+    engine.finishStart()
+
+    expect(await browser.waitFor((message) => message.type === 'error')).toEqual({
+      protocol: 1,
+      type: 'error',
+      code: 'node_offline',
+      message: 'The transcription computer changed. Start dictation again.',
+      fatal: true,
+    })
+    expect(browser.types()).toEqual(['error'])
+    expect(await browser.closed).toEqual({
+      code: 1011,
+      reason: 'The transcription computer changed. Start dictation again.',
+    })
+    expect(engine.windows).toEqual([])
+
+    const changed = hub.settingsProfileStore!.snapshot()
+    await hub.settingsProfileStore!.update({
+      transcriptionOwner: {
+        value: originalOwner,
+        baseRevision: changed.revision,
+      },
+    })
+    const next = await open(hub)
+    start(next, 'next')
+    expect(await next.waitFor((message) => message.type === 'ready')).toMatchObject({ type: 'ready' })
+    control(next, 'cancel')
+    expect((await next.closed).code).toBe(1000)
+  })
 
   it('relays a stream through the paired transcription computer', async () => {
     const engine = new FakeEngine()

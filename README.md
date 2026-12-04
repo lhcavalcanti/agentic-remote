@@ -152,12 +152,10 @@ flowchart TB
 | [Provider compatibility](docs/provider-compatibility.md) | Every Copilot and Claude difference |
 | [Developing](docs/development.md) | Checks, UI locks, screenshots, the code graph |
 | [Application specification](docs/app-spec.md) | Normative product behavior |
-| [Native shell](shell/README.md) | The optional desktop and iOS app around a hub |
 
 Design notes cover [background tasks](docs/background-tasks.md),
 [slash command feedback](docs/slash-command-feedback.md),
-[Oracle Conversation mode](docs/oracle-conversation.md), the
-[SDK and architecture roadmap](docs/sdk-architecture-roadmap.md), and the
-[native shell plan](docs/native-shell.md).
+[Oracle Conversation mode](docs/oracle-conversation.md), and the
+[SDK and architecture roadmap](docs/sdk-architecture-roadmap.md).
 
 Agentic Remote is available under the [MIT License](LICENSE).

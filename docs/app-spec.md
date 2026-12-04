@@ -112,13 +112,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   delete, and unpair. The Unread filter MUST show its count, counting hidden
   sessions only as the hidden-count rules above allow. A hub that predates
   unread state sends none, and nothing is unread.
-- The selected session's row MUST look chosen as chosen options do elsewhere
-  in the app: the accent tint, kept under the pointer, inside a 1px accent
-  border with at least 3:1 contrast against the list, alike on every computer.
-  Marked unread, it stays chosen while its dot and bold title say unread. A
-  hidden row's dashed outline goes all round, in that accent when it is
-  selected, and no state may shift a row's content. Rows, categories, and the
-  rule under them MUST share the search box's edges.
+- The selected session's row MUST keep the accent tint, under the pointer too,
+  and carry one short filled accent marker in the margin beside its leading
+  edge, clear of the row and centred on it, alike on every computer. Marked
+  unread, it keeps them while its dot and bold title say unread. A hidden row
+  that is not selected carries a hollow marker in the muted colour in that
+  place instead of an outline, at full strength. Markers stand outside the
+  rows, so no state shifts a row's content. Rows, categories, and the rule
+  under them MUST share the search box's edges.
 - Session ordering MUST be explicit. Custom order remains the backward-
   compatible default; Recent activity, Attention first, and Name views MAY
   reorder the displayed sessions within each computer without rewriting the

@@ -77,6 +77,9 @@ type StoredOracleDraft = {
   attachments?: ManagerAttachment[]
 }
 
+/** A send asked for while dictating: its text (the draft when absent) and its mode. */
+type DeferredOracleSend = { content?: string; onlyOracle: boolean }
+
 function readStoredOracleDraft(): {
   value: StoredOracleDraft
   error?: string
@@ -896,9 +899,10 @@ export function ManagerAssistant({
     onFinalTranscript: returnFinalTranscript,
     onError: announce,
   })
-  // Enter or Send while listening stops dictation; its final words are then sent.
-  const dictationSendRef = useRef(false)
-  const [sendAfterDictation, setSendAfterDictation] = useState(false)
+  // Enter, Send or a suggestion while listening stops dictation; what was asked
+  // for is then sent as asked, the draft once it holds the final words.
+  const dictationSendRef = useRef<DeferredOracleSend | undefined>(undefined)
+  const [sendAfterDictation, setSendAfterDictation] = useState<DeferredOracleSend>()
   const dictation = useLiveDictation({
     textarea: () => inputRef.current,
     getDraft: () => draftRef.current,
@@ -916,18 +920,18 @@ export function ManagerAssistant({
     onError: (message) => setSendError(message),
     onEnd: (outcome) => {
       const pending = dictationSendRef.current
-      dictationSendRef.current = false
+      dictationSendRef.current = undefined
       if (!pending) return
-      if (outcome === 'finished') setSendAfterDictation(true)
+      if (outcome === 'finished') setSendAfterDictation(pending)
       else announce('Not sent: dictation did not finish')
     },
   })
   const dictating = dictation.status !== 'idle'
-  // Once dictation has stored its final words, sends them as Enter or Send would have.
+  // Once dictation has stored its final words, sends what was asked for.
   useEffect(() => {
     if (!sendAfterDictation || dictating) return
-    setSendAfterDictation(false)
-    void send()
+    setSendAfterDictation(undefined)
+    void send(sendAfterDictation.content, sendAfterDictation.onlyOracle)
   }, [sendAfterDictation, dictating, send])
   // The microphone control becomes Stop while dictating, so focus stays on it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
@@ -1250,23 +1254,26 @@ export function ManagerAssistant({
     setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
   }
 
-  async function send(content = draft, onlyOracle = answerOnly) {
+  /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */
+  async function send(content?: string, onlyOracle = answerOnly) {
     if (dictating) {
-      // Stops listening; the final words are sent once they are stored.
-      dictationSendRef.current = true
+      // Stops listening; the send runs once the final words are stored, with
+      // the same text, or the draft holding them, and the same mode.
+      dictationSendRef.current = { content, onlyOracle }
       announce('Sending once dictation finishes')
       if (dictation.status !== 'finishing') dictation.stop()
       return
     }
-    const text = content.trim()
+    const message = content ?? draft
+    const text = message.trim()
     const files = attachments.forSubmission()
     if (!text || sending || draftStorageError || files === undefined) return
     setSending(true)
     setSendError(undefined)
     try {
-      await sendText(content, onlyOracle, files.map((file) => file.id))
+      await sendText(message, onlyOracle, files.map((file) => file.id))
       setDraft((current) => {
-        const next = current === content ? '' : current
+        const next = current === message ? '' : current
         const storageError = storeOracleDraft(next, editing)
         setDraftStorageError(storageError)
         return storageError ? current : next

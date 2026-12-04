@@ -10501,6 +10501,53 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Ask a side question' })).toBeEnabled())
     })
 
+    it('saves a queued message being rewritten back in place on Enter, once the words arrive', async () => {
+      const busy: ManagedSession = {
+        ...session,
+        status: 'running',
+        queuedCount: 1,
+        queuedPrompts: [{ id: 'queued-1', content: 'Queued original', createdAt: session.updatedAt }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([busy])
+      vi.mocked(getSession).mockResolvedValue(busy)
+      vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: busy, prompt: busy.queuedPrompts![0] })
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      const textarea = await screen.findByLabelText('Message') as HTMLTextAreaElement
+      await waitFor(() => expect(textarea).toHaveValue('Queued original'))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      await screen.findByText('Listening · 0:00')
+      const client = liveDictationFake.clients[0]
+      act(() => client.callbacks.onText({ committed: 'and more', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+      act(() => client.callbacks.onFinal('and more'))
+      await waitFor(() => expect(updateQueuedPrompt).toHaveBeenCalledWith(
+        'computer-1', 'session-1', 'queued-1', 'Queued original and more',
+      ))
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('drops a send waiting on its words when another session opens, even after coming back', async () => {
+      vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+      vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
+        sessionId === secondSession.id ? secondSession : session)
+      render(<App />)
+      const { textarea, client } = await startDictating('First:')
+      act(() => client.callbacks.onText({ committed: 'spoken words', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+
+      fireEvent.click(screen.getByText('Second chat').closest('button')!)
+      await waitFor(() => expect(textarea).toHaveValue(''))
+      const first = screen.getAllByText('Project chat').find((element) => element.closest('.session-item'))
+      fireEvent.click(first!.closest('button')!)
+      act(() => client.callbacks.onFinal('spoken words, done'))
+      await waitFor(() => expect(textarea).toHaveValue('First: spoken words, done'))
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
     it('finishes into the session it started in when another session is opened', async () => {
       vi.mocked(listSessions).mockResolvedValue([session, secondSession])
       vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>

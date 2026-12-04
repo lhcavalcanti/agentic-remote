@@ -1729,6 +1729,25 @@ describe('ManagerAssistant', () => {
         expect(sendManagerMessage).toHaveBeenCalledOnce()
       })
 
+      it('asks a suggestion clicked while dictating as Ask only, keeping the dictated words', async () => {
+        setup()
+        await openPanel()
+        fireEvent.click(screen.getByRole('button', { name: 'Delegate' }))
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        const client = liveDictationFake.clients[0]
+        await screen.findByText('Listening · 0:00')
+        act(() => client.callbacks.onText({ committed: 'and later', tentative: '' }))
+        fireEvent.click(screen.getByRole('button', { name: 'What is running right now?' }))
+        expect(client.stop).toHaveBeenCalledOnce()
+        act(() => client.callbacks.onFinal('and later'))
+        await waitFor(() => expect(sendManagerMessage).toHaveBeenCalledWith(
+          'What is running right now?', expect.anything(), expect.objectContaining({ answerOnly: true }),
+        ))
+        expect(input).toHaveValue('and later')
+      })
+
       it('sends nothing to Oracle when dictation fails before its last words arrive', async () => {
         setup()
         await openPanel()

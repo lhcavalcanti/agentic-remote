@@ -6,6 +6,7 @@ import type { ShortcutBinding, ShortcutDefinition, ShortcutId } from '../app-sho
 import type { SettingsProfileState } from '../settings-profile'
 import type { DefaultRuntimeSettings, DefaultSessionFolders } from '../session-setup/types'
 import type { accentThemes } from './options'
+import type { AudioOwnerSetting } from '../../shared/audio-owners'
 
 export type StatuslineSettings = {
   enabled: boolean
@@ -53,6 +54,10 @@ export type AppSettingsDialogProps = {
   onOracleResponseStyleChange: (style: OracleResponseStyle) => void
   notificationScope: NotificationScope
   onNotificationScopeChange: (scope: NotificationScope) => void
+  transcriptionOwner?: AudioOwnerSetting
+  onTranscriptionOwnerChange: (owner: AudioOwnerSetting) => void
+  conversationOwner?: AudioOwnerSetting
+  onConversationOwnerChange: (owner: AudioOwnerSetting) => void
   schedulerAllowAllForOracle?: boolean
   onSchedulerAllowAllForOracleChange?: (allowed: boolean) => void
   statusline: StatuslineSettings

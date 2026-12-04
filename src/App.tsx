@@ -705,6 +705,8 @@ const settingNames: Record<SettingsProfileKey, string> = {
   previewFeatures: 'Preview features',
   schedulerAllowAllForOracle: 'Oracle schedule permissions',
   displayName: 'Display name',
+  transcriptionOwner: 'Dictation and transcription computer',
+  conversationOwner: 'Conversation computer',
 }
 
 /** Storage that may be blocked outright, as some private modes do. */
@@ -15712,6 +15714,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}
         onNotificationScopeChange={(next) => saveSetting('notificationScope', next)}
+        transcriptionOwner={profile.transcriptionOwner}
+        onTranscriptionOwnerChange={(next) => saveSetting('transcriptionOwner', next)}
+        conversationOwner={profile.conversationOwner}
+        onConversationOwnerChange={(next) => saveSetting('conversationOwner', next)}
         schedulerAllowAllForOracle={profile.schedulerAllowAllForOracle === true}
         onSchedulerAllowAllForOracleChange={(next) => saveSetting('schedulerAllowAllForOracle', next)}
         onClose={() => setSettingsOpen(false)}

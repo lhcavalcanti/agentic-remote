@@ -1,0 +1,119 @@
+import type { ComputerSummary } from './contracts.js'
+
+export interface AudioOwnerBinding {
+  computerId: string
+  lifecycleGeneration: string
+  /** Last known name, used only while the bound pairing is unavailable. */
+  computerName: string
+}
+
+export interface UnresolvedAudioOwner {
+  unavailable: true
+  legacyValue: string
+}
+
+export type AudioOwnerSetting = AudioOwnerBinding | UnresolvedAudioOwner
+
+export type AudioOwnerValidation =
+  | { valid: true; computer: ComputerSummary; binding: AudioOwnerBinding }
+  | {
+      valid: false
+      reason: 'legacy-unresolved' | 'missing' | 'replaced'
+      computerName: string
+      message: string
+    }
+
+export function isAudioOwnerBinding(
+  owner: AudioOwnerSetting,
+): owner is AudioOwnerBinding {
+  return !('unavailable' in owner)
+}
+
+/**
+ * Resolves only an exact durable pairing. Names are display metadata and never
+ * participate after a legacy selection has migrated.
+ */
+export function validateAudioOwner(
+  owner: AudioOwnerSetting,
+  computers: readonly ComputerSummary[],
+): AudioOwnerValidation {
+  if (!isAudioOwnerBinding(owner)) {
+    return {
+      valid: false,
+      reason: 'legacy-unresolved',
+      computerName: owner.legacyValue,
+      message: `"${owner.legacyValue}" did not identify one paired computer. Choose it again.`,
+    }
+  }
+  const computer = computers.find((candidate) => candidate.id === owner.computerId)
+  if (!computer) {
+    return {
+      valid: false,
+      reason: 'missing',
+      computerName: owner.computerName,
+      message: `${owner.computerName} is no longer paired. Choose a computer again.`,
+    }
+  }
+  if (
+    !computer.lifecycleGeneration
+    || computer.lifecycleGeneration !== owner.lifecycleGeneration
+  ) {
+    return {
+      valid: false,
+      reason: 'replaced',
+      computerName: computer.name,
+      message: `${computer.name} was paired again. Choose it again before sending audio.`,
+    }
+  }
+  return { valid: true, computer, binding: owner }
+}
+
+/**
+ * A legacy name or ID migrates only when all matching fields identify one
+ * computer. A name colliding with another computer's ID is ambiguous.
+ */
+export function migrateLegacyAudioOwner(
+  legacyValue: string,
+  computers: readonly ComputerSummary[],
+): AudioOwnerSetting {
+  const wanted = legacyValue.trim().toLowerCase()
+  const matches = computers.filter((computer) =>
+    computer.id.toLowerCase() === wanted || computer.name.toLowerCase() === wanted)
+  if (
+    matches.length !== 1
+    || !matches[0].lifecycleGeneration
+  ) {
+    return { unavailable: true, legacyValue: legacyValue.trim() }
+  }
+  return audioOwnerBinding(matches[0])
+}
+
+export function audioOwnerBinding(
+  computer: Pick<ComputerSummary, 'id' | 'name' | 'lifecycleGeneration'>,
+): AudioOwnerBinding {
+  if (!computer.lifecycleGeneration) {
+    throw new Error(`${computer.name} has no durable pairing identity`)
+  }
+  return {
+    computerId: computer.id,
+    lifecycleGeneration: computer.lifecycleGeneration,
+    computerName: computer.name,
+  }
+}
+
+export function sameAudioOwner(
+  left: AudioOwnerSetting,
+  right: AudioOwnerSetting,
+): boolean {
+  if (!isAudioOwnerBinding(left) || !isAudioOwnerBinding(right)) {
+    return (
+      !isAudioOwnerBinding(left)
+      && !isAudioOwnerBinding(right)
+      && left.legacyValue === right.legacyValue
+    )
+  }
+  return (
+    left.computerId === right.computerId
+    && left.lifecycleGeneration === right.lifecycleGeneration
+  )
+}

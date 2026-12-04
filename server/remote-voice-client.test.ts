@@ -581,6 +581,7 @@ describe('RemoteVoiceClient', () => {
     })
     await expect(owned.send(frame(1, 0))).rejects.toThrow('registration')
     expect(secondNode.connections).toBe(1)
+    expect(secondNode.received).toEqual([])
   })
 
   it('disconnects explicitly on malformed or wrong-stream node payloads', async () => {

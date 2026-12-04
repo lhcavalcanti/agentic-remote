@@ -22,6 +22,7 @@ import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
 import { SkillsSettings } from './SkillsSettings'
 import { providerName } from '../session-presentation'
+import { AudioOwnerSettings } from './AudioOwnerSettings'
 
 export type SettingsSectionProps = AppSettingsDialogProps & {
   oracle: ReturnType<typeof useOracleSettings>
@@ -245,6 +246,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       'Response style', 'Oracle response style', 'Notify me about', 'What notifies you', 'Memory', 'Voice',
       'Dreamer', 'Dreamer settings', 'Enable Dreamer', 'Dreamer timezone', 'Opens new sessions with',
       'How Oracle opens sessions', "Closing Oracle's sessions",
+      'Audio computers', 'Dictation and transcription', 'Conversation',
       ...notificationScopeOptions.map((option) => option.name),
     ],
     render: ({
@@ -257,6 +259,11 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       oracleResponseStyle,
       notificationScope,
       onNotificationScopeChange,
+      computers,
+      transcriptionOwner,
+      onTranscriptionOwnerChange,
+      conversationOwner,
+      onConversationOwnerChange,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -265,6 +272,13 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
             modelsError={hubCopilotError}
             onRetryModels={retryHubCopilotModels}
             oracle={oracle}
+          />
+          <AudioOwnerSettings
+            computers={computers}
+            conversationOwner={conversationOwner}
+            onConversationOwnerChange={onConversationOwnerChange}
+            onTranscriptionOwnerChange={onTranscriptionOwnerChange}
+            transcriptionOwner={transcriptionOwner}
           />
           <DreamerSettings active={open} />
           {oracle.settings && !oracle.unavailable ? (

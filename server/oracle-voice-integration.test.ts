@@ -675,6 +675,41 @@ async function issueTicket(baseUrl: string): Promise<string> {
   return (response.body as { ticket: string }).ticket
 }
 
+async function selectConversationOwner(
+  baseUrl: string,
+  computerId: string,
+): Promise<void> {
+  const computers = await requestJson(
+    baseUrl,
+    'GET',
+    '/api/computers',
+    trusted,
+  )
+  const computer = (computers.body as {
+    computers: Array<{
+      id: string
+      name: string
+      lifecycleGeneration: string
+    }>
+  }).computers.find((candidate) => candidate.id === computerId)
+  expect(computer).toBeDefined()
+  const settings = await requestJson(baseUrl, 'GET', '/api/settings', trusted)
+  const revision = (settings.body as { settings: { revision: number } }).settings.revision
+  const selected = await requestJson(baseUrl, 'PATCH', '/api/settings', trusted, {
+    changes: {
+      conversationOwner: {
+        value: {
+          computerId: computer!.id,
+          lifecycleGeneration: computer!.lifecycleGeneration,
+          computerName: computer!.name,
+        },
+        baseRevision: revision,
+      },
+    },
+  })
+  expect(selected.statusCode).toBe(200)
+}
+
 function requestJson(
   baseUrl: string,
   method: string,
@@ -1511,6 +1546,7 @@ describe('Oracle voice cross-layer integration', () => {
       },
     )
     expect(paired.statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, nodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       const capability = await requestJson(
         hub.baseUrl,
@@ -1792,6 +1828,7 @@ describe('Oracle voice cross-layer integration', () => {
         name: 'Restartable speech node',
       },
     )).statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, firstNodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       expect((await requestJson(
         hub.baseUrl,
@@ -1959,6 +1996,7 @@ describe('Oracle voice cross-layer integration', () => {
         name: 'Rejecting speech node',
       },
     )).statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, nodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       expect((await requestJson(
         hub.baseUrl,
@@ -2063,6 +2101,7 @@ describe('Oracle voice cross-layer integration', () => {
         name: 'Slow speech node',
       },
     )).statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, nodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       expect((await requestJson(
         hub.baseUrl,

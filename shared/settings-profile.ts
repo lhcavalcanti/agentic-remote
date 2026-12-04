@@ -1,4 +1,5 @@
 import type { AgentProvider, RuntimeReasoningEffort } from './contracts.js'
+import type { AudioOwnerSetting } from './audio-owners.js'
 import { notificationScopes, type NotificationScope } from './notifications.js'
 import { previewFeatureNames, type PreviewFeatures } from './feature-flags.js'
 
@@ -21,6 +22,8 @@ export const settingsProfileKeys = [
   'previewFeatures',
   'schedulerAllowAllForOracle',
   'displayName',
+  'transcriptionOwner',
+  'conversationOwner',
 ] as const
 
 export type SettingsProfileKey = (typeof settingsProfileKeys)[number]
@@ -94,6 +97,10 @@ export interface SettingsProfileValues {
   previewFeatures?: PreviewFeatures
   /** Unset is false. Still requires approval of each exact schedule proposal. */
   schedulerAllowAllForOracle?: boolean
+  /** Durable owner of recorded and live dictation audio. */
+  transcriptionOwner?: AudioOwnerSetting
+  /** Durable owner of Oracle Conversation audio. */
+  conversationOwner?: AudioOwnerSetting
 }
 
 export interface SettingsProfileSnapshot {
@@ -127,6 +134,7 @@ export const SETTINGS_MAX_COMPUTERS = 200
 const MAX_ID_LENGTH = 200
 const MAX_FOLDER_LENGTH = 4096
 const MAX_MODEL_LENGTH = 200
+const MAX_COMPUTER_NAME_LENGTH = 200
 
 const reasoningEfforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 const providers = ['copilot', 'claude'] as const
@@ -159,6 +167,41 @@ function parseRuntime(value: unknown): NewSessionRuntime | undefined {
   return { model, reasoningEffort, contextTier, mode }
 }
 
+function parseAudioOwner(value: unknown): AudioOwnerSetting | undefined {
+  if (!isRecord(value)) return undefined
+  if (
+    value.unavailable === true
+    && Object.keys(value).every((key) => key === 'unavailable' || key === 'legacyValue')
+    && typeof value.legacyValue === 'string'
+    && value.legacyValue.trim().length > 0
+    && value.legacyValue.length <= MAX_COMPUTER_NAME_LENGTH
+  ) {
+    return { unavailable: true, legacyValue: value.legacyValue.trim() }
+  }
+  if (
+    Object.keys(value).every((key) =>
+      key === 'computerId'
+      || key === 'lifecycleGeneration'
+      || key === 'computerName')
+    && typeof value.computerId === 'string'
+    && value.computerId.length > 0
+    && value.computerId.length <= MAX_ID_LENGTH
+    && typeof value.lifecycleGeneration === 'string'
+    && value.lifecycleGeneration.length > 0
+    && value.lifecycleGeneration.length <= MAX_ID_LENGTH
+    && typeof value.computerName === 'string'
+    && value.computerName.trim().length > 0
+    && value.computerName.length <= MAX_COMPUTER_NAME_LENGTH
+  ) {
+    return {
+      computerId: value.computerId,
+      lifecycleGeneration: value.lifecycleGeneration,
+      computerName: value.computerName.trim(),
+    }
+  }
+  return undefined
+}
+
 /**
  * Validates one setting. Objects are copied field by field, so nothing the
  * allowlist does not name can ride along into the profile.
@@ -176,6 +219,11 @@ export function parseSettingValue<K extends SettingsProfileKey>(
     value: parsed as NonNullable<SettingsProfileValues[K]>,
   })
   switch (key) {
+    case 'transcriptionOwner':
+    case 'conversationOwner': {
+      const owner = parseAudioOwner(value)
+      return owner ? valid(owner) : invalid('must identify one durable computer pairing')
+    }
     case 'schedulerAllowAllForOracle':
       return typeof value === 'boolean' ? valid(value) : invalid('must be true or false')
     case 'displayName': {

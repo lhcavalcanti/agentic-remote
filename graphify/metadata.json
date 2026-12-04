@@ -1297,7 +1297,7 @@
     "server/schedule-launcher.ts": "9f9df2b5df00461bf5e5dede09eed7d2b6531966d228f4f0054635b61b737006",
     "server/schedule-notification-service.test.ts": "bb8b18d374d60c6a04423ae9cec71d6c6c6aac561310f094ddfdf9c0803a2dc2",
     "server/schedule-notification-service.ts": "b6605a5d3d5eb29f49abe8ac2e35a12f7bd87fc9127a2456eec1aceb856dede0",
-    "server/schedule-notifications.integration.test.ts": "fe129a1240e874b79ba0ba41f04c874eccc09d5a293d6434466547a104b6c034",
+    "server/schedule-notifications.integration.test.ts": "474e29482b363cf8ce518a0e9ce6504f587463b4346901509f4de6e93d168b7b",
     "server/schedule-worktrees.test.ts": "a6c39a2a5a78d197ae4008d1c4d58fcf32387a03d503e7f0af2dd949a5fea7d1",
     "server/schedule-worktrees.ts": "0558434dd3438a03e76e5bce013d4905f826e578f2eca008853b8398eb1cd5a7",
     "server/scheduler-dispatcher.ts": "3fbc7989862f286c794f9388fc97da575389dfba239e53d39e2fb815683c829a",
@@ -1305,7 +1305,7 @@
     "server/scheduler-routes.test.ts": "099a7a8d1525cb665f584b8e052c5a57bb1918095285f8e6bc58036ff81e31b6",
     "server/scheduler-routes.ts": "bb48fda190b55769a0ffaa2d98563b2a68f88695da5c8fe6bf531a8b4198f09e",
     "server/scheduler-store.ts": "ff1a4a0ce72fb6e6e28e1330213d0fb8dfee0867f99ec47e34c04663e07dd3d4",
-    "server/scheduler.test.ts": "a3590aabb8ecce5a780e5c55cbf07d1fd091339eef1e009ea8105f979deb321a",
+    "server/scheduler.test.ts": "1448b9d043ca154499af110d3bbe157d359264f16697df475a26c0a98a49ca05",
     "server/send-matrix.integration.test.ts": "07c24c032017ed5667b6e8bc705d70d8d598160882d2737f168985b558ebae7c",
     "server/service-unit.test.ts": "7b78bab1401fe1ebeec3cedee090e354c4c28b0adabd92c7c1f5e9e9a1803601",
     "server/service-worker.test.ts": "d950b4cd69d64709df16c9d237eb5e296a7258ade1c0bd033dfc561e967ae1b1",
@@ -2029,21 +2029,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "904d253ea825cdf6534e2f978e7291fd77e8fec9aadac97ec744e3be3055b0cc",
+    "GRAPH_REPORT.md": "45bca746f017fc9748ceb9e819caf7c0885583afc92dd555796f14ad9561fe71",
     "communities.json": "68726766da5490512813498a0fd3753acebd46650e264d3a8a93b92c83de6f62",
-    "graph.html": "a44956af74cfaf36764689ad87d2a3fffcc0d9121d0e9e8ce84eee6fd8e6b9b6",
-    "graph.json": "2493a8e0e0d2d9e4f8ec9547bee5b59e88ec7188c51722242dafc6ba056b95c3"
+    "graph.html": "3d2b7e48e411dab7cc22620bc621d9ef5b667a44b0ac718d0370865fa66614e9",
+    "graph.json": "8c8ee90051b6f77aeaa6012563c5ce8e79c50f104b0a4ccba8677f0e0785c94d"
   },
   "schema_version": 1,
-  "source_commit": "9d037ad00cb7216f0487c71356f5640cb2de86d1",
-  "source_fingerprint": "929432921c043008e43eb96d52c5ba89f3c964cf66ba18e34fe6ddd08a115e24",
+  "source_commit": "b1bcfc84ba99abafef2f6786801dbd437dd972c8",
+  "source_fingerprint": "6bf03f5ec558c2a4d3a49f4c7a710095cf887c0ed13eba126d930acf491c9702",
   "working_tree_changes": [
-    "server/app.ts",
-    "server/computer-manager.ts",
-    "server/scheduler-dispatcher.ts",
-    "server/scheduler-routes.test.ts",
-    "server/scheduler-routes.ts",
-    "server/scheduler-store.ts",
-    "server/scheduler.test.ts"
+    "server/schedule-notifications.integration.test.ts"
   ]
 }

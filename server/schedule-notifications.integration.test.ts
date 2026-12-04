@@ -285,6 +285,7 @@ describe('hub schedule notification integration', () => {
     let earlyUnbound = false
     vi.spyOn(host, 'listComputers').mockReturnValue([{
       id: computerId, name: session.computerName, online: true, isLocal: true,
+      lifecycleGeneration: runtime.identity.lifecycleGeneration,
       providers: [{ id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true }],
     }])
     vi.spyOn(host, 'validateSessionDirectory').mockResolvedValue(session.cwd)

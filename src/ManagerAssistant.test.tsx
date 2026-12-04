@@ -1729,6 +1729,31 @@ describe('ManagerAssistant', () => {
         expect(sendManagerMessage).toHaveBeenCalledOnce()
       })
 
+      it('hands the keyboard to the Oracle message once a clicked microphone is listening, and keeps it there on Stop', async () => {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        // A clicked button takes focus in Chromium; the click has a count, a key press none.
+        const microphone = screen.getByRole('button', { name: 'Dictate to Oracle' })
+        microphone.focus()
+        fireEvent.click(microphone, { detail: 1 })
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        await screen.findByText('Listening · 0:00')
+        await waitFor(() => expect(input).toHaveFocus())
+        expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Stop dictation' }))).toBe(false)
+      })
+
+      it('keeps focus on an Oracle microphone started from the keyboard, so pressing again stops', async () => {
+        setup()
+        await openPanel()
+        const microphone = screen.getByRole('button', { name: 'Dictate to Oracle' })
+        microphone.focus()
+        fireEvent.click(microphone, { detail: 0 })
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        await screen.findByText('Listening · 0:00')
+        expect(screen.getByRole('button', { name: 'Stop dictation' })).toHaveFocus()
+      })
+
       it('asks a suggestion clicked while dictating as Ask only, keeping the dictated words', async () => {
         setup()
         await openPanel()

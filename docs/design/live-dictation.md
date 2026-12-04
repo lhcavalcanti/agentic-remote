@@ -114,6 +114,13 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
   arrives (*Finishing…*), send or queue it as they would typed text. Nothing
   is sent if dictation is cancelled or fails, or if another session was opened
   meanwhile; the text stays in the draft.
+- On a desktop, a click on the microphone hands the keyboard to the text box
+  once listening begins, and a click on Stop leaves it there, so Enter sends
+  without a click into the box first. Otherwise the clicked button would hold
+  the keyboard in Chromium, where Enter only stops, and Safari would drop it.
+  Started from the keyboard, the microphone keeps focus, so pressing again
+  stops; a phone keeps its keyboard down. The hand-off waits for listening, so
+  a start that falls back to recording leaves the text box alone.
 - Stop puts the final text in the span. Cancel restores the draft and any
   selection it replaced, keeping edits made beside the span.
 - The saved draft can still change underneath, as when a send that failed

@@ -45,6 +45,10 @@ for (const device of [desktop, phone]) {
 
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
       await expect(page.getByText(/^Listening · 0:0\d$/)).toBeVisible()
+      // A click hands a desktop keyboard to the message box, where Enter
+      // sends; a phone keeps its keyboard down.
+      if (device.hasTouch) await expect(composer).not.toBeFocused()
+      else await expect(composer).toBeFocused()
       await expect(composer).toHaveValue(/^Notes: draft the release/, { timeout: 15_000 })
       const send = page.getByRole('button', { name: 'Send message' })
       await expect(send).toBeEnabled()
@@ -55,6 +59,8 @@ for (const device of [desktop, phone]) {
       await page.getByRole('button', { name: 'Stop dictation' }).click()
       await expect(composer).toHaveValue('Notes: Draft the release notes for Friday.', { timeout: 15_000 })
       await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      // Clicking Stop leaves the keyboard where it was.
+      if (!device.hasTouch) await expect(composer).toBeFocused()
       await shot(page, `${device.name}-finalized`)
       fixture.assertHealthy()
     })
@@ -67,7 +73,8 @@ for (const device of [desktop, phone]) {
       const sent = page.waitForRequest((request) =>
         request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
       if (device.hasTouch) await page.getByRole('button', { name: 'Send message' }).click()
-      else await composer.press('Enter')
+      // Wherever the click on the microphone left the keyboard.
+      else await page.keyboard.press('Enter')
       const body = (await sent).postDataJSON() as { content: string; enqueue?: boolean }
       expect(body).toMatchObject({ content: 'Notes: Draft the release notes for Friday.' })
       expect(body.enqueue).toBeFalsy()
@@ -110,6 +117,23 @@ test.describe('live dictation', () => {
     await page.getByRole('button', { name: 'Cancel dictation' }).click()
     await expect(composer).toHaveValue('Keep this')
     await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeFocused()
+    fixture.assertHealthy()
+  })
+
+  test('a microphone started from the keyboard keeps focus, so a key press stops and keeps the words', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+    const sent: string[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) sent.push(request.url())
+    })
+    await page.getByRole('button', { name: 'Start microphone recording' }).focus()
+    await page.keyboard.press('Space')
+    await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Stop dictation' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(composer).toHaveValue('Draft the release notes for Friday.', { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeFocused()
+    expect(sent).toEqual([])
     fixture.assertHealthy()
   })
 

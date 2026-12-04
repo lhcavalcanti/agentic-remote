@@ -2196,7 +2196,11 @@ clear replacement IDs without losing, duplicating, or reordering content.
   wait for the final text, then send or queue it as they would typed text,
   from the session it was dictated into and only while that session is still
   open; a cancelled or failed dictation MUST send nothing and keep its text in
-  the draft. Send and Queue MUST wait while the final text arrives. Stop MUST put
+  the draft. Send and Queue MUST wait while the final text arrives. On a
+  desktop, a click that starts dictation MUST hand the keyboard to the text box
+  once listening begins, and a click on Stop MUST leave it there, so Enter
+  sends; a key press on the microphone MUST keep focus on it, so pressing again
+  stops, and a phone MUST keep its keyboard down. Stop MUST put
   the final text in the span; Cancel MUST restore the draft and any replaced
   selection. Edits beside the span MUST survive; an edit inside it MUST hand
   the text to the user and stop dictation.

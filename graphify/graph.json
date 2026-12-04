@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "9c265411f97ae71348912e0d2b1238a2f76d357d",
+  "built_at_commit": "cf9b9a6ac4d3bccd56ac1fc3b011c69a1620a5aa",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -290983,7 +290983,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L11",
+      "source_location": "L12",
       "target": "src_composer_composer_state",
       "weight": 1.0
     },
@@ -290995,7 +290995,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L11",
+      "source_location": "L12",
       "target": "src_composer_composer_state_composersteeringunavailablereason",
       "weight": 1.0
     },
@@ -291006,7 +291006,7 @@
       "relation": "contains",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L20",
+      "source_location": "L21",
       "target": "src_composer_composeractions_composeractions",
       "weight": 1.0
     },
@@ -291017,7 +291017,7 @@
       "relation": "contains",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L18",
+      "source_location": "L19",
       "target": "src_composer_composeractions_dictationfinishingreason",
       "weight": 1.0
     },
@@ -291028,7 +291028,7 @@
       "relation": "contains",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L15",
+      "source_location": "L16",
       "target": "src_composer_composeractions_startingattachmentreason",
       "weight": 1.0
     },
@@ -291040,7 +291040,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "src_composer_contextring",
       "weight": 1.0
     },
@@ -291052,7 +291052,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L7",
+      "source_location": "L8",
       "target": "src_composer_contextring_contextring",
       "weight": 1.0
     },
@@ -291064,7 +291064,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L8",
+      "source_location": "L9",
       "target": "src_composer_runtimestatus",
       "weight": 1.0
     },
@@ -291076,7 +291076,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L8",
+      "source_location": "L9",
       "target": "src_composer_runtimestatus_runtimestatus",
       "weight": 1.0
     },
@@ -291088,7 +291088,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L10",
+      "source_location": "L11",
       "target": "src_composer_sendcontrol",
       "weight": 1.0
     },
@@ -291100,7 +291100,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L10",
+      "source_location": "L11",
       "target": "src_composer_sendcontrol_sendcontrol",
       "weight": 1.0
     },
@@ -291112,7 +291112,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L9",
+      "source_location": "L10",
       "target": "src_composer_sentmessages",
       "weight": 1.0
     },
@@ -291124,7 +291124,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L9",
+      "source_location": "L10",
       "target": "src_composer_sentmessages_sentmessages",
       "weight": 1.0
     },
@@ -291136,7 +291136,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L12",
+      "source_location": "L13",
       "target": "src_composer_types",
       "type_only": true,
       "weight": 1.0
@@ -291149,7 +291149,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L12",
+      "source_location": "L13",
       "target": "src_composer_types_composerprops",
       "weight": 1.0
     },
@@ -291185,7 +291185,7 @@
       "relation": "imports_from",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L6",
+      "source_location": "L7",
       "target": "src_sessionactions",
       "weight": 1.0
     },
@@ -291197,7 +291197,7 @@
       "relation": "imports",
       "source": "src_composer_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L6",
+      "source_location": "L7",
       "target": "src_sessionactions_sessionactions",
       "weight": 1.0
     },
@@ -291209,7 +291209,7 @@
       "relation": "calls",
       "source": "src_composer_composeractions_composeractions",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L244",
+      "source_location": "L251",
       "target": "src_composer_composer_state_composersteeringunavailablereason",
       "weight": 1.0
     },
@@ -291223,7 +291223,6 @@
       "source_file": "src/composer/ComposerActions.test.tsx",
       "source_location": "L4",
       "target": "ref_react",
-      "type_only": true,
       "weight": 1.0
     },
     {
@@ -301228,7 +301227,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L297",
+      "source_location": "L298",
       "target": "src_managerassistant_activityrow",
       "weight": 1.0
     },
@@ -301239,7 +301238,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L187",
+      "source_location": "L188",
       "target": "src_managerassistant_applyevent",
       "weight": 1.0
     },
@@ -301250,7 +301249,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L330",
+      "source_location": "L331",
       "target": "src_managerassistant_automaticturn",
       "weight": 1.0
     },
@@ -301261,7 +301260,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L527",
+      "source_location": "L528",
       "target": "src_managerassistant_boundwidth",
       "weight": 1.0
     },
@@ -301272,7 +301271,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L659",
+      "source_location": "L660",
       "target": "src_managerassistant_cantakefocus",
       "weight": 1.0
     },
@@ -301283,7 +301282,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L238",
+      "source_location": "L239",
       "target": "src_managerassistant_confirmationcard",
       "weight": 1.0
     },
@@ -301294,7 +301293,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L146",
+      "source_location": "L147",
       "target": "src_managerassistant_conversationstatelabel",
       "weight": 1.0
     },
@@ -301305,7 +301304,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L81",
+      "source_location": "L82",
       "target": "src_managerassistant_deferredoraclesend",
       "weight": 1.0
     },
@@ -301316,7 +301315,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L734",
+      "source_location": "L735",
       "target": "src_managerassistant_managerassistant",
       "weight": 1.0
     },
@@ -301327,7 +301326,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L478",
+      "source_location": "L479",
       "target": "src_managerassistant_markdownmessage",
       "weight": 1.0
     },
@@ -301338,7 +301337,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L525",
+      "source_location": "L526",
       "target": "src_managerassistant_oracle_conversation_width_min",
       "weight": 1.0
     },
@@ -301349,7 +301348,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L522",
+      "source_location": "L523",
       "target": "src_managerassistant_oracle_panel_width_min",
       "weight": 1.0
     },
@@ -301360,7 +301359,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L682",
+      "source_location": "L683",
       "target": "src_managerassistant_oraclebutton",
       "weight": 1.0
     },
@@ -301371,7 +301370,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L673",
+      "source_location": "L674",
       "target": "src_managerassistant_oraclecontrol",
       "weight": 1.0
     },
@@ -301382,7 +301381,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L640",
+      "source_location": "L641",
       "target": "src_managerassistant_oracleindicator",
       "weight": 1.0
     },
@@ -301393,7 +301392,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L476",
+      "source_location": "L477",
       "target": "src_managerassistant_oracleremarkplugins",
       "weight": 1.0
     },
@@ -301404,7 +301403,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L512",
+      "source_location": "L513",
       "target": "src_managerassistant_readansweronly",
       "weight": 1.0
     },
@@ -301415,7 +301414,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L83",
+      "source_location": "L84",
       "target": "src_managerassistant_readstoredoracledraft",
       "weight": 1.0
     },
@@ -301426,7 +301425,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L532",
+      "source_location": "L533",
       "target": "src_managerassistant_readwidth",
       "weight": 1.0
     },
@@ -301437,7 +301436,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L227",
+      "source_location": "L228",
       "target": "src_managerassistant_statusline",
       "weight": 1.0
     },
@@ -301448,7 +301447,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L73",
+      "source_location": "L74",
       "target": "src_managerassistant_storedoracledraft",
       "weight": 1.0
     },
@@ -301459,7 +301458,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L131",
+      "source_location": "L132",
       "target": "src_managerassistant_storeoracledraft",
       "weight": 1.0
     },
@@ -301470,7 +301469,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L541",
+      "source_location": "L542",
       "target": "src_managerassistant_storewidth",
       "weight": 1.0
     },
@@ -301481,7 +301480,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L498",
+      "source_location": "L499",
       "target": "src_managerassistant_streamingreply",
       "weight": 1.0
     },
@@ -301492,7 +301491,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L65",
+      "source_location": "L66",
       "target": "src_managerassistant_suggestions",
       "weight": 1.0
     },
@@ -301503,7 +301502,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L650",
+      "source_location": "L651",
       "target": "src_managerassistant_unavailablemodellabel",
       "weight": 1.0
     },
@@ -301514,7 +301513,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L177",
+      "source_location": "L178",
       "target": "src_managerassistant_useonnewid",
       "weight": 1.0
     },
@@ -301525,7 +301524,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L559",
+      "source_location": "L560",
       "target": "src_managerassistant_usepanelwidth",
       "weight": 1.0
     },
@@ -301536,7 +301535,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L428",
+      "source_location": "L429",
       "target": "src_managerassistant_usermessage",
       "weight": 1.0
     },
@@ -301547,7 +301546,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L668",
+      "source_location": "L669",
       "target": "src_managerassistant_visibletrigger",
       "weight": 1.0
     },
@@ -301558,7 +301557,7 @@
       "relation": "contains",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L220",
+      "source_location": "L221",
       "target": "src_managerassistant_withreturnedmessage",
       "weight": 1.0
     },
@@ -301690,7 +301689,7 @@
       "relation": "imports_from",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L59",
+      "source_location": "L60",
       "target": "src_oracledreamer",
       "weight": 1.0
     },
@@ -301702,7 +301701,7 @@
       "relation": "imports",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L59",
+      "source_location": "L60",
       "target": "src_oracledreamer_authoritativerefresh",
       "weight": 1.0
     },
@@ -301714,7 +301713,7 @@
       "relation": "imports",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L59",
+      "source_location": "L60",
       "target": "src_oracledreamer_dreamermorningplan",
       "weight": 1.0
     },
@@ -301726,7 +301725,7 @@
       "relation": "imports",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L59",
+      "source_location": "L60",
       "target": "src_oracledreamer_waituntilauthoritativerefresh",
       "weight": 1.0
     },
@@ -301750,7 +301749,7 @@
       "relation": "indirect_call",
       "source": "src_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L476",
+      "source_location": "L477",
       "target": "src_remark_safe_breaks_remarksafebreaks",
       "weight": 1.0
     },
@@ -301907,7 +301906,7 @@
       "relation": "calls",
       "source": "src_managerassistant_automaticturn",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L341",
+      "source_location": "L342",
       "target": "src_oracle_automatic_automaticturnsummary",
       "weight": 1.0
     },
@@ -301919,7 +301918,7 @@
       "relation": "calls",
       "source": "src_managerassistant_automaticturn",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L342",
+      "source_location": "L343",
       "target": "src_oracle_automatic_automaticturntext",
       "weight": 1.0
     },
@@ -301931,7 +301930,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1926",
+      "source_location": "L1930",
       "target": "src_api_cancelmanager",
       "weight": 1.0
     },
@@ -301943,7 +301942,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1024",
+      "source_location": "L1026",
       "target": "src_api_getmanager",
       "weight": 1.0
     },
@@ -301955,7 +301954,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1706",
+      "source_location": "L1708",
       "target": "src_api_removequeuedmanagermessage",
       "weight": 1.0
     },
@@ -301967,7 +301966,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1308",
+      "source_location": "L1310",
       "target": "src_api_resolvemanagerconfirmation",
       "weight": 1.0
     },
@@ -301979,7 +301978,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1304",
+      "source_location": "L1306",
       "target": "src_api_retrymanagermessage",
       "weight": 1.0
     },
@@ -301991,7 +301990,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1208",
+      "source_location": "L1210",
       "target": "src_api_sendmanagermessage",
       "weight": 1.0
     },
@@ -302003,7 +302002,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L906",
+      "source_location": "L907",
       "target": "src_dictation_use_live_dictation_uselivedictation",
       "weight": 1.0
     },
@@ -302015,7 +302014,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1130",
+      "source_location": "L939",
       "target": "src_enter_behavior_phoneentercreatesnewline",
       "weight": 1.0
     },
@@ -302027,7 +302026,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1063",
+      "source_location": "L1065",
       "target": "src_managerassistant_applyevent",
       "weight": 1.0
     },
@@ -302039,7 +302038,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1157",
+      "source_location": "L1159",
       "target": "src_managerassistant_cantakefocus",
       "weight": 1.0
     },
@@ -302051,7 +302050,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L945",
+      "source_location": "L947",
       "target": "src_managerassistant_conversationstatelabel",
       "weight": 1.0
     },
@@ -302063,7 +302062,7 @@
       "relation": "indirect_call",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L900",
+      "source_location": "L901",
       "target": "src_managerassistant_managerassistant_announce",
       "weight": 1.0
     },
@@ -302074,7 +302073,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1331",
+      "source_location": "L1333",
       "target": "src_managerassistant_managerassistant_canceledit",
       "weight": 1.0
     },
@@ -302086,7 +302085,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1396",
+      "source_location": "L1398",
       "target": "src_managerassistant_managerassistant_changeansweronly",
       "weight": 1.0
     },
@@ -302097,7 +302096,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1384",
+      "source_location": "L1386",
       "target": "src_managerassistant_managerassistant_oneditkeydown",
       "weight": 1.0
     },
@@ -302108,7 +302107,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1405",
+      "source_location": "L1407",
       "target": "src_managerassistant_managerassistant_onkeydown",
       "weight": 1.0
     },
@@ -302119,7 +302118,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1327",
+      "source_location": "L1329",
       "target": "src_managerassistant_managerassistant_returnfocustoedit",
       "weight": 1.0
     },
@@ -302131,7 +302130,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1344",
+      "source_location": "L1346",
       "target": "src_managerassistant_managerassistant_saveedit",
       "weight": 1.0
     },
@@ -302143,7 +302142,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1258",
+      "source_location": "L1260",
       "target": "src_managerassistant_managerassistant_send",
       "weight": 1.0
     },
@@ -302155,7 +302154,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1419",
+      "source_location": "L1421",
       "target": "src_managerassistant_managerassistant_startconversation",
       "weight": 1.0
     },
@@ -302167,7 +302166,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1321",
+      "source_location": "L1323",
       "target": "src_managerassistant_managerassistant_startedit",
       "weight": 1.0
     },
@@ -302179,7 +302178,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1311",
+      "source_location": "L1313",
       "target": "src_managerassistant_managerassistant_startover",
       "weight": 1.0
     },
@@ -302190,7 +302189,7 @@
       "relation": "contains",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1247",
+      "source_location": "L1249",
       "target": "src_managerassistant_managerassistant_transcriptscrolled",
       "weight": 1.0
     },
@@ -302202,7 +302201,7 @@
       "relation": "indirect_call",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L789",
+      "source_location": "L790",
       "target": "src_managerassistant_readansweronly",
       "weight": 1.0
     },
@@ -302214,7 +302213,7 @@
       "relation": "indirect_call",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L784",
+      "source_location": "L785",
       "target": "src_managerassistant_readstoredoracledraft",
       "weight": 1.0
     },
@@ -302226,7 +302225,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1465",
+      "source_location": "L1467",
       "target": "src_managerassistant_statusline",
       "weight": 1.0
     },
@@ -302238,7 +302237,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L814",
+      "source_location": "L815",
       "target": "src_managerassistant_storeoracledraft",
       "weight": 1.0
     },
@@ -302250,7 +302249,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1987",
+      "source_location": "L1991",
       "target": "src_managerassistant_unavailablemodellabel",
       "weight": 1.0
     },
@@ -302262,7 +302261,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1112",
+      "source_location": "L1114",
       "target": "src_managerassistant_useonnewid",
       "weight": 1.0
     },
@@ -302274,7 +302273,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L878",
+      "source_location": "L879",
       "target": "src_managerassistant_usepanelwidth",
       "weight": 1.0
     },
@@ -302286,7 +302285,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1148",
+      "source_location": "L1150",
       "target": "src_managerassistant_visibletrigger",
       "weight": 1.0
     },
@@ -302298,7 +302297,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1212",
+      "source_location": "L1214",
       "target": "src_managerassistant_withreturnedmessage",
       "weight": 1.0
     },
@@ -302310,7 +302309,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1625",
+      "source_location": "L1627",
       "target": "src_oracle_automatic_automaticturnsummary",
       "weight": 1.0
     },
@@ -302322,7 +302321,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1626",
+      "source_location": "L1628",
       "target": "src_oracle_automatic_automaticturntext",
       "weight": 1.0
     },
@@ -302334,7 +302333,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L987",
+      "source_location": "L989",
       "target": "src_oracle_automatic_isautomaticturn",
       "weight": 1.0
     },
@@ -302346,7 +302345,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1056",
+      "source_location": "L1058",
       "target": "src_oracledreamer_waituntilauthoritativerefresh",
       "weight": 1.0
     },
@@ -302358,7 +302357,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L822",
+      "source_location": "L823",
       "target": "src_use_oracle_attachments_useoracleattachments",
       "weight": 1.0
     },
@@ -302370,7 +302369,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L835",
+      "source_location": "L836",
       "target": "src_use_oracle_attachments_useoracleattachments_update",
       "weight": 1.0
     },
@@ -302382,7 +302381,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L895",
+      "source_location": "L896",
       "target": "src_use_oracle_conversation_useoracleconversation",
       "weight": 1.0
     },
@@ -302394,7 +302393,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1765",
+      "source_location": "L1767",
       "target": "src_voice_recorder_recordingduration",
       "weight": 1.0
     },
@@ -302406,7 +302405,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L888",
+      "source_location": "L889",
       "target": "src_voice_recorder_usevoicerecorder",
       "weight": 1.0
     },
@@ -302418,7 +302417,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_canceledit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1336",
+      "source_location": "L1338",
       "target": "src_managerassistant_managerassistant_returnfocustoedit",
       "weight": 1.0
     },
@@ -302430,7 +302429,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_oneditkeydown",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1389",
+      "source_location": "L1391",
       "target": "src_managerassistant_managerassistant_canceledit",
       "weight": 1.0
     },
@@ -302442,7 +302441,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_oneditkeydown",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1392",
+      "source_location": "L1394",
       "target": "src_managerassistant_managerassistant_saveedit",
       "weight": 1.0
     },
@@ -302454,7 +302453,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_onkeydown",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1413",
+      "source_location": "L1415",
       "target": "src_enter_behavior_phoneentercreatesnewline",
       "weight": 1.0
     },
@@ -302466,7 +302465,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_onkeydown",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1415",
+      "source_location": "L1417",
       "target": "src_managerassistant_managerassistant_send",
       "weight": 1.0
     },
@@ -302478,7 +302477,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_saveedit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1353",
+      "source_location": "L1355",
       "target": "src_api_editqueuedmanagermessage",
       "weight": 1.0
     },
@@ -302490,7 +302489,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_saveedit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1363",
+      "source_location": "L1365",
       "target": "src_managerassistant_managerassistant_announce",
       "weight": 1.0
     },
@@ -302502,7 +302501,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_saveedit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1364",
+      "source_location": "L1366",
       "target": "src_managerassistant_managerassistant_returnfocustoedit",
       "weight": 1.0
     },
@@ -302514,7 +302513,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_saveedit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1355",
+      "source_location": "L1357",
       "target": "src_managerassistant_storeoracledraft",
       "weight": 1.0
     },
@@ -302526,7 +302525,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_saveedit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1354",
+      "source_location": "L1356",
       "target": "src_managerassistant_withreturnedmessage",
       "weight": 1.0
     },
@@ -302538,7 +302537,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_send",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1263",
+      "source_location": "L1265",
       "target": "src_managerassistant_managerassistant_announce",
       "weight": 1.0
     },
@@ -302550,7 +302549,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_send",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1277",
+      "source_location": "L1279",
       "target": "src_managerassistant_storeoracledraft",
       "weight": 1.0
     },
@@ -302562,7 +302561,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant_startover",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1314",
+      "source_location": "L1316",
       "target": "src_api_resetmanager",
       "weight": 1.0
     },
@@ -302573,7 +302572,7 @@
       "relation": "method",
       "source": "src_managerassistant_oraclecontrol",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L674",
+      "source_location": "L675",
       "target": "src_managerassistant_oraclecontrol_ask",
       "weight": 1.0
     },
@@ -302584,7 +302583,7 @@
       "relation": "method",
       "source": "src_managerassistant_oraclecontrol",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L675",
+      "source_location": "L676",
       "target": "src_managerassistant_oraclecontrol_focuscomposer",
       "weight": 1.0
     },
@@ -302596,7 +302595,7 @@
       "relation": "references",
       "source": "src_managerassistant_oracleindicator",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L644",
+      "source_location": "L645",
       "target": "shared_manager_managerstatus",
       "weight": 1.0
     },
@@ -302608,7 +302607,7 @@
       "relation": "calls",
       "source": "src_managerassistant_readwidth",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L535",
+      "source_location": "L536",
       "target": "src_managerassistant_boundwidth",
       "weight": 1.0
     },
@@ -303111,7 +303110,7 @@
       "relation": "contains",
       "source": "src_managerassistant_test",
       "source_file": "src/ManagerAssistant.test.tsx",
-      "source_location": "L2493",
+      "source_location": "L2518",
       "target": "src_managerassistant_test_measure",
       "weight": 1.0
     },
@@ -303155,7 +303154,7 @@
       "relation": "contains",
       "source": "src_managerassistant_test",
       "source_file": "src/ManagerAssistant.test.tsx",
-      "source_location": "L2501",
+      "source_location": "L2526",
       "target": "src_managerassistant_test_scrollto",
       "weight": 1.0
     },
@@ -303349,7 +303348,7 @@
       "relation": "calls",
       "source": "src_managerassistant_test_scrollto",
       "source_file": "src/ManagerAssistant.test.tsx",
-      "source_location": "L2502",
+      "source_location": "L2527",
       "target": "src_managerassistant_test_measure",
       "weight": 1.0
     },
@@ -303373,7 +303372,7 @@
       "relation": "calls",
       "source": "src_managerassistant_usepanelwidth",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L571",
+      "source_location": "L572",
       "target": "src_managerassistant_boundwidth",
       "weight": 1.0
     },
@@ -303385,7 +303384,7 @@
       "relation": "indirect_call",
       "source": "src_managerassistant_usepanelwidth",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L560",
+      "source_location": "L561",
       "target": "src_managerassistant_readwidth",
       "weight": 1.0
     },
@@ -303397,7 +303396,7 @@
       "relation": "contains",
       "source": "src_managerassistant_usepanelwidth",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L577",
+      "source_location": "L578",
       "target": "src_managerassistant_usepanelwidth_commit",
       "weight": 1.0
     },
@@ -303409,7 +303408,7 @@
       "relation": "contains",
       "source": "src_managerassistant_usepanelwidth",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L627",
+      "source_location": "L628",
       "target": "src_managerassistant_usepanelwidth_finish",
       "weight": 1.0
     },
@@ -303421,7 +303420,7 @@
       "relation": "calls",
       "source": "src_managerassistant_usepanelwidth_commit",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L580",
+      "source_location": "L581",
       "target": "src_managerassistant_storewidth",
       "weight": 1.0
     },
@@ -303433,7 +303432,7 @@
       "relation": "calls",
       "source": "src_managerassistant_usepanelwidth_finish",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L632",
+      "source_location": "L633",
       "target": "src_managerassistant_storewidth",
       "weight": 1.0
     },
@@ -303445,7 +303444,7 @@
       "relation": "calls",
       "source": "src_managerassistant_usermessage",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L440",
+      "source_location": "L441",
       "target": "src_sent_message_sentmessagelength",
       "weight": 1.0
     },
@@ -303457,7 +303456,7 @@
       "relation": "indirect_call",
       "source": "src_managerassistant_visibletrigger",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L669",
+      "source_location": "L670",
       "target": "src_managerassistant_cantakefocus",
       "weight": 1.0
     },
@@ -303469,7 +303468,7 @@
       "relation": "calls",
       "source": "src_managerassistant_withreturnedmessage",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L224",
+      "source_location": "L225",
       "target": "src_managerassistant_applyevent",
       "weight": 1.0
     },
@@ -444714,7 +444713,7 @@
       "label": "ComposerActions()",
       "norm_label": "composeractions()",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L20"
+      "source_location": "L21"
     },
     {
       "_origin": "ast",
@@ -444725,7 +444724,7 @@
       "label": "dictationFinishingReason",
       "norm_label": "dictationfinishingreason",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L18"
+      "source_location": "L19"
     },
     {
       "_origin": "ast",
@@ -444736,7 +444735,7 @@
       "label": "startingAttachmentReason",
       "norm_label": "startingattachmentreason",
       "source_file": "src/composer/ComposerActions.tsx",
-      "source_location": "L15"
+      "source_location": "L16"
     },
     {
       "_origin": "ast",
@@ -449308,7 +449307,7 @@
       "label": "ActivityRow",
       "norm_label": "activityrow",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L297"
+      "source_location": "L298"
     },
     {
       "_callable": true,
@@ -449320,7 +449319,7 @@
       "label": "applyEvent()",
       "norm_label": "applyevent()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L187"
+      "source_location": "L188"
     },
     {
       "_origin": "ast",
@@ -449331,7 +449330,7 @@
       "label": "AutomaticTurn",
       "norm_label": "automaticturn",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L330"
+      "source_location": "L331"
     },
     {
       "_callable": true,
@@ -449343,7 +449342,7 @@
       "label": "boundWidth()",
       "norm_label": "boundwidth()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L527"
+      "source_location": "L528"
     },
     {
       "_callable": true,
@@ -449355,7 +449354,7 @@
       "label": "canTakeFocus()",
       "norm_label": "cantakefocus()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L659"
+      "source_location": "L660"
     },
     {
       "_origin": "ast",
@@ -449366,7 +449365,7 @@
       "label": "ConfirmationCard",
       "norm_label": "confirmationcard",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L238"
+      "source_location": "L239"
     },
     {
       "_callable": true,
@@ -449378,7 +449377,7 @@
       "label": "conversationStateLabel()",
       "norm_label": "conversationstatelabel()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L146"
+      "source_location": "L147"
     },
     {
       "_callable": true,
@@ -449391,7 +449390,7 @@
       "label": "DeferredOracleSend",
       "norm_label": "deferredoraclesend",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L81"
+      "source_location": "L82"
     },
     {
       "_callable": true,
@@ -449403,7 +449402,7 @@
       "label": "ManagerAssistant()",
       "norm_label": "managerassistant()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L734"
+      "source_location": "L735"
     },
     {
       "_callable": true,
@@ -449415,7 +449414,7 @@
       "label": "announce()",
       "norm_label": "announce()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1339"
+      "source_location": "L1341"
     },
     {
       "_callable": true,
@@ -449427,7 +449426,7 @@
       "label": "cancelEdit()",
       "norm_label": "canceledit()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1331"
+      "source_location": "L1333"
     },
     {
       "_callable": true,
@@ -449439,7 +449438,7 @@
       "label": "changeAnswerOnly()",
       "norm_label": "changeansweronly()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1396"
+      "source_location": "L1398"
     },
     {
       "_callable": true,
@@ -449451,7 +449450,7 @@
       "label": "onEditKeyDown()",
       "norm_label": "oneditkeydown()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1384"
+      "source_location": "L1386"
     },
     {
       "_callable": true,
@@ -449463,7 +449462,7 @@
       "label": "onKeyDown()",
       "norm_label": "onkeydown()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1405"
+      "source_location": "L1407"
     },
     {
       "_callable": true,
@@ -449475,7 +449474,7 @@
       "label": "returnFocusToEdit()",
       "norm_label": "returnfocustoedit()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1327"
+      "source_location": "L1329"
     },
     {
       "_callable": true,
@@ -449487,7 +449486,7 @@
       "label": "saveEdit()",
       "norm_label": "saveedit()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1344"
+      "source_location": "L1346"
     },
     {
       "_callable": true,
@@ -449499,7 +449498,7 @@
       "label": "send()",
       "norm_label": "send()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1258"
+      "source_location": "L1260"
     },
     {
       "_callable": true,
@@ -449511,7 +449510,7 @@
       "label": "startConversation()",
       "norm_label": "startconversation()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1419"
+      "source_location": "L1421"
     },
     {
       "_callable": true,
@@ -449523,7 +449522,7 @@
       "label": "startEdit()",
       "norm_label": "startedit()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1321"
+      "source_location": "L1323"
     },
     {
       "_callable": true,
@@ -449535,7 +449534,7 @@
       "label": "startOver()",
       "norm_label": "startover()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1311"
+      "source_location": "L1313"
     },
     {
       "_callable": true,
@@ -449547,7 +449546,7 @@
       "label": "transcriptScrolled()",
       "norm_label": "transcriptscrolled()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1247"
+      "source_location": "L1249"
     },
     {
       "_origin": "ast",
@@ -449558,7 +449557,7 @@
       "label": "MarkdownMessage",
       "norm_label": "markdownmessage",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L478"
+      "source_location": "L479"
     },
     {
       "_origin": "ast",
@@ -449569,7 +449568,7 @@
       "label": "ORACLE_CONVERSATION_WIDTH_MIN",
       "norm_label": "oracle_conversation_width_min",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L525"
+      "source_location": "L526"
     },
     {
       "_origin": "ast",
@@ -449580,7 +449579,7 @@
       "label": "ORACLE_PANEL_WIDTH_MIN",
       "norm_label": "oracle_panel_width_min",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L522"
+      "source_location": "L523"
     },
     {
       "_callable": true,
@@ -449592,7 +449591,7 @@
       "label": "OracleButton()",
       "norm_label": "oraclebutton()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L682"
+      "source_location": "L683"
     },
     {
       "_callable": true,
@@ -449605,7 +449604,7 @@
       "label": "OracleControl",
       "norm_label": "oraclecontrol",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L673"
+      "source_location": "L674"
     },
     {
       "_callable": true,
@@ -449617,7 +449616,7 @@
       "label": ".ask()",
       "norm_label": ".ask()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L674"
+      "source_location": "L675"
     },
     {
       "_callable": true,
@@ -449629,7 +449628,7 @@
       "label": ".focusComposer()",
       "norm_label": ".focuscomposer()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L675"
+      "source_location": "L676"
     },
     {
       "_callable": true,
@@ -449642,7 +449641,7 @@
       "label": "OracleIndicator",
       "norm_label": "oracleindicator",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L640"
+      "source_location": "L641"
     },
     {
       "_origin": "ast",
@@ -449653,7 +449652,7 @@
       "label": "oracleRemarkPlugins",
       "norm_label": "oracleremarkplugins",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L476"
+      "source_location": "L477"
     },
     {
       "_callable": true,
@@ -449665,7 +449664,7 @@
       "label": "readAnswerOnly()",
       "norm_label": "readansweronly()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L512"
+      "source_location": "L513"
     },
     {
       "_callable": true,
@@ -449677,7 +449676,7 @@
       "label": "readStoredOracleDraft()",
       "norm_label": "readstoredoracledraft()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L83"
+      "source_location": "L84"
     },
     {
       "_callable": true,
@@ -449689,7 +449688,7 @@
       "label": "readWidth()",
       "norm_label": "readwidth()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L532"
+      "source_location": "L533"
     },
     {
       "_callable": true,
@@ -449701,7 +449700,7 @@
       "label": "statusLine()",
       "norm_label": "statusline()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L227"
+      "source_location": "L228"
     },
     {
       "_callable": true,
@@ -449714,7 +449713,7 @@
       "label": "StoredOracleDraft",
       "norm_label": "storedoracledraft",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L73"
+      "source_location": "L74"
     },
     {
       "_callable": true,
@@ -449726,7 +449725,7 @@
       "label": "storeOracleDraft()",
       "norm_label": "storeoracledraft()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L131"
+      "source_location": "L132"
     },
     {
       "_callable": true,
@@ -449738,7 +449737,7 @@
       "label": "storeWidth()",
       "norm_label": "storewidth()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L541"
+      "source_location": "L542"
     },
     {
       "_origin": "ast",
@@ -449749,7 +449748,7 @@
       "label": "StreamingReply",
       "norm_label": "streamingreply",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L498"
+      "source_location": "L499"
     },
     {
       "_origin": "ast",
@@ -449760,7 +449759,7 @@
       "label": "suggestions",
       "norm_label": "suggestions",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L65"
+      "source_location": "L66"
     },
     {
       "_origin": "ast",
@@ -449950,7 +449949,7 @@
       "label": "measure()",
       "norm_label": "measure()",
       "source_file": "src/ManagerAssistant.test.tsx",
-      "source_location": "L2493"
+      "source_location": "L2518"
     },
     {
       "_callable": true,
@@ -449998,7 +449997,7 @@
       "label": "scrollTo()",
       "norm_label": "scrollto()",
       "source_file": "src/ManagerAssistant.test.tsx",
-      "source_location": "L2501"
+      "source_location": "L2526"
     },
     {
       "_callable": true,
@@ -450044,7 +450043,7 @@
       "label": "unavailableModelLabel()",
       "norm_label": "unavailablemodellabel()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L650"
+      "source_location": "L651"
     },
     {
       "_callable": true,
@@ -450056,7 +450055,7 @@
       "label": "useOnNewId()",
       "norm_label": "useonnewid()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L177"
+      "source_location": "L178"
     },
     {
       "_callable": true,
@@ -450068,7 +450067,7 @@
       "label": "usePanelWidth()",
       "norm_label": "usepanelwidth()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L559"
+      "source_location": "L560"
     },
     {
       "_callable": true,
@@ -450080,7 +450079,7 @@
       "label": "commit()",
       "norm_label": "commit()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L577"
+      "source_location": "L578"
     },
     {
       "_callable": true,
@@ -450092,7 +450091,7 @@
       "label": "finish()",
       "norm_label": "finish()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L627"
+      "source_location": "L628"
     },
     {
       "_origin": "ast",
@@ -450103,7 +450102,7 @@
       "label": "UserMessage",
       "norm_label": "usermessage",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L428"
+      "source_location": "L429"
     },
     {
       "_callable": true,
@@ -450115,7 +450114,7 @@
       "label": "visibleTrigger()",
       "norm_label": "visibletrigger()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L668"
+      "source_location": "L669"
     },
     {
       "_callable": true,
@@ -450127,7 +450126,7 @@
       "label": "withReturnedMessage()",
       "norm_label": "withreturnedmessage()",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L220"
+      "source_location": "L221"
     },
     {
       "_origin": "ast",

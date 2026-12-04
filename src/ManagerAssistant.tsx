@@ -56,6 +56,7 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
   authoritativeRefresh,
   DreamerMorningPlan,
@@ -933,8 +934,9 @@ export function ManagerAssistant({
     setSendAfterDictation(undefined)
     void send(sendAfterDictation.content, sendAfterDictation.onlyOracle)
   }, [sendAfterDictation, dictating, send])
-  // The microphone control becomes Stop while dictating, so focus stays on it.
+  // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
+  const dictationKeyboard = useDictationKeyboard(dictation.status, inputRef, phoneEnterCreatesNewline())
   const { recording: voiceRecording, stop: stopVoice } = voice
   const conversationAvailable = conversation.capability?.available === true
   const conversationActive = conversation.state !== 'off'
@@ -1887,13 +1889,15 @@ export function ManagerAssistant({
                 || voice.recording
                 || voice.starting
               )}
-              onClick={() => {
+              onClick={(event) => {
                 if (!dictating) {
                   // A failure from the last attempt no longer applies.
                   setSendError(undefined)
+                  dictationKeyboard.starting(event)
                   void dictation.start()
                 } else if (dictation.status !== 'finishing') dictation.stop()
               }}
+              onMouseDown={dictationKeyboard.onMouseDown}
               ref={microphoneRef}
               title={dictating
                 ? 'Stop dictation and keep the text'

@@ -3,6 +3,7 @@ import {
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { DictationStatus } from '../dictation/DictationStatus'
+import { useDictationKeyboard } from '../dictation/use-dictation-keyboard'
 import { SessionActions } from '../SessionActions'
 import { ContextRing } from './ContextRing'
 import { RuntimeStatus } from './RuntimeStatus'
@@ -59,6 +60,7 @@ export function ComposerActions({
   loadingEarlierMessages,
   onLoadEarlierMessages,
   startingSession,
+  composerRef,
 }: Pick<ComposerProps,
   'selected' | 'selectedComputerOnline' | 'selectedQueueAvailable' | 'foregroundTurnActive' | 'supportsQueuedPromptDispatch' |
   'recording' | 'recordingSeconds' | 'dictation' | 'askingAside' | 'sideQuestionDraft' | 'sideQuestionPending' |
@@ -68,12 +70,13 @@ export function ComposerActions({
   'onSubmitSideQuestion' | 'onStopSession' |
   'onOpenAttachmentInput' | 'onStartRecording' | 'onSubmitMessage' | 'onOpenRuntime' | 'sessionActions' |
   'onRecallSentMessage' | 'onCancelSentMessage' | 'providerCapability' | 'onUseSentMessage' | 'phoneEnterCreatesNewline' |
-  'loadingEarlierMessages' | 'onLoadEarlierMessages' | 'startingSession'
+  'loadingEarlierMessages' | 'onLoadEarlierMessages' | 'startingSession' | 'composerRef'
 >) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyChosen, setHistoryChosen] = useState(false)
-  // The microphone control becomes Stop while dictating, so focus stays on it.
+  // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
+  const dictationKeyboard = useDictationKeyboard(dictation?.status ?? 'idle', composerRef, phoneEnterCreatesNewline)
   const busyChoices = foregroundTurnActive &&
     !readonlyResourceCommand && !editingQueuedPromptId && !expandedComposer.trim().startsWith('/')
   // Where Return adds a line, as on a phone, no keyboard shortcut is named.
@@ -179,7 +182,11 @@ export function ComposerActions({
         disabled={!dictation && (startingSession || transcribing || uploadingFile)}
         onClick={dictation
           ? () => { if (dictation.status !== 'finishing') onStopDictation?.() }
-          : onStartRecording}
+          : (event) => {
+            dictationKeyboard.starting(event)
+            onStartRecording()
+          }}
+        onMouseDown={dictationKeyboard.onMouseDown}
         ref={microphoneRef}
         title={dictation
           ? 'Stop dictation and keep the text'

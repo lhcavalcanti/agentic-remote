@@ -771,7 +771,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "3078f7ca8bd85281d4024170f66f374d3f0361968d2e6126ceb11ba7b6ecc28f",
+    "docs/app-spec.md": "54705a221ba4befea34bff9b57dec149a3cced810d44cb723f1cd17c30ccb07e",
     "docs/architecture.md": "e0985970ab73646f35ef2a4f81899ef371906dd97c3f36faab965682a10b6529",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -784,7 +784,7 @@
     "docs/design/host-monitor.md": "270da6e183ba84fdf5a2f27f949f264865b91f5b6fc736ca6b3284b572d482bf",
     "docs/design/host-telemetry.md": "0f24296e58fd30f2cac64c4eafef5fdc2bb92d3862f468f18c96f5c76f832417",
     "docs/design/launch-identity.md": "469c8a2841cf80c2e9372b1204e4a5e9311dd429f39cdce00be395302e5207f8",
-    "docs/design/live-dictation.md": "f861750dd60ef7c0e5a2bb102385179cdd4feac5176ea0c8b666f15d33dee81f",
+    "docs/design/live-dictation.md": "5f95f953df9e6e993de34e36ba651c0488a306b467ec1ad125c144969d68216f",
     "docs/design/notification-center.md": "c77796f38285810eb8d496f5c42b70e568b09647c3cf11c143efc1e5acb90bec",
     "docs/design/oracle-conversation-mode.md": "0609d167ac009a4cd6253640ae48735b1bd56fd35ad494db4920ee5caff04d0a",
     "docs/design/oracle-dreamer.md": "c641c69c99e492eb0f15f9b93888a2d3cabf1d92d95d4be2ed75c1578f1844e4",
@@ -833,7 +833,7 @@
     "e2e/fixtures/fake-vad.ts": "af55cfc7a2df0f8f7a819b82f000ae06c60b6916bbd23c775481ffa1c7d0e8e6",
     "e2e/fixtures/fake-voice.ts": "dff97777cbf1f907bf7a8456ee747ddf11b430204e9b913abf07b4ba3ac69fdd",
     "e2e/fixtures/real-voice.ts": "58eb995cf6e4f694f915d14af35334df0155749813d22929bbb1f7ecdd19c26a",
-    "e2e/live-dictation.pw.ts": "e34cb8d217f7ddb9e2f54016673762213ab5df7f9864521956f905732b350158",
+    "e2e/live-dictation.pw.ts": "bcb8d722885d259c97bb4af66fa5fdaf667b2c0dc23962303a14a097aac80d9a",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "6f2bb3d39ec86464e02ad77ea2912f231c52a5c1d86ed20a94c6f70ad9c90a8a",
@@ -1489,8 +1489,8 @@
     "src/KnowledgeRootChoices.tsx": "0eab2c54bd6a3187487a50e323204cae90c235469ae25e5bf7c61686c8a20852",
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
-    "src/ManagerAssistant.test.tsx": "9ccd30b04967bdd558926850fc5d63493a4acc069fe967ef75f5d00dcebe12a6",
-    "src/ManagerAssistant.tsx": "38b4dd14c4dc39bd88015b02c9316d7f5d64b0bdc969027c4564378b985162e3",
+    "src/ManagerAssistant.test.tsx": "d62e3168197c911d22fd44536ed120c3958be0aea101a93ae2937d6c49a57f52",
+    "src/ManagerAssistant.tsx": "d6d89f6b5552c3859d135e92654dc052911ff49f9d99cf910e715af5472d8a43",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -1551,8 +1551,8 @@
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
     "src/composer/Composer.test.tsx": "23c3cb0efcbfa8d09bb84858157e2cfe71d5821aa0bf108b1e44f244e1824045",
     "src/composer/Composer.tsx": "ad62321f4575f728051fe61b8764eecf8dad8732db9d6fb9d666a4637be2b610",
-    "src/composer/ComposerActions.test.tsx": "ecfa1276459353ecc05b32aeb72da98e091b8403bf69e0ea8045fe23c906627e",
-    "src/composer/ComposerActions.tsx": "9105a87fd500487e7199965a2dd70dc19952debdc36891ef1fc5d4ce971eb7e3",
+    "src/composer/ComposerActions.test.tsx": "4937d9e1a0719f4e53872d67cfc1d2bdf86ad1bbc7058905a8cd7e0c3f329e0f",
+    "src/composer/ComposerActions.tsx": "d2c5fba5c62629a3501afbb991e574e52818413e340a6b2adfbd7a59de9ce36e",
     "src/composer/ContextRing.tsx": "c732bba8225410dd60b6eb61a60b539ccbe130e539682c218e6f114b8ccc53b4",
     "src/composer/HeldMessageList.tsx": "b9af499d7a4aa46fc71004f758e06b14329952e8c6324bc76141afa055ceeea1",
     "src/composer/QueuedPromptList.tsx": "730a0d18cb8158e56009cf5f0339cab7234bdd286df54543028fe8e9c9bacd15",
@@ -2027,18 +2027,21 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c82ceccf90293c507a23cfd6f10bc4bcd200111cdfff251fc053f33bcb3eb74d",
+    "GRAPH_REPORT.md": "f88c91dcd01ce5110426fe55599ebdf70bcd374cdf44a76e0432e5c4b0ee493e",
     "communities.json": "b34346f53f7778bb2b020438f0ffce6d2c90669a8a1245d566fce1b8b6f992e8",
-    "graph.html": "7ea7b2bd6cc172a6098b7836c54c80c3c0529fd93c4f12756c2e281a6b448672",
-    "graph.json": "cb37c028cb445c8d1d79cd3decd2e47cdc708922a178c3d89ffc0e29b3249f39"
+    "graph.html": "1c44fbb59a483b68264ea747bf26460d781aaeb9f88b18f7c6b767972b192441",
+    "graph.json": "9be10465935450c7dca184142b6fcd81c21f562e18b9b4c8c560311427919fd5"
   },
   "schema_version": 1,
-  "source_commit": "9c265411f97ae71348912e0d2b1238a2f76d357d",
-  "source_fingerprint": "c70fde4994b89b2955f7359c0c21449824ec332ea50a3f9adcb63a33b7026d23",
+  "source_commit": "cf9b9a6ac4d3bccd56ac1fc3b011c69a1620a5aa",
+  "source_fingerprint": "6686e9880f013b167ab5b9f6d60b7cdb2554537902e2d1715720652701e20317",
   "working_tree_changes": [
-    "src/App.test.tsx",
-    "src/App.tsx",
+    "docs/app-spec.md",
+    "docs/design/live-dictation.md",
+    "e2e/live-dictation.pw.ts",
     "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx"
+    "src/ManagerAssistant.tsx",
+    "src/composer/ComposerActions.test.tsx",
+    "src/composer/ComposerActions.tsx"
   ]
 }

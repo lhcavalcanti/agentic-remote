@@ -113,6 +113,19 @@ test.describe('live dictation before other text on a phone', () => {
     const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
     const lines = Array.from({ length: 40 }, (_, index) => `Earlier note ${index + 1}`)
     await composer.fill(lines.join('\n'))
+    // The tenth line padded to nearly the full width, so the dictated words
+    // have to wrap onto a line of their own.
+    lines[9] = await composer.evaluate((textarea: HTMLTextAreaElement, start: string) => {
+      const style = getComputedStyle(textarea)
+      const px = (value: string) => Number.parseFloat(value) || 0
+      const context = document.createElement('canvas').getContext('2d')!
+      context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const room = textarea.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - 4 * context.measureText('x').width
+      let line = start
+      while (context.measureText(`${line}x`).width <= room) line += 'x'
+      return line
+    }, 'Earlier note 10 ')
+    await composer.fill(lines.join('\n'))
     // The caret at the end of the tenth line, at the bottom of the view.
     const before = await composer.evaluate((textarea: HTMLTextAreaElement, caret: number) => {
       textarea.setSelectionRange(caret, caret)
@@ -123,7 +136,7 @@ test.describe('live dictation before other text on a phone', () => {
     }, lines.slice(0, 10).join('\n').length)
     await page.getByRole('button', { name: 'Start microphone recording' }).click()
     await expect(composer).not.toBeFocused()
-    await expect(composer).toHaveValue(/^(.*\n){9}Earlier note 10 draft the release notes for friday\nEarlier note 11\n/, { timeout: 15_000 })
+    await expect(composer).toHaveValue(/^(.*\n){9}Earlier note 10 x+ draft the release notes for friday\nEarlier note 11\n/, { timeout: 15_000 })
     const after = await composer.evaluate((textarea: HTMLTextAreaElement) => ({ top: textarea.scrollTop, height: textarea.scrollHeight }))
     // The words wrapped their line, pushing the lines below down; the view moved with them.
     expect(after.height).toBeGreaterThan(before.height)

@@ -835,7 +835,7 @@
     "e2e/fixtures/fake-vad.ts": "af55cfc7a2df0f8f7a819b82f000ae06c60b6916bbd23c775481ffa1c7d0e8e6",
     "e2e/fixtures/fake-voice.ts": "dff97777cbf1f907bf7a8456ee747ddf11b430204e9b913abf07b4ba3ac69fdd",
     "e2e/fixtures/real-voice.ts": "58eb995cf6e4f694f915d14af35334df0155749813d22929bbb1f7ecdd19c26a",
-    "e2e/live-dictation.pw.ts": "416552151eab58cc4810b4acb261f08b0ff67ecdc45ac2130c488ba8cf0d2eaf",
+    "e2e/live-dictation.pw.ts": "b083ca3c2bc4015b471f4a59e49c6de0e6afd4579f62f7f9fd3cc63a7cc14263",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "6f2bb3d39ec86464e02ad77ea2912f231c52a5c1d86ed20a94c6f70ad9c90a8a",
@@ -2031,13 +2031,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "291cf2423fb25f1e84d6ed9593f2ffe9aa515017cad8a576f38926fe613a8b3f",
+    "GRAPH_REPORT.md": "5e57bd621c87afff411a4aafbdc1f94c603667a4d2cea58464334e9c84eec108",
     "communities.json": "16ba0dcdeada1f440b50e9cfcc4a9a3680e49064e1e6d3661e231065a785555b",
-    "graph.html": "9456a4e45009a7e0095783e07817fb0252c90fe53c6f921cb2cf9ad2cfd0e6cd",
-    "graph.json": "451fcd747a8415eeef001203d79f024465cb65b03104c0016c47aacf5507ac51"
+    "graph.html": "1cc14b3b092cd40338f63e5fd5cf7c7d1f4e1b76573177edd061c02f4944b5b4",
+    "graph.json": "0f9dc89c90c2ef152e1209ab4e5a6a9e00d34d3790cd572a24dc07478661db5a"
   },
   "schema_version": 1,
-  "source_commit": "dc7c59383cc2649a568fa493e4d876d7dd693363",
-  "source_fingerprint": "f6ff730d126f1d964afc89c1de1fadf28027cdea5aa50d20f2cef41842511e22",
-  "working_tree_changes": []
+  "source_commit": "ad27fee25f2d686cb744c135fc624f06a8943af9",
+  "source_fingerprint": "1894d9aef175a3bf7226157a5754e3e48edb0d9eca08441c23905ed77ec7fde5",
+  "working_tree_changes": [
+    "e2e/live-dictation.pw.ts"
+  ]
 }

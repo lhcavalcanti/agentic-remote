@@ -134,6 +134,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private readonly remoteResyncs = new Map<string, RemoteResync>()
   private readonly metadataClients = new Map<string, RemoteNodeClient>()
   private pairingWork: Promise<unknown> = Promise.resolve()
+  private readonly computerPairingWork = new Map<string, Promise<unknown>>()
   private resourcesStopped = false
   private resourceEpoch = 0
   private readonly resourceReads = new ResourceReads()
@@ -246,11 +247,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   }
 
   /** Kept as a source-compatible alias for integrations using the old name. */
-  registerComputer(input: AddComputerInput): Promise<ComputerSummary> {
+  async registerComputer(input: AddComputerInput): Promise<ComputerSummary> {
     // Older in-process callers used registration as a capability refresh. Keep
     // that compatibility path separate from the explicit Add API.
-    return this.pairingExclusive(async () => {
-      const { baseUrl, token, info } = await this.probe(input)
+    const { baseUrl, token, info } = await this.probe(input)
+    return this.withComputerPairingExclusive(info.id, () => this.pairingExclusive(async () => {
       if (info.id === this.identity.info.id) throw new Error('This computer is already the local hub')
       const computer: RegisteredComputer = {
         id: info.id,
@@ -265,11 +266,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       const summary = this.computerSummary(computer)
       this.emit('event', { type: 'computer.updated', computer: summary })
       return summary
-    })
+    }))
   }
 
   async reconnectComputer(id: string): Promise<ComputerSummary> {
-    return this.pairingExclusive(async () => {
+    return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       const stored = this.registry.list().find((entry) => entry.id === id)
       if (!stored) throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
       const { info } = await this.probe(stored)
@@ -283,11 +284,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       const summary = this.computerSummary(stored)
       this.emit('event', { type: 'computer.updated', computer: summary })
       return summary
-    })
+    }))
   }
 
   async replaceComputer(id: string, input: ReplaceComputerInput): Promise<ComputerSummary> {
-    return this.pairingExclusive(async () => {
+    return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       if (input.confirm !== true) {
         throw Object.assign(new Error('Replacement confirmation is required'), { statusCode: 400 })
       }
@@ -316,11 +317,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       this.emit('event', { type: 'computer.removed', computerId: id })
       this.emit('event', { type: 'computer.updated', computer: summary })
       return summary
-    })
+    }))
   }
 
   async removeComputer(id: string): Promise<void> {
-    return this.pairingExclusive(async () => {
+    return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       if (id === this.identity.info.id) {
         throw new Error('The local hub cannot be removed')
       }
@@ -332,7 +333,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       this.metadataClients.delete(id)
       await this.registry.remove(id)
       this.emit('event', { type: 'computer.removed', computerId: id })
-    })
+    }))
   }
 
   private probe(input: AddComputerInput): Promise<{
@@ -361,6 +362,19 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
 
   withPairingExclusive<T>(operation: () => Promise<T>): Promise<T> {
     return this.pairingExclusive(operation)
+  }
+
+  withComputerPairingExclusive<T>(computerId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.computerPairingWork.get(computerId) ?? Promise.resolve()
+    const task = previous.then(operation)
+    const settled = task.then(() => undefined, () => undefined)
+    this.computerPairingWork.set(computerId, settled)
+    void settled.then(() => {
+      if (this.computerPairingWork.get(computerId) === settled) {
+        this.computerPairingWork.delete(computerId)
+      }
+    })
+    return task
   }
 
   private swapClient(previousId: string, computer: RegisteredComputer, retireState = false): void {

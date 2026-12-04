@@ -22,7 +22,7 @@ export interface ScheduleProvenance {
 export type ScheduleLauncherHost = SessionLauncherHost & Pick<ComputerManager,
   'listComputers' | 'validateSessionDirectory' | 'listBackgroundTasks' | 'providerRuntimeOptions'
   | 'allocateScheduleWorktree' | 'readScheduleWorktree' | 'cleanupScheduleWorktree'
-> & Partial<Pick<ComputerManager, 'withPairingExclusive'>>
+> & Partial<Pick<ComputerManager, 'withComputerPairingExclusive'>>
 type LaunchPrimitives = Pick<SessionLauncher<ScheduleProvenance>,
   'createSession' | 'deliverPrompt' | 'observeSession' | 'reconcileLaunch' | 'cancelWithAck' | 'trustFolder'>
 
@@ -87,7 +87,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async launch(run: ScheduleRun, schedule: Schedule): Promise<void> {
-    return this.withPairingExclusive(() => this.launchExclusive(run, schedule))
+    return this.withComputerPairingExclusive(run.computerId, () => this.launchExclusive(run, schedule))
   }
 
   private async launchExclusive(run: ScheduleRun, schedule: Schedule): Promise<void> {
@@ -205,7 +205,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
-    return this.withPairingExclusive(() => this.reconcileExclusive(run))
+    return this.withComputerPairingExclusive(run.computerId, () => this.reconcileExclusive(run))
   }
 
   private async reconcileExclusive(run: ScheduleRun): Promise<ScheduleReconciliation> {
@@ -314,8 +314,8 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       (session.pendingUserInput && !session.pendingUserInput.stale))
   }
 
-  private withPairingExclusive<T>(operation: () => Promise<T>): Promise<T> {
-    return this.host.withPairingExclusive?.(operation) ?? operation()
+  private withComputerPairingExclusive<T>(computerId: string, operation: () => Promise<T>): Promise<T> {
+    return this.host.withComputerPairingExclusive?.(computerId, operation) ?? operation()
   }
 
   private assertNotAbandoned(run: ScheduleRun): void {
@@ -381,7 +381,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
-    return this.withPairingExclusive(() => this.stopExclusive(run))
+    return this.withComputerPairingExclusive(run.computerId, () => this.stopExclusive(run))
   }
 
   private async stopExclusive(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {

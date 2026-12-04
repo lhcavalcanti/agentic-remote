@@ -141,7 +141,7 @@ describe('schedule runner', () => {
     let pairingWork = Promise.resolve()
     let replacement: Promise<void> | undefined
     const calls: string[] = []
-    f.host.withPairingExclusive = <T>(operation: () => Promise<T>) => {
+    f.host.withComputerPairingExclusive = <T>(_computerId: string, operation: () => Promise<T>) => {
       const task = pairingWork.then(operation)
       pairingWork = task.then(() => undefined, () => undefined)
       return task
@@ -152,7 +152,7 @@ describe('schedule runner', () => {
     }]
     vi.mocked(f.host.reconcileLaunch!).mockImplementation(async () => {
       calls.push(`reconcile:${generation}`)
-      replacement = f.host.withPairingExclusive!(async () => {
+      replacement = f.host.withComputerPairingExclusive!('hub', async () => {
         generation = 'pair-b'
         calls.push('replace')
       })
@@ -171,6 +171,37 @@ describe('schedule runner', () => {
 
     expect(result).toMatchObject({ state: 'running', sessionId: 'new-session' })
     expect(calls).toEqual(['reconcile:pair-a', 'observe:pair-a', 'observe:pair-a', 'replace'])
+  })
+
+  it('does not block an unrelated computer on an unresolved owner call', async () => {
+    const first = await fixture()
+    const second = await fixture({
+      target: { computerId: 'worker', folder: '/fictional/repo', provider: 'copilot' },
+    })
+    const pairingWork = new Map<string, Promise<unknown>>()
+    const withComputerPairingExclusive = <T>(computerId: string, operation: () => Promise<T>): Promise<T> => {
+      const previous = pairingWork.get(computerId) ?? Promise.resolve()
+      const task = previous.then(operation)
+      pairingWork.set(computerId, task.catch(() => undefined))
+      return task
+    }
+    first.host.withComputerPairingExclusive = withComputerPairingExclusive
+    second.host.withComputerPairingExclusive = withComputerPairingExclusive
+    let started!: () => void
+    const ownerCallStarted = new Promise<void>((resolve) => { started = resolve })
+    let release!: () => void
+    const ownerCall = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(first.host.reconcileLaunch!).mockImplementation(async () => {
+      started()
+      await ownerCall
+      return undefined
+    })
+
+    const blocked = first.runner.reconcile(first.run)
+    await ownerCallStarted
+    await expect(second.runner.reconcile(second.run)).resolves.toEqual({ state: 'absent' })
+    release()
+    await blocked
   })
 
   it('fails closed without asking a replacement pairing to recover or stop an old run', async () => {

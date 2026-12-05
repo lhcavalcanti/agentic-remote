@@ -464,7 +464,7 @@ describe('agentic-remote-gate', () => {
       expect(status.endpoint).toBe(`repos/${REPO}/statuses/${f.mainSha}`)
     }
     expect(list[1].description).toMatch(
-      /^normal\+production: 5099 passed, 1 skipped; browser: 9 passed \(\d+[sm]\)$/,
+      /^normal: 5099 passed, 1 skipped; production: 5099 passed, 1 skipped; browser: 9 passed \(\d+[sm]\)$/,
     )
 
     const log = await calls(f)
@@ -478,7 +478,7 @@ describe('agentic-remote-gate', () => {
         /^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ exec playwright install --dry-run --only-shell chromium$/,
       ),
       expect.stringMatching(/^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ check$/),
-      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check$/),
+      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check:production$/),
       expect.stringMatching(
         /^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ exec playwright test --project=chromium --forbid-only --reporter=line$/,
       ),
@@ -906,7 +906,7 @@ describe('agentic-remote-gate', () => {
       ['rebuild'],
       ['exec', 'playwright', 'install', '--dry-run', '--only-shell', 'chromium'],
       ['check'],
-      ['check'],
+      ['check:production'],
       ['exec', 'playwright', 'test', '--project=chromium', '--forbid-only', '--reporter=line'],
     ])
     const allowed = [

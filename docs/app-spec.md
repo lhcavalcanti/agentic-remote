@@ -2234,6 +2234,68 @@ clear replacement IDs without losing, duplicating, or reordering content.
   AudioWorklet, the microphone MUST fall back to recording and uploading
   (§7.2), announcing why.
 
+### 7.4 Speech-to-text models
+
+Settings → Models → Speech to text lists the speech-to-text models this
+release runs, as they stand on the computer that transcribes for the hub (the
+hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
+[the design](design/speech-to-text-models.md).
+
+- The catalogue MUST contain only models this release can run: the pinned
+  profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
+  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers)
+  and whisper.cpp's `ggml-small` while the Whisper engine exists. Each card
+  MUST show the model's name, a one-line description, download and disk size,
+  languages, licence, what it is used for, and its state there: **In use**,
+  **Installed** (every file its engine loads is present), or **Not
+  installed**. A computer that cannot report them leaves the state unknown and
+  says why.
+- Each card MUST show **Speed** and **Quality** as five-step meters with the
+  number and where and when it was measured beside them, never a bare score,
+  and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
+  s of speech in 0.7 s, measured on development, Dec 5"), not by colour alone.
+  A model without a measurement on that computer, or no longer installed
+  there, MUST say "Not measured on <computer>" rather than show a number. A
+  figure not measured there, if one is ever shown, MUST cite its source and be
+  labelled as published.
+- Speed is the real-time factor: processing time over audio time, pooled over
+  every clip, also stated as how long 10 s of speech takes. Its steps are 5 up
+  to 0.10, 4 up to 0.20, 3 up to 0.35, 2 up to 0.60, and 1 above.
+- Quality is the word error rate on the committed clean FLEURS clips
+  (`fixtures/voice/manifest.json`), for English and Portuguese together and
+  each apart. Its steps are 5 up to 5%, 4 up to 10%, 3 up to 15%, 2 up to 25%,
+  and 1 above. Clips with noise, a second voice, a false start, or silence MUST
+  be scored apart from it and shown beside it. Steps change only with evidence.
+- **Measure on <computer>** MUST run every committed clip through the path a
+  recording takes there (upload, probe, conversion, then the model), after an
+  untimed warm-up clip. It MUST measure only installed models this release can
+  measure (Parakeet and Whisper now), one measurement at a time per
+  transcribing computer, and MUST NOT run while a recording or live dictation
+  is being transcribed there: it waits for them, measures a clip again when
+  one started during it, however briefly, and gives up once waiting and
+  repeated clips have cost it 10 minutes. A measurement that ends early, or
+  that another engine answered, MUST keep the previous result and say why.
+  Progress MUST show while it runs, including one already running when
+  Settings opens, and the result MUST be announced.
+- The result MUST stay on the computer that measured it, in
+  `<data directory>/transcription/model-measurements.json`: a small versioned
+  file with the model's id and version, engine, threads, time, and each clip's
+  timing and word errors, never audio or recognized text. It MUST survive
+  restarts; a result for another model version, an entry this release cannot
+  read, or a file of another format MUST be ignored, not fatal.
+- The hub MUST serve `GET /api/transcription/models` and
+  `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
+  `400` otherwise) under its Host and Origin policy, routed to the
+  transcribing computer as live dictation is, through its pairing-authenticated
+  `/node-api/transcription/models` routes, which refuse browser origins. The
+  hub MUST validate what a node reports: a measurement attached to another
+  model or version is dropped, a list naming no model it knows falls back to
+  the catalogue, and a start the node did not confirm fails with `502`. A
+  computer without those routes MUST be asked to update, and an unpaired or
+  offline one named, without failing the page.
+- Downloading, deleting, and switching models are not part of this section
+  (#737).
+
 ## 8. Session files and Knowledge
 
 ### 8.1 Read-only workspace browser
@@ -2543,7 +2605,10 @@ clear replacement IDs without losing, duplicating, or reordering content.
 ### 9.2 App settings layout
 
 - App settings MUST group settings by what they are about, in this order:
-  - **Models**: new sessions' defaults per provider.
+  - **Models**: new sessions' defaults per provider, then **Speech to text**
+    (§7.4): the computer that transcribes, its engine, live dictation
+    availability, each speech-to-text model with its measured speed and
+    quality, and this browser's microphone permission.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
   - **Remote machines**: computer pairing, removal, version, and connection status.
@@ -2887,6 +2952,7 @@ Every material release SHOULD preserve:
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation | `server/live-dictation-session.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `src/dictation/` |
+| Speech-to-text models and their measurements | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | PWA update logic | `src/pwa.ts`, `public/sw.js` |
 

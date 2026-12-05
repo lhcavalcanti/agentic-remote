@@ -2031,6 +2031,11 @@ publish_release() {
       "$REPO_ROOT/tsconfig.server.json" \
       "$staging_dir/"
     cp -a "$REPO_ROOT/node_modules/." "$staging_dir/node_modules/"
+    # Settings measures speech-to-text models with these clips.
+    if [[ -d "$REPO_ROOT/fixtures/voice" ]]; then
+      mkdir -p "$staging_dir/fixtures"
+      cp -a "$REPO_ROOT/fixtures/voice" "$staging_dir/fixtures/"
+    fi
     sync_release_paths tree "$staging_dir"
     node -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' \
       "$staging_dir" "$release_dir"

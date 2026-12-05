@@ -17,7 +17,7 @@ A phone and a computer therefore never matched.
 
 ## Identity
 
-The hub has no login. It's a single trusted-administrator interface behind an authenticated proxy ([security policy](../../SECURITY.md)), and every `/api/` request passes the existing Host/Origin policy. **The profile belongs to the hub.**
+The hub has no login. It's a single trusted-administrator interface behind an authenticated proxy (README → Security), and every `/api/` request passes the existing Host/Origin policy. **The profile belongs to the hub.**
 
 - Every device that opens the same hub shares it.
 - Different hubs, such as development and production, keep separate profiles.

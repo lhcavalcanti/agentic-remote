@@ -107,8 +107,23 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
   user's text stays, and "Dictation stopped" is announced.
 - The microphone control becomes **Stop dictation**, with **Cancel
   dictation** beside it and a status that says *Connecting…*, *Listening ·
-  0:07* or *Finishing…*. The composer has an accent edge. Send and Queue wait
-  until the final text arrives ("Finish dictation first").
+  0:07* or *Finishing…*. The composer has an accent edge, grows with the words
+  up to its maximum height, and past it keeps the newest words in view, also
+  when they push text that follows them down, unless the reader scrolled away
+  from them. Before such text, their line is measured on a hidden copy of the
+  box that wraps the same way.
+- Enter, Send, Ctrl/⌘+Enter and Queue stop dictation and, once the final text
+  arrives (*Finishing…*), send or queue it as they would typed text. Nothing
+  is sent if dictation is cancelled or fails, if another session was opened
+  meanwhile, or if Oracle was closed; the text stays in the draft.
+- On a desktop, a click on the microphone hands the keyboard to the text box
+  once listening begins, and a click on Stop leaves it there, so Enter sends
+  without a click into the box first. Otherwise the clicked button would hold
+  the keyboard in Chromium, where Enter only stops, and Safari would drop it.
+  Started from the keyboard, the microphone keeps focus, so pressing again
+  stops; a phone keeps its keyboard down. The hand-off waits for listening, so
+  a start that falls back to recording leaves the text box alone, and it is
+  skipped if the keyboard was moved elsewhere meanwhile.
 - Stop puts the final text in the span. Cancel restores the draft and any
   selection it replaced, keeping edits made beside the span.
 - The saved draft can still change underneath, as when a send that failed

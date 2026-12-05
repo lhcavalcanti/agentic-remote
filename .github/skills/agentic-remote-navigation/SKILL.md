@@ -119,6 +119,7 @@ landmarks rather than reading it end to end; source locations can change.
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation (stream, word agreement, composer span) | `server/live-dictation-session.ts`, `server/dictation-agreement.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `shared/dictation.ts`, `src/dictation/`; `docs/design/live-dictation.md` |
+| Speech-to-text models in Settings (catalogue, state, speed and quality measured on the transcribing computer) | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx`, `scripts/measure-speech-models.ts`; `docs/design/speech-to-text-models.md` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | Install and service management | `bin/agentic-remote` |
 | Merge gate (full checks on an exact SHA) | `bin/agentic-remote-gate` |

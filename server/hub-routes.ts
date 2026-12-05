@@ -8,6 +8,8 @@ import {
 } from './side-question.js'
 import type {
   HubEvent,
+  LastOpenedSessionInput,
+  LastOpenedSessionResponse,
   ManagedSession,
   HubResyncRequest,
   HubTasksResyncRequest,
@@ -31,6 +33,7 @@ import { registerSessionKnowledgeRoutes } from './session-knowledge-routes.js'
 import type { SessionKnowledgeStore } from './session-knowledge-store.js'
 import type { SessionOrderStore } from './session-order-store.js'
 import type { SessionCategoryStore } from './session-category-store.js'
+import type { LastOpenedSessionStore } from './last-opened-session-store.js'
 import { listedInSessionOrder, registerSessionCategoryRoutes } from './session-category-routes.js'
 import { SessionUnreadTracker } from './session-unread-tracker.js'
 import { registerSettingsProfileRoutes } from './settings-profile-routes.js'
@@ -81,6 +84,12 @@ const sessionOrderEntrySchema = z
 
 const sessionOrderBootstrapSchema = z.object({
   order: z.record(z.string().trim().min(1).max(200), sessionOrderKeys),
+})
+
+// The session a reader opened, with ids as long as the session order allows.
+const lastOpenedSessionSchema: z.ZodType<LastOpenedSessionInput> = z.object({
+  computerId: z.string().min(1).max(200),
+  sessionId: z.string().min(1).max(200),
 })
 
 const addComputerSchema = z.object({
@@ -427,6 +436,7 @@ export async function registerHubRoutes(
   isScheduledSession?: (session: ManagedSession) => boolean,
   provenance?: Pick<ManagerStore, 'sessionProvenance'> & Partial<Pick<ManagerStore, 'recordUserSession' | 'recordSessionReplacement'>>,
   sessionCategories?: SessionCategoryStore,
+  lastOpenedSession?: LastOpenedSessionStore,
 ): Promise<void> {
   const projection = sessionProvenanceProjection(provenance, scheduler)
   app.addHook('preSerialization', async (_request, _reply, payload) => projection.reply(payload))
@@ -900,6 +910,36 @@ export async function registerHubRoutes(
   })
 
   registerSettingsProfileRoutes(app, settingsProfile, (settings) => publishSettings(settings))
+
+  // Which session a browser starting with none in its address opens. Read
+  // once at startup and written on each open, never sent on the socket: an
+  // open page keeps the session it shows.
+  const requireLastOpened = (): LastOpenedSessionStore => {
+    if (!lastOpenedSession) {
+      throw Object.assign(new Error('The last opened session is not kept on this hub'), {
+        statusCode: 503,
+      })
+    }
+    return lastOpenedSession
+  }
+
+  app.get('/api/last-opened-session', async (_request, reply): Promise<LastOpenedSessionResponse> => {
+    reply.header('cache-control', 'no-store')
+    return { lastOpened: requireLastOpened().current() }
+  })
+
+  app.put('/api/last-opened-session', async (request, reply): Promise<LastOpenedSessionResponse> => {
+    reply.header('cache-control', 'no-store')
+    const store = requireLastOpened()
+    const input = lastOpenedSessionSchema.safeParse(request.body)
+    if (!input.success) {
+      throw Object.assign(
+        new Error(input.error.issues[0]?.message || 'Name the session that was opened'),
+        { statusCode: 400 },
+      )
+    }
+    return { lastOpened: await store.record(input.data.computerId, input.data.sessionId) }
+  })
 
   // Only a session the custom order lists may be placed in a category, as
   // only such a session may be hidden or marked unread.

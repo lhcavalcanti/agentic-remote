@@ -42,6 +42,7 @@ import type {
   ComputerSummary,
   HubEvent,
   KnowledgeRoot,
+  LastOpenedSession,
   ManagedSession,
   RuntimeModelOption,
   SessionKnowledgeBinding,
@@ -726,6 +727,8 @@ export const fixtureEndpoints = [
   'GET /api/history',
   'GET /api/closed-sessions',
   'GET /api/push/settings',
+  'GET /api/last-opened-session',
+  'PUT /api/last-opened-session',
   'GET /api/version',
   'GET /api/diagnostics/health',
   'GET /api/computers/:computerId/skills',
@@ -790,6 +793,8 @@ export interface WorkspaceFixtureState {
   sessionOrder: SessionOrderSnapshot
   /** The hub's categories, committed with the hub's own rules. */
   sessionCategories: SessionCategoriesSnapshot
+  /** The session last opened in any page sharing this state. */
+  lastOpenedSession: LastOpenedSession | null
   eventSockets: Set<WebSocketRoute>
   nextRootId: number
   settings: SettingsProfileRecord
@@ -834,6 +839,7 @@ export function createWorkspaceFixtureState(): WorkspaceFixtureState {
       ),
     },
     sessionCategories: { revision: 0, categories: [] },
+    lastOpenedSession: null,
     eventSockets: new Set(),
     nextRootId: 1,
     settings: { revision: 0, values: {}, keyRevisions: {} },
@@ -1437,6 +1443,25 @@ export async function setupWorkspaceFixture(
     }
     if (method === 'GET' && path === '/api/session-order') {
       await respond({ sessionOrder: state.sessionOrder })
+      return
+    }
+    if (path === '/api/last-opened-session' && method === 'GET') {
+      await respond({ lastOpened: state.lastOpenedSession })
+      return
+    }
+    if (path === '/api/last-opened-session' && method === 'PUT') {
+      const input = request.postDataJSON() as { computerId?: unknown; sessionId?: unknown }
+      if (typeof input.computerId !== 'string' || !input.computerId ||
+        typeof input.sessionId !== 'string' || !input.sessionId) {
+        await respond({ error: 'Name the session that was opened' }, 400)
+        return
+      }
+      state.lastOpenedSession = {
+        computerId: input.computerId,
+        sessionId: input.sessionId,
+        openedAt: options.realClock ? new Date().toISOString() : FIXTURE_NOW,
+      }
+      await respond({ lastOpened: state.lastOpenedSession })
       return
     }
     // The hub's list visibility, hidden and unread sessions, committed like its order.

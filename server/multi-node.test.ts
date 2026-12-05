@@ -4068,6 +4068,51 @@ describe('remote snapshot consistency', () => {
     manager.stop()
   })
 
+  it.each([true, false])('bounds a slow session-list read while other computers answer (cached: %s)', async (hasCache) => {
+    const { manager, client, computer } = await remoteSnapshotFixture()
+    const other = { ...computer, id: 'node-2', name: 'Responsive' }
+    await manager['registry'].upsert(other)
+    const responsive = new RemoteNodeClient(other)
+    manager['clients'].set(other.id, responsive)
+    const hubId = manager['localComputer']().id
+    vi.spyOn(manager['localService'], 'listSessions').mockReturnValue([session('local', 'Hub session')])
+    vi.spyOn(responsive, 'listSessions').mockResolvedValue([session('responsive', 'Current')])
+    const read = vi.spyOn(client, 'listSessions')
+    if (hasCache) {
+      read.mockResolvedValueOnce([session('cached', 'Last known')])
+      expect((await manager.listSessionsWithAuthority()).answeredComputerIds).toContain(computer.id)
+    }
+
+    vi.useFakeTimers()
+    const late = deferred<SessionDetail[]>()
+    read.mockReturnValue(late.promise)
+    try {
+      let completed: Awaited<ReturnType<typeof manager.listSessionsWithAuthority>> | undefined
+      const listing = manager.listSessionsWithAuthority().then((result) => { completed = result })
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(completed).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+
+      const expectedSessions = ['local', 'responsive', ...(hasCache ? ['cached'] : [])].sort()
+      expect(completed?.sessions.map((row) => row.id).sort()).toEqual(expectedSessions)
+      expect(completed?.answeredComputerIds).toEqual([hubId, other.id])
+      await listing
+
+      const next = manager.listSessionsWithAuthority()
+      late.resolve([session('late', 'Now current')])
+      const updated = await next
+      expect(updated.sessions.map((row) => row.id).sort()).toEqual(['late', 'local', 'responsive'])
+      expect(updated.answeredComputerIds).toContain(computer.id)
+      expect(completed?.sessions.map((row) => row.id).sort()).toEqual(expectedSessions)
+      expect(completed?.answeredComputerIds).not.toContain(computer.id)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      late.resolve([])
+      vi.useRealTimers()
+      manager.stop()
+    }
+  })
+
   it('keeps offline fallback non-authoritative after a failed shared read', async () => {
     const { manager, client, computer, managed } = await remoteSnapshotFixture()
     const cached = managed(session('kept', 'Last known'))

@@ -2566,7 +2566,10 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('holds an SDK queue behind a running background agent', async () => {
+  it.each([
+    ['visible background agent', 0],
+    ['hidden background agent', 101],
+  ] as const)('holds an SDK queue behind a %s', async (_placement, newerTaskCount) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -2588,40 +2591,55 @@ describe('AgentService deletion', () => {
       agentType: 'general-purpose',
       executionMode: 'background' as const,
     }
-    client.session.backgroundTasks.push(backgroundAgent)
-    await service.listBackgroundTasks(created.id)
+    const newerTasks = Array.from({ length: newerTaskCount }, (_, index): CopilotTaskInfo => ({
+      type: 'shell',
+      id: `shell-${index}`,
+      command: 'Synthetic shell work',
+      status: 'running',
+      startedAt: new Date(Date.parse('2026-09-07T20:02:00.000Z') + index * 1000).toISOString(),
+    }))
+    client.session.backgroundTasks.push(backgroundAgent, ...newerTasks)
+    const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress')
+    try {
+      const displayed = await service.listBackgroundTasks(created.id)
+      const expected = newerTaskCount
+        ? newerTasks.slice(-MAX_BACKGROUND_TASKS).reverse().map(({ id }) => id)
+        : [backgroundAgent.id]
+      expect(displayed.tasks.map(({ id }) => id)).toEqual(expected)
+      expect(progress).toHaveBeenCalledTimes(expected.length)
 
-    const queued = await service.sendMessage(
-      created.id,
-      'Continue after the review',
-      true,
-    )
-    expect(queued.queuedPrompts).toEqual([
-      expect.objectContaining({ content: 'Continue after the review' }),
-    ])
-    expect(client.session.sentPrompts).toEqual([])
-
-    Object.assign(backgroundAgent, {
-      status: 'completed',
-      completedAt: '2026-09-07T20:01:00.000Z',
-    })
-    client.session.emit({
-      type: 'session.background_tasks_changed',
-      id: 'tasks-changed',
-      parentId: null,
-      timestamp: '2026-09-07T20:01:00.000Z',
-      data: {},
-    } as SessionEvent)
-
-    await vi.waitFor(() =>
-      expect(client.session.sentPrompts).toEqual([
+      const queued = await service.sendMessage(
+        created.id,
         'Continue after the review',
-      ]),
-    )
-    expect(service.store.get(created.id)?.queuedCount).toBe(0)
+        true,
+      )
+      expect(queued.queuedPrompts).toEqual([
+        expect.objectContaining({ content: 'Continue after the review' }),
+      ])
+      expect(client.session.sentPrompts).toEqual([])
 
-    client.session.resolvePrompt()
-    await service.stop()
+      Object.assign(backgroundAgent, {
+        status: 'completed',
+        completedAt: '2026-09-07T20:04:00.000Z',
+      })
+      client.session.emit({
+        type: 'session.background_tasks_changed',
+        id: 'tasks-changed',
+        parentId: null,
+        timestamp: '2026-09-07T20:04:00.000Z',
+        data: {},
+      } as SessionEvent)
+
+      await vi.waitFor(() =>
+        expect(client.session.sentPrompts).toEqual([
+          'Continue after the review',
+        ]),
+      )
+      expect(service.store.get(created.id)?.queuedCount).toBe(0)
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
   })
 
   it('waits for the final task resync before waking an SDK queue', async () => {

@@ -255,6 +255,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   predates it leaves each browser its own. An address that names a session
   MUST still win, and an open page MUST NOT change its session because another
   browser opened one.
+- Each different session the reader selects MUST have its own browser history
+  entry, including selections made by shortcut before an earlier session
+  finishes loading. Startup selection and stale-link correction MUST NOT push
+  an entry, and Back and Forward follow the existing entries.
 - After visibility return (unlock or wake), a refresh whose requests never
   reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
   only mark the data stale as reconnecting and retry with backoff while the

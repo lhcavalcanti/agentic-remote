@@ -67,6 +67,8 @@ export const uiSceneNames = [
   'settings-health-search',
   'settings-remote-machines',
   'settings-health',
+  'settings-speech-models',
+  'settings-speech-models-measuring',
   'settings-skills',
   'settings-skill-confirmation',
   'settings-invalid-skill',
@@ -306,6 +308,10 @@ export function createUIScenes(
         }
         state.hubFlags = { ...state.hubFlags, hostMonitor: true, scheduler: true }
       }
+      if (name.startsWith('settings-speech-models')) {
+        state.settings.values = { displayName: 'Alex Morgan' }
+        state.dictationCapabilities = { live: true, computerName: 'Studio' }
+      }
       if (name === 'settings-health') {
         state.settings.values = {
           previewFeatures: { desktopRail: true, hostMonitorView: true, schedulerView: true },
@@ -532,6 +538,30 @@ export function createUIScenes(
           await dialog.getByRole('button', { name: 'Disable review-notes', exact: true }).click()
           await expect(dialog.getByRole('group', { name: 'Confirm skill change' })).toContainText('every session on Build node')
         }
+      } else if (name.startsWith('settings-speech-models')) {
+        await openSessions(page)
+        await page.getByRole('button', { name: 'App settings', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'App settings', exact: true })
+        if (page.viewportSize()!.width < 600) await dialog.getByRole('button', { name: /^Models/ }).click()
+        const speech = dialog.getByRole('region', { name: 'Speech to text', exact: true })
+        const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
+        await expect(parakeet.getByRole('img', { name: /^Speed 5 of 5: 0\.07× real time/ })).toBeVisible()
+        await expect(speech.getByRole('group', { name: 'Transcribing computer' })).toContainText('Available')
+        let shown = speech
+        if (name === 'settings-speech-models-measuring') {
+          const whisper = speech.getByRole('listitem', { name: 'Whisper small', exact: true })
+          await whisper.getByRole('button', { name: 'Measure on Studio', exact: true }).click()
+          await expect(whisper).toContainText('Measuring clip 4 of 9 on Studio')
+          shown = whisper
+        }
+        // Scrolls only the settings pane, so the dialog stays where it opened.
+        await shown.evaluate((element, margin) => {
+          let pane = element.parentElement
+          while (pane && !(pane.scrollHeight > pane.clientHeight && /auto|scroll/.test(getComputedStyle(pane).overflowY))) {
+            pane = pane.parentElement
+          }
+          if (pane) pane.scrollTop += element.getBoundingClientRect().top - pane.getBoundingClientRect().top - margin
+        }, shown === speech ? 0 : 8)
       } else if (name === 'settings-health') {
         await openSessions(page)
         await page.getByRole('button', { name: 'App settings', exact: true }).click()

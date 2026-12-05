@@ -18,6 +18,42 @@ on your machines. One computer serves it as the hub and others pair with it.
 Each session runs on its own computer, with that computer's repositories,
 sign-ins, and history, and you follow and steer all of them from one list.
 
+Agentic Remote is a trusted-administrator control plane. **Anyone who can reach
+the hub can control sessions, files, tools, and connected computers.** Choose
+one operating boundary before setup; see the full
+[deployment boundary](SECURITY.md#deployment-boundary) before sharing a hub.
+
+### Local-only: one operator
+
+For a single operator using the hub on its own computer, keep it on loopback:
+
+```bash
+./bin/agentic-remote setup \
+  --role hub \
+  --name agent-hub \
+  --host 127.0.0.1 \
+  --port 4317
+```
+
+Open <http://127.0.0.1:4317/>.
+
+### Share with additional trusted administrators
+
+A hub serves one trusted-administrator group; it is not a multi-tenant service.
+Before a LAN pilot:
+
+- Use only disposable data.
+- Put every page, HTTP API route, and WebSocket route behind authenticated
+  HTTPS protection.
+- Keep paired nodes private; do not expose them directly to pilot users or the
+  public internet.
+- Give different trust groups separate OS accounts, state, and pairings.
+
+Preview and feature switches are not access controls: they neither grant nor
+restrict hub access. This boundary does not change tool-approval defaults or
+other runtime behavior.
+
+
 - **Every computer in one list.** Sessions are grouped by computer or in
   categories you name, with Needs you, Working, and Unread filters.
 - **Copilot and Claude side by side.** Start, queue, steer, and stop sessions,

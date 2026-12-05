@@ -20,3 +20,22 @@ updates:
         dependency-type: production
       development-dependencies:
         dependency-type: development
+  - package-ecosystem: npm
+    directory: /shell
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      production-dependencies:
+        dependency-type: production
+      development-dependencies:
+        dependency-type: development
+  - package-ecosystem: cargo
+    directory: /shell/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo-dependencies:
+        patterns:
+          - "*"

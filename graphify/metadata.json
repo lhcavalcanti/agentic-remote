@@ -887,7 +887,7 @@
     "e2e/session-categories.pw.ts": "efb4f1490e85454bca8b624f68acf038fe8a53fcc8e290d5dbecfb6d754dec29",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
-    "e2e/session-list-deadline.pw.ts": "4921b3bfb77d332cf9763212452f31f756e6ba5442ba913961be3862b20546b4",
+    "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
     "e2e/session-patch-browser.ts": "c311e0dabbcd4d4e14e75ae707d9098ad7403889fe5ed6e1f22d4b6b96ea7985",
     "e2e/session-prefetch.pw.ts": "64ab01f213bf58bf76ea15689ab46d54fe32c910930cba6ff2ee0c7a24e90be1",
     "e2e/session-reorder.pw.ts": "b19350081e7069e0473ac4f67e7794cf344a141334c251fb1732a642a474c274",
@@ -1259,7 +1259,7 @@
     "server/manager-tools.ts": "0f10def5419d8ae9166e139781cc891dc395270667942954c7ac8eb28bb009d7",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "37e0577f49d82f4709f02cce076c68371bd21a57fb782566f2fd0678c7baa9ed",
+    "server/multi-node.test.ts": "e37f86b543c962d32073bcfdba6f026c41086b35394f049e7b9280d8010e0351",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "637cdb20efe3625d36504bd6d375b275d642ef99478a34fb4c3664f7f620f2d0",
@@ -2115,23 +2115,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "bac0dfbbcc8092fbd32e321a90afd43000a1d659c800029e879ff71da4e2d324",
+    "GRAPH_REPORT.md": "b2cab4f6fedb344ddfd844b0e7603de20196ca9027ff0212595e70521abe1793",
     "communities.json": "88b73eb84704d8e2bc77dab213c669860ce180bfa203d29dfdf4040f5cb845d8",
-    "graph.html": "ecc76bc93d611864537398e422dbd6ae257f81770c26c53adcab02cd77b987c5",
-    "graph.json": "4add964d3be6ecd242c623dcb4a90b546f870a078b36f5d1ec469c99fbd49b41"
+    "graph.html": "f45a5d042b75aeee04ee081cc6c8ee7593082517be15cef0171c3a591a06b07c",
+    "graph.json": "4c13d468834deac540f8465acb69bee8b3552e479410099f038b363aab1fd6c6"
   },
   "schema_version": 1,
-  "source_commit": "42d20ffccb8ae549253e895c1f0d2a7e3dabfcd0",
-  "source_fingerprint": "c43f75277b3f0350227af50a5b9113a5d1c0cf99b68a52b67fd029e20082bba8",
+  "source_commit": "fb6344199bf507b8eb1e0ed103642dfe457f3a24",
+  "source_fingerprint": "95c27f5e4292c37c8084759882e00ae2bc510043957113cac343bc60a9b42f89",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "e2e/session-list-deadline.pw.ts",
-    "package.json",
-    "server/computer-manager.ts",
-    "server/multi-node.test.ts",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/multi-node.test.ts"
   ]
 }

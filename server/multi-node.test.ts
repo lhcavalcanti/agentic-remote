@@ -4103,6 +4103,7 @@ describe('remote snapshot consistency', () => {
       const updated = await next
       expect(updated.sessions.map((row) => row.id).sort()).toEqual(['late', 'local', 'responsive'])
       expect(updated.answeredComputerIds).toContain(computer.id)
+      expect(read).toHaveBeenCalledTimes(hasCache ? 2 : 1)
       expect(completed?.sessions.map((row) => row.id).sort()).toEqual(expectedSessions)
       expect(completed?.answeredComputerIds).not.toContain(computer.id)
       expect(vi.getTimerCount()).toBe(0)

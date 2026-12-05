@@ -37,7 +37,8 @@ test('refreshes current sessions while keeping sessions from a slow paired compu
     return app
   }
 
-  const blocked = Promise.withResolvers<void>()
+  let release: (() => void) | undefined
+  const blocked = new Promise<void>((resolve) => { release = resolve })
   let stall = false
   let stalledRequests = 0
   let local = session('local', 'Initial hub session')
@@ -47,7 +48,7 @@ test('refreshes current sessions while keeping sessions from a slow paired compu
     node.app.addHook('onRequest', async (request) => {
       if (stall && request.routeOptions.url === '/node-api/sessions') {
         stalledRequests += 1
-        await blocked.promise
+        await blocked
       }
     })
     const address = await node.app.listen({ host: '127.0.0.1', port: 0 })
@@ -69,7 +70,7 @@ test('refreshes current sessions while keeping sessions from a slow paired compu
     await expect(list.getByText(remote.title, { exact: true })).toBeVisible()
     expect(stalledRequests).toBeGreaterThan(0)
   } finally {
-    blocked.resolve()
+    release?.()
     for (const runtime of runtimes.reverse()) await runtime.app.close()
     await rm(directory, { recursive: true, force: true })
   }

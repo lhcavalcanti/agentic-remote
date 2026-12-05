@@ -48,6 +48,7 @@ import { sessionLinkTarget } from './manager-links'
 import { MessageTime } from './MessageTime'
 import { automaticTurnSummary, automaticTurnText, isAutomaticTurn } from './oracle-automatic'
 import { sentMessageLength } from './sent-message'
+import { isHubReadUnavailable } from './hub-reachability'
 import { OracleAttachmentChips, OracleMessageAttachments } from './OracleAttachments'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { remarkSafeBreaks } from './remark-safe-breaks'
@@ -1021,7 +1022,7 @@ export function ManagerAssistant({
   // Opening is reading: a reply waiting for you is seen once the panel shows.
   if (open && unread) setUnread(false)
 
-  const refreshManager = useCallback(async () => {
+  const refreshManager = useCallback(async (coordinated = false) => {
     const generation = managerRefreshGeneration.current + 1
     managerRefreshGeneration.current = generation
     setRefreshing(true)
@@ -1036,7 +1037,8 @@ export function ManagerAssistant({
       setLoadError(undefined)
       setSnapshotStale(false)
     } catch (caught) {
-      if (managerRefreshGeneration.current === generation) {
+      const reconnecting = coordinated && document.visibilityState === 'visible' && isHubReadUnavailable(caught)
+      if (managerRefreshGeneration.current === generation && !reconnecting) {
         const detail = caught instanceof Error ? caught.message : String(caught)
         setLoadError(snapshotRef.current
           ? `Oracle refresh failed: ${detail}`
@@ -1058,7 +1060,7 @@ export function ManagerAssistant({
 
   useEffect(() => {
     const refresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshManager())
+      waitUntilAuthoritativeRefresh(event, refreshManager(true))
     }
     window.addEventListener(authoritativeRefresh, refresh)
     return () => window.removeEventListener(authoritativeRefresh, refresh)

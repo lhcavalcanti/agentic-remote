@@ -4260,6 +4260,37 @@ describe('App', () => {
     expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
   })
 
+  it('quietly retries a transient hub read and only shows restart guidance after the grace period', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    render(<App />)
+    const textarea = await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.change(textarea, { target: { value: 'Draft during the release' } })
+    const realNow = Date.now.bind(Date)
+    let offset = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    const listing = vi.mocked(listSessionListing).getMockImplementation()!
+    const failure = Object.assign(new Error('The hub may be restarting. Try again shortly.'), {
+      hubReadUnavailable: true,
+    })
+    vi.mocked(listSessionListing).mockRejectedValue(failure)
+    const refresh = screen.getByRole('button', { name: 'Refresh sessions and Oracle' })
+    fireEvent.click(refresh)
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
+      .toHaveTextContent('reconnecting to the hub'))
+    expect(screen.queryAllByText(/may be restarting/i)).toHaveLength(0)
+    expect(textarea).toHaveValue('Draft during the release')
+
+    offset = 31_000
+    expect((await screen.findAllByText(/may be restarting.*retrying automatically/i, undefined, { timeout: 4_000 })).length)
+      .toBeGreaterThan(0)
+    vi.mocked(listSessionListing).mockImplementation(listing)
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(screen.queryAllByText(/may be restarting/i)).toHaveLength(0))
+    expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
+    expect(textarea).toHaveValue('Draft during the release')
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
   it('keeps a background-task request that cannot reach the hub on returning out of the error banner', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
@@ -4351,7 +4382,10 @@ describe('App', () => {
     await waitFor(() => expect(screen.queryAllByText("Can't reach the hub. Retrying automatically…")).toHaveLength(0))
   })
 
-  it('never replaces a newer error while the hub stays unreachable after returning', async () => {
+  it.each([
+    [new TypeError('Failed to fetch'), "Can't reach the hub. Retrying automatically…"],
+    [Object.assign(new Error('Hub request failed'), { hubReadUnavailable: true }), /may be restarting.*retrying automatically/i],
+  ] as const)('never replaces a newer error during read recovery (%s)', async (failure, message) => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
     })
@@ -4363,12 +4397,12 @@ describe('App', () => {
     let offset = 0
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
     const listing = vi.mocked(listSessionListing).getMockImplementation()
-    vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(listSessionListing).mockRejectedValue(failure)
     fireEvent(document, new Event('visibilitychange'))
     await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
       .toHaveTextContent('reconnecting to the hub'))
     offset = 31_000
-    await screen.findAllByText("Can't reach the hub. Retrying automatically…", undefined, { timeout: 4_000 })
+    await screen.findAllByText(message, undefined, { timeout: 4_000 })
     fireEvent.change(textarea, { target: { value: 'Unsent work' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     await screen.findAllByText('Send failed')
@@ -4376,7 +4410,7 @@ describe('App', () => {
     act(() => { window.dispatchEvent(new Event('online')) })
     await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(before))
     await act(async () => undefined)
-    expect(screen.queryAllByText("Can't reach the hub. Retrying automatically…")).toHaveLength(0)
+    expect(screen.queryAllByText(message)).toHaveLength(0)
     expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
     vi.mocked(listSessionListing).mockImplementation(listing!)
     act(() => { window.dispatchEvent(new Event('online')) })

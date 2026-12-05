@@ -17,6 +17,7 @@ import {
   updateDreamerPlan,
 } from './dreamer-api'
 import type { DreamerPlanEdit } from './dreamer-api'
+import { isHubReadUnavailable } from './hub-reachability'
 import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
@@ -69,7 +70,7 @@ export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
 /** A hub without Dreamer answers 503: that is its answer, not a failed refresh. */
 function unlessUnavailable(work: Promise<unknown>): Promise<unknown> {
   return work.catch((caught: unknown) => {
-    if (caught instanceof DreamerApiError && caught.status === 503) return undefined
+    if (caught instanceof DreamerApiError && caught.status === 503 && !isHubReadUnavailable(caught)) return undefined
     throw caught
   })
 }
@@ -123,7 +124,8 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
       }
       return undefined
     } catch (caught) {
-      if (request === current.current) {
+      const reconnecting = rejectOnError && document.visibilityState === 'visible' && isHubReadUnavailable(caught)
+      if (request === current.current && !reconnecting) {
         setError(reason(caught))
         setStale(Boolean(latest.current))
         if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)

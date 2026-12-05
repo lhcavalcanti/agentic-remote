@@ -113,7 +113,7 @@ import type {
   SettingsUpdateResult,
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
-import { hubUnreachable } from './hub-reachability'
+import { hubReadUnavailable, hubUnreachable, isTransientHubReadStatus } from './hub-reachability'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -130,7 +130,7 @@ const TRANSCRIPT_WINDOW_HEADER = 'x-transcript-window'
 async function responseError(
   response: Response,
   definiteStatuses?: ReadonlySet<number>,
-  retrySafe = false,
+  temporaryRead = false,
 ): Promise<Error> {
   const payload = (await response.json().catch(() => null)) as
     | {
@@ -143,14 +143,14 @@ async function responseError(
         uncertainDelivery?: unknown
       }
     | null
-  const retryGuidance = retrySafe
-    ? 'Check the hub service and tunnel, then retry.'
-    : 'Check the hub service and tunnel before retrying; the request outcome is unknown.'
-  const fallback = response.status === 502
-    ? `The gateway could not reach Agentic Remote (502). ${retryGuidance}`
-    : response.status === 504
-      ? `Agentic Remote did not answer the gateway in time (504). ${retryGuidance}`
-      : `Request failed (${response.status})`
+  const retryGuidance = 'Check the hub service and tunnel before retrying; the request outcome is unknown.'
+  const fallback = temporaryRead
+    ? `The hub may be restarting (${response.status}). Try again shortly.`
+    : response.status === 502
+      ? `The gateway could not reach Agentic Remote (502). ${retryGuidance}`
+      : response.status === 504
+        ? `Agentic Remote did not answer the gateway in time (504). ${retryGuidance}`
+        : `Request failed (${response.status})`
   const submission = parseSubmissionReceipt(payload?.submission)
   const options = {
     code: typeof payload?.code === 'string' ? payload.code : undefined,
@@ -207,11 +207,10 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    throw await responseError(
-      response,
-      undefined,
-      !init?.method || init.method.toUpperCase() === 'GET',
-    )
+    const temporaryRead = (!init?.method || init.method.toUpperCase() === 'GET') &&
+      isTransientHubReadStatus(response.status)
+    const error = await responseError(response, undefined, temporaryRead)
+    throw temporaryRead ? hubReadUnavailable(error) : error
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }

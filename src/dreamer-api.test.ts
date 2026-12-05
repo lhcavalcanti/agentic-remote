@@ -71,6 +71,19 @@ describe('Dreamer API', () => {
     await expect(getDreamer()).rejects.toThrow('Dreamer is unavailable. Try refreshing later.')
   })
 
+  it('distinguishes a gateway 503 on a read from an unavailable Dreamer and a write', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream unavailable', { status: 503 })))
+    await expect(getDreamer()).rejects.toMatchObject({ status: 503, hubReadUnavailable: true })
+    const write = await saveDreamerSettings({ revision: 1, enabled: true, timeZone: 'UTC' })
+      .catch((error: unknown) => error)
+    expect(write).not.toHaveProperty('hubReadUnavailable')
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Dreamer is unavailable on this hub.' }, { status: 503 })))
+    const failure = await getDreamer().catch((error: unknown) => error)
+    expect(failure).toMatchObject({ status: 503 })
+    expect(failure).not.toHaveProperty('hubReadUnavailable')
+  })
+
   it('reports a sign-in gateway challenge as an expired sign-in, not an unavailable Dreamer', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, {
       status: 401,

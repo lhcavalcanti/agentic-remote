@@ -209,16 +209,31 @@ describe('API request headers', () => {
     )
   })
 
-  it('turns a non-JSON gateway response into an actionable hub error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('upstream unavailable', { status: 502 })),
-    )
+  it.each([502, 503, 504])('marks a gateway %i as retryable for hub reads only', async (status) => {
+    const fetch = vi.fn(async () => new Response('upstream unavailable', { status }))
+    vi.stubGlobal('fetch', fetch)
 
     await expect(listComputers()).rejects.toMatchObject({
-      statusCode: 502,
-      message: 'The gateway could not reach Agentic Remote (502). Check the hub service and tunnel, then retry.',
+      statusCode: status,
+      hubReadUnavailable: true,
+      message: expect.stringMatching(/hub may be restarting/i),
     })
+    await expect(sendMessage('computer', 'session', { content: 'Do not replay this' }))
+      .rejects.toMatchObject({ statusCode: status, uncertainDelivery: true })
+    const write = await request('/api/computers', { method: 'POST' }).catch((error: unknown) => error)
+    expect(write).not.toHaveProperty('hubReadUnavailable')
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not classify other read errors as a restarting hub', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ error: 'Ordinary refusal' }, { status: 500 })),
+    )
+
+    const failure = await listComputers().catch((error: unknown) => error)
+    expect(failure).toMatchObject({ statusCode: 500, message: 'Ordinary refusal' })
+    expect(failure).not.toHaveProperty('hubReadUnavailable')
   })
 
   it.each([

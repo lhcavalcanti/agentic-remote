@@ -1,4 +1,5 @@
 import type { DreamerPlanItem, DreamerSnapshot } from '../shared/dreamer'
+import { hubReadUnavailable, isTransientHubReadStatus } from './hub-reachability'
 import { hubFetch } from './hub-sign-in'
 
 export class DreamerApiError extends Error {
@@ -84,7 +85,7 @@ async function request(
     } : {}),
   })
   if (!response.ok) {
-    throw new DreamerApiError(
+    const error = new DreamerApiError(
       response.status === 409
         ? 'Dreamer changed elsewhere. Refresh and review before saving again.'
         : response.status === 400
@@ -92,6 +93,12 @@ async function request(
           : 'Dreamer is unavailable. Try refreshing later.',
       response.status,
     )
+    // The hub itself uses a JSON 503 for unavailable Dreamer storage.
+    const dreamerUnavailable = response.status === 503 &&
+      response.headers.get('content-type')?.includes('application/json')
+    throw !input && isTransientHubReadStatus(response.status) && !dreamerUnavailable
+      ? hubReadUnavailable(error)
+      : error
   }
   const snapshot: DreamerSnapshot = await response.json()
   if (

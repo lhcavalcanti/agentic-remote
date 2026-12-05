@@ -4,12 +4,15 @@ import type { BackgroundTask, BackgroundTaskSnapshot, ChatMessage, ManagedSessio
 import { oracleHostStatusFixture } from './oracle-host-status-fixture'
 import { fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules } from './shell-fixtures'
 import {
+  ACTIVITY_RUNS_REPLY,
   FIXTURE_NOW,
   KNOWLEDGE_DOCUMENT_TITLE,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
   fixtureActivityMessages,
+  fixtureActivityRunConversation,
+  fixtureActivityRunDetails,
   fixtureBaseUrl,
   fixtureSchedules as provenanceSchedules,
   fixtureScheduleRuns as provenanceRuns,
@@ -36,6 +39,8 @@ export const uiContextOptions = {
 export const uiSceneNames = [
   'conversation',
   'conversation-tool-rows',
+  'activity-runs',
+  'activity-runs-open',
   'composer-busy-queue',
   'composer-busy-queue-light',
   'composer-family-claude',
@@ -221,6 +226,17 @@ export function createUIScenes(
         state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
           .messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
       }
+      // Calls in runs and inside an agent, the last run still going: what a
+      // busy session looks like, folded.
+      const activityRuns = name === 'activity-runs' || name === 'activity-runs-open'
+      if (activityRuns) {
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        session.status = 'running'
+        session.messages[0]!.createdAt = '2026-09-04T16:05:00.000Z'
+        session.messages[1]!.createdAt = '2026-09-04T16:06:00.000Z'
+        session.messages.push(...fixtureActivityRunConversation())
+        session.updatedAt = '2026-09-04T16:19:31.000Z'
+      }
       if (origins) {
         state.settings = {
           revision: 1, values: { previewFeatures: { schedulerView: true, desktopRail: true } },
@@ -383,7 +399,7 @@ export function createUIScenes(
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
-        activityDetails: toolRows ? fixtureActivityDetails : undefined,
+        activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
         hostMonitor: Boolean(hostStatus) || name === 'host-monitor' || name === 'host-processes' || name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-health' || name === 'settings-skills' || name === 'settings-skill-confirmation',
         hostMonitorWsl: name === 'host-monitor' || name === 'host-processes',
         scheduler: name === 'oracle-schedule-approval' ? {
@@ -423,6 +439,23 @@ export function createUIScenes(
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
       if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
+      } else if (activityRuns) {
+        await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()
+        if (name === 'activity-runs-open') {
+          const run = page.getByRole('button', { name: /^Activity: ran 4 commands, read 3 files, and edited 2 files/ })
+          await run.click()
+          const links = page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+          await links.click()
+          await expect(page.locator(`[id="${await links.getAttribute('aria-controls')}"]`))
+            .toContainText('Checked 18 links: 17 ok, 1 redirected')
+          // Scroll the timeline alone: clicking can scroll its fixed-height
+          // ancestors too, which would hide the conversation header.
+          await run.evaluate((element) => {
+            const timeline = element.closest('.timeline')!
+            for (let node = timeline.parentElement; node; node = node.parentElement) node.scrollTop = 0
+            timeline.scrollTop += element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12
+          })
+        }
       } else if (toolRows) {
         const rows = page.getByRole('button', { name: /^(Completed|Failed): / })
         await expect(rows).toHaveCount(fixtureActivityMessages.length)

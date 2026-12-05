@@ -5093,9 +5093,15 @@ describe('App', () => {
     }
   }
 
+  /** The Bash and View rows follow each other, so they fold into one line first. */
+  async function openToolRun() {
+    fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+  }
+
   it('keeps a tool row the reader opened in place once newer messages push it past the rendered window, open or closed again', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
+    await openToolRun()
     fireEvent.click(await screen.findByRole('button', { name: /^Completed: Bash/ }))
     expect(await screen.findByText('Built in 4.2s')).toBeInTheDocument()
 
@@ -5119,6 +5125,7 @@ describe('App', () => {
   it('lets a closed tool row it kept past the rendered window go once the reader moves to another session', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
+    await openToolRun()
     fireEvent.click(await screen.findByRole('button', { name: /^Completed: Bash/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Completed: View/ }))
     expect(await screen.findByText('# Project notes')).toBeInTheDocument()
@@ -5143,6 +5150,7 @@ describe('App', () => {
   it('does not keep a tool row closed inside the rendered window once newer messages push it past', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
+    await openToolRun()
     const toggle = await screen.findByRole('button', { name: /^Completed: Bash/ })
     fireEvent.click(toggle)
     expect(await screen.findByText('Built in 4.2s')).toBeInTheDocument()
@@ -5156,6 +5164,7 @@ describe('App', () => {
   it('redraws only the tool row the reader opens and closes', async () => {
     sessionWithToolRows()
     render(<App />)
+    await openToolRun()
     const bash = await screen.findByRole('button', { name: /^Completed: Bash/ })
     const draws = (id: string) =>
       vi.mocked(activityPresentation).mock.calls.filter(([message]) => message.id === id).length
@@ -5214,15 +5223,17 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in skill\(service-inventory\): searched once/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Activity: read 1 file and searched once; 1 failed; pending: Search · cache$/ }))
 
     expect(screen.getByText('skill(service-inventory)')).toBeInTheDocument()
     expect(screen.getByText('search_config_keys')).toBeInTheDocument()
     expect(screen.getByText('(MCP: configuration-service)')).toBeInTheDocument()
-    expect(screen.getByText('48 lines read')).toBeInTheDocument()
-    expect(screen.getByText('1.3s')).toBeInTheDocument()
+    expect(screen.getByText('48 lines read').closest('.activity-message')).toHaveTextContent('1.3s')
     expect(screen.getByText('Error: file not found')).toBeInTheDocument()
     expect(screen.getByText('cache')).toBeInTheDocument()
-    expect(document.querySelectorAll('.activity-message')).toHaveLength(4)
+    const rows = '.activity-message:not(.activity-message--fold)'
+    expect(document.querySelectorAll(rows)).toHaveLength(4)
     expect(document.querySelector('.activity-group__children')).toHaveTextContent(
       'search_config_keys',
     )
@@ -5230,7 +5241,7 @@ describe('App', () => {
       document.querySelector('.activity-message--pending'),
     ).toHaveTextContent('—')
     expect(
-      document.querySelectorAll('.activity-message__glyph'),
+      document.querySelectorAll(`${rows} .activity-message__glyph`),
     ).toHaveLength(4)
   })
 
@@ -5270,6 +5281,8 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in agent\(reviewer\)/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in skill\(agentic-remote-navigation\)/ }))
 
     expect(document.querySelectorAll('.activity-group')).toHaveLength(2)
     const nestedGroup = [...document.querySelectorAll('.activity-group')].find(
@@ -5324,6 +5337,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in agent\(reviewer\)/ }))
 
     // The agent's own later tool belongs to it, and a child owning activity of
     // its own in between must not turn that into a top-level row.
@@ -5369,6 +5383,8 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    // The two calls after the skill follow each other, so they fold together.
+    fireEvent.click(screen.getByRole('button', { name: /^Activity: read 1 file and searched once/ }))
 
     expect(
       [...document.querySelectorAll('.activity-message__name')].map(
@@ -5376,6 +5392,221 @@ describe('App', () => {
       ),
     ).toEqual(['skill(service-inventory)', 'Read', 'Search Repositories'])
     expect(document.querySelectorAll('.activity-group')).toHaveLength(0)
+  })
+
+  /** A tool row for a logged call, finished unless said otherwise. */
+  function toolRow(id: string, content: string, change: Partial<ChatMessage> = {}): ChatMessage {
+    return {
+      id: `tool:${id}`, role: 'activity', content, createdAt: '2026-07-22T00:00:00.500Z',
+      activityStatus: 'completed', activityKind: 'tool', ...change,
+    }
+  }
+
+  function upsertSession(next: ManagedSession) {
+    act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+      data: JSON.stringify({ type: 'session.upserted', session: next }),
+    } as MessageEvent))
+  }
+
+  it('folds calls in a row into one line that opens onto them', async () => {
+    const folded: ManagedSession = {
+      ...session,
+      messages: [
+        session.messages[0]!,
+        toolRow('run-bash', 'Bash · Check the links\n$ pnpm links', { createdAt: '2026-07-22T00:00:00.100Z', activityDurationMs: 2_000 }),
+        toolRow('run-view', 'View\nREADME.md', { createdAt: '2026-07-22T00:00:03.000Z', activityDurationMs: 100 }),
+        toolRow('run-edit', 'Edit\nREADME.md', { createdAt: '2026-07-22T00:00:04.000Z', activityStatus: 'failed', activityDurationMs: 900 }),
+        session.messages[2]!,
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([folded])
+    vi.mocked(getSession).mockResolvedValue(folded)
+    render(<App />)
+
+    const summary = await screen.findByRole('button', {
+      name: 'Activity: ran 1 command, read 1 file, and edited 1 file; 1 failed; 4.8 s',
+    })
+    expect(summary).toHaveTextContent('Ran 1 command, read 1 file, and edited 1 file · 1 failed')
+    expect(summary).toHaveTextContent('4.8s')
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    const calls = document.getElementById(summary.getAttribute('aria-controls')!)!
+    expect(within(calls).getByRole('button', { name: /^Completed: Bash · Check the links/ })).toBeInTheDocument()
+    expect(within(calls).getByRole('button', { name: /^Completed: View/ })).toBeInTheDocument()
+    expect(within(calls).getByRole('button', { name: /^Failed: Edit/ })).toBeInTheDocument()
+
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    // Closing pulls what was below up, so the line is brought back into view.
+    expect(scrollIntoView.mock.contexts).toContain(summary.closest('article'))
+  })
+
+  it('names the newest running call of a folded run, and keeps the run open as it grows', async () => {
+    const started: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [
+        session.messages[0]!,
+        toolRow('grow-bash', 'Bash\n$ pnpm build'),
+        toolRow('grow-view', 'View\nREADME.md', { activityStatus: 'running' }),
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([started])
+    vi.mocked(getSession).mockResolvedValue(started)
+    render(<App />)
+
+    const summary = await screen.findByRole('button', {
+      name: 'Activity: ran 1 command and read 1 file; running: View · README.md',
+    })
+    expect(summary).toHaveTextContent('Running: View · README.md')
+    // The call running now is inside, so the folded line stands for it.
+    expect(summary.closest('article')).toHaveClass('tool-activity-slot')
+
+    fireEvent.click(summary)
+    upsertSession({
+      ...started,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [
+        ...started.messages.slice(0, 2),
+        { ...started.messages[2]!, activityStatus: 'completed' },
+        toolRow('grow-edit', 'Edit · Fix the link\nREADME.md', { activityStatus: 'running' }),
+      ],
+    })
+    const grown = await screen.findByRole('button', {
+      name: 'Activity: ran 1 command, read 1 file, and edited 1 file; running: Edit · Fix the link',
+    })
+    expect(grown).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Running: Edit · Fix the link/ })).toBeInTheDocument()
+  })
+
+  it('folds the calls an agent made under its row', async () => {
+    const agentSession: ManagedSession = {
+      ...session,
+      messages: [
+        session.messages[0]!,
+        toolRow('agent-call', 'Agent (reviewer) · Check the links', { activityKind: 'agent', activityDurationMs: 9_000 }),
+        toolRow('agent-bash', 'Bash\n$ pnpm links', { activityGroupId: 'tool:agent-call' }),
+        toolRow('agent-view', 'View\nREADME.md', { activityGroupId: 'tool:agent-call' }),
+        session.messages[2]!,
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([agentSession])
+    vi.mocked(getSession).mockResolvedValue(agentSession)
+    render(<App />)
+
+    const agent = await screen.findByRole('button', { name: /^Completed: Agent \(reviewer\) · Check the links/ })
+    const inside = screen.getByRole('button', { name: /^Activity in agent\(reviewer\): ran 1 command and read 1 file/ })
+    expect(inside).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    expect(agent.closest('.activity-group')).toContainElement(inside)
+
+    fireEvent.click(inside)
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Completed: View/ })).toBeInTheDocument()
+  })
+
+  it('keeps a call the reader opened in view when the next call folds it into a run', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('lone-bash', 'Bash\n$ pnpm test')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'lone-bash', toolName: 'bash', kind: 'tool', status: 'completed',
+      result: { text: 'All 42 tests passed', truncated: false, originalBytes: 19 },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Completed: Bash/ }))
+    expect(await screen.findByText('All 42 tests passed')).toBeInTheDocument()
+
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [...single.messages, toolRow('next-view', 'View\nREADME.md', { activityStatus: 'running' })],
+    })
+    expect(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+      .toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('All 42 tests passed')).toBeInTheDocument()
+
+    // Closing that call keeps the run it is in open, so the row stays where
+    // the reader is and is brought back into view as any row is.
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: Bash/ }))
+    expect(screen.getByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+      .toHaveAttribute('aria-expanded', 'true')
+    const closed = screen.getByRole('button', { name: /^Completed: Bash/ })
+    expect(closed).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollIntoView.mock.contexts).toContain(closed.closest('article'))
+  })
+
+  it('keeps every fold that opened around a call open when the reader closes that call', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('nest-view', 'View\nREADME.md')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'nest-view', toolName: 'view', kind: 'tool', status: 'completed',
+      result: { text: '# Project notes', truncated: false, originalBytes: 15 },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Completed: View/ }))
+    expect(await screen.findByText('# Project notes')).toBeInTheDocument()
+
+    // The log regroups the call under a skill inside an agent: both folds
+    // open around it, untouched.
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [
+        single.messages[0]!,
+        toolRow('nest-agent', 'Agent (reviewer) · Check the links', { activityKind: 'agent', activityStatus: 'running' }),
+        toolRow('nest-skill', 'Skill (field-guide)', { activityKind: 'skill', activityGroupId: 'tool:nest-agent' }),
+        { ...single.messages[1]!, activityGroupId: 'tool:nest-skill' },
+      ],
+    })
+    const outer = await screen.findByRole('button', { name: /^Activity in agent\(reviewer\)/ })
+    const inner = screen.getByRole('button', { name: /^Activity in skill\(field-guide\)/ })
+    expect(outer).toHaveAttribute('aria-expanded', 'true')
+    expect(inner).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: View/ }))
+    expect(outer).toHaveAttribute('aria-expanded', 'true')
+    expect(inner).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: View/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('hands keyboard focus to the line that folds a focused call into a run', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('focus-bash', 'Bash\n$ pnpm test')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    render(<App />)
+    const row = await screen.findByRole('button', { name: /^Completed: Bash/ })
+    act(() => row.focus())
+    expect(row).toHaveFocus()
+
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [...single.messages, toolRow('focus-view', 'View\nREADME.md', { activityStatus: 'running' })],
+    })
+    expect(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).toHaveFocus()
   })
 
   it('keeps sidebar actions outside the independently scrolling navigation', async () => {
@@ -5678,19 +5909,23 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    expect(document.querySelectorAll('.tool-activity-history')).toHaveLength(1)
-    expect(document.querySelector('.tool-activity-history')).toHaveTextContent(
-      'Bash',
-    )
-    expect(document.querySelector('.tool-activity-slot')).toHaveTextContent(
-      'Task · Review implementation',
-    )
+    // Folded, the line the calls fold into stands for the running one, and
+    // flows with the conversation.
+    const folded = document.querySelector('.tool-activity-slot')
+    expect(folded).toHaveTextContent('Running: Task · Review implementation')
     const stack = document.querySelector('.message-stack')
-    const runningTool = document.querySelector('.tool-activity-slot')
     const response = screen.getByText('Ready.').closest('article')
-    expect(
-      [...(stack?.children || [])].indexOf(runningTool as Element),
-    ).toBeLessThan([...(stack?.children || [])].indexOf(response as Element))
+    const position = (element: Element | null) =>
+      [...(stack?.children || [])].findIndex((child) => element !== null && child.contains(element))
+    expect(position(folded)).toBeLessThan(position(response))
+
+    fireEvent.click(screen.getByRole('button', { name: /^Activity: ran 1 command and started 1 agent/ }))
+    const rows = document.querySelectorAll('.activity-fold__calls .message--activity')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveClass('tool-activity-history')
+    expect(rows[0]).toHaveTextContent('Bash')
+    expect(rows[1]).toHaveClass('tool-activity-slot')
+    expect(rows[1]).toHaveTextContent('Task · Review implementation')
   })
 
   it('marks a running background agent as still working', async () => {

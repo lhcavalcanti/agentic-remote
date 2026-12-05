@@ -10,6 +10,24 @@ const MAX_ESPEAK_DATA_DIRECTORY_BYTES = 251
 
 export type OracleVoiceSttProfile = 'zipformer' | 'nemotron'
 
+/** The recognizer files each streaming profile loads from its model directory, beside `tokens.txt`. */
+export const ORACLE_VOICE_RECOGNIZER_FILES: Readonly<Record<OracleVoiceSttProfile, {
+  encoder: string
+  decoder: string
+  joiner: string
+}>> = {
+  zipformer: {
+    encoder: 'encoder-epoch-99-avg-1.int8.onnx',
+    decoder: 'decoder-epoch-99-avg-1.onnx',
+    joiner: 'joiner-epoch-99-avg-1.int8.onnx',
+  },
+  nemotron: {
+    encoder: 'encoder.int8.onnx',
+    decoder: 'decoder.int8.onnx',
+    joiner: 'joiner.int8.onnx',
+  },
+}
+
 export interface ExternalPiperVoiceConfig {
   binary: string
   model: string

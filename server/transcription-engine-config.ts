@@ -58,6 +58,17 @@ export function installedParakeetModelDirectory(dataDirectory: string): string {
   )
 }
 
+/** `AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else where voice-install activates the model. */
+export function parakeetModelDirectory(env: NodeJS.ProcessEnv, dataDirectory: string): string {
+  const configured = env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()
+  return configured ? path.resolve(dataDirectory, configured) : installedParakeetModelDirectory(dataDirectory)
+}
+
+/** Whether a directory holds every file the Parakeet worker loads. */
+export function holdsParakeetModel(modelDirectory: string): boolean {
+  return PARAKEET_MODEL_FILES.every((file) => isFile(path.join(modelDirectory, file)))
+}
+
 /**
  * Reads the engine this computer transcribes with. Only the computer that
  * transcribes reads it, so a hub delegating elsewhere ignores its own value.
@@ -74,9 +85,7 @@ export function readTranscriptionEngineConfig(
     throw new Error('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto, whisper or parakeet')
   }
   const configuredDirectory = env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()
-  const modelDirectory = configuredDirectory
-    ? path.resolve(dataDirectory, configuredDirectory)
-    : installedParakeetModelDirectory(dataDirectory)
+  const modelDirectory = parakeetModelDirectory(env, dataDirectory)
   let automatic: AutomaticEngineChoice | undefined
   if (engine === 'auto') {
     const missingFile = PARAKEET_MODEL_FILES.find((file) => !isFile(path.join(modelDirectory, file)))

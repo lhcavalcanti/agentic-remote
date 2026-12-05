@@ -121,6 +121,10 @@ export interface AudioUpload {
 }
 
 export interface TranscriptionService {
+  /** Whether a recording is being transcribed on this computer now. */
+  readonly busy?: boolean
+  /** How many recordings this computer has started to transcribe. */
+  readonly started?: number
   initialize(): Promise<void>
   transcribe(
     upload: AudioUpload,
@@ -156,7 +160,7 @@ const silentLogger: TranscriptionLogger = {
   warn: () => undefined,
 }
 
-interface LocalTranscriptionOptions {
+export interface LocalTranscriptionOptions {
   dataDirectory: string
   ffmpegBinary?: string
   ffprobeBinary?: string
@@ -195,25 +199,26 @@ function configuredThreads(value: string | undefined): number {
 
 export function localTranscriptionOptions(
   dataDirectory: string,
-): LocalTranscriptionOptions {
-  const home = process.env.HOME || process.cwd()
+  env: NodeJS.ProcessEnv = process.env,
+): LocalTranscriptionOptions & { whisperBinary: string; modelPath: string; threads: number } {
+  const home = env.HOME || process.cwd()
   return {
     dataDirectory,
     ffmpegBinary:
-      process.env.AGENTIC_REMOTE_FFMPEG_BIN?.trim() ||
+      env.AGENTIC_REMOTE_FFMPEG_BIN?.trim() ||
       packagedFfmpegPath ||
       '/usr/bin/ffmpeg',
     ffprobeBinary:
-      process.env.AGENTIC_REMOTE_FFPROBE_BIN?.trim() ||
+      env.AGENTIC_REMOTE_FFPROBE_BIN?.trim() ||
       packagedFfprobePath ||
       '/usr/bin/ffprobe',
     whisperBinary:
-      process.env.AGENTIC_REMOTE_WHISPER_BIN?.trim() ||
+      env.AGENTIC_REMOTE_WHISPER_BIN?.trim() ||
       path.join(home, '.local/bin/whisper-cli'),
     modelPath:
-      process.env.AGENTIC_REMOTE_WHISPER_MODEL?.trim() ||
+      env.AGENTIC_REMOTE_WHISPER_MODEL?.trim() ||
       path.join(dataDirectory, 'models/ggml-small.bin'),
-    threads: configuredThreads(process.env.AGENTIC_REMOTE_WHISPER_THREADS),
+    threads: configuredThreads(env.AGENTIC_REMOTE_WHISPER_THREADS),
   }
 }
 
@@ -279,6 +284,7 @@ export class LocalTranscriptionService implements TranscriptionService {
   /** Parakeet takes one recording beside the active one; Whisper one at a time. */
   private readonly admissionLimit: number
   private readonly active = new Set<AbortController>()
+  private admitted = 0
   private whisperTurn: Promise<void> = Promise.resolve()
   private packagedMediaValidated = false
 
@@ -341,6 +347,7 @@ export class LocalTranscriptionService implements TranscriptionService {
 
     const controller = new AbortController()
     this.active.add(controller)
+    this.admitted += 1
     const abort = () => controller.abort(signal?.reason)
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) {
@@ -415,6 +422,16 @@ export class LocalTranscriptionService implements TranscriptionService {
         await rm(jobDirectory, { force: true, recursive: true })
       }
     }
+  }
+
+  /** Whether a recording is being transcribed now. */
+  get busy(): boolean {
+    return this.active.size > 0
+  }
+
+  /** How many recordings it has started to transcribe, so a short one between two looks is not missed. */
+  get started(): number {
+    return this.admitted
   }
 
   async stop(): Promise<void> {

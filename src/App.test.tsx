@@ -7186,10 +7186,13 @@ describe('App', () => {
       await pause()
       expect(ahead()).toHaveLength(0)
 
+      const previous = MockWebSocket.instances.at(-1)
       visibility.mockReturnValue('visible')
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))
       })
+      expect(MockWebSocket.instances.at(-1)).not.toBe(previous)
+      openSocket()
       await waitFor(() => expect(ahead()).toHaveLength(1))
       act(() => MockWebSocket.instances.at(-1)?.onclose?.())
       expect(ahead()[0].signal?.aborted).toBe(true)

@@ -10,6 +10,9 @@ import {
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import WebSocket from 'ws'
+import type { FastifyBaseLogger } from 'fastify'
+import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay } from '../shared/event-socket.js'
+import { keepEventSocketAlive } from './event-socket-heartbeat.js'
 import type {
   ActivityDetail,
   AgentProvider,
@@ -131,6 +134,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private readonly resourceReads = new ResourceReads()
   private readonly resourceLifetime = new AbortController()
   private socket?: WebSocket
+  private stopHeartbeat?: () => void
   private reconnectTimer?: NodeJS.Timeout
   private reconnectDelay = 1_000
   private stopped = false
@@ -139,7 +143,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private _providers: NodeInfo['providers']
   private _voice: NodeInfo['voice']
 
-  constructor(readonly computer: RegisteredComputer) {
+  constructor(
+    readonly computer: RegisteredComputer,
+    private readonly logger?: Pick<FastifyBaseLogger, 'warn'>,
+  ) {
     super()
   }
 
@@ -983,21 +990,30 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   connect(): void {
-    if (this.socket || this.stopped) {
+    if (this.socket || this.reconnectTimer || this.stopped) {
       return
     }
     const url = new URL(this.computer.baseUrl)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     url.pathname = '/node-api/events'
     const socket = new WebSocket(url, {
+      handshakeTimeout: 5_000,
       headers: {
         authorization: `Bearer ${this.computer.token}`,
       },
     })
     this.socket = socket
+    let closeReason: string | undefined
+    let socketError: string | undefined
     socket.on('open', () => {
+      this.stopHeartbeat = keepEventSocketAlive(socket, {
+        onMissedPong: () => { closeReason = 'Missed pong' },
+      })
       this.reconnectDelay = 1_000
-      void this.getInfo().catch(() => socket.close())
+      void this.getInfo().catch(() => {
+        closeReason = 'Node info request failed'
+        socket.close()
+      })
     })
     socket.on('message', (data) => {
       try {
@@ -1006,16 +1022,31 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         socket.close(1003, 'Invalid event payload')
       }
     })
-    socket.on('error', () => {
+    socket.on('error', (error) => {
+      socketError ??= error.message
       socket.close()
     })
-    socket.on('close', () => {
+    socket.once('close', (code, reason) => {
+      if (this.socket !== socket) return
+      this.stopHeartbeat?.()
+      this.stopHeartbeat = undefined
       this.socket = undefined
       this.setOnline(false)
       if (!this.stopped) {
-        const delay = this.reconnectDelay
-        this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000)
-        this.reconnectTimer = setTimeout(() => this.connect(), delay)
+        const redact = (text: string) => this.computer.token ? text.replaceAll(this.computer.token, '[redacted]') : text
+        this.logger?.warn({
+          computerId: this.computer.id,
+          code,
+          reason: redact(closeReason ?? reason.toString()),
+          ...(socketError ? { socketError: redact(socketError) } : {}),
+        }, 'Paired computer event socket closed')
+        const delay = eventReconnectDelay(this.reconnectDelay)
+        this.reconnectDelay = Math.min(this.reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = undefined
+          this.connect()
+        }, delay)
+        this.reconnectTimer.unref()
       }
     })
   }
@@ -1028,6 +1059,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = undefined
     }
+    this.stopHeartbeat?.()
+    this.stopHeartbeat = undefined
     this.socket?.close()
     this.socket = undefined
     this.setOnline(false)
@@ -1111,6 +1144,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   private setOnline(online: boolean): void {
+    if (online && this.socket?.readyState !== WebSocket.OPEN) return
     if (this._online === online) {
       return
     }

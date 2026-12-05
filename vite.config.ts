@@ -67,6 +67,7 @@ const slowTests = [
   'server/dreamer-schedule.test.ts',
   'server/dreamer-service.test.ts',
   'server/dreamer-store.test.ts',
+  'server/event-socket-liveness.test.ts',
   'server/file-upload-routes.test.ts',
   'server/feature-flags.test.ts',
   'server/full-gate.test.ts',

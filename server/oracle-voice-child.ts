@@ -10,7 +10,7 @@ import {
   ORACLE_VOICE_SAMPLE_RATE,
   VOICE_AUDIO_HEADER_BYTES,
 } from '../shared/oracle-voice.js'
-import { ORACLE_VOICE_RECOGNIZER_FILES, type EnabledOracleVoiceConfig } from './oracle-voice-config.js'
+import type { EnabledOracleVoiceConfig } from './oracle-voice-config.js'
 import type {
   VoiceEndUtterance,
   VoiceEngineEvent,
@@ -789,9 +789,19 @@ function sherpaProfile(config: EnabledOracleVoiceConfig): {
   decoder: string
   joiner: string
 } {
+  if (config.stt.profile === 'zipformer') {
+    return {
+      featureDimension: 80,
+      encoder: 'encoder-epoch-99-avg-1.int8.onnx',
+      decoder: 'decoder-epoch-99-avg-1.onnx',
+      joiner: 'joiner-epoch-99-avg-1.int8.onnx',
+    }
+  }
   return {
-    featureDimension: config.stt.profile === 'zipformer' ? 80 : 128,
-    ...ORACLE_VOICE_RECOGNIZER_FILES[config.stt.profile],
+    featureDimension: 128,
+    encoder: 'encoder.int8.onnx',
+    decoder: 'decoder.int8.onnx',
+    joiner: 'joiner.int8.onnx',
   }
 }
 

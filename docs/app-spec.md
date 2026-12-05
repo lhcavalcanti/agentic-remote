@@ -53,7 +53,7 @@ Any public hostname MUST route to the hub. Paired-node listeners MUST remain
 headless and MUST NOT serve the UI.
 
 Transcription is the one hub responsibility a deployment MAY reassign to a
-paired computer, because it needs a speech model rather than hub-owned state.
+paired computer, because it needs Whisper rather than hub-owned state.
 
 Every session MUST execute on its owning computer. The hub MUST route operations
 to that computer without copying its repository, provider authentication,
@@ -103,23 +103,20 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   MUST NOT. Each row MUST offer Mark as read or Mark as unread under Hide; an
   open session marked unread MUST stay unread until it is opened again or the
   app becomes visible again. Unread rows MUST carry a bold title, an accent dot,
-  and "unread" in their accessible name, distinct from the status, attention,
-  and hidden cues. The dot MUST sit in a gutter every row reserves before its
-  text, so a title, its badges and its folder start at the same place whether
-  the session is read or not.
+  a bar on each side in the dot's colour, and "unread" in their accessible
+  name, distinct from the status, attention, and hidden cues. The dot MUST sit
+  in a gutter every row reserves before its text, so a title, its badges and
+  its folder start at the same place whether the session is read or not.
   Unread state is hub-owned and shared by every browser like hidden state: it
   MUST follow Clear and Recover replacements and MUST be dropped on close,
   delete, and unpair. The Unread filter MUST show its count, counting hidden
   sessions only as the hidden-count rules above allow. A hub that predates
   unread state sends none, and nothing is unread.
-- The selected session's row MUST keep the accent tint, under the pointer too,
-  and carry one short filled accent marker in the margin beside its leading
-  edge, clear of the row and centred on it, alike on every computer. Marked
-  unread, it keeps them while its dot and bold title say unread. A hidden row
-  that is not selected carries a hollow marker in the muted colour in that
-  place instead of an outline, at full strength. Markers stand outside the
-  rows, so no state shifts a row's content. Rows, categories, and the rule
-  under them MUST share the search box's edges.
+- The selected session's row MUST keep its tint and carry a bar on each side in
+  the text colour, alike on every computer; these win over unread bars, while
+  its dot and bold title still say unread. Unread and selected bars replace a
+  hidden row's side dashes, and every row MUST reserve the bar width so its
+  content does not shift between states.
 - Session ordering MUST be explicit. Custom order remains the backward-
   compatible default; Recent activity, Attention first, and Name views MAY
   reorder the displayed sessions within each computer without rewriting the
@@ -243,18 +240,6 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   state. Manual refresh, reconnect, and visibility return MUST preserve the
   last usable snapshots and every composer draft, show loading or stale-error
   state with retry, and MUST NOT send, queue, resume, replay, or confirm work.
-- Without a session in the address (a new tab, or an installed app launched
-  afresh), the app MUST open the session last opened in any browser of the
-  hub, else the one last opened in this browser, each only while it is listed,
-  not closing, and its computer answered, else the most recently active one,
-  without showing another session first. Only a session the reader opens counts
-  (selecting it, following a link or notification to it, going Back or Forward
-  to it, or creating or reopening it), never one the app chose by itself. The
-  hub MUST keep it in its own file, `last-opened-session.json`, and the browser
-  in its own storage; recording MUST NOT block or fail the UI, and a hub that
-  predates it leaves each browser its own. An address that names a session
-  MUST still win, and an open page MUST NOT change its session because another
-  browser opened one.
 - After visibility return (unlock or wake), a refresh whose requests never
   reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
   only mark the data stale as reconnecting and retry with backoff while the
@@ -2132,23 +2117,25 @@ clear replacement IDs without losing, duplicating, or reordering content.
   forward the recording over the authenticated node API and MUST NOT retain it.
 - An assignment naming an unpaired or offline computer MUST fail the recording
   with an actionable error instead of silently transcribing elsewhere.
-- The computer that transcribes MUST use Parakeet. `auto` (the default) MUST
-  use the configured model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`) or
-  the installed `parakeet-ultra` profile if present and not rejected by setup.
-  An explicit `parakeet` setting leaves model validation to the worker.
-  Retired Whisper settings MUST NOT stop the service from starting: a
-  `whisper` engine setting MUST warn and behave like `auto`, and
-  `AGENTIC_REMOTE_WHISPER_*` settings MUST be ignored. An unknown engine MUST
-  fail that computer's startup. A hub that delegates transcription MUST NOT
-  read or load an engine of its own.
+- The computer that transcribes selects its engine with
+  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE`: `auto` (the default) MUST select
+  Parakeet when its model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else
+  the installed `parakeet-ultra` profile) holds the model files, unless the last
+  setup could not install or verify that installed profile, and Whisper
+  otherwise; startup MUST log which it chose and why. `whisper` and
+  `parakeet` MUST select that engine. An unknown engine MUST fail that
+  computer's startup; a hub that assigns transcription to another computer
+  MUST NOT read or load an engine of its own.
 - Parakeet MUST load the model once in a worker process isolated from the
   server, decode one recording at a time with at most one more waiting, and
   refuse further concurrent recordings with `429`. A hub that transcribes for
   itself MUST load the model at startup; a node MUST load it on its first
   recording or live-dictation stream and keep it loaded.
-- A missing model, failed worker, or expired decode deadline MUST return an
-  actionable `503` without disrupting chat. A hub MUST continue to accept
-  transcripts and allow the previous timeout budget for older paired computers.
+- When the Parakeet model is missing, or its worker exits, stops responding, or
+  exceeds the 10-minute decode deadline, transcription MUST fall back to
+  Whisper. When Whisper is unavailable or fails too, the error MUST name both
+  causes. A hub MUST wait for the assigned computer longer than a Parakeet
+  deadline and a Whisper fallback together.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
   without recognized speech MUST fail with `422`.
 - Setup, and so update and promotion, MUST install the `parakeet-ultra`
@@ -2161,14 +2148,12 @@ clear replacement IDs without losing, duplicating, or reordering content.
   without a pinned model, and when opted out with `setup --no-voice-model` or
   `AGENTIC_REMOTE_VOICE_MODEL=off`, an opt-out it MUST keep for later setups.
   A failed download or verification MUST only warn: setup and promotion MUST
-  still succeed, and the next setup MUST retry. Setup MUST discard the retired
-  `whisper` selection without setting a replacement; startup MUST NOT download
-  the model.
+  still succeed, and the next setup MUST retry. Setup MUST NOT write engine
+  settings, and startup MUST NOT download the model.
 - `agentic-remote doctor` MUST report that model as active with its directory,
-  missing, skipped with the reason, or failed, without failing the diagnosis,
-  and MUST warn, without failing it, about retired Whisper settings.
-- Source and converted WAV artifacts MUST use private temporary storage and
-  MUST be deleted after success or failure.
+  missing, skipped with the reason, or failed, without failing the diagnosis.
+- Source, converted WAV, and transcript artifacts MUST use private temporary
+  storage and MUST be deleted after success or failure.
 - Only transcript text MAY be retained in the draft.
 - The original iPhone Voice Memo or Files item remains user-owned and MUST NOT
   be deleted by the web app.
@@ -2233,70 +2218,6 @@ clear replacement IDs without losing, duplicating, or reordering content.
   offline, or on an older release, with another stream running, or without
   AudioWorklet, the microphone MUST fall back to recording and uploading
   (§7.2), announcing why.
-
-### 7.4 Speech-to-text models
-
-Settings → Models → Speech to text lists the speech-to-text models this
-release runs, as they stand on the computer that transcribes for the hub (the
-hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
-[the design](design/speech-to-text-models.md).
-
-- The catalogue MUST contain only models this release can run: the pinned
-  profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
-  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers).
-  Each card MUST show the model's name, a one-line description, download and
-  disk size, languages, licence, what it is used for, and its state there:
-  **In use**, **Installed** (every file its engine loads is present), or **Not
-  installed**. A computer that cannot report them leaves the state unknown and
-  says why. The engine MUST read as unavailable, and no model as **In use**
-  for transcription, on a computer with no Parakeet model to load (missing, or
-  rejected by its last setup) or whose Parakeet worker has failed.
-- Each card MUST show **Speed** and **Quality** as five-step meters with the
-  number and where and when it was measured beside them, never a bare score,
-  and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
-  s of speech in 0.7 s, measured on development, Dec 5"), not by colour alone.
-  A model without a measurement on that computer, or no longer installed
-  there, MUST say "Not measured on <computer>" rather than show a number. A
-  figure not measured there, if one is ever shown, MUST cite its source and be
-  labelled as published.
-- Speed is the real-time factor: processing time over audio time, pooled over
-  every clip, also stated as how long 10 s of speech takes. Its steps are 5 up
-  to 0.10, 4 up to 0.20, 3 up to 0.35, 2 up to 0.60, and 1 above.
-- Quality is the word error rate on the committed clean FLEURS clips
-  (`fixtures/voice/manifest.json`), for English and Portuguese together and
-  each apart. Its steps are 5 up to 5%, 4 up to 10%, 3 up to 15%, 2 up to 25%,
-  and 1 above. Clips with noise, a second voice, a false start, or silence MUST
-  be scored apart from it and shown beside it. Steps change only with evidence.
-- **Measure on <computer>** MUST run every committed clip through the path a
-  recording takes there (upload, probe, conversion, then the model), after an
-  untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet now), one measurement at a time per transcribing computer,
-  and MUST NOT run while a recording or live dictation is being transcribed
-  there: it waits for them, measures a clip again when one started during it,
-  however briefly, and gives up once waiting and repeated clips have cost it
-  10 minutes. A measurement that ends early MUST keep the previous result and
-  say why.
-  Progress MUST show while it runs, including one already running when
-  Settings opens, and the result MUST be announced.
-- The result MUST stay on the computer that measured it, in
-  `<data directory>/transcription/model-measurements.json`: a small versioned
-  file with the model's id and version, engine, threads, time, and each clip's
-  timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version or for a model this release no
-  longer runs (such as Whisper small before 3.0.0), an entry this release
-  cannot read, or a file of another format MUST be ignored, not fatal.
-- The hub MUST serve `GET /api/transcription/models` and
-  `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
-  `400` otherwise) under its Host and Origin policy, routed to the
-  transcribing computer as live dictation is, through its pairing-authenticated
-  `/node-api/transcription/models` routes, which refuse browser origins. The
-  hub MUST validate what a node reports: a measurement attached to another
-  model or version is dropped, a list naming no model it knows falls back to
-  the catalogue, and a start the node did not confirm fails with `502`. A
-  computer without those routes MUST be asked to update, and an unpaired or
-  offline one named, without failing the page.
-- Downloading, deleting, and switching models are not part of this section
-  (#737).
 
 ## 8. Session files and Knowledge
 
@@ -2607,10 +2528,7 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 ### 9.2 App settings layout
 
 - App settings MUST group settings by what they are about, in this order:
-  - **Models**: new sessions' defaults per provider, then **Speech to text**
-    (§7.4): the computer that transcribes, its engine, live dictation
-    availability, each speech-to-text model with its measured speed and
-    quality, and this browser's microphone permission.
+  - **Models**: new sessions' defaults per provider.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
   - **Remote machines**: computer pairing, removal, version, and connection status.
@@ -2954,7 +2872,6 @@ Every material release SHOULD preserve:
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation | `server/live-dictation-session.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `src/dictation/` |
-| Speech-to-text models and their measurements | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | PWA update logic | `src/pwa.ts`, `public/sw.js` |
 

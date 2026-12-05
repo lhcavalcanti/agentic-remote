@@ -19,9 +19,6 @@ import type {
 } from '../server/oracle-voice-engine.js'
 import { SpeakableSegmenter } from '../server/oracle-voice-segments.js'
 import { ChildVoiceEngine } from '../server/oracle-voice-worker.js'
-import { normalizeTranscript, wordErrorRate } from '../server/word-error-rate.js'
-
-export { normalizeTranscript, wordErrorRate }
 
 type MetricBasis = 'measured' | 'derived' | 'missing'
 
@@ -122,6 +119,38 @@ interface ProcessSample {
 const execFileAsync = promisify(execFile)
 const FRAME_SAMPLES = ORACLE_VOICE_SAMPLE_RATE * 80 / 1_000
 const CHILD_TIMEOUT_MS = 120_000
+
+export function normalizeTranscript(value: string): string {
+  return value
+    .normalize('NFC')
+    .toLocaleLowerCase('und')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+export function wordErrorRate(reference: string, hypothesis: string): number {
+  const expected = normalizeTranscript(reference).split(' ').filter(Boolean)
+  const actual = normalizeTranscript(hypothesis).split(' ').filter(Boolean)
+  if (expected.length === 0) return actual.length === 0 ? 0 : 1
+  const previous = Array.from({ length: actual.length + 1 }, (_, index) => index)
+  for (let expectedIndex = 1; expectedIndex <= expected.length; expectedIndex += 1) {
+    let diagonal = previous[0]
+    previous[0] = expectedIndex
+    for (let actualIndex = 1; actualIndex <= actual.length; actualIndex += 1) {
+      const above = previous[actualIndex]
+      const substitution = diagonal
+        + (expected[expectedIndex - 1] === actual[actualIndex - 1] ? 0 : 1)
+      previous[actualIndex] = Math.min(
+        previous[actualIndex] + 1,
+        previous[actualIndex - 1] + 1,
+        substitution,
+      )
+      diagonal = above
+    }
+  }
+  return previous[actual.length] / expected.length
+}
 
 export function parsePcm16Wave(bytes: Buffer): WaveData {
   if (

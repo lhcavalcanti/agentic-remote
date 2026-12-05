@@ -50,7 +50,6 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
-import type { MeasureRequest } from '../shared/transcription-models.js'
 import type { SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -820,22 +819,6 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw new Error('Local live dictation does not use a remote connection')
     }
     return this.requireClient(computerId).dictationCapabilities(signal)
-  }
-
-  transcriptionModels(computerId: string, signal?: AbortSignal) {
-    const computer = this.requireComputer(computerId)
-    if (computer.isLocal) {
-      throw new Error('Local speech-to-text models do not use a remote connection')
-    }
-    return this.requireClient(computerId).transcriptionModels(signal)
-  }
-
-  measureTranscriptionModel(computerId: string, input: MeasureRequest, signal?: AbortSignal) {
-    const computer = this.requireComputer(computerId)
-    if (computer.isLocal) {
-      throw new Error('Local speech-to-text models do not use a remote connection')
-    }
-    return this.requireClient(computerId).measureTranscriptionModel(input, signal)
   }
 
   async transcribeAudio(

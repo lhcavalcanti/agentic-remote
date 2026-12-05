@@ -50,36 +50,18 @@ async function fixture() {
   const outside = path.join(parent, 'outside')
   await mkdir(path.join(root, 'docs'), { recursive: true })
   await mkdir(path.join(root, '.git'))
-  await mkdir(path.join(root, '.private'))
   await mkdir(outside)
   await writeFile(path.join(root, 'README.md'), '# Guide\nUseful knowledge.\n')
   await writeFile(path.join(root, 'docs', 'notes.txt'), 'Search target line\n')
   await writeFile(path.join(root, '.git', 'config'), 'secret metadata')
-  await writeFile(
-    path.join(root, '.private', 'secret.txt'),
-    'Canonical hidden leakphrase\n',
-  )
-  await writeFile(
-    path.join(root, '.hidden.md'),
-    'Canonical hidden filename leakphrase\n',
-  )
   await writeFile(path.join(outside, 'private.md'), 'outside')
   await symlink(path.join(outside, 'private.md'), path.join(root, 'outside.md'))
   await symlink(root, path.join(root, 'docs', 'project-loop'))
-  await symlink(
-    path.join(root, 'docs', 'notes.txt'),
-    path.join(root, 'docs', 'notes-link.txt'),
-  )
-  await symlink(path.join(root, '.hidden.md'), path.join(root, 'hidden-file.md'))
-  await symlink(
-    path.join(root, '.private'),
-    path.join(root, 'hidden-directory'),
-  )
   return { root }
 }
 
 describe('workspace browser', () => {
-  it('lists safe visible entries while omitting hidden canonical targets', async () => {
+  it('lists safe visible files and folders', async () => {
     const { root } = await fixture()
     await expect(listWorkspace(root)).resolves.toEqual({
       path: '.',
@@ -108,45 +90,6 @@ describe('workspace browser', () => {
     await expect(readWorkspaceFile(root, 'outside.md')).rejects.toThrow(
       'restricted to the session folder',
     )
-  })
-
-  it('rejects requested and canonical hidden preview targets without content', async () => {
-    const { root } = await fixture()
-
-    for (const requestedPath of [
-      '.hidden.md',
-      '.private/secret.txt',
-      'hidden-file.md',
-      'hidden-directory/secret.txt',
-    ]) {
-      await expect(
-        readWorkspaceFile(root, requestedPath),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        message: 'Workspace path is not allowed',
-      })
-    }
-  })
-
-  it('keeps visible in-root symlink targets listable and previewable', async () => {
-    const { root } = await fixture()
-
-    await expect(listWorkspace(root, 'docs')).resolves.toMatchObject({
-      entries: expect.arrayContaining([
-        {
-          name: 'notes-link.txt',
-          path: 'docs/notes.txt',
-          kind: 'file',
-          size: 19,
-        },
-      ]),
-    })
-    await expect(
-      readWorkspaceFile(root, 'docs/notes-link.txt'),
-    ).resolves.toMatchObject({
-      path: 'docs/notes.txt',
-      content: 'Search target line\n',
-    })
   })
 
   it('maps a deleted legacy unconfined root through folder validation', async () => {
@@ -268,13 +211,6 @@ describe('workspace browser', () => {
     await expect(searchWorkspace(root, 'target')).resolves.toEqual({
       results: [
         {
-          name: 'notes-link.txt',
-          path: 'docs/notes.txt',
-          kind: 'file',
-          line: 1,
-          snippet: 'Search target line',
-        },
-        {
           name: 'notes.txt',
           path: 'docs/notes.txt',
           kind: 'file',
@@ -289,32 +225,6 @@ describe('workspace browser', () => {
       truncated: false,
     })
   })
-
-  it('rejects hidden search roots and excludes canonical hidden targets', async () => {
-    const { root } = await fixture()
-
-    await expect(searchWorkspace(root, 'hidden', '.private')).rejects.toMatchObject(
-      {
-        statusCode: 400,
-        message: 'Workspace path is not allowed',
-      },
-    )
-    await expect(
-      searchWorkspace(root, 'hidden', 'hidden-directory'),
-    ).rejects.toMatchObject({
-      statusCode: 400,
-      message: 'Workspace path is not allowed',
-    })
-    await expect(searchWorkspace(root, 'leakphrase')).resolves.toEqual({
-      results: [],
-      truncated: false,
-    })
-    await expect(searchWorkspace(root, 'hidden-file')).resolves.toEqual({
-      results: [],
-      truncated: false,
-    })
-  })
-
 })
 
 describe('workspace images', () => {

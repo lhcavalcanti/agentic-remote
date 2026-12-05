@@ -202,17 +202,6 @@ describe('setup installs the default voice model', () => {
     expect(result.stdout).toContain('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE defaults to auto')
   })
 
-  it.each([' Whisper ', '"whisper"', "'Whisper'", '" whisper "'])('replaces a retired Whisper engine setting of %j without skipping Parakeet installation', async (value) => {
-    const computer = await freshComputer([`AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=${value}`])
-
-    const result = await computer.run()
-
-    expect(result, result.stderr).toMatchObject({ code: 0 })
-    expect(result.stderr).toMatch(/whisper.*no longer supported/i)
-    expect(await readFile(computer.environmentFile, 'utf8')).not.toContain('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE')
-    expect(await exists(path.join(computer.modelDirectory, 'tokens.txt'))).toBe(true)
-  })
-
   it('reuses the installed model on the next setup without any network request', async () => {
     const computer = await freshComputer()
     expect(await computer.run()).toMatchObject({ code: 0 })
@@ -278,7 +267,7 @@ describe('setup installs the default voice model', () => {
     expect(failed.stderr).toContain(
       `Warning: could not install the voice model ${PARAKEET_PROFILE_ID}: `
       + 'download failed after 3 attempts for parakeet-model. '
-      + 'Without a working Parakeet model, voice is unavailable. The next setup retries.',
+      + 'Transcription falls back to Whisper, and the next setup retries.',
     )
     expect(await computer.commands()).toContain('systemctl --user restart agentic-remote.service')
     expect(await exists(computer.modelDirectory)).toBe(false)
@@ -294,7 +283,7 @@ describe('setup installs the default voice model', () => {
     expect(await computer.downloads()).toHaveLength(4)
   })
 
-  it('disables transcription when an installed model fails verification', async () => {
+  it('leaves transcription to Whisper when an installed model fails verification', async () => {
     const computer = await freshComputer()
     expect(await computer.run()).toMatchObject({ code: 0 })
     expect(readTranscriptionEngineConfig({}, computer.data)).toMatchObject({ engine: 'parakeet' })
@@ -306,10 +295,10 @@ describe('setup installs the default voice model', () => {
     expect(result.stderr).toContain(
       `Warning: could not install the voice model ${PARAKEET_PROFILE_ID}: `
       + `voice profile integrity check failed: ${PARAKEET_PROFILE_ID} fixture-1. `
-      + 'Without a working Parakeet model, voice is unavailable. The next setup retries.',
+      + 'Transcription falls back to Whisper, and the next setup retries.',
     )
     expect(readTranscriptionEngineConfig({}, computer.data)).toMatchObject({
-      engine: 'unavailable',
+      engine: 'whisper',
       automatic: { setupFailed: true },
     })
   })

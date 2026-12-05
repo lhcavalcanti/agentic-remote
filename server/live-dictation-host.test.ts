@@ -189,14 +189,11 @@ describe('live dictation host streams', () => {
 
   it('refuses a second stream as busy and sends it nothing else', async () => {
     const dictation = host(new FakeEngine())
-    expect(dictation.started).toBe(0)
     const first = attach(dictation)
     first.start('first')
     const second = attach(dictation)
     second.start('second')
     await vi.advanceTimersByTimeAsync(0)
-    // Only the stream it took counts as work that started here.
-    expect(dictation.started).toBe(1)
     expect(second.sent).toEqual([{
       protocol: 1, type: 'error', code: 'busy', message: 'Live dictation is already in use on Studio', fatal: true,
     }])

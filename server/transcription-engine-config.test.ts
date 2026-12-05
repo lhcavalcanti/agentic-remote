@@ -60,22 +60,22 @@ describe('automatic transcription engine', () => {
     },
   )
 
-  it.each([undefined, '', 'auto'])('leaves voice unavailable for %j when no model is installed', (engine) => {
+  it.each([undefined, '', 'auto'])('chooses Whisper for %j when no model is installed', (engine) => {
     expect(readTranscriptionEngineConfig(
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: engine },
       dataDirectory,
       8,
     )).toEqual({
-      engine: 'unavailable',
+      engine: 'whisper',
       automatic: { modelDirectory: installedModelDirectory, missingFile: 'encoder.int8.onnx' },
     })
   })
 
-  it('reports the missing model file', async () => {
+  it('chooses Whisper when the installed model lacks a file', async () => {
     const data = await installedModel(PARAKEET_MODEL_FILES.filter((file) => file !== 'tokens.txt'))
 
     expect(readTranscriptionEngineConfig({}, data, 8)).toEqual({
-      engine: 'unavailable',
+      engine: 'whisper',
       automatic: {
         modelDirectory: installedParakeetModelDirectory(data),
         missingFile: 'tokens.txt',
@@ -83,13 +83,13 @@ describe('automatic transcription engine', () => {
     })
   })
 
-  it.skipIf(process.getuid?.() === 0)('leaves voice unavailable when the model directory cannot be read', async () => {
+  it.skipIf(process.getuid?.() === 0)('chooses Whisper when the model directory cannot be read', async () => {
     const data = await installedModel()
     const modelDirectory = installedParakeetModelDirectory(data)
     await chmod(modelDirectory, 0o000)
     try {
       expect(readTranscriptionEngineConfig({}, data, 8)).toEqual({
-        engine: 'unavailable',
+        engine: 'whisper',
         automatic: { modelDirectory, missingFile: 'encoder.int8.onnx' },
       })
     } finally {
@@ -97,7 +97,7 @@ describe('automatic transcription engine', () => {
     }
   })
 
-  it('leaves automatic voice unavailable while the last setup could not verify the installed model', async () => {
+  it('chooses Whisper while the last setup could not verify the installed model', async () => {
     const data = await installedModel()
     const record = parakeetSetupFailureRecord(data)
     await mkdir(path.dirname(record), { recursive: true })
@@ -106,7 +106,7 @@ describe('automatic transcription engine', () => {
     await utimes(path.dirname(installedParakeetModelDirectory(data)), new Date(1_000_000), new Date(1_000_000))
 
     expect(readTranscriptionEngineConfig({}, data, 8)).toEqual({
-      engine: 'unavailable',
+      engine: 'whisper',
       automatic: { modelDirectory: installedParakeetModelDirectory(data), setupFailed: true },
     })
     expect(readTranscriptionEngineConfig(
@@ -171,7 +171,7 @@ describe('automatic transcription engine', () => {
       data,
       8,
     )).toEqual({
-      engine: 'unavailable',
+      engine: 'whisper',
       automatic: { modelDirectory: configured, missingFile: 'joiner.int8.onnx' },
     })
   })
@@ -188,27 +188,27 @@ describe('automatic transcription engine', () => {
       { AGENTIC_REMOTE_PARAKEET_THREADS: 'x' },
       dataDirectory,
       8,
-    )).toMatchObject({ engine: 'unavailable' })
+    )).toMatchObject({ engine: 'whisper' })
   })
 })
 
 describe('explicit transcription engine', () => {
-  it('uses the installed Parakeet model even when the retired engine is named', async () => {
+  it('keeps Whisper when it is named, even with the model installed', async () => {
     const data = await installedModel()
 
     expect(readTranscriptionEngineConfig(
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'whisper' },
       data,
       8,
-    )).toMatchObject({ engine: 'parakeet' })
+    )).toEqual({ engine: 'whisper' })
   })
 
-  it('accepts the engine names irrespective of case', () => {
+  it('accepts either engine name in any case', () => {
     expect(readTranscriptionEngineConfig(
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'WHISPER' },
       dataDirectory,
       8,
-    )).toMatchObject({ engine: 'unavailable' })
+    )).toEqual({ engine: 'whisper' })
     expect(readTranscriptionEngineConfig(
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: ' Parakeet ' },
       dataDirectory,
@@ -232,7 +232,7 @@ describe('explicit transcription engine', () => {
       { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'gpu' },
       dataDirectory,
       8,
-    )).toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto or parakeet')
+    )).toThrow('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE must be auto, whisper or parakeet')
   })
 
   it.each(['0', '17', 'x', '2.5'])('rejects %j Parakeet threads', (threads) => {
@@ -274,4 +274,14 @@ describe('explicit transcription engine', () => {
     })
   })
 
+  it('ignores Parakeet settings while Whisper is named', () => {
+    expect(readTranscriptionEngineConfig(
+      {
+        AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'whisper',
+        AGENTIC_REMOTE_PARAKEET_THREADS: 'x',
+      },
+      dataDirectory,
+      8,
+    )).toEqual({ engine: 'whisper' })
+  })
 })

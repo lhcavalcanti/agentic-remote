@@ -71,29 +71,16 @@ function row(list: Locator, title: string) {
   return list.locator('.session-item').filter({ has: list.page().getByText(title, { exact: true }) })
 }
 
-/** Each side's computed border style, top first, and the row's opacity. */
+/** Each side's computed border width, style and colour, top first, and the row's opacity. */
 async function edges(locator: Locator) {
   return locator.evaluate((element) => {
     const style = getComputedStyle(element)
+    const sides = ['top', 'right', 'bottom', 'left']
     return {
-      styles: ['top', 'right', 'bottom', 'left'].map((side) => style.getPropertyValue(`border-${side}-style`)),
+      widths: sides.map((side) => style.getPropertyValue(`border-${side}-width`)),
+      styles: sides.map((side) => style.getPropertyValue(`border-${side}-style`)),
+      colors: sides.map((side) => style.getPropertyValue(`border-${side}-color`)),
       opacity: Number(style.opacity),
-    }
-  })
-}
-
-/** The marker beside a row's leading edge, if it draws one: its fill, its outline's style and colour, and its size and place. */
-async function marker(locator: Locator) {
-  return locator.evaluate((element) => {
-    const drawn = getComputedStyle(element, '::before')
-    if (drawn.content === 'none') return undefined
-    return {
-      fill: drawn.backgroundColor,
-      // Its width is snapped to whole device pixels, so only the style and colour are compared.
-      outline: drawn.borderTopStyle === 'none' ? 'none' : `${drawn.borderTopStyle} ${drawn.borderTopColor}`,
-      width: drawn.width,
-      height: drawn.height,
-      left: drawn.left,
     }
   })
 }
@@ -109,12 +96,12 @@ async function inset(locator: Locator) {
   })
 }
 
-/** A colour token as the current theme resolves it inside `scope`; the app shell defines the accent ones. */
-async function token(page: Page, name: string, scope: Locator = page.locator('body')) {
-  return scope.evaluate((element, property) => {
+/** A colour token as the current theme resolves it. */
+async function token(page: Page, name: string) {
+  return page.evaluate((property) => {
     const probe = document.createElement('i')
     probe.style.color = `var(${property})`
-    element.append(probe)
+    document.body.append(probe)
     const color = getComputedStyle(probe).color
     probe.remove()
     return color
@@ -199,7 +186,7 @@ for (const device of devices) {
         await waiting.getByRole('button', { name: 'Hide Review session recovery from the list' }).click()
         await expect(toggle).toHaveText(/Hidden\s*2/)
         await expect(waiting.getByText('Hidden', { exact: true })).toBeVisible()
-        expect(await marker(waiting)).toMatchObject({ fill: 'rgba(0, 0, 0, 0)', width: '4px' })
+        await expect(waiting).toHaveCSS('border-top-style', 'dashed')
         await expect(waiting.getByRole('button', { name: 'Show Review session recovery in the list' }))
           .toBeVisible()
         await expect(list.getByRole('button', { name: 'Needs you' })).toHaveText(/Needs you\s*2/)
@@ -226,7 +213,7 @@ for (const device of devices) {
         await shown.hover()
         await shown.getByRole('button', { name: 'Show Draft the weekly summary in the list' }).click()
         await expect(shown.getByText('Hidden', { exact: true })).toHaveCount(0)
-        expect(await marker(shown)).toBeUndefined()
+        await expect(shown).not.toHaveCSS('border-top-style', 'dashed')
         await expect(toggle).toHaveText(/Hidden\s*1/)
       } finally {
         fixture.assertHealthy()
@@ -234,13 +221,13 @@ for (const device of devices) {
     })
 
     for (const appearance of ['graphite', 'light'] as const) {
-      test(`marks hidden rows with a hollow marker beside them in the ${appearance} theme`, async ({ page }, testInfo) => {
+      test(`outlines hidden rows unlike ordinary ones in the ${appearance} theme`, async ({ page }, testInfo) => {
         const { fixture, list } = await open(page, testInfo.project.use.baseURL!, device.name === 'phone', {
           appearance,
           state: markedState(),
         })
         try {
-          const muted = await token(page, '--muted')
+          const outline = await token(page, '--border-strong')
           const ordinary = row(list, 'Draft the weekly summary')
           const hidden = row(list, 'Tidy the reading list')
           const review = row(list, LONG_TITLE)
@@ -249,41 +236,46 @@ for (const device of devices) {
             .toBeVisible()
           await screenshot(page, `${device.name}-${appearance}-marked`)
 
-          // No outline: a hollow marker in the muted colour stands in the
-          // margin beside the row, which keeps its full strength and is
-          // tagged with an icon as well as the word.
-          const unframed = { styles: ['none', 'none', 'none', 'none'], opacity: 1 }
-          const hollow = { fill: 'rgba(0, 0, 0, 0)', outline: `solid ${muted}`, width: '4px', height: '24px', left: '-9px' }
-          expect(await edges(hidden)).toEqual(unframed)
-          expect(await marker(hidden)).toEqual(hollow)
+          // Dashed all round in the neutral border colour, at full strength,
+          // and tagged with an icon as well as the word.
+          const dashed = {
+            widths: ['1px', '1px', '1px', '1px'],
+            styles: ['dashed', 'dashed', 'dashed', 'dashed'],
+            colors: [outline, outline, outline, outline],
+          }
+          expect(await edges(hidden)).toEqual({ ...dashed, opacity: 1 })
           await expect(hidden.locator('.session-hidden-badge svg')).toBeVisible()
           await expect(hidden.getByText('Hidden', { exact: true })).toBeVisible()
 
-          // Ordinary rows have neither.
-          expect(await edges(ordinary)).toEqual(unframed)
-          expect(await marker(ordinary)).toBeUndefined()
+          // Ordinary rows have no outline.
+          const plain = await edges(ordinary)
+          expect(plain.styles).not.toContain('dashed')
+          expect(plain.opacity).toBe(1)
 
           // The long title kept for review carries its Hidden label too.
-          expect(await marker(review)).toEqual(hollow)
+          expect(await edges(review)).toEqual({ ...dashed, opacity: 1 })
           await expect(review.getByText('Hidden', { exact: true })).toBeVisible()
           await expect(review.getByText('For review', { exact: true })).toBeVisible()
 
-          // Background work adds no mark of its own.
-          expect(await edges(tasks)).toEqual(unframed)
-          expect(await marker(tasks)).toEqual(hollow)
+          // Background work adds no edge of its own.
+          expect(await edges(tasks)).toEqual({ ...dashed, opacity: 1 })
 
-          // Opened once it is hidden, it takes the open row's filled marker in
-          // the same place; its badge still says Hidden.
+          // The open session keeps its bars once it is hidden too: they take
+          // the place of the side dashes, and the top and bottom stay dashed.
           const selected = row(list, 'Plan the knowledge workspace')
           await selected.hover()
           await selected.getByRole('button', { name: 'Hide Plan the knowledge workspace from the list' })
             .click()
-          await expect(selected.getByText('Hidden', { exact: true })).toBeVisible()
-          const accent = await token(page, '--accent-foreground', selected)
-          expect(await edges(selected)).toEqual(unframed)
-          expect(await marker(selected)).toEqual({ ...hollow, fill: accent, outline: 'none' })
+          await expect(selected).toHaveCSS('border-top-style', 'dashed')
+          const text = await token(page, '--text')
+          expect(await edges(selected)).toEqual({
+            widths: ['1px', '3px', '1px', '3px'],
+            styles: ['dashed', 'solid', 'dashed', 'solid'],
+            colors: [outline, text, outline, text],
+            opacity: 1,
+          })
 
-          // The marker keeps the text where it is on an ordinary row.
+          // The outline keeps the text where it is on an ordinary row.
           const place = await inset(ordinary)
           for (const item of [hidden, review, tasks, selected]) {
             expect(await inset(item)).toEqual(place)

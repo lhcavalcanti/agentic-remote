@@ -6,10 +6,8 @@ import {
   dispatchQueuedPrompt,
   fetchSettingsProfile,
   fetchHubFeatureFlags,
-  fetchLastOpenedSession,
   getOracleVoiceCapabilities,
   importSettingsProfile,
-  saveLastOpenedSession,
   saveSettingsChanges,
   getProviderRuntimeOptions,
   getActivityDetail,
@@ -705,32 +703,6 @@ describe('API request headers', () => {
     await expect(
       validateSessionDirectory('computer', '~/src'),
     ).resolves.toBe('/home/tester/src')
-  })
-})
-
-describe('The last opened session', () => {
-  const lastOpened = { computerId: 'hub', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z' }
-
-  it('reads the session last opened in any browser, and none from a hub that does not keep it', async () => {
-    const fetchMock = vi.fn(async () => Response.json({ lastOpened }))
-    vi.stubGlobal('fetch', fetchMock)
-    await expect(fetchLastOpenedSession()).resolves.toEqual(lastOpened)
-    expect(fetchMock).toHaveBeenCalledWith('/api/last-opened-session', expect.objectContaining({ cache: 'no-store' }))
-
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ lastOpened: { ...lastOpened, sessionId: '' } })))
-    await expect(fetchLastOpenedSession()).resolves.toBeNull()
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Not found' }, { status: 404 })))
-    await expect(fetchLastOpenedSession()).resolves.toBeNull()
-  })
-
-  it('records a session the reader opened', async () => {
-    const fetchMock = vi.fn(async () => Response.json({ lastOpened }))
-    vi.stubGlobal('fetch', fetchMock)
-    await expect(saveLastOpenedSession('hub', 'session-b')).resolves.toEqual(lastOpened)
-    expect(fetchMock).toHaveBeenCalledWith('/api/last-opened-session', expect.objectContaining({
-      method: 'PUT',
-      body: JSON.stringify({ computerId: 'hub', sessionId: 'session-b' }),
-    }))
   })
 })
 

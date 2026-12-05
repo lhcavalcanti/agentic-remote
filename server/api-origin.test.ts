@@ -201,21 +201,6 @@ describe('canonical API origin enforcement', () => {
     expect(trustedRead.json().settings).toMatchObject({ revision: 0, values: {} })
   })
 
-  it.each(prefixes)('guards the last-opened session through %s and keeps it for the trusted origin', async (prefix) => {
-    const url = `${prefix}/last-opened-session`
-    const payload = { computerId: runtime.identity.info.id, sessionId: session.id }
-    for (const headers of untrusted) {
-      expect((await runtime.app.inject({ url, headers })).statusCode).toBe(403)
-      expect((await runtime.app.inject({ method: 'PUT', url, headers, payload })).statusCode).toBe(403)
-    }
-    expect(runtime.lastOpenedSessionStore?.current()).toBeNull()
-    const saved = await runtime.app.inject({ method: 'PUT', url, headers: trusted, payload })
-    expect(saved.statusCode).toBe(200)
-    expect(saved.json().lastOpened).toMatchObject(payload)
-    const read = await runtime.app.inject({ url, headers: trusted })
-    expect(read.json()).toEqual(saved.json())
-  })
-
   it.each(prefixes)('guards effective feature flags through %s', async (prefix) => {
     for (const headers of untrusted) {
       expect((await runtime.app.inject({ url: `${prefix}/features`, headers })).statusCode).toBe(403)

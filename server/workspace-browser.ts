@@ -75,10 +75,7 @@ export async function listWorkspace(
 
   const entries: WorkspaceEntry[] = []
   for (const entry of await readdir(resolved, { withFileTypes: true })) {
-    if (
-      !hasOnlyVisibleRequestedComponents(entry.name) ||
-      entries.length >= MAX_DIRECTORY_ENTRIES
-    ) {
+    if (entry.name.startsWith('.') || entries.length >= MAX_DIRECTORY_ENTRIES) {
       continue
     }
     const candidate = path.join(resolved, entry.name)
@@ -88,10 +85,7 @@ export async function listWorkspace(
     } catch {
       continue
     }
-    if (
-      !isWithin(root, realCandidate) ||
-      !hasOnlyVisibleCanonicalComponents(root, realCandidate)
-    ) {
+    if (!isWithin(root, realCandidate)) {
       continue
     }
     let metadata
@@ -264,7 +258,7 @@ export async function searchWorkspace(
     }
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (
-        !hasOnlyVisibleRequestedComponents(entry.name) ||
+        entry.name.startsWith('.') ||
         (entry.isDirectory() && skippedSearchDirectories.has(entry.name))
       ) {
         continue
@@ -275,10 +269,7 @@ export async function searchWorkspace(
       } catch {
         continue
       }
-      if (
-        !isWithin(root, candidate) ||
-        !hasOnlyVisibleCanonicalComponents(root, candidate)
-      ) {
+      if (!isWithin(root, candidate)) {
         continue
       }
       const metadata = await stat(candidate).catch(() => undefined)
@@ -341,7 +332,9 @@ async function resolveWorkspacePath(
   const value = requestedPath.trim() || '.'
   if (
     path.isAbsolute(value) ||
-    !hasOnlyVisibleRequestedComponents(value)
+    value
+      .split(/[\\/]+/)
+      .some((segment) => segment.startsWith('.') && segment !== '.')
   ) {
     throw new WorkspaceBrowserError('Workspace path is not allowed', 400)
   }
@@ -357,23 +350,7 @@ async function resolveWorkspacePath(
       403,
     )
   }
-  if (!hasOnlyVisibleCanonicalComponents(root, resolved)) {
-    throw new WorkspaceBrowserError('Workspace path is not allowed', 400)
-  }
   return resolved
-}
-
-function hasOnlyVisibleRequestedComponents(requestedPath: string): boolean {
-  return requestedPath
-    .split(/[\\/]+/)
-    .every((segment) => !segment.startsWith('.') || segment === '.')
-}
-
-function hasOnlyVisibleCanonicalComponents(
-  root: string,
-  candidate: string,
-): boolean {
-  return hasOnlyVisibleRequestedComponents(relativePath(root, candidate))
 }
 
 async function assertOpenedFilePath(

@@ -61,7 +61,6 @@ import { SessionOrderStore } from './session-order-store.js'
 import { SessionCategoryStore } from './session-category-store.js'
 import { sessionCategoryWriter } from './session-category-routes.js'
 import { SettingsProfileStore } from './settings-profile-store.js'
-import { LastOpenedSessionStore } from './last-opened-session-store.js'
 import { ClientPresence } from './client-presence.js'
 import type { SessionService } from './session-service.js'
 import {
@@ -102,14 +101,6 @@ import {
   transcriptionMultipartOptions,
 } from './transcription-routes.js'
 import { registerDictationRoutes } from './dictation-routes.js'
-import {
-  LocalTranscriptionModels,
-  speechModelPaths,
-  type TranscriptionModelsSource,
-} from './speech-model-catalog.js'
-import { measurableSpeechModels } from './speech-model-engines.js'
-import { SpeechModelMeasurements } from './speech-model-measurement.js'
-import { registerTranscriptionModelRoutes } from './transcription-model-routes.js'
 import { LiveDictationHost, type LiveDictationEngine } from './live-dictation-host.js'
 import type { LiveDictationOptions } from './live-dictation-session.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
@@ -146,7 +137,6 @@ export interface BuildAppOptions {
   sessionOrderStore?: SessionOrderStore
   sessionCategoryStore?: SessionCategoryStore
   settingsProfileStore?: SettingsProfileStore
-  lastOpenedSessionStore?: LastOpenedSessionStore
   /** Injected speech-engine construction seam; buildApp never starts it. */
   voiceEngineFactory?: VoiceEngineFactory
   /** Injected voice transport seam; Task 6 constructs the runtime backend. */
@@ -161,8 +151,6 @@ export interface BuildAppOptions {
   parakeetWorkerFactory?: (config: ParakeetConfig) => ParakeetWorker
   /** Pass timing for live dictation streams; tests shorten it. */
   liveDictationSession?: Partial<LiveDictationOptions>
-  /** This computer's speech-to-text models, in place of the installed ones. */
-  transcriptionModels?: TranscriptionModelsSource
   /**
    * The session manager agent. Built on a hub with the built-in session
    * service unless false or turned off with AGENTIC_REMOTE_MANAGER=off.
@@ -199,7 +187,7 @@ export async function buildApp(
   pushService?: PushNotificationService
   notificationCenter?: NotificationCenterService
   transcriptionService?: TranscriptionService
-  /** Local transcription readiness and its worker, if this computer transcribes. */
+  /** The engine this computer transcribes with, and its worker when it is Parakeet. */
   transcriptionEngine: {
     config: TranscriptionEngineConfig
     worker?: ParakeetWorker
@@ -209,7 +197,6 @@ export async function buildApp(
   sessionOrderStore?: SessionOrderStore
   sessionCategoryStore?: SessionCategoryStore
   settingsProfileStore?: SettingsProfileStore
-  lastOpenedSessionStore?: LastOpenedSessionStore
   managerAgent?: ManagerAgent
   managerStructuredMemory: ManagerStructuredMemoryRuntime
   voiceConfig: OracleVoiceConfig
@@ -392,31 +379,32 @@ export async function buildApp(
   const transcribesHere = !assignedComputer || namesComputer(assignedComputer, identity.info)
   const transcriptionEngine: TranscriptionEngineConfig = transcribesHere
     ? readTranscriptionEngineConfig(process.env, dataDirectory)
-    : { engine: 'delegated' }
+    : { engine: 'whisper' }
   if (!transcribesHere && process.env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim()) {
     app.log.info(
       { transcriptionComputer: assignedComputer },
       'AGENTIC_REMOTE_TRANSCRIPTION_ENGINE is ignored: this hub sends recordings to another computer',
     )
   }
-  if (transcribesHere && process.env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim().toLowerCase() === 'whisper') {
-    app.log.warn('Whisper is no longer supported; ignoring AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper')
-  }
-  let unavailableReason: string | undefined
-  if (transcriptionEngine.engine === 'unavailable') {
+  if (transcriptionEngine.automatic) {
     const { modelDirectory, missingFile, setupFailed } = transcriptionEngine.automatic
-    unavailableReason = setupFailed
-      ? 'the last setup could not verify the model'
-      : `missing Parakeet model file: ${missingFile}`
-    app.log.warn(
-      { engine: 'parakeet', modelDirectory, missingFile, setupFailed },
-      'Parakeet transcription is unavailable (agentic-remote doctor says why)',
-    )
-  } else if (transcriptionEngine.engine === 'parakeet' && transcriptionEngine.automatic) {
-    app.log.info(
-      { engine: 'parakeet', modelDirectory: transcriptionEngine.parakeet.modelDirectory },
-      'Transcription engine auto chose Parakeet: its model is installed',
-    )
+    if (transcriptionEngine.engine === 'parakeet') {
+      app.log.info(
+        { engine: 'parakeet', modelDirectory },
+        'Transcription engine auto chose Parakeet: its model is installed',
+      )
+    } else if (setupFailed) {
+      app.log.info(
+        { engine: 'whisper', modelDirectory, setupFailed },
+        'Transcription engine auto chose Whisper: the last setup could not verify the Parakeet model'
+          + ' (agentic-remote doctor says why)',
+      )
+    } else {
+      app.log.info(
+        { engine: 'whisper', modelDirectory, missingFile },
+        'Transcription engine auto chose Whisper: no Parakeet model is installed',
+      )
+    }
   }
   const createParakeetWorker = options.parakeetWorkerFactory
     ?? ((config: ParakeetConfig) => new ParakeetWorker(config))
@@ -427,9 +415,8 @@ export async function buildApp(
     options.transcriptionService ??
     new LocalTranscriptionService({
       ...localTranscriptionOptions(dataDirectory),
+      engine: transcriptionEngine,
       parakeetWorker,
-      unavailableReason,
-      modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
       logger: app.log,
     })
   await localTranscription.initialize()
@@ -453,7 +440,7 @@ export async function buildApp(
           engine: 'parakeet',
           modelDirectory,
           reason: error instanceof Error ? error.message : String(error),
-        }, 'Parakeet transcription engine is unavailable')
+        }, 'Parakeet transcription engine is unavailable; Whisper transcribes instead')
       })
     })
   }
@@ -462,35 +449,6 @@ export async function buildApp(
     computerName: () => identity.info.name,
     log: app.log,
     session: options.liveDictationSession,
-  })
-  const speechPaths = speechModelPaths(dataDirectory, process.env, transcriptionEngine)
-  const measurableModels = measurableSpeechModels({
-    dataDirectory,
-    env: process.env,
-    engine: transcriptionEngine,
-    paths: speechPaths,
-    parakeetWorker,
-    createParakeetWorker,
-  })
-  const speechMeasurements = new SpeechModelMeasurements({
-    dataDirectory,
-    computerName: () => identity.info.name,
-    model: measurableModels,
-    // Measurements wait for recordings and live dictation, never the reverse.
-    activity: () => ({
-      busy: liveDictation.busy || localTranscription.busy === true,
-      started: liveDictation.started + (localTranscription.started ?? 0),
-    }),
-    log: app.log,
-  })
-  const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({
-    computerName: () => identity.info.name,
-    engine: transcriptionEngine,
-    worker: parakeetWorker,
-    voiceSttProfile: localVoiceConfig?.stt.profile,
-    paths: speechPaths,
-    measurable: measurableModels,
-    measurements: speechMeasurements,
   })
   await registerNodeRoutes(
     app,
@@ -503,7 +461,6 @@ export async function buildApp(
     scheduleWorktrees,
     skillSettings,
     liveDictation,
-    transcriptionModels,
   )
 
   let manager: ComputerManager | undefined
@@ -516,7 +473,6 @@ export async function buildApp(
   let sessionOrderStore: SessionOrderStore | undefined
   let sessionCategoryStore: SessionCategoryStore | undefined
   let settingsProfileStore: SettingsProfileStore | undefined
-  let lastOpenedSessionStore: LastOpenedSessionStore | undefined
   let managerAgent: ManagerAgent | undefined
   let managerStore: ManagerStore | undefined
   let managerStoreReady = false
@@ -573,10 +529,6 @@ export async function buildApp(
     if (categoriesUnavailable) app.log.warn(categoriesUnavailable)
     settingsProfileStore = options.settingsProfileStore ?? new SettingsProfileStore(dataDirectory)
     await settingsProfileStore.initialize()
-    // Its own file too: it changes on every open, and in session-order.json
-    // each write would move the revision order changes are checked against.
-    lastOpenedSessionStore = options.lastOpenedSessionStore ?? new LastOpenedSessionStore(dataDirectory)
-    await lastOpenedSessionStore.initialize()
     pushService =
       options.pushService ?? new PushNotificationService(dataDirectory)
     await pushService.initialize()
@@ -955,7 +907,6 @@ export async function buildApp(
       isScheduledSession,
       managerStoreReady ? managerStore : undefined,
       sessionCategoryStore,
-      lastOpenedSessionStore,
     )
     if (!notificationCenter && managerAgent) pushService.attachOracle(managerAgent)
     app.get('/api/features', async (_request, reply) => {
@@ -1001,11 +952,6 @@ export async function buildApp(
       computers: manager,
       computerName: delegate,
       log: app.log,
-    })
-    registerTranscriptionModelRoutes(app, {
-      local: transcriptionModels,
-      computers: manager,
-      computerName: delegate,
     })
     await registerFileUploadRoutes(app, manager)
     app.get('/api/version', async (_request, reply) => {
@@ -1098,7 +1044,6 @@ export async function buildApp(
     if (forwardManagerToDreamer) managerAgent?.off('event', forwardManagerToDreamer)
     await voiceService?.stop()
     await liveDictation.close()
-    await speechMeasurements.close()
     await proactiveCoordinator?.stop()
     await dreamerService?.stop()
     await managerAgent?.stop()
@@ -1128,7 +1073,6 @@ export async function buildApp(
     sessionOrderStore,
     sessionCategoryStore,
     settingsProfileStore,
-    lastOpenedSessionStore,
     managerAgent,
     managerStructuredMemory,
     voiceConfig,

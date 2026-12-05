@@ -1,12 +1,14 @@
 /**
- * Benchmarks Parakeet on the committed voice fixtures through the
+ * Compares Whisper with Parakeet on the committed voice fixtures through the
  * real transcription service (upload, ffprobe, ffmpeg conversion, engine), and
  * soaks the Parakeet worker to show that its memory stays bounded.
  *
  *   AGENTIC_REMOTE_PARAKEET_MODEL_DIR=<model directory> \
- *     node --import tsx scripts/transcription-benchmark.ts [--soak 200]
+ *     node --import tsx scripts/transcription-benchmark.ts [--soak 200] [--engines whisper,parakeet]
  *
- * Parakeet uses the configured or installed model. Job files go to a temporary data directory that is
+ * Whisper uses AGENTIC_REMOTE_WHISPER_BIN and AGENTIC_REMOTE_WHISPER_MODEL,
+ * else ~/.local/bin/whisper-cli and ~/.agentic-remote/models/ggml-small.bin,
+ * and only reads them. Job files go to a temporary data directory that is
  * removed afterwards. Output names fixtures, counts, and timings; recognized
  * text appears only with --show-text.
  */
@@ -25,6 +27,8 @@ import {
   localTranscriptionOptions,
 } from '../server/transcription-service.js'
 
+type Engine = 'whisper' | 'parakeet'
+
 interface Fixture {
   fixture: string
   language: string
@@ -36,7 +40,10 @@ interface Fixture {
 
 interface ClipResult {
   fixture: Fixture
+  engine: Engine
   milliseconds: number
+  /** The engine that answered; a Parakeet run may have fallen back. */
+  answeredBy?: string
   text?: string
   error?: string
   edits: number
@@ -50,10 +57,15 @@ const SOAK_CLIP_SECONDS = 10
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
+      engines: { type: 'string', default: 'whisper,parakeet' },
       soak: { type: 'string' },
       'show-text': { type: 'boolean', default: false },
     },
   })
+  const engines = values.engines.split(',').map((engine) => engine.trim()) as Engine[]
+  if (engines.some((engine) => engine !== 'whisper' && engine !== 'parakeet')) {
+    throw new Error('--engines takes whisper, parakeet, or both')
+  }
   const soak = values.soak === undefined ? undefined : Number(values.soak)
   if (soak !== undefined && (!Number.isInteger(soak) || soak < 20)) {
     throw new Error('--soak takes an iteration count of at least 20')
@@ -61,29 +73,50 @@ async function main(): Promise<void> {
   const manifest = JSON.parse(
     await readFile(path.join(fixtureDirectory, 'manifest.json'), 'utf8'),
   ) as { fixtures: Fixture[] }
+  const dataDirectory = await mkdtemp(path.join(os.tmpdir(), 'transcription-benchmark-'))
+  const home = process.env.HOME || os.homedir()
+  const media = {
+    ...localTranscriptionOptions(dataDirectory),
+    modelPath: process.env.AGENTIC_REMOTE_WHISPER_MODEL?.trim()
+      || path.join(home, '.agentic-remote', 'models', 'ggml-small.bin'),
+  }
   const parakeetConfig = readTranscriptionEngineConfig(
     { ...process.env, AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'parakeet' },
-    process.env.AGENTIC_REMOTE_DATA_DIR?.trim() || path.join(os.homedir(), '.agentic-remote'),
+    dataDirectory,
   )
   if (parakeetConfig.engine !== 'parakeet') throw new Error('unreachable')
   const worker = new ParakeetWorker(parakeetConfig.parakeet)
-  const dataDirectory = await mkdtemp(path.join(os.tmpdir(), 'transcription-benchmark-'))
   try {
-    const started = performance.now()
-    await worker.start()
-    console.log(`Parakeet worker ready in ${Math.round(performance.now() - started)} ms `
-      + `(${parakeetConfig.parakeet.threads} threads, pid ${worker.pid})`)
-    const service = new LocalTranscriptionService({
-      ...localTranscriptionOptions(dataDirectory),
-      parakeetWorker: worker,
-    })
-    await service.initialize()
-    const results: ClipResult[] = []
-    for (const fixture of manifest.fixtures) {
-      results.push(await transcribeClip(service, fixture))
+    const services: Partial<Record<Engine, LocalTranscriptionService>> = {}
+    if (engines.includes('whisper')) {
+      services.whisper = new LocalTranscriptionService(media)
     }
-    if (results.length > 0) report(results, values['show-text'])
-    if (soak) await soakParakeet(service, worker, soak, dataDirectory)
+    if (engines.includes('parakeet') || soak) {
+      const started = performance.now()
+      await worker.start()
+      console.log(`Parakeet worker ready in ${Math.round(performance.now() - started)} ms `
+        + `(${parakeetConfig.parakeet.threads} threads, pid ${worker.pid})`)
+      services.parakeet = new LocalTranscriptionService({
+        ...media,
+        engine: parakeetConfig,
+        parakeetWorker: worker,
+        logger: {
+          info: () => undefined,
+          warn: (details) => console.warn('fallback:', JSON.stringify(details)),
+        },
+      })
+    }
+    for (const service of Object.values(services)) await service.initialize()
+
+    const results: ClipResult[] = []
+    for (const engine of engines) {
+      const service = services[engine]!
+      for (const fixture of manifest.fixtures) {
+        results.push(await transcribeClip(service, engine, fixture))
+      }
+    }
+    if (results.length > 0) report(results, engines, values['show-text'])
+    if (soak) await soakParakeet(services.parakeet!, worker, soak, dataDirectory)
   } finally {
     await worker.stop()
     await rm(dataDirectory, { recursive: true, force: true })
@@ -92,6 +125,7 @@ async function main(): Promise<void> {
 
 async function transcribeClip(
   service: LocalTranscriptionService,
+  engine: Engine,
   fixture: Fixture,
 ): Promise<ClipResult> {
   const reference = normalizeTranscript(fixture.normalizedTranscript ?? fixture.expectedTranscript)
@@ -107,7 +141,9 @@ async function transcribeClip(
     const milliseconds = performance.now() - started
     return {
       fixture,
+      engine,
       milliseconds,
+      answeredBy: result.engine,
       text: result.transcript,
       edits: Math.round(wordErrorRate(reference, result.transcript) * words),
       words,
@@ -116,36 +152,43 @@ async function transcribeClip(
     const milliseconds = performance.now() - started
     // Silence has nothing to recognize, so "no speech" is the right answer.
     const message = error instanceof Error ? error.message : String(error)
-    return { fixture, milliseconds, error: message, edits: words, words }
+    return { fixture, engine, milliseconds, error: message, edits: words, words }
   }
 }
 
-function report(results: ClipResult[], showText: boolean): void {
+function report(results: ClipResult[], engines: Engine[], showText: boolean): void {
   const clean = (result: ClipResult) => result.fixture.tags?.includes('clean') === true
   const languages = [...new Set(results.filter(clean).map(({ fixture }) => fixture.language))]
   console.log('\nClean-fixture WER (total edits / total reference words)\n')
   console.log(`| Engine | ${languages.join(' | ')} |`)
   console.log(`| --- | ${languages.map(() => '---:').join(' | ')} |`)
-  const cells = languages.map((language) => {
-    const rows = results.filter((result) => clean(result) && result.fixture.language === language)
-    const edits = rows.reduce((total, row) => total + row.edits, 0)
-    const words = rows.reduce((total, row) => total + row.words, 0)
-    return `${edits}/${words} (${(edits / words).toFixed(3)})`
-  })
-  console.log(`| Parakeet | ${cells.join(' | ')} |`)
+  for (const engine of engines) {
+    const cells = languages.map((language) => {
+      const rows = results.filter((result) =>
+        result.engine === engine && clean(result) && result.fixture.language === language)
+      const edits = rows.reduce((total, row) => total + row.edits, 0)
+      const words = rows.reduce((total, row) => total + row.words, 0)
+      return `${edits}/${words} (${(edits / words).toFixed(3)})`
+    })
+    console.log(`| ${engine} | ${cells.join(' | ')} |`)
+  }
   console.log('\nPer-clip latency, upload to transcript (ms)\n')
-  console.log('| Clip | Audio s | Parakeet ms | Edits |')
-  console.log('| --- | ---: | ---: | ---: |')
-  for (const row of results) {
-    const outcome = row.error
-      ? (row.words === 0 && row.error.startsWith('No speech') ? 'no speech' : `error: ${row.error}`)
-      : `${row.edits}/${row.words}`
-    console.log(`| ${row.fixture.fixture} | ${row.fixture.durationSeconds} | ${Math.round(row.milliseconds)} | ${outcome} |`)
+  console.log(`| Clip | Audio s | ${engines.map((engine) => `${engine} ms | ${engine} edits`).join(' | ')} |`)
+  console.log(`| --- | ---: | ${engines.map(() => '---: | ---:').join(' | ')} |`)
+  for (const fixture of new Set(results.map((result) => result.fixture))) {
+    const cells = engines.map((engine) => {
+      const row = results.find((result) => result.engine === engine && result.fixture === fixture)!
+      const outcome = row.error
+        ? (row.words === 0 && row.error.startsWith('No speech') ? 'no speech' : `error: ${row.error}`)
+        : `${row.edits}/${row.words}${row.answeredBy === engine ? '' : ` (${row.answeredBy})`}`
+      return `${Math.round(row.milliseconds)} | ${outcome}`
+    })
+    console.log(`| ${fixture.fixture} | ${fixture.durationSeconds} | ${cells.join(' | ')} |`)
   }
   if (showText) {
     console.log('')
     for (const result of results) {
-      console.log(`${result.fixture.fixture}: ${result.text ?? `[${result.error}]`}`)
+      console.log(`${result.engine} ${result.fixture.fixture}: ${result.text ?? `[${result.error}]`}`)
     }
   }
 }

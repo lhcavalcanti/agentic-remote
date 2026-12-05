@@ -840,7 +840,6 @@ export interface AudioTranscription {
   transcript: string
   durationSeconds: number
   /** The engine that produced the text; computers before 2.12 omit it. */
-  /** Older paired computers may still report Whisper during rollout. */
   engine?: 'whisper' | 'parakeet'
 }
 
@@ -980,28 +979,6 @@ export interface SessionOrderSnapshot {
    */
   unread?: string[]
   order: Record<string, string[]>
-}
-
-/**
- * The session a reader last opened in any browser of a hub, which a browser
- * starting with no session in its address opens. Only one is kept, with the
- * hub's time of the open.
- */
-export interface LastOpenedSession {
-  computerId: string
-  sessionId: string
-  openedAt: string
-}
-
-/** What `PUT /api/last-opened-session` takes: the session the reader opened. */
-export interface LastOpenedSessionInput {
-  computerId: string
-  sessionId: string
-}
-
-/** What `/api/last-opened-session` answers; null before any session was opened. */
-export interface LastOpenedSessionResponse {
-  lastOpened: LastOpenedSession | null
 }
 
 /** A folder on a computer that is browsable without any session existing. */

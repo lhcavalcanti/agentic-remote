@@ -2026,13 +2026,15 @@ const ConversationMessages = memo(function ConversationMessages({
     carriedRef.current = carried
   })
   // Folds the reader has not touched that are open only around a call they
-  // have open, by each call inside, as last drawn. Toggling one of those calls
-  // keeps its fold open, so closing the call does not fold it from under them.
-  const heldOpenRef = useRef(new Map<string, string>())
+  // have open, by each call inside, as last drawn, outermost first. Toggling
+  // one of those calls keeps all of them open, so closing the call does not
+  // fold it from under the reader.
+  const heldOpenRef = useRef(new Map<string, string[]>())
   const toggleActivity = useCallback(
     (messageId: string) => {
-      const fold = heldOpenRef.current.get(messageId)
-      if (fold !== undefined) onToggleActivityFold(fold, true)
+      for (const fold of heldOpenRef.current.get(messageId) ?? []) {
+        onToggleActivityFold(fold, true)
+      }
       onToggleActivity(
         messageId,
         carriedRef.current.some((message) => message.id === messageId),
@@ -2111,7 +2113,7 @@ const ConversationMessages = memo(function ConversationMessages({
   // a skill, under its row. Rows carried from before the cut were not next to
   // what they are drawn beside, so they never join a run.
   const items = transcriptItems(messages, { foldFrom: carried.length })
-  const heldOpen = new Map<string, string>()
+  const heldOpen = new Map<string, string[]>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2132,7 +2134,7 @@ const ConversationMessages = memo(function ConversationMessages({
     const summary = summarizeActivity(nodes)
     const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
     if (open && !(activityFolds && Object.hasOwn(activityFolds, key))) {
-      for (const id of summary.ids) heldOpen.set(id, key)
+      for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
     }
     return (
       <ActivityFold

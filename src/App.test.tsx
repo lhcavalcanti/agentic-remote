@@ -5549,6 +5549,45 @@ describe('App', () => {
     expect(scrollIntoView.mock.contexts).toContain(closed.closest('article'))
   })
 
+  it('keeps every fold that opened around a call open when the reader closes that call', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('nest-view', 'View\nREADME.md')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'nest-view', toolName: 'view', kind: 'tool', status: 'completed',
+      result: { text: '# Project notes', truncated: false, originalBytes: 15 },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Completed: View/ }))
+    expect(await screen.findByText('# Project notes')).toBeInTheDocument()
+
+    // The log regroups the call under a skill inside an agent: both folds
+    // open around it, untouched.
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [
+        single.messages[0]!,
+        toolRow('nest-agent', 'Agent (reviewer) · Check the links', { activityKind: 'agent', activityStatus: 'running' }),
+        toolRow('nest-skill', 'Skill (field-guide)', { activityKind: 'skill', activityGroupId: 'tool:nest-agent' }),
+        { ...single.messages[1]!, activityGroupId: 'tool:nest-skill' },
+      ],
+    })
+    const outer = await screen.findByRole('button', { name: /^Activity in agent\(reviewer\)/ })
+    const inner = screen.getByRole('button', { name: /^Activity in skill\(field-guide\)/ })
+    expect(outer).toHaveAttribute('aria-expanded', 'true')
+    expect(inner).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: View/ }))
+    expect(outer).toHaveAttribute('aria-expanded', 'true')
+    expect(inner).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: View/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('hands keyboard focus to the line that folds a focused call into a run', async () => {
     const single: ManagedSession = {
       ...session,

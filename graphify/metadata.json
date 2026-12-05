@@ -1509,8 +1509,8 @@
     "src/ActivityFold.tsx": "6550364f0b6fd2b3474cc80e398573bc846df17ff5550be6e93687012b52adcf",
     "src/ActivityRow.test.tsx": "e08ee4c7462b8ff914b4a58afc827a7e7df738b1af2977f91d76cf7359cd8765",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "be1e14454c7db444d0b54301493e87d994ff4fbbc5e7a9d72bd1de3e68976625",
-    "src/App.tsx": "71849d899b88d06383fde97acc79bcfcbad206b91b9eb43c19cdf036ecb54290",
+    "src/App.test.tsx": "f5b42bf7136058fbd605acf3c61ffc393781668a6bd11c83e536422d613e63f4",
+    "src/App.tsx": "7c9f3d9b53e594772f1c5d539671caa360cca93ad14b1eb2f982f75598fd8d6f",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2077,24 +2077,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "bcafe23c995ab93e70ad6bdcef9594c856a662a74db859e2a1f4d645d2c42a68",
+    "GRAPH_REPORT.md": "8dcabb80cf4c60adc03ae1a61616ce3198c24b58305abcde7cb70713aabb9400",
     "communities.json": "0a9fd6fd376befa943f0dc1e207c3584fe7539c284fbab4c0d9008709992940e",
-    "graph.html": "a802c774302c06ab947e52c4baabe8041295dfe554e975a657b456441bc394f4",
-    "graph.json": "69a89dd1cdf9ba796d1369a2a6606c59f46e241fa752dbe70e6a76dc1b922567"
+    "graph.html": "1afa33a139b435efcec6202904779b624b3d32809d2caa36f5e8c28372252e0e",
+    "graph.json": "2cd504238068343223c37373748b94d7b3ae1f6275a356b5c638972e658ce562"
   },
   "schema_version": 1,
-  "source_commit": "9b2550fc3dd3ef6b212e5614f11e11011dc09f92",
-  "source_fingerprint": "8b4aa43238a22bfe8b5aec8a523c4d5e58cb1cb573d78c805ce76fb55daf14e0",
+  "source_commit": "d9c032be107e01b2b39fe48bd63fec1bbdd16a12",
+  "source_fingerprint": "c0c683f337fce29d5a28c9fa4640d6663549827670ed6390cdb9c3494c502765",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/activity-runs.md",
-    "src/ActivityFold.tsx",
-    "src/ActivityRow.tsx",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/activity-focus.ts",
-    "src/activity-runs.test.ts",
-    "src/activity-runs.ts",
-    "src/index.css"
+    "src/App.tsx"
   ]
 }

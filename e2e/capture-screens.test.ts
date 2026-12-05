@@ -21,7 +21,6 @@ describe('screenshot capture safety', () => {
     [['--output-dir', '/tmp/forbidden-capture'], 'outside system temporary directories'],
     [['--scene', 'unknown-scene'], 'Unknown scene'],
     [['--viewport', 'unknown-viewport'], 'Unknown viewport'],
-    [['--scale', '4'], 'Unsupported scale'],
   ])('refuses invalid arguments before starting a server: %j', (args, reason) => {
     const result = spawnSync(process.execPath, [
       '--import', 'tsx', script, '--', '--output-dir', '/tmp/forbidden-capture', ...args,

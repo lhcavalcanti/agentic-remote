@@ -4,7 +4,6 @@ import type { LucideIcon } from 'lucide-react'
 import type { AgentProvider, RuntimeModelOption } from '../../shared/contracts'
 import type { NewSessionBackendSetting, OracleResponseStyle } from '../../shared/settings-profile'
 import { previewFeatureCatalogue, previewFeatureNames } from '../../shared/feature-flags'
-import { SPEECH_MODELS } from '../../shared/transcription-models'
 import type { SettingsProfileState } from '../settings-profile'
 import type { useOracleSettings } from '../use-oracle-settings'
 import { DreamerSettings } from '../OracleDreamer'
@@ -22,7 +21,6 @@ import { DisplayNameSetting } from '../rail/DisplayNameSetting'
 import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
 import { SkillsSettings } from './SkillsSettings'
-import { TranscriptionSettings } from './TranscriptionSettings'
 import { providerName } from '../session-presentation'
 
 export type SettingsSectionProps = AppSettingsDialogProps & {
@@ -87,8 +85,6 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     scope: 'hub',
     searchLabels: [
       'New sessions', 'Model', 'Reasoning effort', 'Context size', 'Agent mode', 'Start new sessions in', 'How new sessions start',
-      'Speech to text', 'Speech-to-text models', 'Transcription', 'Transcribing computer', 'Transcribes on', 'Engine', 'Live dictation', 'Dictation',
-      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Measure', ...SPEECH_MODELS.map((model) => model.name),
       ...(['copilot', 'claude'] as const).flatMap((provider) =>
         ['model', 'reasoning effort', 'context size', 'agent mode'].map((field) => `${providerName(provider)} default ${field}`)),
     ],
@@ -148,7 +144,6 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               session. Oracle has its own setting.
             </p>
           </section>
-          <TranscriptionSettings />
         </div>
       </>
     ),

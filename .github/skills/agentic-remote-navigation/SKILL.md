@@ -78,7 +78,7 @@ Open `graphify/graph.html` for an offline visual overview. Read
 | What must the product do? | `docs/app-spec.md` (MUST/SHOULD/MAY language) |
 | How do hub and node relate? | `docs/architecture.md` |
 | What differs between providers? | `docs/provider-compatibility.md` |
-| How is it installed, run, and secured? | `README.md` (quick start), `docs/operations.md`, `SECURITY.md` |
+| How is it installed and secured? | `README.md` |
 | How are builds promoted and cleaned up? | `docs/deployment-promotion.md` |
 | Why is there a native shell, and how does it connect? | `docs/native-shell.md` |
 | Rollout approval policy | `.github/copilot-instructions.md` |
@@ -101,7 +101,6 @@ landmarks rather than reading it end to end; source locations can change.
 | Provider aggregation | `server/provider-session-service.ts` |
 | Session persistence | `server/session-store.ts` |
 | Shared Sessions list state: custom order, hidden, unread; categories in their own file | `server/session-order-store.ts`; `shared/session-categories.ts`, `server/session-category-store.ts`, `server/session-category-routes.ts`, `src/use-session-categories.ts`, `src/session-navigation-view.ts` |
-| Session opened at startup without one in the address (last opened on the hub, then in this browser) | `server/last-opened-session-store.ts`, `/api/last-opened-session` in `server/hub-routes.ts`; `applyInitialSelection`, `startupSessionKey`, `rememberOpenedSession` in `src/App.tsx` |
 | Recoverable close, Recently closed, 14-day expiry | `shared/closed-sessions.ts`, `server/closed-session-sweeper.ts`, `src/RecentlyClosed.tsx` |
 | Side questions (`/ask`) | `src/SideQuestions.tsx`, `server/side-question.ts`, `AgentService.askSession` |
 | Oracle (session manager agent; "manager" internally) | `src/ManagerAssistant.tsx` (panel, bubble, mode switch, resizer, queue editing), `src/voice-recorder.ts` (dictation), `src/OracleSettings.tsx` (model and folder-status parts placed in App settings groups), `src/use-oracle-settings.ts` (`useOracleSettings`); `server/manager-agent.ts` (runtime, queue, recovery, settings, session folders), `manager-tools.ts`, `manager-context.ts` (system prompt, including model routing: a named model stays on Copilot, otherwise `create_session` reads App settings → Models from the hub's settings profile), `manager-journal.ts`, `manager-store.ts`; `docs/design/session-manager.md` |
@@ -119,7 +118,6 @@ landmarks rather than reading it end to end; source locations can change.
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation (stream, word agreement, composer span) | `server/live-dictation-session.ts`, `server/dictation-agreement.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `shared/dictation.ts`, `src/dictation/`; `docs/design/live-dictation.md` |
-| Speech-to-text models in Settings (catalogue, state, speed and quality measured on the transcribing computer) | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx`, `scripts/measure-speech-models.ts`; `docs/design/speech-to-text-models.md` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | Install and service management | `bin/agentic-remote` |
 | Merge gate (full checks on an exact SHA) | `bin/agentic-remote-gate` |

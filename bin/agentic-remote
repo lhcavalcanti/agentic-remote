@@ -1985,7 +1985,7 @@ quarantine_inactive_rejected_releases() {
 }
 
 publish_release() {
-  local releases_dir release_id release_dir temporary_link staging_dir staging_parent
+  local releases_dir release_id release_dir temporary_link staging_dir staging_parent stable_release
   release_id="${1:-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}}"
   validate_release_id "$release_id"
   [[ -s "$REPO_ROOT/dist/build-info.json" ]] ||
@@ -1995,6 +1995,12 @@ publish_release() {
   releases_dir="$(readlink -f -- "$releases_dir")"
   quarantine_inactive_rejected_releases ||
     die "could not quarantine inactive rejected releases before publication"
+  # The release serving before this publication is the stable rollback target,
+  # even when a manual rollback left a newer directory beside it.
+  stable_release=""
+  if [[ -e "$releases_dir/current" || -L "$releases_dir/current" ]]; then
+    stable_release="$(readlink -f -- "$releases_dir/current" 2>/dev/null || true)"
+  fi
   release_dir="$releases_dir/$release_id"
   temporary_link="$releases_dir/.current-$release_id"
   validate_release_id "$release_id" "$releases_dir"
@@ -2049,19 +2055,29 @@ publish_release() {
     activated=1
   )
 
-  # Always retain current, regardless of directory timestamps.
+  # Keep only the rollout (the release just activated) and one stable rollback:
+  # the release that was current before this publication, or the newest healthy
+  # older release when that one is missing or rejected. Rejected releases are
+  # left for quarantine and never take the stable slot.
+  if [[ -z "$stable_release" || "$stable_release" == "$release_dir" ||
+    "$(dirname -- "$stable_release")" != "$releases_dir" ||
+    ! -d "$stable_release" || -L "$stable_release" ||
+    -e "$stable_release/.promotion-failed" ]]; then
+    stable_release=""
+  fi
   find "$releases_dir" -mindepth 1 -maxdepth 1 -type d \
     ! -exec test -e '{}/.promotion-failed' \; -printf '%T@ %p\0' |
     sort -z -nr |
     {
-      retained=0
       while IFS= read -r -d '' entry; do
         old_release="${entry#* }"
         [[ "$old_release" != "$release_dir" ]] || continue
-        retained=$((retained + 1))
-        if ((retained > 2)); then
-          rm -rf -- "$old_release"
+        if [[ -z "$stable_release" ]]; then
+          stable_release="$old_release"
+          continue
         fi
+        [[ "$old_release" != "$stable_release" ]] || continue
+        rm -rf -- "$old_release"
       done
     }
   sync_release_paths directories "$releases_dir"

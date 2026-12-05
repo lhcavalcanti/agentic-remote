@@ -658,11 +658,54 @@ fs.fsyncSync = (fd) => {
     await build('new-healthy')
     await run('publish_release')
 
-    expect(await readFile(path.join(older, 'dist', 'index.html'), 'utf8')).toBe('older-healthy')
     expect(await readFile(path.join(previous, 'dist', 'index.html'), 'utf8')).toBe('previous-healthy')
+    expect(existsSync(older)).toBe(false)
     await run('rollback_service')
     expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(`${releases}.rejected`, 'rejected', '.promotion-failed'), 'utf8')).toBe('failed candidate')
+  })
+
+  it('keeps only the rollout and the stable release it replaced', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    const published: string[] = []
+    for (const [index, name] of ['first', 'second', 'third', 'fourth'].entries()) {
+      await build(name)
+      await run('publish_release')
+      published.push(await realpath(current))
+      await utimes(published[index], index + 1, index + 1)
+    }
+
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([path.basename(published[2]), path.basename(published[3])].sort())
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(published[2])
+  })
+
+  it('keeps the release serving after a manual rollback as the stable one', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('stable')
+    await run('publish_release')
+    const stable = await realpath(current)
+    await utimes(stable, 1, 1)
+    await build('abandoned')
+    await run('publish_release')
+    const abandoned = await realpath(current)
+    await utimes(abandoned, 2, 2)
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(stable)
+
+    await build('rollout')
+    await run('publish_release')
+    const rollout = await realpath(current)
+    expect(existsSync(abandoned)).toBe(false)
+    expect(await readFile(path.join(stable, 'dist', 'index.html'), 'utf8')).toBe('stable')
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(stable)
+    expect(rollout).not.toBe(stable)
   })
 
   it('quarantines a formerly active rejection after manual rollback and keeps healthy artifacts', async () => {
@@ -688,8 +731,9 @@ fs.fsyncSync = (fd) => {
     expect(await readFile(path.join(quarantined, '.promotion-failed'), 'utf8')).toBe('rejected candidate')
     expect(await readFile(path.join(quarantined, 'dist', 'index.html'), 'utf8')).toBe('rejected')
     expect((await readdir(releases)).includes(path.basename(rejected))).toBe(false)
-    await run('rollback_service')
-    expect(await realpath(current)).toBe(older)
+    expect(existsSync(older)).toBe(false)
+    await expect(run('rollback_service')).rejects.toThrow('no previous release is available')
+    expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(previous, 'dist', 'index.html'), 'utf8')).toBe('previous')
   })
 
@@ -729,8 +773,10 @@ fs.fsyncSync = (fd) => {
       .rejects.toThrow('current release was not changed')
     expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(rejected, '.promotion-failed'), 'utf8')).toBe('rejected candidate')
-    await run('rollback_service')
-    expect(await realpath(current)).toBe(older)
+    expect(existsSync(older)).toBe(false)
+    // The retry quarantines first; only the stable release is left, so there is no further rollback.
+    await expect(run('rollback_service')).rejects.toThrow('no previous release is available')
+    expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(previous, 'dist', 'index.html'), 'utf8')).toBe('previous')
     expect(await readFile(path.join(`${releases}.rejected`, path.basename(rejected), '.promotion-failed'), 'utf8'))
       .toBe('rejected candidate')

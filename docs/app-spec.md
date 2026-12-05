@@ -103,20 +103,23 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   MUST NOT. Each row MUST offer Mark as read or Mark as unread under Hide; an
   open session marked unread MUST stay unread until it is opened again or the
   app becomes visible again. Unread rows MUST carry a bold title, an accent dot,
-  a bar on each side in the dot's colour, and "unread" in their accessible
-  name, distinct from the status, attention, and hidden cues. The dot MUST sit
-  in a gutter every row reserves before its text, so a title, its badges and
-  its folder start at the same place whether the session is read or not.
+  and "unread" in their accessible name, distinct from the status, attention,
+  and hidden cues. The dot MUST sit in a gutter every row reserves before its
+  text, so a title, its badges and its folder start at the same place whether
+  the session is read or not.
   Unread state is hub-owned and shared by every browser like hidden state: it
   MUST follow Clear and Recover replacements and MUST be dropped on close,
   delete, and unpair. The Unread filter MUST show its count, counting hidden
   sessions only as the hidden-count rules above allow. A hub that predates
   unread state sends none, and nothing is unread.
-- The selected session's row MUST keep its tint and carry a bar on each side in
-  the text colour, alike on every computer; these win over unread bars, while
-  its dot and bold title still say unread. Unread and selected bars replace a
-  hidden row's side dashes, and every row MUST reserve the bar width so its
-  content does not shift between states.
+- The selected session's row MUST keep the accent tint, under the pointer too,
+  and carry one short filled accent marker in the margin beside its leading
+  edge, clear of the row and centred on it, alike on every computer. Marked
+  unread, it keeps them while its dot and bold title say unread. A hidden row
+  that is not selected carries a hollow marker in the muted colour in that
+  place instead of an outline, at full strength. Markers stand outside the
+  rows, so no state shifts a row's content. Rows, categories, and the rule
+  under them MUST share the search box's edges.
 - Session ordering MUST be explicit. Custom order remains the backward-
   compatible default; Recent activity, Attention first, and Name views MAY
   reorder the displayed sessions within each computer without rewriting the

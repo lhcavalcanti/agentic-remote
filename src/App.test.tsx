@@ -11089,6 +11089,34 @@ describe('App', () => {
     ])
   })
 
+  it('keeps an oversized audio warning after the rest of the attachment batch succeeds', async () => {
+    const warning = 'Microsoft Dev Tunnels limits uploads to 16 MB.'
+    vi.mocked(transcribeAudio)
+      .mockRejectedValueOnce(new Error(warning))
+      .mockResolvedValueOnce({ transcript: 'A short recording', durationSeconds: 2 })
+    vi.mocked(uploadSessionFile).mockResolvedValueOnce({
+      name: 'notes.pdf', path: '/private/uploads/notes.pdf', size: 5,
+    })
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [
+          new File(['large audio'], 'large.wav', { type: 'audio/wav' }),
+          new File(['short audio'], 'short.wav', { type: 'audio/wav' }),
+          new File(['notes'], 'notes.pdf', { type: 'application/pdf' }),
+        ],
+        items: [],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => {
+      expect(textarea).toHaveValue(expect.stringContaining('A short recording'))
+      expect(textarea).toHaveValue(expect.stringContaining('notes.pdf'))
+    })
+    expect(await screen.findByText(warning)).toBeVisible()
+  })
+
   it('transcribes later audio in a pasted batch after clear replaces the session', async () => {
     let finishUpload:
       | ((value: { name: string; path: string; size: number }) => void)

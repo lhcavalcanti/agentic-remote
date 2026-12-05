@@ -12023,7 +12023,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
-    setError(undefined)
     try {
       const result = await transcribeAudio(file)
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
@@ -12207,7 +12206,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     setUploadingFile(true)
-    setError(undefined)
     updateAttachment(attachment.ownerKey, attachment.id, {
       status: 'uploading',
       error: undefined,
@@ -12334,6 +12332,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Every file now has its row. Audio has none and holds until transcribed.
     if (!work.some((item) => item.audio)) {
       releaseIntake?.()
+    }
+    if (work.some((item) => item.audio || item.attachment.status !== 'failed')) {
+      setError(undefined)
     }
     for (const item of work) {
       if (item.audio) {
@@ -12493,7 +12494,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => uploadFile(attachment))
+    return queueAttachmentWork(() => {
+      if (attachment.file) setError(undefined)
+      return uploadFile(attachment)
+    })
   }
 
   function audioFileChanged(event: ChangeEvent<HTMLInputElement>) {

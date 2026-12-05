@@ -450,8 +450,7 @@ binaries means the digest did not match the table in
 
 ### Transcribing on another computer
 
-By default the hub transcribes audio itself, with the Parakeet model that setup
-installs and with `whisper-cli` and its model as the fallback. Set
+By default the hub transcribes audio with the Parakeet model that setup installs. Set
 `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` to the name or id of a paired computer
 to run transcription there instead:
 
@@ -463,7 +462,7 @@ The hub streams the recording to that computer's authenticated node API and
 keeps nothing on disk; only the transcript comes back. Sessions, uploads, and
 Knowledge are unaffected, and naming the hub's own computer matches the default.
 
-- The engines and their models belong on the named computer, not the hub: a
+- The engine and its model belong on the named computer, not the hub: a
   hub that names another computer downloads and loads no model.
 - `setup` reads the assignment back from the environment file it replaces, so it
   survives updates. Clear it by deleting the line and re-running setup.
@@ -477,7 +476,7 @@ Knowledge are unaffected, and naming the hub's own computer matches the default.
 Voice works out of the box: the computer that transcribes keeps Parakeet TDT
 0.6B (Moondream's Parakeet Ultra post-training of NVIDIA's v3) loaded in a warm
 worker process. On four CPU threads it turns a ten-second dictation into text
-in about 0.7 s, where Whisper small takes about 4 s.
+in about 0.7 s.
 
 `setup`, and so `update` and every promotion, installs the model before it
 restarts the service, on any computer that may transcribe: a hub that
@@ -497,17 +496,14 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   setup keeps that setting for later setups and promotions; set it to `on` to
   install the model again. Opting out leaves an installed model in place,
   where `auto` still finds it.
-- A download or verification failure is a warning, not a failed setup or
-  promotion: `auto` transcribes with Whisper until a later setup succeeds, and
-  the next setup retries. `agentic-remote doctor` reports the model as active,
-  missing, skipped (and why), or failed at the last setup.
-- `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` is `auto` (default), `whisper` or
-  `parakeet`; any other value stops the service from starting. `auto` uses
-  Parakeet when its model directory holds the model, otherwise Whisper, and
-  logs which and why at startup. `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` points
-  either at another model directory instead of the installed one. Only the
-  computer that transcribes reads these: a hub that sends recordings to another
-  computer ignores its own and loads no model.
+- A download or verification failure does not block setup, promotion, or chat.
+  Voice is unavailable without a working model. The next setup retries, and
+  `agentic-remote doctor` reports the model as active, missing, skipped, or failed.
+- `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` overrides the installed model directory.
+  Repair that directory or clear the override if the custom model is broken.
+  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` still accepts `auto` (default) or
+  `parakeet`. The retired `whisper` value warns and behaves like `auto`.
+  A hub that sends recordings elsewhere ignores these settings and loads no model.
 - A hub that transcribes for itself loads the model at startup. A node loads it
   on its first recording or live dictation and keeps it loaded, so a node that
   is sent no audio never spends the memory.
@@ -515,15 +511,11 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   or fewer on a smaller CPU).
 - The worker holds about 1.4 GiB of memory. It decodes one recording at a time
   with one more waiting; a third concurrent recording gets a `429`.
-- Whisper stays the fallback, so keep `whisper-cli` and its model there too. A
-  missing model, a worker that exits or stops responding, or a decode past its
-  10-minute deadline sends the recording to Whisper, which gets 10 minutes of
-  its own; when both fail, the `503` names both causes. A crashing worker
-  restarts up to three times in ten minutes, and a missing model disables
-  Parakeet until the next restart. A hub waits for the assigned computer
-  longer than both deadlines together.
+- If the model or worker is unavailable, or a decode exceeds ten minutes,
+  recordings return `503` with recovery guidance. A crashing worker can restart
+  up to three times in ten minutes.
 - Parakeet covers 25 European languages, including English and Portuguese.
-  For other languages, set `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper`.
+  There is no separate engine for other languages.
 
 ### Live dictation
 
@@ -653,7 +645,7 @@ agentic-remote logs
 curl http://192.168.1.10:4317/api/health
 ```
 
-Start with `doctor` even if startup fails. It shows the last failed startup phase, or an unfinished phase when the service is not active, from the last two hours (up to 2,000 journal lines). Optional Claude auth is checked only when `CLAUDE_BIN` is configured or its default `~/.local/bin/claude` installation exists; Whisper assets are checked when their paths are configured, and local voice assets only with `AGENTIC_REMOTE_ORACLE_VOICE=on`. A hub delegating voice through `AGENTIC_REMOTE_VOICE_COMPUTER` skips local voice assets; a node always needs its own assets when voice is on. The dictation model is reported as active (with its directory), missing, skipped (and why), or failed at the last setup; a missing or failed model is a warning, since Whisper transcribes meanwhile. A recovered startup failure is a warning. Health probes stay on loopback; a non-loopback `HOST` is explicitly skipped. Use `doctor --help` for options.
+Start with `doctor` even if startup fails. It shows the last failed startup phase, or an unfinished phase when the service is not active, from the last two hours (up to 2,000 journal lines). Optional Claude auth is checked only when `CLAUDE_BIN` is configured or its default `~/.local/bin/claude` installation exists. Local Oracle voice assets are checked only with `AGENTIC_REMOTE_ORACLE_VOICE=on`; a hub delegating Oracle voice skips them. A missing or failed dictation model is a warning: dictation needs the model, chat does not. A recovered startup failure is also a warning. Health probes stay on loopback; a non-loopback `HOST` is explicitly skipped. Use `doctor --help` for options.
 
 Use `logs --why` to explain the most recent startup failure, unfinished startup, structured error, or systemd failure. While the service is not active, an unfinished startup newer than the last startup failure is reported; otherwise the newest failure is, but a startup failure, then a structured error, logged in the two minutes before it takes precedence, so an error just before a crash explains it. Explicit numeric or recognized named levels take precedence over `err` or `type: "error"` fields, so a handled warning does not hide a unit failure. It reads the whole window (default six hours, up to 64 MB of journal output; narrow `--since` if it is larger) without needing a running service or reading environment files. It shows local timestamps, correlation keys, up to 20 preceding lines with the same session/request/phase/computer, the last 20 other lines in the preceding two minutes (with a count of omitted lines), and up to five following lines. Obvious credentials, whole cookie and authorization header values, URL userinfo and secret query parameters, and multiline PEM private keys are redacted in human and JSON output, including in coloured or byte-encoded journal messages; split or unterminated private-key records are suppressed before context is selected. Review output before sharing. `--since TIME` accepts journalctl times; `--json` emits `{failure, correlation, omittedWindowLines, before, after}` with ISO timestamps (`failure: null` when none). Exit status is 0 with or without a failure, 2 for usage errors, and 1 if the journal cannot be read. Plain `logs` still follows the journal.
 

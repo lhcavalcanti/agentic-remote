@@ -53,7 +53,7 @@ Any public hostname MUST route to the hub. Paired-node listeners MUST remain
 headless and MUST NOT serve the UI.
 
 Transcription is the one hub responsibility a deployment MAY reassign to a
-paired computer, because it needs Whisper rather than hub-owned state.
+paired computer, because it needs a speech model rather than hub-owned state.
 
 Every session MUST execute on its owning computer. The hub MUST route operations
 to that computer without copying its repository, provider authentication,
@@ -2117,25 +2117,21 @@ clear replacement IDs without losing, duplicating, or reordering content.
   forward the recording over the authenticated node API and MUST NOT retain it.
 - An assignment naming an unpaired or offline computer MUST fail the recording
   with an actionable error instead of silently transcribing elsewhere.
-- The computer that transcribes selects its engine with
-  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE`: `auto` (the default) MUST select
-  Parakeet when its model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else
-  the installed `parakeet-ultra` profile) holds the model files, unless the last
-  setup could not install or verify that installed profile, and Whisper
-  otherwise; startup MUST log which it chose and why. `whisper` and
-  `parakeet` MUST select that engine. An unknown engine MUST fail that
-  computer's startup; a hub that assigns transcription to another computer
-  MUST NOT read or load an engine of its own.
+- The computer that transcribes MUST use Parakeet. `auto` (the default) MUST
+  use the configured model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`) or
+  the installed `parakeet-ultra` profile if present and not rejected by setup.
+  An explicit `parakeet` setting leaves model validation to the worker. A
+  retired `whisper` setting MUST warn and behave like `auto`. An unknown engine
+  MUST fail that computer's startup. A hub that delegates transcription MUST
+  NOT read or load an engine of its own.
 - Parakeet MUST load the model once in a worker process isolated from the
   server, decode one recording at a time with at most one more waiting, and
   refuse further concurrent recordings with `429`. A hub that transcribes for
   itself MUST load the model at startup; a node MUST load it on its first
   recording or live-dictation stream and keep it loaded.
-- When the Parakeet model is missing, or its worker exits, stops responding, or
-  exceeds the 10-minute decode deadline, transcription MUST fall back to
-  Whisper. When Whisper is unavailable or fails too, the error MUST name both
-  causes. A hub MUST wait for the assigned computer longer than a Parakeet
-  deadline and a Whisper fallback together.
+- A missing model, failed worker, or expired decode deadline MUST return an
+  actionable `503` without disrupting chat. A hub MUST continue to accept
+  transcripts and allow the previous timeout budget for older paired computers.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
   without recognized speech MUST fail with `422`.
 - Setup, and so update and promotion, MUST install the `parakeet-ultra`
@@ -2148,12 +2144,13 @@ clear replacement IDs without losing, duplicating, or reordering content.
   without a pinned model, and when opted out with `setup --no-voice-model` or
   `AGENTIC_REMOTE_VOICE_MODEL=off`, an opt-out it MUST keep for later setups.
   A failed download or verification MUST only warn: setup and promotion MUST
-  still succeed, and the next setup MUST retry. Setup MUST NOT write engine
-  settings, and startup MUST NOT download the model.
+  still succeed, and the next setup MUST retry. Setup MUST discard the retired
+  `whisper` selection without setting a replacement; startup MUST NOT download
+  the model.
 - `agentic-remote doctor` MUST report that model as active with its directory,
   missing, skipped with the reason, or failed, without failing the diagnosis.
-- Source, converted WAV, and transcript artifacts MUST use private temporary
-  storage and MUST be deleted after success or failure.
+- Source and converted WAV artifacts MUST use private temporary storage and
+  MUST be deleted after success or failure.
 - Only transcript text MAY be retained in the draft.
 - The original iPhone Voice Memo or Files item remains user-owned and MUST NOT
   be deleted by the web app.

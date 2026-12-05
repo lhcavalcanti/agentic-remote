@@ -93,7 +93,6 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
   await stub('copilot', '[[ "$*" == --version ]] || exit 99\nprintf "Copilot CLI 1.0.0\\n"')
   await stub('tmux', 'exit 99')
   await stub('claude', '[[ "$*" == "auth status" ]] || exit 99\nprintf "%s\\n" "${TEST_CLAUDE:-{\\"loggedIn\\":true}}"')
-  await stub('whisper-cli', 'exit 99')
   await stub('piper', 'exit 99')
   await writeFile(path.join(bin, 'uname'), [
     '#!/usr/bin/env bash',
@@ -124,7 +123,6 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
   await writeFile(unit, '[Service]\n')
   await writeFile(journal, '')
   await writeFile(calls, '')
-  await writeFile(path.join(root, 'whisper.bin'), 'fixture')
   await writeFile(path.join(root, 'data/models/voice.onnx'), 'fixture')
   await writeFile(path.join(root, 'data/models/voice.json'), '{"audio":{"sample_rate":22050}}')
   // Setup's default voice model, where voice-install activates it.
@@ -139,8 +137,6 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
     AGENTIC_REMOTE_DEVTUNNEL_ID: 'fixture.usw2',
     ...(options.optional === false ? {} : {
       CLAUDE_BIN: 'claude',
-      AGENTIC_REMOTE_WHISPER_BIN: path.join(bin, 'whisper-cli'),
-      AGENTIC_REMOTE_WHISPER_MODEL: path.join(root, 'whisper.bin'),
       AGENTIC_REMOTE_ORACLE_VOICE: 'on',
       AGENTIC_REMOTE_VOICE_STT_MODEL_DIR: 'models/stt',
       AGENTIC_REMOTE_VOICE_TTS_BIN: path.join(bin, 'piper'),
@@ -309,7 +305,7 @@ describe('read-only doctor CLI', () => {
     await context.configure({ AGENTIC_REMOTE_DEVTUNNEL_ID: '' })
     const result = await context.run()
     expect(result.code).toBe(0)
-    for (const name of ['providers.claude', 'transcription.whisper', 'transcription.model', 'voice.assets', 'tunnel.auth']) {
+    for (const name of ['providers.claude', 'voice.assets', 'tunnel.auth']) {
       expect(check(result, name)?.status).toBe('skip')
     }
     expect(await readFile(context.calls, 'utf8')).not.toMatch(/claude|devtunnel/)
@@ -390,11 +386,30 @@ describe('read-only doctor CLI', () => {
     })
     expect(check(result, 'health')?.status).toBe('ok')
     expect(check(result, 'service.release')?.status).toBe('ok')
-    expect(check(result, 'transcription.model')?.status).toBe('fail')
+    expect(check(result, 'transcription.model')).toBeUndefined()
     expect(check(result, 'voice.assets')?.status).toBe('skip')
     expect(check(result, 'tunnel.auth')?.detail).toContain('provider=Microsoft')
     expect(await readFile(context.calls, 'utf8')).toContain('access list override.usw2 --json')
     await expect(lstat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('diagnoses a configured dictation model rather than the installed default', async () => {
+    const context = await fixture()
+    await context.configure({ AGENTIC_REMOTE_PARAKEET_MODEL_DIR: 'models/custom' })
+
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'warn',
+      detail: expect.stringContaining('models/custom is missing encoder.int8.onnx'),
+    })
+
+    const model = path.join(context.root, 'data/models/custom')
+    await mkdir(model)
+    await Promise.all(PARAKEET_MODEL_FILES.map((file) => writeFile(path.join(model, file), 'model')))
+
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'ok',
+      detail: expect.stringContaining(model),
+    })
   })
 
   it('requires local voice assets only when voice is enabled and local', async () => {

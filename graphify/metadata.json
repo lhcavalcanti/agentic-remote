@@ -866,7 +866,7 @@
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-patch-browser.ts": "c311e0dabbcd4d4e14e75ae707d9098ad7403889fe5ed6e1f22d4b6b96ea7985",
     "e2e/session-prefetch.pw.ts": "64ab01f213bf58bf76ea15689ab46d54fe32c910930cba6ff2ee0c7a24e90be1",
-    "e2e/session-reorder.pw.ts": "1aa33e56e98544b8ba80ea26332fd362920181a7fe5e12e40b27e122fda4b95e",
+    "e2e/session-reorder.pw.ts": "b19350081e7069e0473ac4f67e7794cf344a141334c251fb1732a642a474c274",
     "e2e/session-start.pw.ts": "865808b616c838c22d5e9b5a9a2cc134ca78d41a3e35e2d330d3bb7d262e754c",
     "e2e/session-unread.pw.ts": "4a9bc4ce8dd0013069f1f573a67f628ca0739313f1ae3d0fe4d8f83e0b7fccec",
     "e2e/shell-fixtures.ts": "75d818141cbf8c849a212885fd945ff37ed70c54d2e3b7de15acce7dc08aabd8",
@@ -2059,33 +2059,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5af6eebf312255db557395a37dcaf5b99f5806ffda4c93dc4f8fda772a8c0592",
+    "GRAPH_REPORT.md": "da0374a5503ed17616b12c0afd9958de600938af68120b1bdd5b04183f7130ab",
     "communities.json": "93c0fa654934dda1ea2280e17726ff204f2a6cce733a2212428d53ced7979008",
-    "graph.html": "737574affe5e3207a4cf7a38248346979d7fd5345b25c0c6228ae221a765aff2",
-    "graph.json": "d0cf2f8319325b3bd8f67ba0c70f5554281fb637eecc42e4f0cd48a04883e880"
+    "graph.html": "f4c6de2429b3d5a3f1ed12a3d02dbfb4066f49d2fe997532a066a79abb6ece13",
+    "graph.json": "b63b1074b140a373c77a09c93e8f207e68fb1aee876dc680c9766af46e9adffe"
   },
   "schema_version": 1,
-  "source_commit": "2c28a77b1a048d2d3a1178f60ed871ca8f485b2f",
-  "source_fingerprint": "5651bf0e6361e3645614e15b12707519bc85cff0982c301b76b3e9a97cdfa68d",
+  "source_commit": "da2d2f1efa75dea6200cdcff3e2c9b8217d192fb",
+  "source_fingerprint": "923a0f9fabdb2f3b8a6c9218165b433282ff67a43c9e60536a0dfaaae5c4e94d",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/live-dictation.md",
-    "docs/voice.md",
-    "e2e/live-dictation.pw.ts",
-    "package.json",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/composer/ComposerActions.test.tsx",
-    "src/composer/ComposerActions.tsx",
-    "src/dictation/caret-line.ts",
-    "src/dictation/use-dictation-keyboard.ts",
-    "src/dictation/use-live-dictation.test.tsx",
-    "src/dictation/use-live-dictation.ts"
+    "e2e/session-reorder.pw.ts"
   ]
 }

@@ -78,6 +78,9 @@ describe('Dreamer API', () => {
       .catch((error: unknown) => error)
     expect(write).not.toHaveProperty('hubReadUnavailable')
 
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Service Unavailable' }, { status: 503 })))
+    await expect(getDreamer()).rejects.toMatchObject({ status: 503, hubReadUnavailable: true })
+
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Dreamer is unavailable on this hub.' }, { status: 503 })))
     const failure = await getDreamer().catch((error: unknown) => error)
     expect(failure).toMatchObject({ status: 503 })

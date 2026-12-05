@@ -113,7 +113,8 @@ import type {
   SettingsUpdateResult,
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
-import { hubReadUnavailable, hubUnreachable, isTransientHubReadStatus } from './hub-reachability'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
+import { hubReadUnavailable, hubUnreachable } from './hub-reachability'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -130,7 +131,7 @@ const TRANSCRIPT_WINDOW_HEADER = 'x-transcript-window'
 async function responseError(
   response: Response,
   definiteStatuses?: ReadonlySet<number>,
-  temporaryRead = false,
+  retrySafe = false,
 ): Promise<Error> {
   const payload = (await response.json().catch(() => null)) as
     | {
@@ -143,14 +144,14 @@ async function responseError(
         uncertainDelivery?: unknown
       }
     | null
-  const retryGuidance = 'Check the hub service and tunnel before retrying; the request outcome is unknown.'
-  const fallback = temporaryRead
-    ? `The hub may be restarting (${response.status}). Try again shortly.`
-    : response.status === 502
-      ? `The gateway could not reach Agentic Remote (502). ${retryGuidance}`
-      : response.status === 504
-        ? `Agentic Remote did not answer the gateway in time (504). ${retryGuidance}`
-        : `Request failed (${response.status})`
+  const retryGuidance = retrySafe
+    ? 'Check the hub service and tunnel, then retry.'
+    : 'Check the hub service and tunnel before retrying; the request outcome is unknown.'
+  const fallback = response.status === 502
+    ? `The gateway could not reach Agentic Remote (502). ${retryGuidance}`
+    : response.status === 504
+      ? `Agentic Remote did not answer the gateway in time (504). ${retryGuidance}`
+      : `Request failed (${response.status})`
   const submission = parseSubmissionReceipt(payload?.submission)
   const options = {
     code: typeof payload?.code === 'string' ? payload.code : undefined,
@@ -162,8 +163,13 @@ async function responseError(
       definiteStatuses,
     ),
   }
+  const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&
+    !response.headers.has(HUB_ERROR_RESPONSE_HEADER) &&
+    // Older hubs still identify deliberate refusals such as a node redirect.
+    typeof payload?.uncertainDelivery !== 'boolean'
   if (!payload) {
-    return new SubmissionError(fallback, response.status, undefined, options)
+    const error = new SubmissionError(fallback, response.status, undefined, options)
+    return gatewayRead ? hubReadUnavailable(error) : error
   }
   // Fastify's built-in envelope carries a numeric `statusCode`, a generic
   // `error` label, and the real reason in `message`; the app's own handler
@@ -173,12 +179,13 @@ async function responseError(
     typeof payload.statusCode === 'number' &&
     typeof payload.message === 'string'
   if (isDefaultEnvelope && response.status < 500) {
-    return new SubmissionError(
+    const error = new SubmissionError(
       payload.message || payload.error || fallback,
       response.status,
       submission,
       options,
     )
+    return gatewayRead ? hubReadUnavailable(error) : error
   }
   return new SubmissionError(
     payload.error || fallback,
@@ -207,10 +214,7 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    const temporaryRead = (!init?.method || init.method.toUpperCase() === 'GET') &&
-      isTransientHubReadStatus(response.status)
-    const error = await responseError(response, undefined, temporaryRead)
-    throw temporaryRead ? hubReadUnavailable(error) : error
+    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }

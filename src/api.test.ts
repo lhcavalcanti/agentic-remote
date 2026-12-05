@@ -216,13 +216,29 @@ describe('API request headers', () => {
     await expect(listComputers()).rejects.toMatchObject({
       statusCode: status,
       hubReadUnavailable: true,
-      message: expect.stringMatching(/hub may be restarting/i),
     })
     await expect(sendMessage('computer', 'session', { content: 'Do not replay this' }))
       .rejects.toMatchObject({ statusCode: status, uncertainDelivery: true })
     const write = await request('/api/computers', { method: 'POST' }).catch((error: unknown) => error)
     expect(write).not.toHaveProperty('hubReadUnavailable')
     expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps actionable errors from a healthy hub out of restart recovery', async () => {
+    const message = 'Workshop returned an HTTP 301 redirect. Configure the final node URL; redirects are not followed.'
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: message, uncertainDelivery: false,
+    }, { status: 502 })))
+    const redirect = await listComputers().catch((error: unknown) => error)
+    expect(redirect).toMatchObject({ statusCode: 502, message, uncertainDelivery: false })
+    expect(redirect).not.toHaveProperty('hubReadUnavailable')
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Session is unavailable.' }, {
+      status: 503, headers: { 'x-agentic-remote-hub-error': '1' },
+    })))
+    const unavailable = await listComputers().catch((error: unknown) => error)
+    expect(unavailable).toMatchObject({ statusCode: 503, message: 'Session is unavailable.' })
+    expect(unavailable).not.toHaveProperty('hubReadUnavailable')
   })
 
   it('does not classify other read errors as a restarting hub', async () => {

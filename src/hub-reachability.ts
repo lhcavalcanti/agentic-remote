@@ -14,14 +14,23 @@ export function hubUnreachable(error: Error): Error {
   return Object.assign(error, { hubUnreachable: true })
 }
 
-export function isTransientHubReadStatus(status: number): boolean {
-  return status === 502 || status === 503 || status === 504
-}
-
 export function hubReadUnavailable<T extends Error>(error: T): T {
   return Object.assign(error, { hubReadUnavailable: true })
 }
 
 export function isHubReadUnavailable(error: unknown): boolean {
   return error instanceof Error && Reflect.get(error, 'hubReadUnavailable') === true
+}
+
+export function hubReadErrorMessage(error: unknown): string {
+  if (isHubReadUnavailable(error)) return 'The hub may be restarting. Try again shortly.'
+  return error instanceof Error ? error.message : String(error)
+}
+
+export const hubReadRecoveryRequested = 'agentic-remote:hub-read-recovery'
+
+/** Returns whether the visible workspace accepted responsibility for this read. */
+export function requestHubReadRecovery(error: unknown): boolean {
+  return isHubReadUnavailable(error) && typeof window !== 'undefined' &&
+    !window.dispatchEvent(new CustomEvent(hubReadRecoveryRequested, { detail: error, cancelable: true }))
 }

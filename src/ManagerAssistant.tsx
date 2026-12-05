@@ -48,7 +48,7 @@ import { sessionLinkTarget } from './manager-links'
 import { MessageTime } from './MessageTime'
 import { automaticTurnSummary, automaticTurnText, isAutomaticTurn } from './oracle-automatic'
 import { sentMessageLength } from './sent-message'
-import { isHubReadUnavailable } from './hub-reachability'
+import { hubReadErrorMessage, requestHubReadRecovery } from './hub-reachability'
 import { OracleAttachmentChips, OracleMessageAttachments } from './OracleAttachments'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { remarkSafeBreaks } from './remark-safe-breaks'
@@ -1037,15 +1037,16 @@ export function ManagerAssistant({
       setLoadError(undefined)
       setSnapshotStale(false)
     } catch (caught) {
-      const reconnecting = coordinated && document.visibilityState === 'visible' && isHubReadUnavailable(caught)
-      if (managerRefreshGeneration.current === generation && !reconnecting) {
-        const detail = caught instanceof Error ? caught.message : String(caught)
+      const current = managerRefreshGeneration.current === generation
+      const reconnecting = current && requestHubReadRecovery(caught)
+      if (current && !reconnecting) {
+        const detail = hubReadErrorMessage(caught)
         setLoadError(snapshotRef.current
           ? `Oracle refresh failed: ${detail}`
           : `Oracle could not be reached: ${detail}`)
         setSnapshotStale(Boolean(snapshotRef.current))
       }
-      throw caught
+      if (coordinated || !reconnecting) throw caught
     } finally {
       if (managerRefreshGeneration.current === generation) setRefreshing(false)
     }

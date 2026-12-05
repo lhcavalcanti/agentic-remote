@@ -4261,6 +4261,9 @@ describe('App', () => {
   })
 
   it('quietly retries a transient hub read and only shows restart guidance after the grace period', async () => {
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     render(<App />)
     const textarea = await screen.findByRole('textbox', { name: 'Message' })
@@ -4289,6 +4292,40 @@ describe('App', () => {
     expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
     expect(textarea).toHaveValue('Draft during the release')
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('retries a Dreamer gateway failure even while a sibling session read is pending', async () => {
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    let finish: ((value: ManagedSession) => void) | undefined
+    const stalled = new Promise<ManagedSession>((resolve) => { finish = resolve })
+    const read = vi.mocked(getSession).getMockImplementation()!
+    let pending = true
+    vi.mocked(getSession).mockImplementation((...args) => {
+      if (pending && args[3]?.passive) {
+        pending = false
+        return stalled
+      }
+      return read(...args)
+    })
+    vi.mocked(getDreamer).mockRejectedValueOnce(
+      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
+    )
+    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
+        .toHaveTextContent('reconnecting to the hub'))
+      await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
+      expect(pending).toBe(false)
+      expect(screen.queryAllByText('Gateway unavailable')).toHaveLength(0)
+    } finally {
+      await act(async () => { finish?.(session) })
+    }
   })
 
   it('keeps a background-task request that cannot reach the hub on returning out of the error banner', async () => {

@@ -353,7 +353,13 @@ import {
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
-import { isHubReadUnavailable, isHubUnreachable } from './hub-reachability'
+import {
+  hubReadErrorMessage,
+  hubReadRecoveryRequested,
+  isHubReadUnavailable,
+  isHubUnreachable,
+  requestHubReadRecovery,
+} from './hub-reachability'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -4809,8 +4815,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const backgroundTaskRequestsRef = useRef(new Map<string, Promise<void>>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
-  const refreshingAuthoritativelyRef = useRef<number | undefined>(undefined)
-  const recoverInitialReadRef = useRef<((caught: unknown) => boolean) | undefined>(undefined)
   const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
   const backgroundTaskEventSequenceRef = useRef(new Map<string, number>())
   const sessionEventSequenceRef = useRef(new Map<string, number>())
@@ -6180,10 +6184,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         } catch (caught) {
           failure = caught
           const recovering = resumeRecoveringRef.current && isHubUnreachable(caught)
-          const retryable = refreshingAuthoritativelyRef.current !== undefined &&
-            document.visibilityState === 'visible' && isHubReadUnavailable(caught)
-          if (!recovering && !retryable) {
-            setError(caught instanceof Error ? caught.message : String(caught))
+          if (!recovering && !requestHubReadRecovery(caught)) {
+            setError(hubReadErrorMessage(caught))
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -7553,10 +7555,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       .catch((caught: unknown) => {
         if (active) {
           if (isHubReadUnavailable(caught) && asked <= snapshotApplied.current) return
-          if (recoverInitialReadRef.current?.(caught)) return
-          setSessionLoadError(
-            caught instanceof Error ? caught.message : String(caught),
-          )
+          if (!requestHubReadRecovery(caught)) setSessionLoadError(hubReadErrorMessage(caught))
         }
       })
       .finally(() => {
@@ -8148,15 +8147,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       continueResume()
       return true
     }
-    const recoverInitialRead = (caught: unknown) => isHubReadUnavailable(caught) && recoverRead(caught)
-    recoverInitialReadRef.current = recoverInitialRead
+    const handleReadRecoveryRequest = (event: Event) => {
+      if (recoverRead((event as CustomEvent<unknown>).detail)) event.preventDefault()
+    }
 
     const refreshAllAuthoritativeState = async (
       onSessionListFailed?: (message: string, caught: unknown) => void,
     ) => {
       const generation = authoritativeRefreshGeneration.current + 1
       authoritativeRefreshGeneration.current = generation
-      refreshingAuthoritativelyRef.current = generation
+      let gatewayRecovery = false
+      const seeReadFailure = (caught: unknown) => {
+        if (authoritativeRefreshGeneration.current === generation &&
+          isHubReadUnavailable(caught) && recoverRead(caught)) gatewayRecovery = true
+      }
+      const watchRead = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
+        seeReadFailure(caught)
+        throw caught
+      })
       setRefreshState('refreshing')
       setRefreshMessage(undefined)
       // Beside the snapshot, not part of it: an unreadable list of closed
@@ -8164,22 +8172,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       void recentlyClosedRef.current.refresh()
       try {
         const settled = await Promise.allSettled([
-          refreshSnapshot((caught) => {
+          watchRead(refreshSnapshot((caught) => {
             if (authoritativeRefreshGeneration.current === generation && !shouldRetryRead(caught)) {
-              onSessionListFailed?.(
-                caught instanceof Error ? caught.message : String(caught),
-                caught,
-              )
+              onSessionListFailed?.(hubReadErrorMessage(caught), caught)
             }
           }).then((refreshedSessions) =>
             Promise.all(refreshedSessions.map((session) =>
-              loadBackgroundTasks(session, true)))),
-          dispatchAuthoritativeRefresh(),
+              watchRead(loadBackgroundTasks(session, true)))))),
+          dispatchAuthoritativeRefresh(seeReadFailure),
         ])
-        const failed = settled.find(
+        const failures = settled.filter(
           (result): result is PromiseRejectedResult =>
             result.status === 'rejected',
         )
+        const failed = failures.find(({ reason }) => !isHubReadUnavailable(reason)) ?? failures[0]
         if (failed) throw failed.reason
         if (authoritativeRefreshGeneration.current === generation) {
           setRefreshState('fresh')
@@ -8187,17 +8193,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       } catch (caught) {
         if (authoritativeRefreshGeneration.current !== generation) return
+        if (isHubReadUnavailable(caught) && (gatewayRecovery || recoverRead(caught))) return
         if (!recoverRead(caught)) {
           setRefreshState('stale')
-          setRefreshMessage(caught instanceof Error ? caught.message : String(caught))
+          if (!gatewayRecovery) setRefreshMessage(hubReadErrorMessage(caught))
           // The hub answered, so it is reachable again.
-          if (!isHubUnreachable(caught) && !isHubReadUnavailable(caught)) endResume()
+          if (!gatewayRecovery && !isHubUnreachable(caught) && !isHubReadUnavailable(caught)) endResume()
         }
         throw caught
-      } finally {
-        if (refreshingAuthoritativelyRef.current === generation) {
-          refreshingAuthoritativelyRef.current = undefined
-        }
       }
     }
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
@@ -8539,6 +8542,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       coordinatedAuthoritativeRefresh,
       handleCoordinatedAuthoritativeRefresh,
     )
+    window.addEventListener(hubReadRecoveryRequested, handleReadRecoveryRequest)
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('online', handleOnline)
     return () => {
@@ -8546,11 +8550,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       stopResumeRetry()
       resumeRecoveringRef.current = false
       window.removeEventListener('online', handleOnline)
+      window.removeEventListener(hubReadRecoveryRequested, handleReadRecoveryRequest)
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
         authoritativeRefreshRef.current = async () => undefined
-      }
-      if (recoverInitialReadRef.current === recoverInitialRead) {
-        recoverInitialReadRef.current = undefined
       }
       window.removeEventListener(
         coordinatedAuthoritativeRefresh,

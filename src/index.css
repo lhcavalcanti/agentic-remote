@@ -1042,11 +1042,29 @@ button {
   background: var(--panel-raised);
 }
 
+/* The document being read is marked as the open session row is: the accent
+   tint, and a short accent marker in the tree's margin beside it (the indent
+   guide keeps ::before). */
 .knowledge-node--active {
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 10%, var(--navigation));
-  box-shadow: inset 2px 0 var(--accent-foreground);
+  background: var(--accent-tint);
   font-weight: 600;
+}
+
+.knowledge-node--active::after {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: -9px;
+  width: 4px;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--accent-foreground);
+  content: '';
+  pointer-events: none;
+}
+
+.knowledge-node--active:hover {
+  background: var(--accent-tint-strong);
 }
 
 .knowledge-node:focus-visible,
@@ -1286,9 +1304,12 @@ button {
 }
 
 .session-list {
-  /* Between a session row's leading bar and its text: the unread dot sits
-     here, so a title starts at one place whether it is read or not. */
-  --session-gutter: 16px;
+  /* A session row keeps its first --session-bar, border included, for the
+     mark a starting session shows. Between it and the text is the gutter,
+     where the unread dot sits, so a title starts at one place whether it is
+     read or not. */
+  --session-bar: 5px;
+  --session-gutter: 14px;
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
@@ -1554,10 +1575,14 @@ button {
   cursor: wait;
 }
 
+/* Inset like the controls above it, so rows, categories and their rule line
+   up with the search box and filters. It reaches 6px further out on the
+   leading side, a margin for the markers beside the rows. */
 .session-list__scroll {
   min-height: 0;
   flex: 1;
-  padding-bottom: 18px;
+  margin-left: -6px;
+  padding: 0 4px 18px 10px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1791,7 +1816,7 @@ button {
   gap: 6px;
   align-items: center;
   min-height: 26px;
-  padding: 0 6px 0 calc(var(--session-gutter) / 2);
+  padding: 0 6px 0 calc(var(--session-bar) + var(--session-gutter) / 2 - 3px);
   color: var(--muted);
   /* A press anywhere on it picks the computer up, so a long press neither
      selects its name nor opens the iOS callout. */
@@ -1829,7 +1854,7 @@ button {
 /* In line with the titles of the rows it stands for. */
 .computer-session-group__empty {
   margin: 0;
-  padding: 3px 12px 3px calc(3px + var(--session-gutter));
+  padding: 3px 12px 3px calc(var(--session-bar) + var(--session-gutter));
   color: var(--muted);
   font-size: 11px;
 }
@@ -1874,12 +1899,12 @@ button {
   border-radius: var(--radius-small);
 }
 
-/* Closed to its counts with the open session in it: its header takes the
-   open row's tint and bars, since that row is out of sight. */
+/* Closed to its counts with the open session in it: its header is marked as
+   that row is, since the row is out of sight. */
 .session-category--holds-selected > .session-category__header {
+  position: relative;
   border-radius: var(--radius-small);
-  background: color-mix(in srgb, var(--accent) 9%, var(--navigation));
-  box-shadow: inset 3px 0 0 var(--text), inset -3px 0 0 var(--text);
+  background: var(--accent-tint);
 }
 
 /* Where a dragged session would land. */
@@ -2101,7 +2126,7 @@ button {
 .session-category__more {
   align-self: flex-start;
   min-height: 28px;
-  margin-left: calc(3px + var(--session-gutter) - 8px);
+  margin-left: calc(var(--session-bar) + var(--session-gutter) - 8px);
   padding: 0 8px;
   color: var(--muted-strong);
   border: 0;
@@ -2120,7 +2145,7 @@ button {
 
 .session-category__empty {
   margin: 0;
-  padding: 3px 12px 3px calc(3px + var(--session-gutter));
+  padding: 3px 12px 3px calc(var(--session-bar) + var(--session-gutter));
   color: var(--muted);
   font-size: 11px;
 }
@@ -2273,10 +2298,9 @@ button {
 .session-item {
   --computer-accent: #788075;
   --computer-tint: rgba(120, 128, 117, 0.06);
-  /* The unread dot and bars share this: the accent itself on dark, its legible
-     darker form on light. */
+  /* The unread dot's colour: the accent itself on dark, its legible darker
+     form on light. */
   --session-unread: var(--accent-foreground);
-  --session-edge: transparent;
   position: relative;
   display: grid;
   width: 100%;
@@ -2290,13 +2314,10 @@ button {
      edges: no taller than its buttons, and they keep their 24px spacing from
      the next row's. The text is centred beside them. */
   min-height: 70px;
-  padding: 0 5px 0 var(--session-gutter);
+  /* Every row keeps room for a starting session's mark, so its text never
+     moves. */
+  padding: 0 calc(var(--session-bar) + 3px) 0 calc(var(--session-bar) + var(--session-gutter));
   color: var(--text);
-  /* Every row keeps room for a bar on each side, so its text stays put when
-     it becomes unread or is opened. */
-  border: 1px solid transparent;
-  border-right: 3px solid var(--session-edge);
-  border-left: 3px solid var(--session-edge);
   border-radius: var(--radius-small);
   background: transparent;
   text-align: left;
@@ -2305,6 +2326,52 @@ button {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* The list's markers stand in the margin beside a row's leading edge, clear
+   of it: a filled accent marker for the open row, and a hollow one for a
+   hidden row that is not open. A closed category holding the open row takes
+   the filled one. */
+.session-item--active::before,
+.session-item--hidden::before,
+.session-category--holds-selected > .session-category__header::before {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: -9px;
+  width: 4px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: var(--accent-foreground);
+  content: '';
+  pointer-events: none;
+}
+
+/* Listed although hidden, because Hidden shows it or because it needs you:
+   the hollow marker and its Hidden badge set it apart, and it keeps its full
+   strength. Open as well, it takes the open row's filled marker; the badge
+   still says Hidden. */
+.session-item--hidden:not(.session-item--active)::before {
+  border: 1.5px solid var(--muted);
+  background: transparent;
+}
+
+/* A starting session's mark, inside the row: rounded, clear of its edge and
+   corners, in its computer's colour while it starts and red once it could not. */
+.session-item--creating::after {
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  left: 2px;
+  width: calc(var(--session-bar) - 2px);
+  border-radius: 999px;
+  background: var(--computer-accent);
+  content: '';
+  pointer-events: none;
+}
+
+.session-item--creation-failed::after {
+  background: var(--danger);
 }
 
 .session-item__body {
@@ -2367,7 +2434,6 @@ button {
 
 .session-item--creating,
 .session-item--creating:hover {
-  border-left-color: var(--computer-accent);
   background: var(--computer-tint);
   cursor: wait;
 }
@@ -2381,15 +2447,9 @@ button {
   grid-column: 1 / -1;
 }
 
-/* Open, it has the bars every open row has; one that could not start says so
-   on its leading edge as well as in words. */
-.session-item--creating.session-item--active {
-  border-left-color: var(--session-edge);
-}
-
+/* One that could not start says so with its mark as well as in words. */
 .session-item--creation-failed,
 .session-item--creation-failed:hover {
-  border-left-color: var(--danger);
   cursor: default;
 }
 
@@ -2429,13 +2489,17 @@ button {
   }
 }
 
-/* The open row's bars are in the text colour, alike on every computer (its
-   group's header names that one), and stay when it is marked unread: the dot
-   and bold title still say so. */
+/* The open row is the accent tint with a filled marker beside it, alike on
+   every computer (its group's header names that one). Marked unread, it
+   keeps them while its dot and bold title say unread. Its tint deepens under
+   the pointer rather than giving way to the hover grey other rows take. */
 .session-item--active {
-  --session-edge: var(--text);
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 9%, var(--navigation));
+  background: var(--accent-tint);
+}
+
+.session-item--active:hover {
+  background: var(--accent-tint-strong);
 }
 
 .computer-session-group--tone-0,
@@ -9704,9 +9768,9 @@ button {
 
   /* Three 40px targets in one column would make every row taller, so Close
      keeps a column of its own beside Hide over Read, two targets tall as
-     before; the row is as tall as they are inside its borders. */
+     before; the row is as tall as they are. */
   .session-item {
-    min-height: 84px;
+    min-height: 82px;
   }
 
   .session-item__controls {
@@ -9759,31 +9823,9 @@ button {
   white-space: nowrap;
 }
 
-/* Listed although hidden, because Hidden shows it or because it needs you: a
-   dashed outline sets it apart, and it keeps its full strength. An unread or
-   open row keeps its bars in place of the side dashes. */
-.session-item--hidden {
-  border-top: 1px dashed var(--border-strong);
-  border-bottom: 1px dashed var(--border-strong);
-}
-
-/* No bars to show, so the outline closes at the sides too, two pixels
-   narrower than a bar; the padding takes them so the text stays in line. */
-.session-item--hidden:not(.session-item--active, .session-item--unread) {
-  padding-right: 7px;
-  padding-left: calc(var(--session-gutter) + 2px);
-  border-right: 1px dashed var(--border-strong);
-  border-left: 1px dashed var(--border-strong);
-}
-
 /* Unread: a turn ended that nobody has read yet. The title carries the
-   weight, an accent dot leads it and a bar on each side frames the row, which
-   no status, attention or hidden cue uses, so it combines with all of them.
-   The open row's own bars take precedence. */
-.session-item--unread:not(.session-item--active) {
-  --session-edge: var(--session-unread);
-}
-
+   weight and an accent dot leads it, which no status, attention, hidden or
+   open cue uses, so it combines with all of them. */
 .session-item--unread .session-item__text > strong {
   font-weight: 700;
 }

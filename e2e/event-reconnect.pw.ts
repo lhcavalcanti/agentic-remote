@@ -10,9 +10,11 @@ test('replaces a silent event socket and reconnects promptly on network return',
   await composer.fill('Draft to keep')
   await expect.poll(() => state.eventSockets.size).toBe(1)
   const initial = [...state.eventSockets][0]!
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500)
 
   await page.clock.fastForward(30_000)
   initial.send('{"type":"keepalive"}')
+  await page.evaluate(() => undefined)
   await page.clock.fastForward(40_000)
   expect(state.eventSockets.has(initial)).toBe(true)
   await page.clock.fastForward(21_000)
@@ -23,7 +25,8 @@ test('replaces a silent event socket and reconnects promptly on network return',
   const reconnected = [...state.eventSockets][0]!
   expect(reconnected).not.toBe(initial)
   await page.clock.fastForward(2_000)
-  await expect.poll(() => [...state.eventSockets]).toEqual([reconnected])
+  await expect.poll(() => state.eventSockets.size).toBe(1)
+  expect(state.eventSockets.has(reconnected)).toBe(true)
   await expect(composer).toHaveValue('Draft to keep')
   fixture.assertHealthy()
 })

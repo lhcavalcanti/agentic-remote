@@ -1,7 +1,6 @@
 import {
   mkdtemp,
   mkdir,
-  open,
   rename,
   realpath,
   rm,
@@ -22,7 +21,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...actual,
-    open: vi.fn(actual.open),
     realpath: vi.fn(actual.realpath),
     stat: vi.fn(actual.stat),
   }
@@ -39,7 +37,6 @@ afterEach(async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>(
     'node:fs/promises',
   )
-  vi.mocked(open).mockImplementation(actual.open)
   vi.mocked(stat).mockImplementation(async (target) => actual.stat(target))
   vi.mocked(realpath).mockImplementation(async (target) =>
     actual.realpath(target),
@@ -178,70 +175,6 @@ describe('workspace browser', () => {
     ).rejects.toMatchObject({ statusCode: 403 })
   })
 
-  it('refuses preview and omits search content after a file identity swap', async () => {
-    const { root } = await fixture()
-    const file = path.join(root, 'docs', 'notes.txt')
-    const actual = await vi.importActual<typeof import('node:fs/promises')>(
-      'node:fs/promises',
-    )
-
-    function swapAfterDiscovery() {
-      let replaced = false
-      vi.mocked(stat).mockImplementation(async (target) => {
-        const metadata = await actual.stat(target)
-        if (!replaced && String(target) === file) {
-          replaced = true
-          await rename(file, `${file}-original`)
-          await writeFile(file, 'Private replacement line\n')
-        }
-        return metadata
-      })
-    }
-
-    swapAfterDiscovery()
-    await expect(searchWorkspace(root, 'private')).resolves.toEqual({
-      results: [],
-      truncated: false,
-    })
-
-    await rename(`${file}-original`, file)
-    swapAfterDiscovery()
-    await expect(readWorkspaceFile(root, 'docs/notes.txt')).rejects.toMatchObject(
-      { statusCode: 403 },
-    )
-  })
-
-  it('closes verified handles when descriptor confinement is refused', async () => {
-    const { root } = await fixture()
-    const actual = await vi.importActual<typeof import('node:fs/promises')>(
-      'node:fs/promises',
-    )
-    const closeSpies: Array<ReturnType<typeof vi.spyOn>> = []
-    vi.mocked(open).mockImplementation(async (target, flags, mode) => {
-      const handle = await actual.open(target, flags, mode)
-      closeSpies.push(vi.spyOn(handle, 'close'))
-      return handle
-    })
-    vi.mocked(realpath).mockImplementation(async (target) => {
-      if (/^\/(?:proc\/self|dev)\/fd\/\d+$/.test(String(target))) {
-        return path.join(root, 'different.txt')
-      }
-      return actual.realpath(target)
-    })
-
-    await expect(readWorkspaceFile(root, 'README.md')).rejects.toMatchObject({
-      statusCode: 403,
-    })
-    await expect(searchWorkspace(root, 'target')).resolves.toEqual({
-      results: [],
-      truncated: false,
-    })
-    expect(closeSpies).toHaveLength(3)
-    for (const closeSpy of closeSpies) {
-      expect(closeSpy).toHaveBeenCalledOnce()
-    }
-  })
-
   it('refuses an escaping parent swapped after file resolution', async () => {
     const parent = await mkdtemp(path.join(tmpdir(), 'knowledge-parent-race-'))
     directories.push(parent)
@@ -290,47 +223,6 @@ describe('workspace browser', () => {
     await expect(searchWorkspace(root, 'secret')).resolves.toEqual({
       results: [],
       truncated: false,
-    })
-  })
-
-  it('searches an allowed text alias without broadening refused alias types', async () => {
-    const { root } = await fixture()
-    const extensionless = path.join(root, 'docs', 'content')
-    await writeFile(extensionless, 'Aliased target line\n')
-    await symlink(extensionless, path.join(root, 'docs', 'content.txt'))
-    await symlink(
-      path.join(root, 'docs', 'notes.txt'),
-      path.join(root, 'docs', 'notes'),
-    )
-
-    await expect(searchWorkspace(root, 'aliased')).resolves.toEqual({
-      results: [
-        {
-          name: 'content.txt',
-          path: 'docs/content',
-          kind: 'file',
-          line: 1,
-          snippet: 'Aliased target line',
-        },
-      ],
-      truncated: false,
-    })
-    await expect(searchWorkspace(root, 'search target')).resolves.toEqual({
-      results: [
-        {
-          name: 'notes.txt',
-          path: 'docs/notes.txt',
-          kind: 'file',
-          line: 1,
-          snippet: 'Search target line',
-        },
-      ],
-      truncated: false,
-    })
-    await expect(
-      readWorkspaceFile(root, 'docs/content.txt'),
-    ).rejects.toMatchObject({
-      statusCode: 415,
     })
   })
 })

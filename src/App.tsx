@@ -603,6 +603,8 @@ function newLaunchId(): string {
 
 /** A held message on its way to the session it was written for. */
 type HeldSubmission = { session: ManagedSession; message: HeldMessage }
+/** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
+type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 
 function slashShortcut(value: string): string {
   const parts = value.split(/[-_]/)
@@ -4687,6 +4689,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the reader is when its final text arrives.
   const [dictationTarget, setDictationTarget] = useState<string>()
   const dictationTargetRef = useRef<string | undefined>(undefined)
+  // Enter, Send or Queue while listening stops dictation; its final words are
+  // then sent, queued, or saved back into the queued message being rewritten,
+  // from the session they were dictated into.
+  const dictationSendRef = useRef<DeferredDictationSend | undefined>(undefined)
+  const [dictationSend, setDictationSend] = useState<DeferredDictationSend>()
   const liveDictation = useLiveDictation({
     textarea: () => composerRef.current,
     getDraft: () => {
@@ -4702,9 +4709,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     startFallback: () => void startRecording(),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
-    onEnd: () => {
+    onEnd: (outcome) => {
       dictationTargetRef.current = undefined
       setDictationTarget(undefined)
+      const pending = dictationSendRef.current
+      dictationSendRef.current = undefined
+      if (!pending) return
+      if (outcome === 'finished') setDictationSend(pending)
+      else announceCategory('Not sent: dictation did not finish')
     },
   })
   const selectedRef = useRef<ManagedSession | undefined>(undefined)
@@ -5614,13 +5626,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Dictation shows its words in the composer of the session it writes into.
   const dictationHere = liveDictation.status !== 'idle' && dictationTarget !== undefined &&
     selectedKey === dictationTarget
+  // What the text box shows: while dictating here, the draft with the words in it.
+  const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
 
-  // Opening another session finishes dictation into the one it started in.
+  // Opening another session finishes dictation into the one it started in, and
+  // drops a send waiting on its words, even if the reader comes back before
+  // they arrive: they stay in its draft.
   const { status: dictationStatus, stop: stopDictation } = liveDictation
   useEffect(() => {
-    if (!dictationTarget || (dictationStatus !== 'connecting' && dictationStatus !== 'listening')) return
-    if (selectedKey !== dictationTarget) stopDictation()
+    if (!dictationTarget || selectedKey === dictationTarget) return
+    if (dictationSendRef.current) {
+      dictationSendRef.current = undefined
+      announceCategory('Not sent: another session is open')
+    }
+    if (dictationStatus === 'connecting' || dictationStatus === 'listening') stopDictation()
   }, [selectedKey, dictationTarget, dictationStatus, stopDictation])
+
+  // Once dictation has stored its final words, sends them as Enter or Send
+  // would have, but only while their session is still the open one.
+  useEffect(() => {
+    if (!dictationSend || dictationHere) return
+    setDictationSend(undefined)
+    if (!selectedKey || followReplacementsRef.current(selectedKey) !== followReplacementsRef.current(dictationSend.key)) {
+      announceCategory('Not sent: another session is open')
+      return
+    }
+    if (dictationSend.action === 'save-edit') void saveQueuedPromptEdit()
+    else void submitMessage(dictationSend.action === 'queue')
+  }, [dictationSend, dictationHere, selectedKey, submitMessage, saveQueuedPromptEdit])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -8413,7 +8446,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (autoScrollRef.current) {
       pinTimeline()
     }
-  }, [composer, sideQuestionDraft, viewportHeight])
+  }, [composerShown, sideQuestionDraft, viewportHeight])
 
   // Puts text in the composer as a thing of its own, with no paste metadata
   // carried over. Reconciling would keep a tracked label that happens to match
@@ -11267,7 +11300,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     held?: HeldSubmission,
   ): Promise<HeldDeliveryOutcome | undefined> {
     if (!held && dictationHere) {
-      announceCategory('Finish dictation first')
+      sendAfterDictation(enqueue ? 'queue' : 'send')
       return undefined
     }
     const composeKey = selectedKey && followReplacementsRef.current(selectedKey)
@@ -11805,6 +11838,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     dictationTargetRef.current = followReplacementsRef.current(selectedKey)
     setDictationTarget(selectedKey)
     void liveDictation.start()
+  }
+
+  /** Stops dictation and has its final words sent, queued, or saved once they are stored. */
+  function sendAfterDictation(action: DeferredDictationSend['action']) {
+    const key = dictationTargetRef.current
+    if (!key) return
+    dictationSendRef.current = { key, action }
+    announceCategory(action === 'queue' ? 'Queuing once dictation finishes'
+      : action === 'save-edit' ? 'Saving once dictation finishes' : 'Sending once dictation finishes')
+    if (liveDictation.status !== 'finishing') liveDictation.stop()
   }
 
   /** Stores what dictation leaves in a session's draft, as an edit of what is there. */
@@ -13318,12 +13361,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     if (dictationHere) {
-      // Words are still arriving: sending waits for them, and the message
-      // history would replace them.
+      // Enter, or Ctrl/⌘+Enter, stops listening, and the final words are then
+      // sent, or queued; nothing else of the composer's keys applies, since the
+      // message history would replace the words.
       if (event.key === 'Enter' &&
           (event.metaKey || event.ctrlKey || (!event.shiftKey && !phoneEnterCreatesNewline()))) {
         event.preventDefault()
-        announceCategory('Finish dictation first')
+        // A queued message being rewritten is saved back in place, as Enter
+        // does without dictation.
+        if (editingQueuedPromptId && !event.metaKey && !event.ctrlKey) sendAfterDictation('save-edit')
+        else void submitMessage(event.metaKey || event.ctrlKey)
       }
       return
     }
@@ -15196,7 +15243,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             sending={selected ? sending : false}
             editingQueuedPromptId={editingQueuedPromptId}
             queuedEditUnconfirmed={queuedEditUnconfirmed}
-            composer={dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer}
+            composer={composerShown}
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}

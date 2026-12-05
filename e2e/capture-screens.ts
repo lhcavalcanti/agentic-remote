@@ -14,6 +14,7 @@ const { values } = parseArgs({
     'base-url': { type: 'string' },
     'no-build': { type: 'boolean', default: false },
     'oracle-host-status': { type: 'boolean', default: false },
+    scale: { type: 'string', default: '1' },
     scene: { type: 'string', multiple: true },
     viewport: { type: 'string', multiple: true },
     help: { type: 'boolean' },
@@ -21,9 +22,10 @@ const { values } = parseArgs({
 })
 
 if (values.help) {
-  console.log('pnpm screens -- --output-dir <dir> [--scene <name> ...] [--viewport desktop|foldable|phone ...] [--base-url <loopback origin>] [--no-build] [--oracle-host-status]\n' +
+  console.log('pnpm screens -- --output-dir <dir> [--scene <name> ...] [--viewport desktop|foldable|phone ...] [--scale 1|2|3] [--base-url <loopback origin>] [--no-build] [--oracle-host-status]\n' +
     `Scenes: ${uiSceneNames.join(', ')}\n` +
     'Builds once and starts/stops a frontend-only server on an ephemeral loopback port.\n' +
+    '--scale captures at that many device pixels per CSS pixel (default 1, as the UI locks do).\n' +
     '--no-build reuses the worktree-local Playwright frontend build; --base-url uses an already-running frontend instead.\n' +
     '--oracle-host-status uses a read-only host-pressure answer in the oracle-panel scene.\n' +
     'All domain traffic is mocked. Production ports 4317/4318 and system temporary output directories are refused.')
@@ -37,6 +39,8 @@ for (const name of values.scene ?? []) {
 for (const name of values.viewport ?? []) {
   if (!uiViewports.some((viewport) => viewport.name === name)) throw new Error(`Unknown viewport: ${name}`)
 }
+const scale = Number(values.scale)
+if (![1, 2, 3].includes(scale)) throw new Error(`Unsupported scale: ${values.scale} (use 1, 2 or 3)`)
 const outputDir = await captureOutputDirectory(values['output-dir'])
 await mkdir(outputDir, { recursive: true })
 const frontend = externalUrl ? undefined : await startFixtureFrontend(values['no-build'])
@@ -48,6 +52,7 @@ try {
       for (const scene of scenes.filter((scene) => !values.scene?.length || values.scene.includes(scene.name))) {
         const context = await browser.newContext({
           ...uiContextOptions,
+          deviceScaleFactor: scale,
           viewport: viewport.viewport,
           isMobile: viewport.isMobile,
           hasTouch: viewport.hasTouch,

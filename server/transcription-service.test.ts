@@ -18,7 +18,6 @@ import {
   ParakeetUnavailableError,
   type ParakeetDecodeResult,
 } from './parakeet-worker.js'
-import { PARAKEET_TRANSCRIPTION_TIMEOUT_MS } from './parakeet-transcription.js'
 import { TRANSCRIPTION_TIMEOUT_MS } from './remote-node-client.js'
 import {
   LocalTranscriptionService,
@@ -51,9 +50,7 @@ function convertedWave(): Buffer {
 
 interface FixtureOptions {
   runCommand?: CommandRunner
-  whisper?: CommandRunner
   parakeet?: ParakeetDecoder
-  whisperInstalled?: boolean
   logger?: TranscriptionLogger
 }
 
@@ -68,31 +65,18 @@ async function fixture(
   directories.push(root)
   const dataDirectory = path.join(root, 'data')
   const binaryDirectory = path.join(root, 'bin')
-  const modelPath = path.join(root, 'ggml-small.bin')
   await mkdir(binaryDirectory, { recursive: true })
   const ffmpegBinary = path.join(binaryDirectory, 'ffmpeg')
   const ffprobeBinary = path.join(binaryDirectory, 'ffprobe')
-  const whisperBinary = path.join(binaryDirectory, 'whisper-cli')
-  const whisperInstalled = options.whisperInstalled ?? true
-  const executables = whisperInstalled
-    ? [ffmpegBinary, ffprobeBinary, whisperBinary]
-    : [ffmpegBinary, ffprobeBinary]
-  await Promise.all([
-    ...executables.map((file) => writeFile(file, '')),
-    ...(whisperInstalled ? [writeFile(modelPath, 'model')] : []),
-  ])
+  const executables = [ffmpegBinary, ffprobeBinary]
+  await Promise.all(executables.map((file) => writeFile(file, '')))
   await Promise.all(executables.map((file) =>
     chmod(file, constants.S_IRUSR | constants.S_IWUSR | constants.S_IXUSR)))
 
   const commands: string[] = []
-  const whisper: CommandRunner = options.whisper ?? (async (_command, args) => {
-    const outputIndex = args.indexOf('--output-file')
-    await writeFile(`${args[outputIndex + 1]}.txt`, 'Walking note transcript\n')
-    return { stdout: '', stderr: '' }
-  })
   const runner: CommandRunner =
     options.runCommand ||
-    (async (command, args, commandOptions) => {
+    (async (command, args) => {
       commands.push(path.basename(command))
       if (command === ffprobeBinary) {
         return { stdout: '42.5\n', stderr: '' }
@@ -101,25 +85,15 @@ async function fixture(
         await writeFile(args.at(-1)!, convertedWave())
         return { stdout: '', stderr: '' }
       }
-      return whisper(command, args, commandOptions)
+      throw new Error(`Unexpected command: ${command}`)
     })
 
   const service = new LocalTranscriptionService({
     dataDirectory,
     ffmpegBinary,
     ffprobeBinary,
-    whisperBinary,
-    modelPath,
     runCommand: runner,
-    ...(options.parakeet
-      ? {
-          engine: {
-            engine: 'parakeet' as const,
-            parakeet: { modelDirectory: path.join(root, 'parakeet'), threads: 4 },
-          },
-          parakeetWorker: options.parakeet,
-        }
-      : {}),
+    parakeetWorker: options.parakeet ?? parakeet(async () => decoded('Walking note transcript')),
     ...(options.logger ? { logger: options.logger } : {}),
   })
   await service.initialize()
@@ -150,7 +124,6 @@ function recordingLogger(): TranscriptionLogger & { lines: unknown[][] } {
   return {
     lines,
     info: vi.fn((...line: unknown[]) => { lines.push(['info', ...line]) }),
-    warn: vi.fn((...line: unknown[]) => { lines.push(['warn', ...line]) }),
   }
 }
 
@@ -181,7 +154,7 @@ describe('LocalTranscriptionService', () => {
     ).resolves.toEqual({
       transcript: 'Walking note transcript',
       durationSeconds: 42.5,
-      engine: 'whisper',
+      engine: 'parakeet',
     })
 
     const jobs = await readdir(
@@ -246,27 +219,11 @@ describe('LocalTranscriptionService', () => {
 })
 
 describe('LocalTranscriptionService engines', () => {
-  it('keeps Whisper to one recording at a time', async () => {
-    let release: (() => void) | undefined
-    const { service } = await fixture({ whisper: async (_command, args) => {
-      await new Promise<void>((resolve) => { release = resolve })
-      await writeFile(`${args[args.indexOf('--output-file') + 1]}.txt`, 'first\n')
-      return { stdout: '', stderr: '' }
-    } })
-
-    const first = service.transcribe(recording())
-    await vi.waitFor(() => expect(release).toBeDefined())
-    await expect(service.transcribe(recording())).rejects.toMatchObject({ statusCode: 429 })
-    release?.()
-    await expect(first).resolves.toMatchObject({ transcript: 'first', engine: 'whisper' })
-  })
-
-  it('transcribes with Parakeet without needing Whisper', async () => {
+  it('decodes 16 kHz audio and logs timing without transcript text', async () => {
     const engine = parakeet(async () => decoded(' Parakeet transcript '))
     const logger = recordingLogger()
     const { dataDirectory, service, commands } = await fixture({
       parakeet: engine,
-      whisperInstalled: false,
       logger,
     })
 
@@ -319,24 +276,19 @@ describe('LocalTranscriptionService engines', () => {
   it.each([
     ['unavailable', new ParakeetUnavailableError('worker exited (SIGSEGV)')],
     ['timed out', new ParakeetTimeoutError('decode timed out after 600 s')],
-  ])('falls back to Whisper when Parakeet is %s', async (_label, failure) => {
+  ])('reports Parakeet unavailable without invoking Whisper when it is %s', async (_label, failure) => {
     const logger = recordingLogger()
     const { dataDirectory, service, commands } = await fixture({
       parakeet: parakeet(async () => { throw failure }),
       logger,
     })
 
-    await expect(service.transcribe(recording())).resolves.toEqual({
-      transcript: 'Walking note transcript',
-      durationSeconds: 42.5,
-      engine: 'whisper',
+    await expect(service.transcribe(recording())).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining(failure.message),
     })
 
-    expect(commands).toEqual(['ffprobe', 'ffmpeg', 'whisper-cli'])
-    expect(logger.warn).toHaveBeenCalledWith(
-      { engine: 'parakeet', fallback: 'whisper', reason: failure.message },
-      'Parakeet could not transcribe; falling back to Whisper',
-    )
+    expect(commands).toEqual(['ffprobe', 'ffmpeg'])
     expect(logger.info).toHaveBeenCalledWith(
       {
         engine: 'parakeet',
@@ -346,45 +298,7 @@ describe('LocalTranscriptionService engines', () => {
       },
       'Transcription engine finished',
     )
-    expect(logger.info).toHaveBeenCalledWith(
-      {
-        engine: 'whisper',
-        audioSeconds: 42.5,
-        decodeMs: expect.any(Number),
-        fallback: true,
-        outcome: 'transcribed',
-      },
-      'Transcription engine finished',
-    )
     expect(JSON.stringify(logger.lines)).not.toContain('Walking note transcript')
-    expect(await jobsLeft(dataDirectory)).toEqual([])
-  })
-
-  it('names both engines when neither can transcribe', async () => {
-    const { dataDirectory, service } = await fixture({
-      parakeet: parakeet(async () => { throw new ParakeetUnavailableError('worker exited (SIGSEGV)') }),
-      whisperInstalled: false,
-    })
-
-    await expect(service.transcribe(recording())).rejects.toMatchObject({
-      statusCode: 503,
-      message:
-        'Parakeet is unavailable (worker exited (SIGSEGV)) and Whisper is unavailable (missing whisper-cli)',
-    })
-    expect(await jobsLeft(dataDirectory)).toEqual([])
-  })
-
-  it('names both engines when the Whisper fallback fails', async () => {
-    const { dataDirectory, service } = await fixture({
-      parakeet: parakeet(async () => { throw new ParakeetTimeoutError('decode timed out after 600 s') }),
-      whisper: async () => { throw new Error('exit code 1') },
-    })
-
-    await expect(service.transcribe(recording())).rejects.toMatchObject({
-      statusCode: 503,
-      message:
-        'Parakeet is unavailable (decode timed out after 600 s) and Whisper could not transcribe the audio',
-    })
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 
@@ -397,11 +311,11 @@ describe('LocalTranscriptionService engines', () => {
       statusCode: 422,
       message: 'No speech was detected in the recording',
     })
-    expect(commands).not.toContain('whisper-cli')
+    expect(commands).toEqual(['ffprobe', 'ffmpeg'])
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 
-  it('cancels a Parakeet recording without falling back', async () => {
+  it('cancels a Parakeet recording', async () => {
     const controller = new AbortController()
     const { dataDirectory, service, commands } = await fixture({
       parakeet: parakeet(async (_samples, { signal }) => {
@@ -412,120 +326,12 @@ describe('LocalTranscriptionService engines', () => {
 
     await expect(service.transcribe(recording(), controller.signal))
       .rejects.toMatchObject({ statusCode: 499 })
-    expect(commands).not.toContain('whisper-cli')
+    expect(commands).toEqual(['ffprobe', 'ffmpeg'])
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 
-  it('records the engine, duration, and decode time when Whisper fails', async () => {
-    const logger = recordingLogger()
-    const { service } = await fixture({
-      whisper: async () => { throw new Error('exit code 1') },
-      logger,
-    })
-
-    await expect(service.transcribe(recording())).rejects.toMatchObject({ statusCode: 500 })
-
-    expect(logger.info).toHaveBeenCalledWith(
-      {
-        engine: 'whisper',
-        audioSeconds: 42.5,
-        decodeMs: expect.any(Number),
-        outcome: 'failed',
-      },
-      'Transcription engine finished',
-    )
-  })
-
-  it('stops waiting for its Whisper turn when its recording is cancelled', async () => {
-    let releaseFirst: (() => void) | undefined
-    const whisperRuns: string[] = []
-    const logger = recordingLogger()
-    const { dataDirectory, service } = await fixture({
-      parakeet: parakeet(async () => { throw new ParakeetUnavailableError('worker is stopped') }),
-      whisper: async (_command, args) => {
-        whisperRuns.push('run')
-        await new Promise<void>((resolve) => { releaseFirst = resolve })
-        await writeFile(`${args[args.indexOf('--output-file') + 1]}.txt`, 'first\n')
-        return { stdout: '', stderr: '' }
-      },
-      logger,
-    })
-    const first = service.transcribe(recording())
-    await vi.waitFor(() => expect(releaseFirst).toBeDefined())
-    const controller = new AbortController()
-    const waiting = service.transcribe(recording(), controller.signal)
-    // The second recording has fallen back and queues behind the first Whisper run.
-    await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledTimes(2))
-    await new Promise((resolve) => setTimeout(resolve, 50))
-
-    controller.abort()
-
-    await expect(waiting).rejects.toMatchObject({ statusCode: 499 })
-    expect(await jobsLeft(dataDirectory)).toHaveLength(1)
-    expect(whisperRuns).toHaveLength(1)
-    releaseFirst?.()
-    await expect(first).resolves.toMatchObject({ transcript: 'first' })
-  })
-
-  it('gives a Whisper fallback what remains of its deadline after waiting its turn', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    try {
-      const start = new Date('2026-11-28T04:00:00Z')
-      vi.setSystemTime(start)
-      const deadlines: number[] = []
-      let releaseFirst: (() => void) | undefined
-      const { service } = await fixture({
-        parakeet: parakeet(async () => { throw new ParakeetUnavailableError('worker is stopped') }),
-        whisper: async (_command, args, options) => {
-          deadlines.push(options.timeoutMs)
-          if (deadlines.length === 1) {
-            await new Promise<void>((resolve) => { releaseFirst = resolve })
-          }
-          await writeFile(`${args[args.indexOf('--output-file') + 1]}.txt`, 'fallback\n')
-          return { stdout: '', stderr: '' }
-        },
-      })
-
-      const first = service.transcribe(recording())
-      // vi.waitFor would move the faked clock; poll on real timers instead.
-      while (!releaseFirst) await new Promise((resolve) => setTimeout(resolve, 5))
-      const second = service.transcribe(recording())
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      vi.setSystemTime(start.getTime() + 120_000)
-      releaseFirst?.()
-      await Promise.all([first, second])
-
-      expect(deadlines).toEqual([600_000, 480_000])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('outwaits the slowest recording on the computer that transcribes from the hub', () => {
-    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThanOrEqual(PARAKEET_TRANSCRIPTION_TIMEOUT_MS + 600_000)
-    expect(TRANSCRIPTION_TIMEOUT_MS).toBeGreaterThan(LONGEST_TRANSCRIPTION_MS)
-  })
-
-  it('runs Whisper fallbacks one at a time', async () => {
-    let running = 0
-    let most = 0
-    const { service } = await fixture({
-      parakeet: parakeet(async () => { throw new ParakeetUnavailableError('worker is stopped') }),
-      whisper: async (_command, args) => {
-        running += 1
-        most = Math.max(most, running)
-        await new Promise((resolve) => setTimeout(resolve, 20))
-        await writeFile(`${args[args.indexOf('--output-file') + 1]}.txt`, 'fallback\n')
-        running -= 1
-        return { stdout: '', stderr: '' }
-      },
-    })
-
-    await expect(Promise.all([
-      service.transcribe(recording()),
-      service.transcribe(recording()),
-    ])).resolves.toHaveLength(2)
-    expect(most).toBe(1)
+  it('still outwaits a recording from an older paired computer running its fallback', () => {
+    expect(TRANSCRIPTION_TIMEOUT_MS).toBeGreaterThan(LONGEST_TRANSCRIPTION_MS + 600_000)
   })
 })
 

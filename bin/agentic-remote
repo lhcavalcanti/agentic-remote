@@ -643,19 +643,6 @@ function providerChecks() {
 }
 
 function assetChecks() {
-  const whisper = value('AGENTIC_REMOTE_WHISPER_BIN')
-  const model = value('AGENTIC_REMOTE_WHISPER_MODEL')
-  if (!whisper && !model) {
-    add('transcription.whisper', 'skip', 'Local Whisper transcription is not configured')
-    add('transcription.model', 'skip', 'Local Whisper transcription is not configured')
-  } else {
-    const binary = whisper || path.join(process.env.HOME, '.local/bin/whisper-cli')
-    const modelFile = model || path.join(dataDirectory, 'models/ggml-small.bin')
-    add('transcription.whisper', executable(binary) ? 'ok' : 'fail',
-      executable(binary) ? 'Configured whisper-cli is executable' : 'Configured whisper-cli is missing or not executable')
-    add('transcription.model', metadata(modelFile)?.isFile() ? 'ok' : 'fail',
-      metadata(modelFile)?.isFile() ? 'Whisper model is present' : 'Whisper model is missing')
-  }
   if (value('AGENTIC_REMOTE_ORACLE_VOICE') !== 'on') {
     return add('voice.assets', 'skip', 'Oracle voice is off')
   }
@@ -696,7 +683,7 @@ function voiceModelCheck() {
     setting: value('AGENTIC_REMOTE_VOICE_MODEL'),
     dataDirectory,
   })
-  // Transcription falls back to Whisper without it, so it never fails the diagnosis.
+  // Missing voice does not prevent chat or the service from running.
   add('voice.model', { active: 'ok', skipped: 'skip' }[state] || 'warn', `${state}: ${detail}`)
 }
 
@@ -1475,7 +1462,7 @@ print_voice_configuration() {
     printf '%s\n' \
       "" \
       "AGENTIC_REMOTE_TRANSCRIPTION_ENGINE defaults to auto, which finds this model by itself." \
-      "Restart Agentic Remote on this computer to load it; Whisper remains the fallback."
+      "Restart Agentic Remote on this computer to load it."
     return
   fi
   printf '\nSet these values in %s:\n' "$ENV_FILE"
@@ -1498,7 +1485,7 @@ print_voice_configuration() {
   done < <(voice_manifest_query "$profile_id" configuration)
   if [[ "$kind" == transcription ]]; then
     printf '%s\n' \
-      "Set them on the computer that transcribes, then restart Agentic Remote there; Whisper remains the fallback."
+      "Set them on the computer that transcribes, then restart Agentic Remote there."
   else
     printf '%s\n' \
       "Oracle voice remains disabled until AGENTIC_REMOTE_ORACLE_VOICE=on is set."
@@ -1713,7 +1700,7 @@ NODE
 
 # Setup's step: installs, or reuses with no network, the default transcription
 # profile on a computer that transcribes. A failure is only a warning, so setup
-# and promotions still succeed; transcription falls back to Whisper meanwhile.
+# and promotions still succeed; voice is unavailable without a working model.
 install_default_voice_model() {
   local role="$1" name="$2" assignment="$3" setting="$4" data_directory="$5"
   local failure_record="$data_directory/models/oracle-voice/setup-failures/$DEFAULT_TRANSCRIPTION_PROFILE"
@@ -1760,7 +1747,7 @@ install_default_voice_model() {
   { mkdir -p -- "${failure_record%/*}" && printf '%s\n' "$reason" >"$failure_record"; } 2>/dev/null || true
   printf 'Warning: could not install the voice model %s: %s. %s\n' \
     "$DEFAULT_TRANSCRIPTION_PROFILE" "$reason" \
-    "Transcription falls back to Whisper, and the next setup retries." >&2
+    "Without a working Parakeet model, voice is unavailable. The next setup retries." >&2
 }
 
 append_preserved_voice_configuration() {
@@ -1788,6 +1775,11 @@ append_preserved_voice_configuration() {
         ;;
     esac
   done < <(compgen -e)
+  local engine="${voice_configuration[AGENTIC_REMOTE_TRANSCRIPTION_ENGINE]:-}"
+  if [[ "${engine,,}" =~ ^[[:space:]]*whisper[[:space:]]*$ ]]; then
+    printf 'Warning: Whisper is no longer supported; dropping AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper.\n' >&2
+    unset 'voice_configuration[AGENTIC_REMOTE_TRANSCRIPTION_ENGINE]'
+  fi
   if ((${#voice_configuration[@]} == 0)); then
     return
   fi

@@ -80,11 +80,10 @@ import {
 } from '../shared/schedule-worktrees.js'
 
 /**
- * Probing, conversion, Parakeet, and the Whisper fallback each carry their own
- * timeout on the owning computer, so the caller waits slightly longer than
- * their sum before giving up.
+ * Keep the old fallback allowance during rolling upgrades: older paired
+ * computers can still spend ten extra minutes on a recording.
  */
-export const TRANSCRIPTION_TIMEOUT_MS = LONGEST_TRANSCRIPTION_MS + 60_000
+export const TRANSCRIPTION_TIMEOUT_MS = LONGEST_TRANSCRIPTION_MS + 10 * 60_000 + 60_000
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 const DEFINITE_DISPATCH_REFUSALS = new Set([

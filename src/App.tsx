@@ -338,6 +338,8 @@ import {
   saveSettingsChanges,
   saveSessionOrderLane,
   bootstrapSessionOrder,
+  fetchLastOpenedSession,
+  saveLastOpenedSession,
   replyPermission,
   replyUserInput,
   sendMessage,
@@ -621,6 +623,10 @@ const SIDEBAR_WIDTH_DEFAULT = 320
 const SIDEBAR_WIDTH_MIN = 220
 const SIDEBAR_WIDTH_MAX = 560
 const SESSION_NAVIGATION_STORAGE_KEY = 'agentic-remote:session-navigation-v1'
+const LAST_OPENED_STORAGE_KEY = 'agentic-remote:last-opened-session'
+// How long a page started without a session in its address waits for the hub
+// to say which one was last opened, before it settles for this browser's own.
+const HUB_LAST_OPENED_WAIT_MS = 1_500
 // How long looking at a session waits for the hub to show it unread. Its mark
 // follows the session event within moments; a first snapshot can take longer.
 const READ_INTENT_MS = 15_000
@@ -3779,6 +3785,41 @@ function fallbackSessionKey(
   return fallback ? sessionKey(fallback) : undefined
 }
 
+/** The session this browser last opened, as it remembered it. */
+function readStoredLastOpened(): string | undefined {
+  const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
+  if (!stored || typeof stored !== 'object') return undefined
+  const { computerId, sessionId } = stored as Record<string, unknown>
+  return typeof computerId === 'string' && computerId && typeof sessionId === 'string' && sessionId
+    ? sessionKey({ computerId, id: sessionId })
+    : undefined
+}
+
+/**
+ * The session to open when the address names none: the first of `lastOpened`
+ * that is listed, neither closed nor closing, and whose computer answered for
+ * it, or else the first listed, which is the most recently active.
+ */
+function startupSessionKey(
+  sessions: readonly ManagedSession[],
+  closing: ReadonlySet<string>,
+  answeredFor: ReadonlySet<string> | undefined,
+  lastOpened: readonly (string | undefined)[],
+): string | undefined {
+  for (const key of lastOpened) {
+    const session = key
+      ? sessions.find((candidate) => sessionKey(candidate) === key)
+      : undefined
+    if (
+      key && session && !closing.has(key) && !session.closedAt && !session.archivedAt &&
+      (!answeredFor || answeredFor.has(session.computerId))
+    ) {
+      return key
+    }
+  }
+  return fallbackSessionKey(sessions, closing)
+}
+
 // After the page returns (unlock, wake), requests can fail before the network or
 // tunnel is back. Such failures only mark the data stale and retry; an error is
 // shown only if the hub stays unreachable this long after the page returned.
@@ -4191,6 +4232,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Captured before the first synchronisation, so a direct session link is not
   // erased by the address being rewritten while sessions are still loading.
   const initialUrlSelection = useRef(initialLocationSelection.current.selection)
+  // Which session the hub says was last opened in any browser, asked once as
+  // the page starts. With no session in the address, the first choice waits
+  // for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another session is
+  // never shown first.
+  const hubLastOpened = useRef<{ settled: boolean; key?: string }>({ settled: false })
+  const hubLastOpenedRequest = useRef<Promise<string | undefined>>(undefined)
+  // The first choice, put off until then: the list it is made from, and the
+  // computers that list reached.
+  const deferredInitialSelection = useRef<{
+    loaded: ManagedSession[]
+    answeredFor?: Set<string>
+  }>(undefined)
+  // Whether the session the address named has been remembered as opened.
+  const addressOpenRemembered = useRef(false)
+  // A session opened while the page was out of sight, remembered once seen.
+  const unseenOpen = useRef<string>(undefined)
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
   const applyKnowledgeScrollRef = useRef<(key: string) => void>(() => {})
   // Whether the next selection change is the user navigating (a new history
@@ -4811,7 +4868,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [])
 
   /**
-   * Opens what the address asked for, if nothing is open yet.
+   * Remembers a session the reader opened, in this browser and on the hub, for
+   * the next page started without one in its address. Only once the page is
+   * seen: a tab restored in the background has opened nothing. Neither write
+   * may hold up or fail what the reader is doing.
+   */
+  const rememberOpenedSession = useCallback((key: string) => {
+    if (document.visibilityState !== 'visible') {
+      unseenOpen.current = key
+      return
+    }
+    unseenOpen.current = undefined
+    const separator = key.indexOf(':')
+    if (separator < 0) {
+      return
+    }
+    const computerId = key.slice(0, separator)
+    const sessionId = key.slice(separator + 1)
+    writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({
+      computerId,
+      sessionId,
+      openedAt: new Date().toISOString(),
+    }))
+    void Promise.resolve()
+      .then(() => saveLastOpenedSession(computerId, sessionId))
+      .catch((caught: unknown) => {
+        console.warn('Unable to remember the opened session on the hub:', caught)
+      })
+  }, [])
+
+  /**
+   * Opens what the address asked for, if nothing is open yet, and otherwise
+   * the session last opened (`startupSessionKey`).
    *
    * Startup and the socket's own refresh race, and either can be the one that
    * lands first, so both have to be able to honour a link.
@@ -4832,19 +4920,102 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         requestedKey !== undefined &&
         answeredFor !== undefined &&
         !answeredFor.has(requestedKey.slice(0, requestedKey.indexOf(':')))
+      const named = requested
+        ? sessionKey(requested)
+        : requestedKey &&
+            (pendingReplacements.current.has(requestedKey) || unanswered)
+          ? requestedKey
+          : undefined
+      if (named) {
+        deferredInitialSelection.current = undefined
+        setSelectedKey((current) => current || named)
+        // Opened by a link or a notification, unless the reader is already
+        // somewhere else.
+        if (
+          requested &&
+          !addressOpenRemembered.current &&
+          (selectedKeyStateRef.current ?? named) === named
+        ) {
+          addressOpenRemembered.current = true
+          rememberOpenedSession(named)
+        }
+        return
+      }
+      if (!hubLastOpened.current.settled) {
+        deferredInitialSelection.current = { loaded, answeredFor }
+        return
+      }
+      deferredInitialSelection.current = undefined
+      const lastOpened = [hubLastOpened.current.key, readStoredLastOpened()]
+        .map((key) => key && followReplacementsRef.current(key))
       setSelectedKey(
         (current) =>
           current ||
-          (requested
-            ? sessionKey(requested)
-            : requestedKey &&
-                (pendingReplacements.current.has(requestedKey) || unanswered)
-              ? requestedKey
-              : fallbackSessionKey(loaded, closingSessionsRef.current)),
+          startupSessionKey(
+            loaded,
+            closingSessionsRef.current,
+            answeredFor,
+            lastOpened,
+          ),
       )
     },
-    [],
+    [rememberOpenedSession],
   )
+
+  // Asked once per page, and waited for no longer than HUB_LAST_OPENED_WAIT_MS:
+  // an answer that comes later is still used if the list has not come yet.
+  useEffect(() => {
+    let active = true
+    hubLastOpenedRequest.current ??= Promise.resolve()
+      .then(() => fetchLastOpenedSession())
+      .then(
+        (lastOpened) =>
+          lastOpened
+            ? sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
+            : undefined,
+        (caught: unknown) => {
+          console.warn('Unable to read the last opened session from the hub:', caught)
+          return undefined
+        },
+      )
+    const settle = () => {
+      if (!active || hubLastOpened.current.settled) {
+        return
+      }
+      hubLastOpened.current.settled = true
+      const deferred = deferredInitialSelection.current
+      if (deferred) {
+        applyInitialSelection(deferred.loaded, deferred.answeredFor)
+      }
+    }
+    const timer = window.setTimeout(settle, HUB_LAST_OPENED_WAIT_MS)
+    void hubLastOpenedRequest.current.then((key) => {
+      if (!active) {
+        return
+      }
+      hubLastOpened.current.key = key
+      settle()
+    })
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [applyInitialSelection])
+
+  useEffect(() => {
+    const seen = () => {
+      const key = unseenOpen.current
+      if (!key || document.visibilityState !== 'visible') {
+        return
+      }
+      unseenOpen.current = undefined
+      if (selectedKeyStateRef.current === key) {
+        rememberOpenedSession(key)
+      }
+    }
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [rememberOpenedSession])
 
   /**
    * Records what a session says it replaced, and nothing else.
@@ -5596,14 +5767,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // A link written before a clear names a session that is gone, exactly
         // as a Back entry can, so it follows the same lineage rather than
         // falling through to whichever session happens to be first.
-        setSelectedKey(
-          followReplacementsRef.current(
-            sessionKey({ computerId: target.computerId, id: target.sessionId }),
-          ),
+        const key = followReplacementsRef.current(
+          sessionKey({ computerId: target.computerId, id: target.sessionId }),
         )
+        setSelectedKey(key)
+        rememberOpenedSession(key)
         setSidebarOpen(false)
       }),
-    [],
+    [rememberOpenedSession],
   )
   const selectedBackgroundTasks = selected
     ? taskSnapshot(backgroundTaskSnapshots, selected)
@@ -6277,10 +6448,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       setSelectedKey(key)
+      // Going Back or Forward to a session opens it; moving through the
+      // documents of the one already open does not.
+      if (key !== selectedKeyStateRef.current) {
+        rememberOpenedSession(key)
+      }
     }
     window.addEventListener('popstate', followHistory)
     return () => window.removeEventListener('popstate', followHistory)
-  }, [])
+  }, [rememberOpenedSession])
 
   // Refreshed after every render so the shortcut always sees current state.
   useEffect(() => {
@@ -7350,8 +7526,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // An upsert can settle the pending ref before this render's fallback runs.
     // Its session membership must come from the same latest snapshot.
     setSelectedKey((current) =>
+      // The first choice is waiting for the hub to say what was last opened.
+      !current && deferredInitialSelection.current
+        ? current
       // A session still starting is open until it exists or is discarded.
-      isPendingSessionKey(current)
+      : isPendingSessionKey(current)
         ? pendingSessionCreationsRef.current.some((pending) => pending.id === current)
           ? current
           : fallbackSessionKey(sessionsRef.current, closingSessionsRef.current)
@@ -10700,7 +10879,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return true
   }
 
-  function selectSession(session: ManagedSession) {
+  /** Shows a session; `opened` says the reader asked for it, not the app. */
+  function selectSession(session: ManagedSession, opened = true) {
     historyIntentRef.current = 'push'
     setLocationKnowledgeTarget(undefined)
     if (sessionKey(session) === selectedKey) {
@@ -10709,6 +10889,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       requestReadRef.current(selectedKey)
     }
     setSelectedKey(sessionKey(session))
+    if (opened) {
+      rememberOpenedSession(sessionKey(session))
+    }
     setSidebarOpen(false)
     setError(undefined)
   }
@@ -11069,6 +11252,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       historyIntentRef.current = 'push'
       selectedKeyStateRef.current = key
       setSelectedKey(key)
+      rememberOpenedSession(key)
     }
   }
 
@@ -11141,6 +11325,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     historyIntentRef.current = 'push'
     setLocationKnowledgeTarget(undefined)
     setSelectedKey(sessionKey(session))
+    rememberOpenedSession(sessionKey(session))
     closeNewSession()
     setSidebarOpen(false)
   }
@@ -13648,7 +13833,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
     } catch (caught) {
       if (sessionKey(target) !== selectedKey) {
-        selectSession(target)
+        selectSession(target, false)
       } else {
         setSidebarOpen(false)
       }

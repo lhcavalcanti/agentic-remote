@@ -76,6 +76,7 @@ const slowTests = [
   'server/host-telemetry/remote.test.ts',
   'server/host-telemetry/transport.test.ts',
   'server/hub-routes.test.ts',
+  'server/last-opened-session-routes.test.ts',
   'server/launch-identity.test.ts',
   'server/live-dictation-host.test.ts',
   'server/live-dictation-session.test.ts',

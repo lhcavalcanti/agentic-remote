@@ -21,6 +21,7 @@ import type {
   ChatMessage,
   ComputerSummary,
   KnowledgeRoot,
+  LastOpenedSession,
   ManagedSession,
   QueuedPrompt,
   SessionKnowledgeBinding,
@@ -88,6 +89,8 @@ import {
   saveSessionUnread,
   saveSessionOrderLane,
   bootstrapSessionOrder,
+  fetchLastOpenedSession,
+  saveLastOpenedSession,
   fetchSessionCategories,
   saveSessionCategoryChange,
   saveCollapsedCategoryShows,
@@ -328,6 +331,8 @@ vi.mock('./api', async (importOriginal) => ({
   saveSessionUnread: vi.fn(),
   saveSessionOrderLane: vi.fn(),
   bootstrapSessionOrder: vi.fn(),
+  fetchLastOpenedSession: vi.fn(),
+  saveLastOpenedSession: vi.fn(),
   fetchSessionCategories: vi.fn(),
   saveSessionCategoryChange: vi.fn(),
   saveCollapsedCategoryShows: vi.fn(),
@@ -2365,6 +2370,11 @@ describe('App', () => {
       }
       return structuredClone(hubSessionOrder)
     })
+    // No browser of the hub has opened a session yet; an open is kept.
+    vi.mocked(fetchLastOpenedSession).mockResolvedValue(null)
+    vi.mocked(saveLastOpenedSession).mockImplementation(async (computerId, sessionId) => ({
+      computerId, sessionId, openedAt: '2026-07-22T03:00:00.000Z',
+    }))
     vi.mocked(listSessions).mockResolvedValue([session])
     // The snapshot asks for the list and for which computers answered for
     // their own sessions. Every test that sets up a list means it to be an
@@ -14647,6 +14657,22 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Fresh session,/ }))
         .toHaveAttribute('aria-current', 'page'))
       expect(message()).toHaveValue('Draft for development')
+    })
+
+    it('remembers a session the reader started once it exists', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+
+      await creation.finish(started())
+
+      await waitFor(() =>
+        expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith('computer-1', 'created-session'))
+      expect(JSON.parse(localStorage.getItem('agentic-remote:last-opened-session')!))
+        .toMatchObject({ computerId: 'computer-1', sessionId: 'created-session' })
     })
 
     it('never puts a session that is still starting in the address', async () => {
@@ -27872,6 +27898,205 @@ describe('App', () => {
         'offline',
       ),
     )
+  })
+
+  describe('without a session in the address', () => {
+    const busy: ManagedSession = {
+      ...session, id: 'session-busy', title: 'Busy chat', updatedAt: '2026-07-22T02:00:00.000Z', messages: [],
+    }
+    const opened: ManagedSession = {
+      ...session, id: 'session-opened', title: 'Opened chat', updatedAt: '2026-07-22T00:00:00.000Z', messages: [],
+    }
+    const lastOpenedKey = 'agentic-remote:last-opened-session'
+    const openedRecord = (target: Pick<ManagedSession, 'computerId' | 'id'>): LastOpenedSession => ({
+      computerId: target.computerId, sessionId: target.id, openedAt: '2026-07-22T01:00:00.000Z',
+    })
+    const openedHere = (target: Pick<ManagedSession, 'computerId' | 'id'>) =>
+      localStorage.setItem(lastOpenedKey, JSON.stringify(openedRecord(target)))
+    const activeTitle = () => document.querySelector('.session-item--active')?.textContent
+    const sessionButton = (title: string) => screen.getAllByRole('button', { name: new RegExp(title) })
+      .find((item) => item.classList.contains('session-item__open'))!
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    beforeEach(() => {
+      // The hub lists the busier session first.
+      vi.mocked(listSessions).mockResolvedValue([busy, opened])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+        [busy, opened].find((entry) => entry.id === id) ?? session)
+    })
+
+    it('opens the session last opened in any browser, without showing the busier one first', async () => {
+      let answer!: (lastOpened: LastOpenedSession | null) => void
+      vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      const replaced = vi.spyOn(window.history, 'replaceState')
+      const pushed = vi.spyOn(window.history, 'pushState')
+
+      render(<App />)
+      await screen.findAllByText('Busy chat')
+      await settle()
+      expect(document.querySelector('.session-item--active')).toBeNull()
+
+      await act(async () => answer(openedRecord(opened)))
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      expect(window.location.search).toBe(`?computer=${computer.id}&session=${opened.id}`)
+      expect([...replaced.mock.calls, ...pushed.mock.calls].map(([, , url]) => String(url)))
+        .not.toContainEqual(expect.stringContaining(busy.id))
+    })
+
+    it('opens the one last opened in this browser when the hub\'s is no longer listed', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord({ computerId: computer.id, id: 'session-gone' }))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+    })
+
+    it('opens the one last opened in this browser when the hub\'s computer did not answer', async () => {
+      const remote: ManagedSession = {
+        ...session, id: 'session-remote', computerId: secondComputer.id, computerName: secondComputer.name,
+        title: 'Remote chat', updatedAt: '2026-07-22T01:30:00.000Z', messages: [],
+      }
+      vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
+      // The hub answered for its node out of its cache.
+      vi.mocked(listSessionListing).mockResolvedValue({
+        sessions: [busy, remote, opened], answeredComputerIds: [computer.id],
+      })
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(remote))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+    })
+
+    it('opens the most recently active session when neither last opened one is listed', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord({ computerId: computer.id, id: 'session-gone' }))
+      openedHere({ computerId: computer.id, id: 'session-closed' })
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+    })
+
+    it('opens the one last opened in this browser when the hub cannot say', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      vi.mocked(fetchLastOpenedSession).mockRejectedValue(new Error('Failed to fetch'))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      expect(warned).toHaveBeenCalled()
+    })
+
+    it('opens the one last opened in this browser when the hub does not answer in time', async () => {
+      vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise(() => undefined))
+      openedHere(opened)
+
+      render(<App />)
+      await screen.findAllByText('Busy chat')
+      await settle()
+      expect(document.querySelector('.session-item--active')).toBeNull()
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'), { timeout: 3_000 })
+    })
+
+    it('opens and remembers sessions on a hub that does not keep them', async () => {
+      // An older hub has nothing to say, and refuses the write.
+      vi.mocked(saveLastOpenedSession).mockRejectedValue(new SubmissionError('Not found', 404))
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      fireEvent.click(sessionButton('Busy chat'))
+
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({
+        computerId: computer.id, sessionId: busy.id,
+      })
+      await waitFor(() => expect(warned).toHaveBeenCalled())
+      expect(screen.queryByText('Not found')).not.toBeInTheDocument()
+    })
+
+    it('opens the session an address names instead, and remembers it as opened', async () => {
+      window.history.replaceState({}, '', `/?computer=${computer.id}&session=${busy.id}`)
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledWith(computer.id, busy.id))
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
+    })
+
+    it('remembers each session the reader opens, and none the app chose by itself', async () => {
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      await settle()
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+      expect(localStorage.getItem(lastOpenedKey)).toBeNull()
+
+      fireEvent.click(sessionButton('Opened chat'))
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, opened.id)
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toEqual({
+        computerId: computer.id, sessionId: opened.id, openedAt: expect.any(String),
+      })
+      await settle()
+
+      fireEvent.keyDown(window, { key: 'ArrowDown', code: 'ArrowDown', altKey: true })
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, busy.id)
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
+
+      act(() => {
+        window.history.back()
+      })
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, opened.id))
+      expect(saveLastOpenedSession).toHaveBeenCalledTimes(3)
+    })
+
+    it('remembers a session reopened from Recently closed', async () => {
+      const closed: ManagedSession = {
+        ...session,
+        id: 'session-closed',
+        title: 'Release review',
+        isOpen: false,
+        messages: [],
+        closedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        closedContext: { title: 'Release review', cwd: session.cwd, prompts: ['Draft the release notes'] },
+      }
+      const reopened = { ...closed, isOpen: true, closedAt: undefined }
+      vi.mocked(listClosedSessions).mockResolvedValue([closed])
+      vi.mocked(activateSession).mockResolvedValue(reopened)
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+        [busy, opened, reopened].find((entry) => entry.id === id) ?? session)
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+
+      fireEvent.click(screen.getByRole('button', { name: /^Recently closed/ }))
+      const dialog = await screen.findByRole('dialog', { name: 'Recently closed' })
+      const card = await within(dialog).findByRole('article', { name: 'Release review' })
+      fireEvent.click(within(card).getByRole('button', { name: 'Reopen Release review' }))
+
+      await waitFor(() => expect(activeTitle()).toContain('Release review'))
+      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, closed.id)
+    })
+
+    it('never moves an open page to a session opened in another browser', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+
+      // Another browser opens the busy session; this page refreshes, and comes back into view.
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(busy))
+      const listings = vi.mocked(listSessionListing).mock.calls.length
+      await act(async () => { MockWebSocket.instances[0]?.onopen?.() })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(listings))
+      await settle()
+
+      expect(activeTitle()).toContain('Opened chat')
+      expect(fetchLastOpenedSession).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('opens the session a direct link names', async () => {

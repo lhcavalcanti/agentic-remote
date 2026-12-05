@@ -36,6 +36,9 @@ import type {
   ManagedSession,
   AddKnowledgeRootInput,
   KnowledgeRoot,
+  LastOpenedSession,
+  LastOpenedSessionInput,
+  LastOpenedSessionResponse,
   PushSettings,
   SessionOrderSnapshot,
   ProviderRuntimeOptions,
@@ -474,6 +477,46 @@ export async function bootstrapSessionOrder(
     { method: 'POST', body: JSON.stringify({ order }) },
   )
   return response.sessionOrder
+}
+
+function lastOpenedSessionFrom(value: unknown): LastOpenedSession | null {
+  if (!isRecord(value)) return null
+  const { computerId, sessionId, openedAt } = value
+  return typeof computerId === 'string' && computerId &&
+    typeof sessionId === 'string' && sessionId &&
+    typeof openedAt === 'string'
+    ? { computerId, sessionId, openedAt }
+    : null
+}
+
+/**
+ * The session last opened in any browser of this hub, or null when none has
+ * been, or when the hub predates keeping it.
+ */
+export async function fetchLastOpenedSession(): Promise<LastOpenedSession | null> {
+  try {
+    const response = await request<Partial<LastOpenedSessionResponse>>(
+      '/api/last-opened-session',
+      { cache: 'no-store' },
+    )
+    return lastOpenedSessionFrom(response.lastOpened)
+  } catch (error) {
+    if (error instanceof SubmissionError && error.statusCode === 404) return null
+    throw error
+  }
+}
+
+/** Tells the hub the reader opened a session, for every browser that starts without one. */
+export async function saveLastOpenedSession(
+  computerId: string,
+  sessionId: string,
+): Promise<LastOpenedSession> {
+  const response = await request<{ lastOpened: LastOpenedSession }>('/api/last-opened-session', {
+    method: 'PUT',
+    cache: 'no-store',
+    body: JSON.stringify({ computerId, sessionId } satisfies LastOpenedSessionInput),
+  })
+  return response.lastOpened
 }
 
 /** The hub's session categories, shared by every browser connected to it. */

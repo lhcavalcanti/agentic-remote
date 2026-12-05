@@ -731,9 +731,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 291,
+  "communities": 305,
   "community_algorithm": "louvain-seed-42",
-  "edges": 29323,
+  "edges": 29333,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1408,8 +1408,8 @@
     "server/version-policy.test.ts": "dc3af030f41b75cda97fbc1068e7f846a8f1d65061d3723619060b09de0f6577",
     "server/voice-model-setup.test.ts": "37472bb24e31a9351643d992b629b3e120f3fe6b005b96d7b84908e971df67f9",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
-    "server/workspace-browser.test.ts": "215a108a617a397f7469821e96e490dd61588764a79dc18a5d9c1ca314867a09",
-    "server/workspace-browser.ts": "76cebd0e7b66a9e523008e8a4a897160108bd88fab3a1cd4cf0f962bae4d305f",
+    "server/workspace-browser.test.ts": "48b9dae0826b1ba83238a3abc7bb48bdd8d8f2bad62b7ac2801c24e9e7daa1f6",
+    "server/workspace-browser.ts": "91bfd1c6759e39b3e0cadddf2576c5f23a70999e3c380fe19ce0d9708ed8632a",
     "shared/activity-details.ts": "0ae04ed9ff7326e454fa8672283a2494aaecdf8b6ad820c8aeb630b565beda55",
     "shared/app-version.ts": "5ba68ef40e41824d0f07d2fb249c10b03c1d43eb725eb72013905915040426c4",
     "shared/background-tasks.test.ts": "f2db2ae1c48e4977cd39de7c1ec35985cb404ceeee25c0e9f9f9bac827e4c21c",
@@ -1748,7 +1748,7 @@
     "vite.config.ts": "d4bcda419f1d9c85acd89e07e8c238fc5feedd06d5f75dc5ab315d886bf4734e"
   },
   "mode": "local-ast-only",
-  "nodes": 10239,
+  "nodes": 10244,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2031,15 +2031,33 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5e57bd621c87afff411a4aafbdc1f94c603667a4d2cea58464334e9c84eec108",
-    "communities.json": "16ba0dcdeada1f440b50e9cfcc4a9a3680e49064e1e6d3661e231065a785555b",
-    "graph.html": "1cc14b3b092cd40338f63e5fd5cf7c7d1f4e1b76573177edd061c02f4944b5b4",
-    "graph.json": "0f9dc89c90c2ef152e1209ab4e5a6a9e00d34d3790cd572a24dc07478661db5a"
+    "GRAPH_REPORT.md": "a0189eae0e7597656033f11b5975fed68181fdce4be8e3f3f4228415b5088921",
+    "communities.json": "f259096795889523d07fe31c66543b5d2de0718ea941777a61c89acbdbd834e4",
+    "graph.html": "0e38c1a17bb762252e60a84b8939a097716aef19bc213016a47a7cc5a1b2e237",
+    "graph.json": "f3572a221fe3fca64522f7cfcde752a87c57e1761112ff213b1d8623744fc907"
   },
   "schema_version": 1,
-  "source_commit": "ad27fee25f2d686cb744c135fc624f06a8943af9",
-  "source_fingerprint": "1894d9aef175a3bf7226157a5754e3e48edb0d9eca08441c23905ed77ec7fde5",
+  "source_commit": "8a2cd1f0225e0364f1a0a5b2ab2d378e77976ddd",
+  "source_fingerprint": "c128a382d2693ad661a4cce85fc0cd4162786bad70febcb10c5dc0435e7b5af7",
   "working_tree_changes": [
-    "e2e/live-dictation.pw.ts"
+    "README.md",
+    "docs/app-spec.md",
+    "docs/design/live-dictation.md",
+    "e2e/live-dictation.pw.ts",
+    "package.json",
+    "shell/README.md",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json",
+    "src/App.test.tsx",
+    "src/App.tsx",
+    "src/ManagerAssistant.test.tsx",
+    "src/ManagerAssistant.tsx",
+    "src/composer/ComposerActions.test.tsx",
+    "src/composer/ComposerActions.tsx",
+    "src/dictation/caret-line.ts",
+    "src/dictation/use-dictation-keyboard.ts",
+    "src/dictation/use-live-dictation.test.tsx",
+    "src/dictation/use-live-dictation.ts"
   ]
 }

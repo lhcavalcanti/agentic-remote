@@ -11111,10 +11111,11 @@ describe('App', () => {
       },
     })
     await waitFor(() => {
-      expect(textarea).toHaveValue(expect.stringContaining('A short recording'))
-      expect(textarea).toHaveValue(expect.stringContaining('notes.pdf'))
+      expect((textarea as HTMLTextAreaElement).value).toContain('A short recording')
+      expect((textarea as HTMLTextAreaElement).value).toContain('notes.pdf')
+      const alert = screen.getAllByRole('alert').find((element) => element.textContent?.includes(warning))
+      expect(alert).toBeVisible()
     })
-    expect(await screen.findByText(warning)).toBeVisible()
   })
 
   it('transcribes later audio in a pasted batch after clear replaces the session', async () => {

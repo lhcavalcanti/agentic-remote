@@ -243,6 +243,18 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   state. Manual refresh, reconnect, and visibility return MUST preserve the
   last usable snapshots and every composer draft, show loading or stale-error
   state with retry, and MUST NOT send, queue, resume, replay, or confirm work.
+- Without a session in the address (a new tab, or an installed app launched
+  afresh), the app MUST open the session last opened in any browser of the
+  hub, else the one last opened in this browser, each only while it is listed,
+  not closing, and its computer answered, else the most recently active one,
+  without showing another session first. Only a session the reader opens counts
+  (selecting it, following a link or notification to it, going Back or Forward
+  to it, or creating or reopening it), never one the app chose by itself. The
+  hub MUST keep it in its own file, `last-opened-session.json`, and the browser
+  in its own storage; recording MUST NOT block or fail the UI, and a hub that
+  predates it leaves each browser its own. An address that names a session
+  MUST still win, and an open page MUST NOT change its session because another
+  browser opened one.
 - After visibility return (unlock or wake), a refresh whose requests never
   reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
   only mark the data stale as reconnecting and retry with backoff while the

@@ -21,7 +21,6 @@ const services: AgentService[] = []
 const releases: Array<() => void> = []
 let root = ''
 const fixtureReadinessTimeout = 20_000
-const idleComposer = /^\u2503[ \t]*\n\u2579.*\n \/ commands$/m
 // Includes retry backoff and the controller's stable-composer window.
 const deliveryTimeout = 25_000
 const retryReadinessTimeout = 6_000
@@ -88,19 +87,19 @@ function save() {
   renameSync(file + '.tmp', file)
 }
 function draw() {
+  let screen
   if (state.mode === 'overlay') {
-    process.stdout.write('\\x1b[2J\\x1b[HSelect a session\\r\\n- session one\\r\\n\\u2191/\\u2193 to navigate \\u00b7 enter to select \\u00b7 esc to cancel')
-    return
+    screen = 'Select a session\\r\\n- session one\\r\\n\\u2191/\\u2193 to navigate \\u00b7 enter to select \\u00b7 esc to cancel'
+  } else if (state.mode === 'waiting') {
+    screen = 'Waiting for background shells.\\r\\nBackground shell still running'
+  } else {
+    screen = [
+      response, '\\u257b\\u2584\\u2584\\u2584\\u2584\\u2584',
+      '\\u2503 ' + (draft || ''), '\\u2579\\u2580\\u2580\\u2580\\u2580\\u2580',
+      state.working ? 'Working - esc interrupt' : ' / commands',
+    ].join('\\r\\n')
   }
-  if (state.mode === 'waiting') {
-    process.stdout.write('\\x1b[2J\\x1b[HWaiting for background shells.\\r\\nBackground shell still running')
-    return
-  }
-  process.stdout.write('\\x1b[2J\\x1b[H' + [
-    response, '\\u257b\\u2584\\u2584\\u2584\\u2584\\u2584',
-    '\\u2503 ' + (draft || ''), '\\u2579\\u2580\\u2580\\u2580\\u2580\\u2580',
-    state.working ? 'Working - esc interrupt' : ' / commands',
-  ].join('\\r\\n'))
+  process.stdout.write('\\x1b[2J\\x1b[H' + screen + '\\x1b]2;startup-fixture-' + state.control + '\\x07')
 }
 function submit() {
   if (draft === undefined || !/[\\r\\x11]/.test(input) || existsSync(submitHoldFile)) return false
@@ -149,15 +148,15 @@ draw(); save()
   const receipt = async () => JSON.parse(await readFile(receiptFile, 'utf8')) as {
     pid: number; control: number; pastes: string[]; submits: string[]; checkpoints: number
   }
-  const capture = async () => (await exec('tmux', ['capture-pane', '-p', '-t', name],
-    { timeout: fixtureReadinessTimeout })).stdout
+  const painted = async () => (await exec('tmux', ['display-message', '-p', '-t', name, '#{pane_title}'],
+    { timeout: fixtureReadinessTimeout })).stdout.trim()
   await expect.poll(async () => {
-    try { return (await receipt()).pid === pid ? capture() : '' }
+    try { return (await receipt()).pid === pid ? painted() : '' }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       return ''
     }
-  }, { timeout: fixtureReadinessTimeout }).toMatch(idleComposer)
+  }, { timeout: fixtureReadinessTimeout }).toBe('startup-fixture-0')
   const directory = path.join(copilotHome, 'session-state', id)
   await mkdir(directory, { recursive: true })
   await writeFile(path.join(directory, `inuse.${pid}.lock`), `${pid}\n`)
@@ -206,15 +205,11 @@ draw(); save()
     id, pid, connect, seed, stateDirectory, eventsFile,
     control: async (mode: 'idle' | 'busy' | 'overlay' | 'draft' | 'waiting') => {
       const sequence = ++controlSequence
-      const drawn = {
-        idle: idleComposer, busy: 'Working - esc interrupt', overlay: 'Select a session',
-        draft: 'Unsent native draft', waiting: 'Waiting for background shells.',
-      }[mode]
       await writeFile(`${controlFile}.tmp`, JSON.stringify({ mode, sequence }))
       await rename(`${controlFile}.tmp`, controlFile)
-      // The receipt acknowledges the fixture's write, not tmux painting it.
-      await expect.poll(async () => (await receipt()).control === sequence ? capture() : '',
-        { timeout: fixtureReadinessTimeout }).toMatch(drawn)
+      // The title follows the frame in the PTY and survives a delivery repaint.
+      await expect.poll(async () => (await receipt()).control === sequence ? painted() : '',
+        { timeout: fixtureReadinessTimeout }).toBe(`startup-fixture-${sequence}`)
     },
     holdSubmit: async () => {
       await writeFile(submitHoldFile, '')
@@ -1174,6 +1169,8 @@ describe('Persisted native queue startup', () => {
     await native.control('waiting')
     const runtime = native.connect()
     await runtime.service.start()
+    // This test advances recovery explicitly, not on the discovery interval.
+    clearInterval(runtime.service['discoveryTimer'])
 
     runtime.finder.mockResolvedValueOnce([])
     await runtime.service.refreshDiscovery()

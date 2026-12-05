@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "42d20ffccb8ae549253e895c1f0d2a7e3dabfcd0",
+  "built_at_commit": "5a862059ae253767c277b5cc4450e6bb95b78cfe",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -244348,7 +244348,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L257",
+      "source_location": "L252",
       "target": "server_terminal_startup_queue_test_acceptedstartuprecovery",
       "weight": 1.0
     },
@@ -244359,7 +244359,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L914",
+      "source_location": "L909",
       "target": "server_terminal_startup_queue_test_claimfailure",
       "weight": 1.0
     },
@@ -244370,7 +244370,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L37",
+      "source_location": "L36",
       "target": "server_terminal_startup_queue_test_client",
       "weight": 1.0
     },
@@ -244381,7 +244381,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L347",
+      "source_location": "L342",
       "target": "server_terminal_startup_queue_test_delayqueuewrite",
       "weight": 1.0
     },
@@ -244392,7 +244392,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L335",
+      "source_location": "L330",
       "target": "server_terminal_startup_queue_test_discoveredowner",
       "weight": 1.0
     },
@@ -244414,7 +244414,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L229",
+      "source_location": "L224",
       "target": "server_terminal_startup_queue_test_drainwithcoalescedmetadata",
       "weight": 1.0
     },
@@ -244436,7 +244436,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L384",
+      "source_location": "L379",
       "target": "server_terminal_startup_queue_test_expectreopenafterrediscovery",
       "weight": 1.0
     },
@@ -244447,7 +244447,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L324",
+      "source_location": "L319",
       "target": "server_terminal_startup_queue_test_expectsettleddelivery",
       "weight": 1.0
     },
@@ -244458,7 +244458,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L68",
+      "source_location": "L67",
       "target": "server_terminal_startup_queue_test_fixture",
       "weight": 1.0
     },
@@ -244469,7 +244469,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L30",
+      "source_location": "L29",
       "target": "server_terminal_startup_queue_test_gate",
       "weight": 1.0
     },
@@ -244480,7 +244480,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L366",
+      "source_location": "L361",
       "target": "server_terminal_startup_queue_test_holdqueuecommit",
       "weight": 1.0
     },
@@ -244491,7 +244491,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L321",
+      "source_location": "L316",
       "target": "server_terminal_startup_queue_test_nativefixture",
       "weight": 1.0
     },
@@ -244502,7 +244502,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L322",
+      "source_location": "L317",
       "target": "server_terminal_startup_queue_test_nativeruntime",
       "weight": 1.0
     },
@@ -244513,7 +244513,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1043",
+      "source_location": "L1038",
       "target": "server_terminal_startup_queue_test_owner",
       "weight": 1.0
     },
@@ -244524,7 +244524,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1138",
+      "source_location": "L1133",
       "target": "server_terminal_startup_queue_test_publish",
       "weight": 1.0
     },
@@ -244557,7 +244557,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1092",
+      "source_location": "L1087",
       "target": "server_terminal_startup_queue_test_shouldenqueueterminalprompt",
       "weight": 1.0
     },
@@ -244568,7 +244568,7 @@
       "relation": "contains",
       "source": "server_terminal_startup_queue_test",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1186",
+      "source_location": "L1183",
       "target": "server_terminal_startup_queue_test_waketerminalqueue",
       "weight": 1.0
     },
@@ -244652,7 +244652,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_acceptedstartuprecovery",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L269",
+      "source_location": "L264",
       "target": "server_session_store_sessionstore_acceptrecoveryresend",
       "weight": 1.0
     },
@@ -244664,7 +244664,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_acceptedstartuprecovery",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L268",
+      "source_location": "L263",
       "target": "server_session_store_sessionstore_claimfailedprompt",
       "weight": 1.0
     },
@@ -244676,7 +244676,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_acceptedstartuprecovery",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L267",
+      "source_location": "L262",
       "target": "server_session_store_sessionstore_update",
       "weight": 1.0
     },
@@ -244688,7 +244688,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_acceptedstartuprecovery",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L261",
+      "source_location": "L256",
       "target": "server_terminal_startup_queue_test_fixture",
       "weight": 1.0
     },
@@ -244700,7 +244700,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_acceptedstartuprecovery",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L273",
+      "source_location": "L268",
       "target": "server_terminal_startup_queue_test_gate",
       "weight": 1.0
     },
@@ -244712,7 +244712,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_delayqueuewrite",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L348",
+      "source_location": "L343",
       "target": "server_terminal_startup_queue_test_gate",
       "weight": 1.0
     },
@@ -244724,7 +244724,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_discoveredowner",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L337",
+      "source_location": "L332",
       "target": "server_session_store_sessionstore_setopen",
       "weight": 1.0
     },
@@ -244736,7 +244736,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_discoveredowner",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L336",
+      "source_location": "L331",
       "target": "server_terminal_startup_queue_test_fixture",
       "weight": 1.0
     },
@@ -244748,7 +244748,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L180",
+      "source_location": "L179",
       "target": "server_active_sessions_findactivecopilotsessions",
       "weight": 1.0
     },
@@ -244760,7 +244760,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L181",
+      "source_location": "L180",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -244772,7 +244772,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L182",
+      "source_location": "L181",
       "target": "server_event_log_readsessionevents",
       "weight": 1.0
     },
@@ -244784,7 +244784,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L182",
+      "source_location": "L181",
       "target": "server_event_log_sessioneventlogversion",
       "weight": 1.0
     },
@@ -244796,7 +244796,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L169",
+      "source_location": "L168",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -244808,7 +244808,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L175",
+      "source_location": "L174",
       "target": "server_session_store_sessionstore_close",
       "weight": 1.0
     },
@@ -244820,7 +244820,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L171",
+      "source_location": "L170",
       "target": "server_session_store_sessionstore_create",
       "weight": 1.0
     },
@@ -244832,7 +244832,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L197",
+      "source_location": "L196",
       "target": "server_session_store_sessionstore_enqueueprompt",
       "weight": 1.0
     },
@@ -244844,7 +244844,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L170",
+      "source_location": "L169",
       "target": "server_session_store_sessionstore_initialize",
       "weight": 1.0
     },
@@ -244856,7 +244856,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L202",
+      "source_location": "L201",
       "target": "server_session_store_sessionstore_mutate",
       "weight": 1.0
     },
@@ -244868,7 +244868,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L178",
+      "source_location": "L177",
       "target": "server_terminal_session_tmuxterminalsessioncontroller",
       "weight": 1.0
     },
@@ -244880,7 +244880,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L179",
+      "source_location": "L178",
       "target": "server_terminal_startup_queue_test_client",
       "weight": 1.0
     },
@@ -244892,7 +244892,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L146",
+      "source_location": "L145",
       "target": "server_terminal_startup_queue_test_exec",
       "weight": 1.0
     },
@@ -244904,7 +244904,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L224",
+      "source_location": "L219",
       "target": "server_tmux_test_helpers_readafterpaneinput",
       "weight": 1.0
     },
@@ -244916,7 +244916,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_fixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L148",
+      "source_location": "L147",
       "target": "server_tmux_test_helpers_waitforprocesscommand",
       "weight": 1.0
     },
@@ -244928,7 +244928,7 @@
       "relation": "calls",
       "source": "server_terminal_startup_queue_test_holdqueuecommit",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L367",
+      "source_location": "L362",
       "target": "server_terminal_startup_queue_test_gate",
       "weight": 1.0
     },
@@ -362485,7 +362485,7 @@
       "source_file": "shell/src-tauri/Cargo.toml",
       "source_location": "L1",
       "type": "package",
-      "version": "2.16.1"
+      "version": "2.16.0"
     },
     {
       "_origin": "ast",
@@ -434756,7 +434756,7 @@
       "label": "acceptedStartupRecovery()",
       "norm_label": "acceptedstartuprecovery()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L257"
+      "source_location": "L252"
     },
     {
       "_callable": true,
@@ -434768,7 +434768,7 @@
       "label": "claimFailure()",
       "norm_label": "claimfailure()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L914"
+      "source_location": "L909"
     },
     {
       "_callable": true,
@@ -434780,7 +434780,7 @@
       "label": "client()",
       "norm_label": "client()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L37"
+      "source_location": "L36"
     },
     {
       "_callable": true,
@@ -434792,7 +434792,7 @@
       "label": "delayQueueWrite()",
       "norm_label": "delayqueuewrite()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L347"
+      "source_location": "L342"
     },
     {
       "_callable": true,
@@ -434804,7 +434804,7 @@
       "label": "discoveredOwner()",
       "norm_label": "discoveredowner()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L335"
+      "source_location": "L330"
     },
     {
       "_origin": "ast",
@@ -434827,7 +434827,7 @@
       "label": "drainWithCoalescedMetadata()",
       "norm_label": "drainwithcoalescedmetadata()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L229"
+      "source_location": "L224"
     },
     {
       "_origin": "ast",
@@ -434850,7 +434850,7 @@
       "label": "expectReopenAfterRediscovery()",
       "norm_label": "expectreopenafterrediscovery()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L384"
+      "source_location": "L379"
     },
     {
       "_callable": true,
@@ -434862,7 +434862,7 @@
       "label": "expectSettledDelivery()",
       "norm_label": "expectsettleddelivery()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L324"
+      "source_location": "L319"
     },
     {
       "_callable": true,
@@ -434874,7 +434874,7 @@
       "label": "fixture()",
       "norm_label": "fixture()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L68"
+      "source_location": "L67"
     },
     {
       "_callable": true,
@@ -434886,7 +434886,7 @@
       "label": "gate()",
       "norm_label": "gate()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L30"
+      "source_location": "L29"
     },
     {
       "_callable": true,
@@ -434898,7 +434898,7 @@
       "label": "holdQueueCommit()",
       "norm_label": "holdqueuecommit()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L366"
+      "source_location": "L361"
     },
     {
       "_callable": true,
@@ -434911,7 +434911,7 @@
       "label": "NativeFixture",
       "norm_label": "nativefixture",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L321"
+      "source_location": "L316"
     },
     {
       "_callable": true,
@@ -434924,7 +434924,7 @@
       "label": "NativeRuntime",
       "norm_label": "nativeruntime",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L322"
+      "source_location": "L317"
     },
     {
       "_callable": true,
@@ -434936,7 +434936,7 @@
       "label": "owner()",
       "norm_label": "owner()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1043"
+      "source_location": "L1038"
     },
     {
       "_callable": true,
@@ -434948,7 +434948,7 @@
       "label": "publish()",
       "norm_label": "publish()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1138"
+      "source_location": "L1133"
     },
     {
       "_origin": "ast",
@@ -434982,7 +434982,7 @@
       "label": "shouldEnqueueTerminalPrompt()",
       "norm_label": "shouldenqueueterminalprompt()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L868"
+      "source_location": "L863"
     },
     {
       "_callable": true,
@@ -434994,7 +434994,7 @@
       "label": "wakeTerminalQueue()",
       "norm_label": "waketerminalqueue()",
       "source_file": "server/terminal-startup-queue.test.ts",
-      "source_location": "L1186"
+      "source_location": "L1183"
     },
     {
       "_origin": "ast",

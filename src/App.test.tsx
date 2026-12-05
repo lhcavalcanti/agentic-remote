@@ -27943,6 +27943,24 @@ describe('App', () => {
         .not.toContainEqual(expect.stringContaining(busy.id))
     })
 
+    it('chooses among the sessions listed when the hub answers, not when the list came', async () => {
+      let answer!: (lastOpened: LastOpenedSession | null) => void
+      vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      vi.mocked(listSessions).mockResolvedValue([busy])
+
+      render(<App />)
+      await screen.findAllByText('Busy chat')
+      await settle()
+      // The session the hub will name arrives while the page waits for it.
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: opened }),
+      } as MessageEvent))
+      await screen.findAllByText('Opened chat')
+
+      await act(async () => answer(openedRecord(opened)))
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+    })
+
     it('opens the one last opened in this browser when the hub\'s is no longer listed', async () => {
       vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord({ computerId: computer.id, id: 'session-gone' }))
       openedHere(opened)
@@ -28052,6 +28070,30 @@ describe('App', () => {
       await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
       await waitFor(() => expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, opened.id))
       expect(saveLastOpenedSession).toHaveBeenCalledTimes(3)
+    })
+
+    it('remembers nothing when Back names a session that no longer exists', async () => {
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      await settle()
+      act(() => {
+        window.history.pushState({}, '', `/?computer=${computer.id}&session=session-gone`)
+        window.history.pushState({}, '', `/?computer=${computer.id}&session=${busy.id}`)
+      })
+
+      const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+      act(() => {
+        window.history.back()
+      })
+      await act(async () => {
+        await traversed
+      })
+      // The app falls back to a session that exists, and corrects the address.
+      await waitFor(() => expect(window.location.search).toBe(`?computer=${computer.id}&session=${busy.id}`))
+      await settle()
+      expect(activeTitle()).toContain('Busy chat')
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+      expect(localStorage.getItem(lastOpenedKey)).toBeNull()
     })
 
     it('remembers a session reopened from Recently closed', async () => {

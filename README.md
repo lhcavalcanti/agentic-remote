@@ -142,7 +142,11 @@ Run this once on the computer that should serve the app:
 ```
 
 Setup builds the app, publishes an immutable release, installs the dictation
-model, and starts `agentic-remote.service`. Open <http://192.168.1.10:4317/>.
+model, and starts `agentic-remote.service` on HTTP at
+`192.168.1.10:4317`. For a shared pilot, do not give users that HTTP address or
+allow them to reach the hub listener directly. Put all page, HTTP API, and
+WebSocket traffic behind an authenticated HTTPS reverse proxy, then give pilot
+users its URL, such as <https://agent-hub.example.com/>.
 
 > [!IMPORTANT]
 > The hub has no login of its own. Keep it on a private network or behind an

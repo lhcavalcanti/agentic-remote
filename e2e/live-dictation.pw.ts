@@ -45,21 +45,107 @@ for (const device of [desktop, phone]) {
 
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
       await expect(page.getByText(/^Listening · 0:0\d$/)).toBeVisible()
+      // A click hands a desktop keyboard to the message box, where Enter
+      // sends; a phone keeps its keyboard down.
+      if (device.hasTouch) await expect(composer).not.toBeFocused()
+      else await expect(composer).toBeFocused()
       await expect(composer).toHaveValue(/^Notes: draft the release/, { timeout: 15_000 })
       const send = page.getByRole('button', { name: 'Send message' })
-      await expect(send).toBeDisabled()
-      await expect(send).toHaveAttribute('title', 'Finish dictation first')
+      await expect(send).toBeEnabled()
+      await expect(send).toHaveAttribute('title', /^Stop dictation and send/)
       await shot(page, `${device.name}-listening`)
 
       await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
       await page.getByRole('button', { name: 'Stop dictation' }).click()
       await expect(composer).toHaveValue('Notes: Draft the release notes for Friday.', { timeout: 15_000 })
       await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      // Clicking Stop leaves the keyboard where it was.
+      if (!device.hasTouch) await expect(composer).toBeFocused()
       await shot(page, `${device.name}-finalized`)
+      fixture.assertHealthy()
+    })
+
+    test(`${device.hasTouch ? 'Send' : 'Enter'} while listening stops and sends the final text`, async ({ page }, testInfo) => {
+      const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+      await composer.fill('Notes: ')
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
+      const sent = page.waitForRequest((request) =>
+        request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
+      if (device.hasTouch) await page.getByRole('button', { name: 'Send message' }).click()
+      // Wherever the click on the microphone left the keyboard.
+      else await page.keyboard.press('Enter')
+      const body = (await sent).postDataJSON() as { content: string; enqueue?: boolean }
+      expect(body).toMatchObject({ content: 'Notes: Draft the release notes for Friday.' })
+      expect(body.enqueue).toBeFalsy()
+      await expect(composer).toHaveValue('')
+      await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      fixture.assertHealthy()
+    })
+
+    test('keeps the newest words in view in a full text box', async ({ page }, testInfo) => {
+      const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+      await composer.fill(`${Array.from({ length: 40 }, (_, index) => `Earlier note ${index + 1}`).join('\n')}\n`)
+      // The caret and the view at the end, as typing leaves them.
+      await composer.evaluate((textarea: HTMLTextAreaElement) => {
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+        textarea.scrollTop = textarea.scrollHeight
+      })
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
+      const view = await composer.evaluate((textarea: HTMLTextAreaElement) => ({
+        overflow: textarea.scrollHeight - textarea.clientHeight,
+        belowView: textarea.scrollHeight - textarea.scrollTop - textarea.clientHeight,
+      }))
+      expect(view.overflow).toBeGreaterThan(0)
+      expect(view.belowView).toBeLessThanOrEqual(2)
+      await shot(page, `${device.name}-following`)
+      await page.getByRole('button', { name: 'Cancel dictation' }).click()
       fixture.assertHealthy()
     })
   })
 }
+
+test.describe('live dictation before other text on a phone', () => {
+  test.use({ hasTouch: true, viewport: phone.viewport })
+
+  test('keeps the newest words in view as they push the text below down', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+    const lines = Array.from({ length: 40 }, (_, index) => `Earlier note ${index + 1}`)
+    await composer.fill(lines.join('\n'))
+    // The tenth line padded to nearly the full width, so the dictated words
+    // have to wrap onto a line of their own.
+    lines[9] = await composer.evaluate((textarea: HTMLTextAreaElement, start: string) => {
+      const style = getComputedStyle(textarea)
+      const px = (value: string) => Number.parseFloat(value) || 0
+      const context = document.createElement('canvas').getContext('2d')!
+      context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const room = textarea.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - 4 * context.measureText('x').width
+      let line = start
+      while (context.measureText(`${line}x`).width <= room) line += 'x'
+      return line
+    }, 'Earlier note 10 ')
+    await composer.fill(lines.join('\n'))
+    // The caret at the end of the tenth line, at the bottom of the view.
+    const before = await composer.evaluate((textarea: HTMLTextAreaElement, caret: number) => {
+      textarea.setSelectionRange(caret, caret)
+      const style = getComputedStyle(textarea)
+      const px = (value: string) => Number.parseFloat(value) || 0
+      textarea.scrollTop = px(style.paddingTop) + 10 * px(style.lineHeight) + px(style.paddingBottom) - textarea.clientHeight
+      return { top: textarea.scrollTop, height: textarea.scrollHeight }
+    }, lines.slice(0, 10).join('\n').length)
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+    await expect(composer).not.toBeFocused()
+    await expect(composer).toHaveValue(/^(.*\n){9}Earlier note 10 x+ draft the release notes for friday\nEarlier note 11\n/, { timeout: 15_000 })
+    const after = await composer.evaluate((textarea: HTMLTextAreaElement) => ({ top: textarea.scrollTop, height: textarea.scrollHeight }))
+    // The words wrapped their line, pushing the lines below down; the view moved with them.
+    expect(after.height).toBeGreaterThan(before.height)
+    expect(after.top - before.top).toBeGreaterThanOrEqual(after.height - before.height - 2)
+    await page.getByRole('button', { name: 'Cancel dictation' }).click()
+    await expect(composer).toHaveValue(lines.join('\n'))
+    fixture.assertHealthy()
+  })
+})
 
 test.describe('live dictation', () => {
   test.use({ hasTouch: false, viewport: desktop.viewport })
@@ -72,6 +158,23 @@ test.describe('live dictation', () => {
     await page.getByRole('button', { name: 'Cancel dictation' }).click()
     await expect(composer).toHaveValue('Keep this')
     await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeFocused()
+    fixture.assertHealthy()
+  })
+
+  test('a microphone started from the keyboard keeps focus, so a key press stops and keeps the words', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+    const sent: string[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) sent.push(request.url())
+    })
+    await page.getByRole('button', { name: 'Start microphone recording' }).focus()
+    await page.keyboard.press('Space')
+    await expect(composer).toHaveValue(/friday$/, { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Stop dictation' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(composer).toHaveValue('Draft the release notes for Friday.', { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeFocused()
+    expect(sent).toEqual([])
     fixture.assertHealthy()
   })
 

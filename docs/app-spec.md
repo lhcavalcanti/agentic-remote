@@ -2168,6 +2168,9 @@ clear replacement IDs without losing, duplicating, or reordering content.
   composer's microphone and **Dictate to Oracle** MUST show dictated words in
   the text box while the user speaks: confirmed and tentative words at the
   caret, replacing any selection. Nothing MAY be sent or queued automatically.
+  The text box MUST grow with the dictated words up to its maximum height and,
+  past it, keep the newest words in view, also before text that follows them,
+  unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
   takes a single-use ticket bound to its Origin and address, under the hub's
   Host and Origin policy. The hub MUST route the stream to the computer that
@@ -2177,7 +2180,7 @@ clear replacement IDs without losing, duplicating, or reordering content.
   partial text, and final text MUST NOT be written to disk, logs, or the
   browser's saved drafts before dictation ends; logs MAY carry stream IDs,
   counters, durations, and outcomes. Live dictation MUST NOT submit anything
-  to Oracle or synthesize speech.
+  to Oracle on its own or synthesize speech.
 - Live dictation MUST decode with the transcription computer's Parakeet worker,
   and a live pass MUST run only while that worker is idle, so recordings never
   wait behind it. A worker that has not started, or has stopped and can start
@@ -2189,10 +2192,18 @@ clear replacement IDs without losing, duplicating, or reordering content.
   heartbeats with a 15 s stall limit, and a final text within 30 s of Stop.
 - While dictating, the microphone control MUST become **Stop dictation** with
   **Cancel dictation** beside it, keep 40×40 px targets at 320 px, and show the
-  state in words. Send and Queue MUST wait for the final text. Stop MUST put
-  the final text in the span; Cancel MUST restore the draft and any replaced
-  selection. Edits beside the span MUST survive; an edit inside it MUST hand
-  the text to the user and stop dictation.
+  state in words. Enter, Send, Ctrl/⌘+Enter, and Queue MUST stop dictation,
+  wait for the final text, then send or queue it as they would typed text,
+  from the session it was dictated into and only while that session is still
+  open, or for Oracle while its panel stays open; a cancelled or failed
+  dictation MUST send nothing and keep its text in the draft. Send and Queue MUST wait while the final text arrives. On a
+  desktop, a click that starts dictation MUST hand the keyboard to the text box
+  once listening begins, unless it was moved elsewhere meanwhile, and a click
+  on Stop MUST leave it there, so Enter sends; a key press on the microphone
+  MUST keep focus on it, so pressing again stops, and a phone MUST keep its
+  keyboard down. Stop MUST put the final text in the span; Cancel MUST restore
+  the draft and any replaced selection. Edits beside the span MUST survive; an
+  edit inside it MUST hand the text to the user and stop dictation.
 - Opening another session MUST stop dictation and put its final text in the
   draft of the session it started in.
 - Ending dictation MUST keep changes the saved draft received meanwhile, such
@@ -2528,8 +2539,7 @@ clear replacement IDs without losing, duplicating, or reordering content.
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
   - **Skills**: per-computer skill discovery and explicitly confirmed enable/disable changes.
-  - **App**: Display name, Settings sync, Health, Hub connection (retained
-    compatibility shell only), App updates.
+  - **App**: Display name, Settings sync, Health, Hub connection (native app only), App updates.
 - Each section whose scope is not obvious MUST say whether it is **Synced** or
   kept on **This device**.
 - Searchable categories and a content pane MUST provide access to each group. Phones MUST offer a category list and an All settings button on each category page.
@@ -2570,7 +2580,7 @@ people sharing a hub share its profile. See
 
 ## 10. Notifications
 
-- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change Web Push delivery policy.
+- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change push or native-shell delivery policy.
 - A notification admission failure MUST be logged without dropping core session, computer, error, or Oracle socket events. A failed write MUST NOT produce a notification invalidation claiming durable success.
 - Failure to persist notification read marks after a successful session open MUST be logged without failing the session access.
 - Notification-center deduplication MUST be bounded to 10,000 identities and 30 days. At capacity it MUST evict the oldest identity fences not needed by retained records, breaking timestamp ties by identity, rather than reject new notifications. Retained read/dismissed records MUST keep their identity fences; deduplication outside the retained horizon is not guaranteed.
@@ -2610,6 +2620,12 @@ people sharing a hub share its profile. See
 - Canonical schedule notifications MUST originate at the hub scheduler. Nodes MUST NOT forward hub-only schedule notification events, including while hub feature flags are disabled.
 - One event MUST belong to one category, so a single event never sends both a
   session and an Oracle notification.
+- The native shell has no Web Push. It MUST apply the same scope and Oracle
+  rules to the notifications it raises itself, hub alerts included.
+  - Its notifications have no click target yet, so tapping one brings the app
+    forward.
+  - Only iOS and Android let it withdraw them; desktop platforms offer no API.
+  - Both limits already apply to its session notifications.
 - There are no quiet hours. Browser permission behaviour is unchanged.
 - Per-session mute MUST persist on the hub and synchronize across devices.
 - Question and permission notifications MUST use high urgency.
@@ -2657,9 +2673,9 @@ Priority order:
 - In installed standalone mode with the keyboard closed, the shell MUST use
   the full window height rather than leaving a browser-chrome-sized empty band
   when iOS reports a shorter idle visual viewport.
-- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon, and
-  manifest icon. App settings MUST NOT expose icon style or icon color
-  controls.
+- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon,
+  manifest icon, native icon, and Apple touch icon. App settings MUST NOT
+  expose icon style or icon color controls.
 - The credentialed Web App Manifest MUST be the sole Home Screen icon source;
   the HTML head and website root MUST NOT define Apple-touch icons that take
   precedence over it. The manifest MUST declare new opaque full-bleed Relay

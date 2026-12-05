@@ -188,7 +188,7 @@ Copilot is the default provider.
 ### Notifications
 
 `OracleNotifier` (`shared/notifications.ts`) turns Oracle's events into
-notifications delivered through the hub's Web Push path.
+notifications. The hub's Web Push and the native shell both use it.
 
 - **Events:**
   - "Oracle replied" when your message is done;

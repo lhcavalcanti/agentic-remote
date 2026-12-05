@@ -8,8 +8,8 @@ async function text(path: string): Promise<string> {
 }
 
 describe('release version policy', () => {
-  it('keeps the app and every compatibility shell manifest synchronized', async () => {
-    const [app, shell, tauri, cargo, lock] = await Promise.all([
+  it('keeps the app and every native shell version synchronized', async () => {
+    const [app, shell, tauri, cargo, lock, readme] = await Promise.all([
       text('package.json').then(JSON.parse) as Promise<{ version: string }>,
       text('shell/package.json').then(JSON.parse) as Promise<{ version: string }>,
       text('shell/src-tauri/tauri.conf.json').then(JSON.parse) as Promise<{
@@ -17,6 +17,7 @@ describe('release version policy', () => {
       }>,
       text('shell/src-tauri/Cargo.toml'),
       text('shell/src-tauri/Cargo.lock'),
+      text('shell/README.md'),
     ])
 
     expect(app.version).toMatch(/^\d+\.\d+\.\d+$/)
@@ -28,6 +29,8 @@ describe('release version policy', () => {
     expect(lock).toMatch(
       new RegExp(`\\[\\[package\\]\\]\\nname = "agentic-remote-shell"\\nversion = "${app.version.replaceAll('.', '\\.')}"`),
     )
+    expect(readme).toContain(`agentic-remote_${app.version}_amd64.deb`)
+    expect(readme).toContain(`Agentic\\ Remote_${app.version}_amd64.AppImage`)
   })
 
   it('teaches agents the patch, minor, and major release rules', async () => {

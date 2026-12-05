@@ -28,7 +28,9 @@ records and uploads as before. See
 Voice works out of the box: the computer that transcribes keeps Parakeet TDT
 0.6B (Moondream's Parakeet Ultra post-training of NVIDIA's v3) loaded in a warm
 worker process. On four CPU threads it turns a ten-second dictation into text
-in about 0.7 s, where Whisper small takes about 4 s.
+in about 0.7 s, where Whisper small, which loads its model for every
+recording, took about 8 s on the same computer (see
+[Comparing models](#comparing-models)).
 
 `setup`, and so `update` and every promotion, installs the model before it
 restarts the service, on any computer that may transcribe: a hub that
@@ -75,6 +77,25 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   longer than both deadlines together.
 - Parakeet covers 25 European languages, including English and Portuguese.
   For other languages, set `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper`.
+
+## Comparing models
+
+Settings → Models → Speech to text lists every speech-to-text model this
+release runs, with its size, languages, licence, and whether the computer that
+transcribes has it installed or in use. Each card rates **Speed** and
+**Quality** in five steps and shows the numbers behind them: how long 10 s of
+speech takes there, and the share of words wrong on clean English and
+Portuguese speech, with noisy and interrupted clips scored apart.
+
+**Measure on <computer>** times the committed FLEURS clips through the same
+path a recording takes on that computer and keeps the result there. It runs
+one model at a time, waits while a recording or live dictation is being
+transcribed, and takes a few seconds for Parakeet and under two minutes for
+Whisper. A model it has not measured says so instead of showing a number.
+Oracle voice's streaming recognizers are listed but not measured yet. To
+measure from a shell, run `node --import tsx scripts/measure-speech-models.ts`
+in a checkout with that computer's transcription settings; see
+[Speech-to-text models](design/speech-to-text-models.md).
 
 ## Transcribing on another computer
 

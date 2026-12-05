@@ -10,8 +10,10 @@ the hub, or a paired computer you name. Oracle's spoken
 When the computer that transcribes audio runs the Parakeet engine, the
 microphone in a session composer and **Dictate to Oracle** show the words in
 the text box while you speak; Stop leaves the final text about a second later,
-and Cancel takes the dictated words back out. Nothing is sent until you send
-it. The hub relays the stream to that computer (itself, or the one named by
+and Cancel takes the dictated words back out. The text box grows and keeps
+the newest words in view. Nothing is sent until you send it: Enter, or Send,
+while listening stops and sends the final words. The hub relays the stream to
+that computer (itself, or the one named by
 `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`), which decodes it with the warm
 worker; audio and text stay in memory and are never logged.
 

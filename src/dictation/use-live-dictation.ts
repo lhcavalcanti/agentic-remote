@@ -15,8 +15,20 @@ import {
   fetchDictationCapabilities,
   type LiveDictationCallbacks,
 } from './live-dictation-client'
+import { caretLine } from './caret-line'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
+
+/**
+ * How dictation ended: `finished` once its final words are stored (or when it
+ * was stopped before it heard anything), `cancelled` by Cancel or by an edit
+ * that took the dictated words over, and `failed` when it broke, could not
+ * start, or recorded instead.
+ */
+export type LiveDictationOutcome = 'finished' | 'cancelled' | 'failed'
+
+/** How close to the end of a scrolled text box still counts as at its end. */
+const FOLLOW_SLACK_PX = 8
 
 export interface LiveDictationClientLike {
   start(): Promise<void>
@@ -30,6 +42,8 @@ export interface LiveDictationDependencies {
   audioWorkletSupported(): boolean
   /** False outside a secure context, where browsers offer no microphone. */
   microphoneSupported(): boolean
+  /** Where the line holding a position sits in the text box's scrolled content. */
+  caretLine(textarea: HTMLTextAreaElement, index: number): { top: number; bottom: number }
 }
 
 export interface UseLiveDictationOptions {
@@ -44,8 +58,8 @@ export interface UseLiveDictationOptions {
   announce: (message: string) => void
   /** Shows a failure where the composer shows its other errors, so it is seen and stays. */
   onError: (message: string) => void
-  /** Dictation ended, however it ended; called after any `setDraft`. */
-  onEnd?: () => void
+  /** Dictation ended, and how; called after any `setDraft`. */
+  onEnd?: (outcome: LiveDictationOutcome) => void
   dependencies?: Partial<LiveDictationDependencies>
 }
 
@@ -77,6 +91,26 @@ const defaultDependencies: LiveDictationDependencies = {
   createClient: (callbacks) => new LiveDictationClient(callbacks),
   audioWorkletSupported: () => typeof globalThis.AudioWorkletNode === 'function',
   microphoneSupported: () => typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function',
+  caretLine,
+}
+
+/** How a text box's lines are measured: as the page lays them out, unless a test lays them out itself. */
+function lineMeasure(options: UseLiveDictationOptions): LiveDictationDependencies['caretLine'] {
+  return options.dependencies?.caretLine ?? caretLine
+}
+
+/** Whether the dictated words, which end at `rendered.end`, are in view in the text box. */
+function wordsInView(
+  textarea: HTMLTextAreaElement,
+  rendered: RenderedSpan,
+  measure: LiveDictationDependencies['caretLine'],
+): boolean {
+  if (rendered.end === rendered.draft.length) {
+    return textarea.scrollHeight - textarea.scrollTop - textarea.clientHeight <= FOLLOW_SLACK_PX
+  }
+  const line = measure(textarea, rendered.end)
+  return line.top >= textarea.scrollTop - FOLLOW_SLACK_PX &&
+    line.bottom <= textarea.scrollTop + textarea.clientHeight + FOLLOW_SLACK_PX
 }
 
 /**
@@ -95,6 +129,8 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   const streamRef = useRef<Stream | undefined>(undefined)
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const selectionRef = useRef<[number, number] | undefined>(undefined)
+  // Where the next words end, when they are to be scrolled into view.
+  const followRef = useRef<{ end: number; atEnd: boolean } | undefined>(undefined)
 
   const stopTimer = useCallback(() => {
     if (timerRef.current !== undefined) clearInterval(timerRef.current)
@@ -105,7 +141,12 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
    * Ends the stream in this composer and stores `result`, the draft the user
    * saw, keeping whatever reached the stored draft meanwhile.
    */
-  const settle = useCallback((stream: Stream, result?: string, selection?: [number, number]) => {
+  const settle = useCallback((
+    stream: Stream,
+    outcome: LiveDictationOutcome,
+    result?: string,
+    selection?: [number, number],
+  ) => {
     stream.ended = true
     if (streamRef.current === stream) streamRef.current = undefined
     stopTimer()
@@ -116,7 +157,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       const settled = settleSpan(stream.span, optionsRef.current.getDraft(), result, selection ?? [result.length, result.length])
       optionsRef.current.setDraft(settled.draft, settled.selection)
     }
-    optionsRef.current.onEnd?.()
+    optionsRef.current.onEnd?.(outcome)
   }, [stopTimer])
 
   const ensureSpan = (stream: Stream): void => {
@@ -136,6 +177,12 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const next = renderSpan(stream.span!, text)
     const textarea = optionsRef.current.textarea()
     selectionRef.current = undefined
+    // The newest words stay in view as they run past the bottom of the box,
+    // at its end or before text that follows them; a reader who scrolled away
+    // from them is left there.
+    followRef.current = textarea && wordsInView(textarea, previous, lineMeasure(optionsRef.current))
+      ? { end: next.end, atEnd: next.end === next.draft.length }
+      : undefined
     if (textarea && textarea === globalThis.document?.activeElement) {
       const caret = textarea.selectionStart
       const caretEnd = textarea.selectionEnd
@@ -151,17 +198,29 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   }, [])
 
   useLayoutEffect(() => {
+    const textarea = optionsRef.current.textarea()
     const selection = selectionRef.current
     selectionRef.current = undefined
-    if (!selection) return
-    optionsRef.current.textarea()?.setSelectionRange(selection[0], selection[1])
+    if (selection) textarea?.setSelectionRange(selection[0], selection[1])
+    const follow = followRef.current
+    followRef.current = undefined
+    if (!follow || !textarea) return
+    if (follow.atEnd) {
+      textarea.scrollTop = textarea.scrollHeight
+      return
+    }
+    // Their line, and the box's padding below it, come into view.
+    const line = lineMeasure(optionsRef.current)(textarea, follow.end)
+    const padding = Number.parseFloat(getComputedStyle(textarea).paddingBottom) || 0
+    const below = line.bottom + padding - textarea.scrollTop - textarea.clientHeight
+    if (below > 0) textarea.scrollTop += below
   }, [view])
 
   const finish = useCallback((stream: Stream, text: string) => {
     if (stream.ended) return
     ensureSpan(stream)
     const rendered = renderSpan(stream.span!, text)
-    settle(stream, rendered.draft, [rendered.end, rendered.end])
+    settle(stream, stream.failure ? 'failed' : 'finished', rendered.draft, [rendered.end, rendered.end])
     // A failure was already shown with its reason.
     optionsRef.current.announce(stream.failure ? 'Dictation stopped' : 'Dictation finished')
   }, [settle])
@@ -172,7 +231,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!stream.span) {
       // Still connecting: nothing was dictated yet.
       stream.client?.cancel()
-      settle(stream)
+      settle(stream, 'finished')
       return
     }
     setStatus('finishing')
@@ -186,9 +245,9 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     stream.client?.cancel()
     if (stream.span) {
       const restored = cancelSpan(stream.span)
-      settle(stream, restored.draft, [restored.selectionStart, restored.selectionEnd])
+      settle(stream, 'cancelled', restored.draft, [restored.selectionStart, restored.selectionEnd])
     } else {
-      settle(stream)
+      settle(stream, 'cancelled')
     }
     optionsRef.current.announce('Dictation cancelled')
   }, [settle])
@@ -199,7 +258,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     streamRef.current = stream
     setStatus('connecting')
     const fallback = (reason?: string) => {
-      settle(stream)
+      settle(stream, 'failed')
       optionsRef.current.startFallback()
       optionsRef.current.announce(reason ? `Recording instead. ${reason}` : 'Recording instead')
     }
@@ -241,7 +300,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     } catch (error) {
       if (stream.ended) return
       if (error instanceof LiveDictationStartError && error.fallback) return fallback(error.message)
-      settle(stream)
+      settle(stream, 'failed')
       optionsRef.current.onError(error instanceof Error && error.message ? error.message : 'Live dictation could not start')
       return
     }
@@ -265,7 +324,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const rebased = rebaseSpan(stream.span, stream.rendered, previous, next, caret)
     if (rebased === 'takeover') {
       stream.client?.cancel()
-      settle(stream, next, [caret, caret])
+      settle(stream, 'cancelled', next, [caret, caret])
       optionsRef.current.announce('Dictation stopped')
       return
     }

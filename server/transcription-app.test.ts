@@ -375,15 +375,16 @@ describe('transcription engine wiring', () => {
     }
   })
 
-  it('keeps the hub healthy and explains how to restore voice when the Parakeet model is missing', async () => {
+  it.each([
+    ['default', undefined, 'voice-install parakeet-ultra'],
+    ['configured', 'models/override', 'unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR'],
+  ])('keeps the hub healthy and gives recovery steps for a missing %s model', async (_label, override, action) => {
     const root = await fixtureDirectory()
     await fakeMediaTools(root)
-    const modelDirectory = path.join(root, 'parakeet')
-    await mkdir(modelDirectory)
     await mkdir(path.join(root, 'data'))
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', 'https://hub.example.test')
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', 'parakeet')
-    vi.stubEnv('AGENTIC_REMOTE_PARAKEET_MODEL_DIR', modelDirectory)
+    vi.stubEnv('AGENTIC_REMOTE_PARAKEET_MODEL_DIR', override)
     vi.stubEnv('AGENTIC_REMOTE_PARAKEET_THREADS', '1')
     const runtime = await buildApp({
       dataDirectory: path.join(root, 'data'),
@@ -400,7 +401,7 @@ describe('transcription engine wiring', () => {
       })
 
       expect(response.statusCode, response.body).toBe(503)
-      expect(response.body).toContain('voice-install parakeet-ultra')
+      expect(response.body).toContain(action)
     } finally {
       await runtime.app.close()
     }

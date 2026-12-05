@@ -393,6 +393,25 @@ describe('read-only doctor CLI', () => {
     await expect(lstat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('diagnoses a configured dictation model rather than the installed default', async () => {
+    const context = await fixture()
+    await context.configure({ AGENTIC_REMOTE_PARAKEET_MODEL_DIR: 'models/custom' })
+
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'warn',
+      detail: expect.stringContaining('models/custom is missing encoder.int8.onnx'),
+    })
+
+    const model = path.join(context.root, 'data/models/custom')
+    await mkdir(model)
+    await Promise.all(PARAKEET_MODEL_FILES.map((file) => writeFile(path.join(model, file), 'model')))
+
+    expect(check(await context.run(), 'voice.model')).toMatchObject({
+      status: 'ok',
+      detail: expect.stringContaining(model),
+    })
+  })
+
   it('requires local voice assets only when voice is enabled and local', async () => {
     const context = await fixture()
     await rm(path.join(context.root, 'data/models/voice.onnx'))

@@ -117,10 +117,11 @@ function startupSignals(items) {
 // setup. As on the server, a hub whose AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER
 // names another computer loads no engine, and the automatic engine looks for
 // these model files where voice-install activates the profile.
-function voiceModelState({ manifest, profile: id, platform, role, name, assignment, setting, dataDirectory }) {
+function voiceModelState({ manifest, profile: id, platform, role, name, assignment, setting, dataDirectory, modelOverride }) {
   const skipped = (detail) => ({ state: 'skipped', detail })
   const choice = String(setting ?? '').trim()
-  if (['off', 'false', '0', 'no', 'disabled'].includes(choice.toLowerCase())) {
+  const configured = String(modelOverride ?? '').trim()
+  if (!configured && ['off', 'false', '0', 'no', 'disabled'].includes(choice.toLowerCase())) {
     return skipped(`turned off by AGENTIC_REMOTE_VOICE_MODEL=${choice}`)
   }
   const assigned = String(assignment ?? '').trim()
@@ -139,6 +140,19 @@ function voiceModelState({ manifest, profile: id, platform, role, name, assignme
       return skipped(`this hub sends recordings to ${assigned}`)
     }
   }
+  const inspect = (file, follow = true) => {
+    try { return follow ? fs.statSync(file) : fs.lstatSync(file) } catch {}
+  }
+  // PARAKEET_MODEL_FILES in server/transcription-engine-config.ts.
+  const missingFile = (directory) => ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']
+    .find((file) => !inspect(path.join(directory, file))?.isFile())
+  if (configured) {
+    const directory = path.resolve(dataDirectory, configured)
+    const missing = missingFile(directory)
+    return missing
+      ? { state: 'failed', detail: `${directory} is missing ${missing}; repair it or unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR` }
+      : { state: 'active', detail: `configured model files at ${directory}` }
+  }
   let profile
   try {
     profile = JSON.parse(fs.readFileSync(manifest, 'utf8')).profiles.find((candidate) => candidate?.id === id)
@@ -148,15 +162,10 @@ function voiceModelState({ manifest, profile: id, platform, role, name, assignme
     return { state: 'failed', detail: `the voice profile manifest has no usable ${id} profile` }
   }
   if (!profile.platforms.includes(platform)) return skipped(`${id} has no model for ${platform}`)
-  const inspect = (file, follow = true) => {
-    try { return follow ? fs.statSync(file) : fs.lstatSync(file) } catch {}
-  }
   const voiceRoot = path.join(dataDirectory, 'models/oracle-voice')
   const active = path.join(voiceRoot, 'active', id)
   const directory = path.join(active, modelName)
-  // PARAKEET_MODEL_FILES in server/transcription-engine-config.ts.
-  const missing = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']
-    .find((file) => !inspect(path.join(directory, file))?.isFile())
+  const missing = missingFile(directory)
   const failure = path.join(voiceRoot, 'setup-failures', id)
   const failed = inspect(failure)
   const activated = inspect(active, false)
@@ -682,6 +691,7 @@ function voiceModelCheck() {
     assignment: value('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER'),
     setting: value('AGENTIC_REMOTE_VOICE_MODEL'),
     dataDirectory,
+    modelOverride: value('AGENTIC_REMOTE_PARAKEET_MODEL_DIR'),
   })
   // Missing voice does not prevent chat or the service from running.
   add('voice.model', { active: 'ok', skipped: 'skip' }[state] || 'warn', `${state}: ${detail}`)

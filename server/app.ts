@@ -416,6 +416,7 @@ export async function buildApp(
       ...localTranscriptionOptions(dataDirectory),
       parakeetWorker,
       unavailableReason,
+      modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
       logger: app.log,
     })
   await localTranscription.initialize()

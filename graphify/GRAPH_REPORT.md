@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `05ccc436f37ecdb972d980df3f91ea5797e8831bba222a486ef5481b4a229e27`
+Snapshot: `a80db68c95aeb147a02e66af9a9da58b4290a92e157c536366de81b6f1534c68`
 
-Source checkout: `f0e41ac17e505f1c8dae8dff93d8b135b48920d7`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `5963c4b9fb2ec2609ea7acc84d2c38b2b9aa3e11`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 730 files · ~1,279,737 words
+- 730 files · ~1,279,876 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -418,7 +418,7 @@ Nodes (19): ManagerEventSource, AudioCompletion, AudioGate, backendDisconnectFro
 
 ### Community 23 - "transcription-service.ts"
 Cohesion: 0.05
-Nodes (46): collect(), DelegatedTranscriptionOptions, DelegatedTranscriptionService, oversized(), statusCodeOf(), hubComputer, workstation, ParakeetDecoder (+38 more)
+Nodes (45): collect(), DelegatedTranscriptionOptions, DelegatedTranscriptionService, oversized(), statusCodeOf(), hubComputer, workstation, ParakeetDecoder (+37 more)
 
 ### Community 24 - "agentic-remote-promotion-monitor"
 Cohesion: 0.05

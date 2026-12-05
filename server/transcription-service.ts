@@ -154,6 +154,7 @@ interface LocalTranscriptionOptions {
   runCommand?: CommandRunner
   parakeetWorker?: ParakeetDecoder
   unavailableReason?: string
+  modelOverride?: boolean
   logger?: TranscriptionLogger
 }
 
@@ -218,14 +219,6 @@ function spoken(transcript: string): string {
   return text
 }
 
-function parakeetUnavailable(reason: string): TranscriptionError {
-  return new TranscriptionError(
-    `Parakeet is unavailable (${reason}). Check agentic-remote doctor or reinstall the model with `
-      + 'agentic-remote voice-install parakeet-ultra on the computer that transcribes, then restart it.',
-    503,
-  )
-}
-
 export class LocalTranscriptionService implements TranscriptionService {
   private readonly transcriptionDirectory: string
   private readonly ffmpegBinary: string
@@ -233,6 +226,7 @@ export class LocalTranscriptionService implements TranscriptionService {
   private readonly runCommand: CommandRunner
   private readonly parakeet?: ParakeetSpeechEngine
   private readonly unavailableReason?: string
+  private readonly modelOverride: boolean
   private readonly logger: TranscriptionLogger
   private readonly active = new Set<AbortController>()
   private packagedMediaValidated = false
@@ -242,6 +236,7 @@ export class LocalTranscriptionService implements TranscriptionService {
       this.parakeet = new ParakeetSpeechEngine(options.parakeetWorker)
     }
     this.unavailableReason = options.unavailableReason
+    this.modelOverride = options.modelOverride ?? false
     this.logger = options.logger ?? silentLogger
     this.transcriptionDirectory = path.join(
       options.dataDirectory,
@@ -285,7 +280,7 @@ export class LocalTranscriptionService implements TranscriptionService {
     }
     const parakeet = this.parakeet
     if (!parakeet) {
-      throw parakeetUnavailable(this.unavailableReason ?? 'no local model loaded')
+      throw this.parakeetUnavailable(this.unavailableReason ?? 'no local model loaded')
     }
 
     const controller = new AbortController()
@@ -369,8 +364,18 @@ export class LocalTranscriptionService implements TranscriptionService {
       }))
     } catch (error) {
       if (error instanceof TranscriptionError || signal.aborted) throw error
-      throw parakeetUnavailable(error instanceof Error && error.message ? error.message : 'decode failed')
+      throw this.parakeetUnavailable(error instanceof Error && error.message ? error.message : 'decode failed')
     }
+  }
+
+  private parakeetUnavailable(reason: string): TranscriptionError {
+    const action = this.modelOverride
+      ? 'repair the configured model or unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR'
+      : 'check agentic-remote doctor or reinstall with agentic-remote voice-install parakeet-ultra'
+    return new TranscriptionError(
+      `Parakeet is unavailable (${reason}). On the computer that transcribes, ${action}, then restart Agentic Remote.`,
+      503,
+    )
   }
 
   /** Logs how one engine attempt went: never audio or text, only its timing and outcome. */

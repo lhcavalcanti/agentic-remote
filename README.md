@@ -500,6 +500,7 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   Voice is unavailable without a working model. The next setup retries, and
   `agentic-remote doctor` reports the model as active, missing, skipped, or failed.
 - `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` overrides the installed model directory.
+  Repair that directory or clear the override if the custom model is broken.
   `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` still accepts `auto` (default) or
   `parakeet`. The retired `whisper` value warns and behaves like `auto`.
   A hub that sends recordings elsewhere ignores these settings and loads no model.

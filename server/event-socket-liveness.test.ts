@@ -1,10 +1,10 @@
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import WebSocket, { WebSocketServer } from 'ws'
+import WebSocket, { WebSocketServer, type VerifyClientCallbackAsync } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from './app.js'
 import { RemoteNodeClient } from './remote-node-client.js'
@@ -14,14 +14,25 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-async function pairedNode() {
+async function pairedNode(stallFirstUpgrade = false) {
   const server = createServer((request, response) => {
     response.setHeader('content-type', 'application/json')
     response.end(JSON.stringify(request.url === '/node-api/info'
       ? { id: 'node-test', name: 'Test computer', version: '2.16.0' }
       : { sessions: [] }))
   })
-  const stream = new WebSocketServer({ server, autoPong: false })
+  let stalledSocket: Socket | undefined
+  let signalStall: (() => void) | undefined
+  const stalled = new Promise<void>((resolve) => { signalStall = resolve })
+  const verifyClient: VerifyClientCallbackAsync = (info, done) => {
+    if (stallFirstUpgrade && !stalledSocket) {
+      stalledSocket = info.req.socket
+      signalStall?.()
+      return
+    }
+    done(true)
+  }
+  const stream = new WebSocketServer({ server, autoPong: false, verifyClient })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const token = 'synthetic-pairing-secret'
@@ -32,7 +43,7 @@ async function pairedNode() {
   const warn = vi.fn()
   const client = new RemoteNodeClient(computer, { warn })
   return {
-    client, stream, token, warn,
+    client, stalled, token, warn,
     async connect() {
       const peer = once(stream, 'connection') as Promise<[WebSocket]>
       const status = once(client, 'status')
@@ -43,6 +54,7 @@ async function pairedNode() {
     },
     async close() {
       client.stop()
+      stalledSocket?.destroy()
       for (const socket of stream.clients) socket.terminate()
       await new Promise<void>((resolve) => stream.close(() => resolve()))
       await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -51,6 +63,24 @@ async function pairedNode() {
 }
 
 describe('hub-to-node event sockets', () => {
+  it('retries a stalled upgrade without declaring the node online on HTTP success', async () => {
+    const node = await pairedNode(true)
+    try {
+      const connected = node.connect()
+      await node.stalled
+      expect(await node.client.getInfo()).toMatchObject({ id: 'node-test' })
+      expect(node.client.online).toBe(false)
+      await vi.waitFor(() => expect(node.client.online).toBe(true), { timeout: 8_000 })
+      await connected
+      expect(node.warn).toHaveBeenCalledOnce()
+      expect(node.warn.mock.calls[0]?.[0]).toMatchObject({
+        code: 1006, socketError: expect.stringMatching(/handshake.*timed out/i),
+      })
+    } finally {
+      await node.close()
+    }
+  }, 12_000)
+
   it('does not let successful HTTP reads revive a closed event socket and redacts its close reason', async () => {
     const node = await pairedNode()
     try {

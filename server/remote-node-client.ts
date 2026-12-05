@@ -997,6 +997,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     url.pathname = '/node-api/events'
     const socket = new WebSocket(url, {
+      handshakeTimeout: 5_000,
       headers: {
         authorization: `Bearer ${this.computer.token}`,
       },

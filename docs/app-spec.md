@@ -265,6 +265,15 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   answers. Errors the hub returns still show at once, and other errors MUST NOT
   be cleared by that recovery. Outside that recovery, including while the page
   is hidden, an unreachable hub MUST still be reported at once.
+- The hub MUST ping the browser event stream and paired-computer event streams
+  every 25 seconds and terminate a socket that misses a pong. HTTP success
+  MUST NOT mark a paired computer online without an open event socket.
+  The hub MUST record unexpected node socket closes without pairing tokens.
+  On visible pages, the browser MUST reconnect after 60 seconds with no
+  event or transport keepalive. Browser socket retries use jittered backoff
+  capped at 30 seconds; returning online or becoming visible MUST cancel
+  backoff and reconnect immediately. Reconnect still refreshes authoritative
+  state without sending work or discarding drafts.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.

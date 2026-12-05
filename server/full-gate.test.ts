@@ -164,10 +164,11 @@ async function fixture(): Promise<Fixture> {
     'gh',
     [
       'printf "gh %s\\n" "$*" >>"$CALL_LOG"',
-      'endpoint="" state="" context="" description=""',
+      'endpoint="" state="" context="" description="" include=0',
       'while (($#)); do',
       '  case "$1" in',
       '    repos/*) endpoint="$1" ;;',
+      '    --include|-i) include=1 ;;',
       '    -f) case "$2" in',
       '          state=*) state="${2#state=}" ;;',
       '          context=*) context="${2#context=}" ;;',
@@ -180,6 +181,23 @@ async function fixture(): Promise<Fixture> {
       'case "$endpoint" in',
       '  */statuses/*)',
       '    printf "%s\\t%s\\t%s\\t%s\\n" "$endpoint" "$state" "$context" "$description" >>"$STATUS_LOG"',
+      '    if [[ "$state" == "${GH_PLAN_STATE:-success}" && -n "${GH_STATUS_PLAN:-}" ]]; then',
+      '      attempt="$(awk -F "\\t" -v state="$state" \'$2 == state { count++ } END { print count }\' "$STATUS_LOG")"',
+      '      IFS=, read -r -a plan <<<"$GH_STATUS_PLAN"',
+      '      IFS=: read -r kind code reset <<<"${plan[attempt-1]:-ok}"',
+      '      case "$kind" in',
+      '        ok) exit 0 ;;',
+      '        network) printf \'gh: Post "https://api.github.example/statuses": connection reset\\n\' >&2 ;;',
+      '        http|rate)',
+      '          if ((include)); then',
+      '            printf "HTTP/2.0 %s Synthetic refusal\\r\\n" "$code"',
+      '            [[ "$kind" != rate ]] || printf "X-Ratelimit-Remaining: 0\\r\\nX-RateLimit-Reset: %s\\r\\n" "$reset"',
+      '            printf "\\r\\n"',
+      '          fi ;;',
+      '        *) exit 2 ;;',
+      '      esac',
+      '      exit 1',
+      '    fi',
       '    [[ "$state" != "${GH_FAIL_STATE:-}" ]] || exit 1',
       '    exit "${GH_STATUS_EXIT:-0}" ;;',
       '  */pulls/7) printf "%s\\n" "$PR_SHA" ;;',
@@ -389,6 +407,37 @@ async function statuses(f: Fixture): Promise<Status[]> {
 
 async function calls(f: Fixture): Promise<string[]> {
   return (await readFile(f.callLog, 'utf8')).split('\n').filter(Boolean)
+}
+
+const statusClockStart = 1_700_000_000
+
+async function stubStatusClock(f: Fixture, blockInSleep = false): Promise<void> {
+  const clock = JSON.stringify(path.join(f.root, 'status-clock'))
+  await writeFile(path.join(f.root, 'status-clock'), `${statusClockStart}\n`)
+  const realDate = (await run('sh', ['-c', 'command -v date'])).stdout.trim()
+  const realSleep = (await run('sh', ['-c', 'command -v sleep'])).stdout.trim()
+  await stub(f.bin, 'date', [
+    `if [[ "$*" == +%s ]]; then cat ${clock}; exit; fi`,
+    `exec ${JSON.stringify(realDate)} "$@"`,
+  ].join('\n'))
+  await stub(f.bin, 'sleep', [
+    'if [[ "$1" =~ ^[0-9]+$ ]]; then',
+    `  read -r now <${clock}`,
+    `  printf "%s\\n" "$((now + $1))" >${clock}`,
+    '  printf "status sleep %s\\n" "$1" >>"$CALL_LOG"',
+    ...(blockInSleep ? [
+      `  printf "waiting\\n" >${JSON.stringify(path.join(f.root, 'status-waiting'))}`,
+      `  exec ${JSON.stringify(realSleep)} "$@"`,
+    ] : []),
+    '  exit 0',
+    'fi',
+    `exec ${JSON.stringify(realSleep)} "$@"`,
+  ].join('\n'))
+}
+
+async function statusSleeps(f: Fixture): Promise<number[]> {
+  return (await calls(f)).filter((line) => line.startsWith('status sleep '))
+    .map((line) => Number(line.slice('status sleep '.length)))
 }
 
 async function waitFor(file: string): Promise<string> {
@@ -1098,19 +1147,68 @@ describe('agentic-remote-gate', () => {
     await expectNoClone(f)
   })
 
-  it('falls back to failure when the final status cannot be posted', async () => {
+  it.each([403, 429])('waits until the GitHub reset after a rate-limited %i on the exact gated SHA', async (code) => {
     const f = await fixture()
-    const result = await gate(f, [f.mainSha, '--repo', REPO], { GH_FAIL_STATE: 'success' })
-    expect(result.code).not.toBe(0)
+    await stubStatusClock(f)
+    const result = await gate(f, ['7', '--repo', REPO], {
+      GH_STATUS_PLAN: `rate:${code}:${statusClockStart + 123},ok`,
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(await statusSleeps(f)).toEqual([123])
+    const list = await statuses(f)
+    expectSafe(f, list)
+    expect(list.map((s) => [s.state, s.endpoint])).toEqual(
+      ['pending', 'success', 'success'].map((state) => [state, `repos/${REPO}/statuses/${f.prSha}`]),
+    )
+    expect((await calls(f)).filter((line) => line.includes('/pulls/7'))).toHaveLength(1)
+    expect(await readFile(path.join(f.gates, f.prSha, 'summary'), 'utf8')).toContain('status_post=posted')
+  })
+
+  it('retries network and server errors with exponential backoff', async () => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    const result = await gate(f, [f.mainSha, '--repo', REPO], {
+      GH_STATUS_PLAN: 'http:502,network,http:503,ok',
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(await statusSleeps(f)).toEqual([1, 2, 4])
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success', 'success', 'success', 'success'])
+  })
+
+  it.each([
+    ['a non-rate-limited refusal', 'http:403,ok', [], 1],
+    ['exhausted transient retries', 'network,http:500,http:503,http:504,ok', [1, 2, 4], 4],
+    ['two rate-limit windows over the total cap', `rate:403:${statusClockStart + 3_800},rate:429:${statusClockStart + 4_000},ok`, [3_800], 2],
+  ] as const)('preserves a passing result and records publication failure separately for %s', async (_label, plan, sleeps, attempts) => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    const result = await gate(f, [f.mainSha, '--repo', REPO], { GH_STATUS_PLAN: plan })
+    expect(result.code, result.output).not.toBe(0)
 
     const list = await statuses(f)
     expectSafe(f, list)
-    expect(list.map((s) => s.state)).toEqual(['pending', 'success', 'failure'])
-    expect(list[2].description).toMatch(/^could not record success/)
+    expect(list.map((s) => s.state)).toEqual(['pending', ...Array<string>(attempts).fill('success')])
+    expect(await statusSleeps(f)).toEqual(sleeps)
     const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
-    expect(summary.trim().split('\n').filter((line) => line.startsWith('result=')).at(-1)).toBe(
-      'result=failure',
-    )
+    expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual(['result=success'])
+    expect(summary).toContain('status_post=failed')
+    await expectNoClone(f)
+  })
+
+  it('can interrupt a rate-limit wait without changing an already passing result', async () => {
+    const f = await fixture()
+    await stubStatusClock(f, true)
+    const running = start(f, [f.mainSha, '--repo', REPO], {
+      GH_STATUS_PLAN: `rate:403:${statusClockStart + 123},ok`,
+    })
+    await waitFor(path.join(f.root, 'status-waiting'))
+    process.kill(running.pid, 'SIGTERM')
+    const result = await running.done
+    expect(result.code, result.output).toBe(143)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success'])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual(['result=success'])
+    expect(summary).toContain('status_post=interrupted')
     await expectNoClone(f)
   })
 

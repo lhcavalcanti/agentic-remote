@@ -30,6 +30,8 @@ readonly LOCK_FILE="$STATE_ROOT/gate.lock"
 readonly CLONE_BASE="${AGENTIC_REMOTE_GATE_CLONE_BASE:-https://github.com}"
 # Seconds an interrupted check may take to exit before it is killed outright.
 readonly STOP_GRACE="${AGENTIC_REMOTE_GATE_STOP_GRACE:-30}"
+readonly STATUS_POST_BUDGET=3900
+readonly STATUS_POST_TIMEOUT=30
 readonly REAL_HOME="${HOME:-}"
 # The home as resolved too: a symlinked HOME must not let a bind of its target
 # pass for something other than the home.
@@ -247,29 +249,99 @@ record() {
 }
 
 post_status() {
-  local state="$1" description="$2"
+  local state="$1" description="$2" retry="${3:-1}"
   # Built from fixed text and counts only; never paths, output, or secrets.
   description="${description:0:139}"
   ((POST_STATUS)) || return 0
-  gh api --method POST "repos/$REPO/statuses/$SHA" \
-    -f "state=$state" -f "context=$CONTEXT" -f "description=$description" \
-    >/dev/null
+  local now wall_deadline deadline=$((SECONDS + STATUS_POST_BUDGET))
+  now="$(date +%s)" || return 1
+  wall_deadline=$((now + STATUS_POST_BUDGET))
+  local response status http line reset limited delay budget attempt_timeout
+  local transient_retries=0 last_reset=0
+  while :; do
+    now="$(date +%s)" || return 1
+    budget=$((deadline - SECONDS))
+    ((wall_deadline - now >= budget)) || budget=$((wall_deadline - now))
+    ((budget > 0)) || return 1
+    attempt_timeout=$((budget < STATUS_POST_TIMEOUT ? budget : STATUS_POST_TIMEOUT))
+    status=0
+    response="$(NO_COLOR=1 GH_FORCE_TTY= GH_DEBUG= timeout -k 2 "$attempt_timeout" \
+      gh api --include --silent --method POST "repos/$REPO/statuses/$SHA" \
+      -f "state=$state" -f "context=$CONTEXT" -f "description=$description" \
+      9>&- 2>&1)" || status=$?
+    ((status == 0)) && return 0
+    ((retry)) || return 1
+
+    # Read only the HTTP header block. Never log response bodies or gh output.
+    http="" reset=0 limited=0
+    while IFS= read -r line; do
+      line="${line%$'\r'}"
+      if [[ -z "$http" ]]; then
+        if [[ "$line" =~ ^HTTP/[0-9.]+[[:space:]]+([0-9]{3})($|[[:space:]]) ]]; then
+          http="${BASH_REMATCH[1]}"
+        fi
+        continue
+      fi
+      [[ -n "$line" ]] || break
+      line="${line,,}"
+      if [[ "$line" =~ ^x-ratelimit-remaining:[[:space:]]*0[[:space:]]*$ ]]; then
+        limited=1
+      elif [[ "$line" =~ ^x-ratelimit-reset:[[:space:]]*([0-9]{1,12})[[:space:]]*$ ]]; then
+        reset=$((10#${BASH_REMATCH[1]}))
+      fi
+    done <<<"$response"
+
+    now="$(date +%s)" || return 1
+    case "$http" in
+      403|429)
+        ((limited && reset > 0)) || return 1
+        # A stale reset may be retried once, but never polled repeatedly.
+        ((reset != last_reset || reset > now)) || return 1
+        last_reset="$reset"
+        delay=$((reset > now ? reset - now : 1))
+        ;;
+      5??|'')
+        # A missing response also covers local gh errors (e.g. no login). Only
+        # an HTTP transport error or our own request timeout is retryable.
+        [[ -n "$http" || "$status" == 124 || "$status" == 137 || "$response" == *'Post "http'* ]] ||
+          return 1
+        ((transient_retries < 3)) || return 1
+        delay=$((1 << transient_retries))
+        transient_retries=$((transient_retries + 1))
+        ;;
+      *) return 1 ;;
+    esac
+    ((delay < deadline - SECONDS && delay < wall_deadline - now)) || return 1
+    log "retrying the $CONTEXT status in ${delay}s (${http:+HTTP }${http:-transport failure})"
+    sleep "$delay" 9>&- &
+    CHILD_PID=$!
+    status=0
+    wait "$CHILD_PID" || status=$?
+    CHILD_PID=""
+    ((status == 0)) || return 1
+  done
 }
 
-# Posts the final status once. Failures exit non-zero after recording. Until
-# the post succeeds the exit trap still owes the SHA a failure status.
+# The result is final before publication. A publishing failure must not turn
+# a passing check into a failing one, locally or on GitHub.
 conclude() {
   local state="$1" description="$2"
+  CONCLUDED=1
   record result "$state"
   record description "$description"
   record total_seconds "$(($(date +%s) - GATE_STARTED))"
   log "$state: $description"
-  if ! post_status "$state" "$description"; then
-    INTERRUPTED="could not record $state"
-    log "ERROR: could not record the $CONTEXT status on $SHA" >&2
-    exit 1
+  if ((POST_STATUS)); then
+    FINAL_POSTING=1
+    if ! post_status "$state" "$description"; then
+      FINAL_POSTING=0
+      record status_post failed
+      log "ERROR: could not publish the $state $CONTEXT status on $SHA" >&2
+      exit 1
+    fi
+    FINAL_POSTING=0
+    record status_post posted
   fi
-  CONCLUDED=1
   [[ "$state" == success ]] || exit 1
 }
 
@@ -363,6 +435,7 @@ finish() {
   trap '' INT TERM
   stop_child
   stop_egress
+  if ((FINAL_POSTING)); then record status_post interrupted; fi
   if ((PENDING_POSTED && !CONCLUDED)); then
     local description="${INTERRUPTED:-gate stopped during $PHASE}"
     description="$description ($(elapsed))"
@@ -371,7 +444,7 @@ finish() {
       record description "$description"
     }
     log "failure: $description" >&2
-    post_status failure "$description" ||
+    post_status failure "$description" 0 ||
       log "ERROR: could not record the $CONTEXT status on $SHA" >&2
     ((code != 0)) || code=1
   fi
@@ -655,6 +728,7 @@ require_command git
 require_command flock
 require_command setsid
 require_command python3
+if ((POST_STATUS)); then require_command timeout; fi
 if ((POST_STATUS)) || ! valid_sha "$TARGET"; then
   require_command gh
 fi
@@ -674,6 +748,7 @@ readonly SHA REPO
 PHASE="startup"
 PENDING_POSTED=0
 CONCLUDED=0
+FINAL_POSTING=0
 INTERRUPTED=""
 CHILD_PID=""
 WORK_DIR=""

@@ -55,6 +55,16 @@ store tells the hub routes every change it commits, from either or from the
 hub's own bookkeeping, which they broadcast as `session.categories.updated`.
 Nodes keep neither file.
 
+The session a reader last opened in any browser, which a browser starting with
+no session in its address opens, is a third file, `last-opened-session.json`
+(`LastOpenedSessionStore`), kept apart because it changes on every open: in
+`session-order.json` each open would move the revision order changes are
+checked against. It holds one `{ computerId, sessionId, openedAt }` at the
+hub's time, read once by each starting browser through
+`/api/last-opened-session` and never broadcast, so an open page keeps its
+session. A missing or unreadable file reads as none; one from a newer release
+is left untouched.
+
 Closing a session routes deletion to its owning node. That node disconnects any
 active SDK session, deletes the session from provider storage, removes its local
 rendered-history cache, and emits a removal event.

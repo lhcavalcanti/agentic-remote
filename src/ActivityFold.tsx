@@ -1,5 +1,6 @@
 import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ActivityFocusHandoff } from './activity-focus'
 import { activityStatusFromMessage, activityStatusLabel } from './activity-presentation'
 import {
   activityDurationText,
@@ -56,11 +57,32 @@ export function ActivityFold({
   children: ReactNode
 }) {
   const pauseFollowing = useContext(PauseFollowingContext)
+  const focusHandoffRef = useContext(ActivityFocusHandoff)
   const callsId = useId()
+  const foldRef = useRef<HTMLDivElement>(null)
   const articleRef = useRef<HTMLElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const collapsedByReader = useRef(false)
+  const idsRef = useRef(summary.ids)
   const { running } = summary
   const now = useNow(running !== undefined)
+
+  // A call whose own row had keyboard focus before this update and is not
+  // drawn now, folded in here, hands it to this line. Rows inside take it
+  // first when they are drawn, as their effects run before this one.
+  useLayoutEffect(() => {
+    idsRef.current = summary.ids
+    if (!focusHandoffRef?.current?.some((id) => summary.ids.includes(id))) return
+    focusHandoffRef.current = undefined
+    buttonRef.current?.focus({ preventScroll: true })
+  })
+  useLayoutEffect(() => {
+    if (!focusHandoffRef) return
+    const fold = foldRef.current
+    return () => {
+      if (fold?.contains(document.activeElement)) focusHandoffRef.current = idsRef.current
+    }
+  }, [focusHandoffRef])
 
   useLayoutEffect(() => {
     if (open || !collapsedByReader.current) return
@@ -75,7 +97,7 @@ export function ActivityFold({
     ? `${activityStatusLabel(activityStatusFromMessage(running))}: ${runningActivityTitle(running)}`
     : undefined
   return (
-    <div className={nested ? 'activity-fold' : 'activity-fold activity-run'}>
+    <div className={nested ? 'activity-fold' : 'activity-fold activity-run'} ref={foldRef}>
       <article
         className={`message message--activity ${current ? 'tool-activity-slot' : 'tool-activity-history'}${
           open ? ' message--activity-expanded' : ''
@@ -95,6 +117,7 @@ export function ActivityFold({
             else pauseFollowing()
             onToggle(foldKey, !open)
           }}
+          ref={buttonRef}
           title={runningLine ? `${summary.text}${failed}\n${runningLine}` : `${summary.text}${failed}`}
           type="button"
         >

@@ -21,8 +21,9 @@ calls into one line (**● Ran 2 commands · 1 failed**) that opens on request.
   it, closed by default (they were always open before). An agent or a skill
   therefore also ends a run.
 - **Carried rows**, drawn from before the rendered history because they run,
-  are open, or own visible calls, never fold: they were not next to what they
-  are drawn beside.
+  are open, or own visible calls, never join a run: they were not next to
+  what they are drawn beside. Calls inside an agent still fold under it,
+  carried or not; a running one is named on the fold's line.
 
 Grouping, wording, and state rules live in `src/activity-runs.ts`, a pure
 module with unit tests; `src/ActivityFold.tsx` draws the line.
@@ -52,8 +53,10 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
 - Failures follow as **· 1 failed** in the error colour; the glyph stays the
   finished **●**, since the run as a whole did not fail.
 - The time runs from the first start to the last finish, formatted as rows
-  format theirs. An agent's line counts every call inside it, nested agents'
-  and skills' included.
+  format theirs. A call an abort or a recovery ended has no recorded finish,
+  so the time is then unknown (**—**), as that call's row shows it. An
+  agent's line counts every call inside it, nested agents' and skills'
+  included.
 - While any call inside runs, the glyph is the app's spinner, the time counts
   whole seconds since the first start, and a second line names the newest
   running call: **Running: Bash · Check the field guide links**, or the tool
@@ -77,7 +80,11 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   open rows, keyed by the run's first call or the agent's or skill's row, so a
   run keeps it as it grows. Until the reader chooses, a fold opens around a
   call whose row they have open, so a call they are reading does not vanish
-  when the next call folds it into a run.
+  when the next call folds it into a run; closing that call then keeps the
+  fold open, as if the reader had opened it.
+- Keyboard focus on a row that an update draws anew, as when the next call
+  folds it into a run or it becomes an agent's row with calls under it, moves
+  to what stands for it now: the same row, or the fold's line.
 
 ## Not in this draft
 
@@ -87,6 +94,8 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   timestamps; skew shows as a wrong elapsed time (never below zero).
 - Claude Agent rows carry only the tool name, so their reads and edits count
   calls rather than files.
+- An agent's line counts the calls held in the transcript window; calls from
+  before the window are not counted until they are read.
 - UI locks (`conversation-tool-rows`, `tool-call-details`, the touch-target
   lock that opens a tool row, and the new `activity-runs` scenes), the
   Playwright suite, and the version bump wait for the design to be approved.

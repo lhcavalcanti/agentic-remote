@@ -5536,6 +5536,38 @@ describe('App', () => {
       .toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('All 42 tests passed')).toBeInTheDocument()
+
+    // Closing that call keeps the run it is in open, so the row stays where
+    // the reader is and is brought back into view as any row is.
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: Bash/ }))
+    expect(screen.getByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+      .toHaveAttribute('aria-expanded', 'true')
+    const closed = screen.getByRole('button', { name: /^Completed: Bash/ })
+    expect(closed).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollIntoView.mock.contexts).toContain(closed.closest('article'))
+  })
+
+  it('hands keyboard focus to the line that folds a focused call into a run', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('focus-bash', 'Bash\n$ pnpm test')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    render(<App />)
+    const row = await screen.findByRole('button', { name: /^Completed: Bash/ })
+    act(() => row.focus())
+    expect(row).toHaveFocus()
+
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [...single.messages, toolRow('focus-view', 'View\nREADME.md', { activityStatus: 'running' })],
+    })
+    expect(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).toHaveFocus()
   })
 
   it('keeps sidebar actions outside the independently scrolling navigation', async () => {

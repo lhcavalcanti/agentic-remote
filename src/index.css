@@ -4111,11 +4111,6 @@ button {
     align-items: center;
   }
 
-  /* A folded line stands for many rows, so it gets a full touch target. */
-  .activity-message--fold {
-    min-height: 40px;
-  }
-
   .activity-details__block figcaption {
     min-height: 44px;
   }
@@ -4124,6 +4119,15 @@ button {
   .activity-details__retry {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+/* A folded line stands for many rows, so it gets a full touch target
+   wherever touch is available, a hybrid laptop's screen included. */
+@media (any-pointer: coarse) {
+  .activity-message--fold {
+    min-height: 40px;
+    align-content: center;
   }
 }
 

@@ -178,7 +178,7 @@ export interface ActivitySummary {
   running?: ChatMessage
   /** When the first call started, in milliseconds since the epoch. */
   startedAt?: number
-  /** When the last call finished; unset while one has not. */
+  /** When the last call finished; unset while one runs, or when one finished unrecorded. */
   finishedAt?: number
 }
 
@@ -194,6 +194,9 @@ export function summarizeActivity(nodes: readonly ActivityNode[]): ActivitySumma
   let running: ChatMessage | undefined
   let startedAt: number | undefined
   let finishedAt: number | undefined
+  // A call an abort or a recovery ended has no recorded finish, and the run
+  // may have gone on past every finish that was.
+  let unknownFinish = false
   const visit = (entry: ActivityNode) => {
     const { message } = entry
     ids.push(message.id)
@@ -212,9 +215,13 @@ export function summarizeActivity(nodes: readonly ActivityNode[]): ActivitySumma
     if (status === 'running' || status === 'pending') running = message
     const began = Date.parse(message.createdAt)
     if (Number.isFinite(began)) {
-      const ended = began + (message.activityDurationMs ?? 0)
       startedAt = startedAt === undefined ? began : Math.min(startedAt, began)
-      finishedAt = finishedAt === undefined ? ended : Math.max(finishedAt, ended)
+      const duration = message.activityDurationMs
+      if (duration !== undefined && Number.isFinite(duration) && duration >= 0) {
+        finishedAt = Math.max(finishedAt ?? began, began + duration)
+      } else if (status === 'completed' || status === 'failed') {
+        unknownFinish = true
+      }
     }
     entry.children.forEach(visit)
   }
@@ -235,7 +242,7 @@ export function summarizeActivity(nodes: readonly ActivityNode[]): ActivitySumma
     failed,
     running,
     startedAt,
-    finishedAt: running ? undefined : finishedAt,
+    finishedAt: running || unknownFinish ? undefined : finishedAt,
   }
 }
 
@@ -258,14 +265,19 @@ export function spokenActivityDuration(durationMs: number): string {
 }
 
 /**
- * How long the calls took, first start to last finish, as rows show it; while
- * one runs, the whole seconds since the first started.
+ * How long the calls took, first start to last finish, as rows show it, or
+ * unknown as a row's is; while one runs, the whole seconds since the first
+ * started.
  */
 export function activityDurationText(summary: ActivitySummary, now: number): string {
   if (summary.startedAt === undefined) return formatActivityDuration(undefined)
-  if (summary.finishedAt !== undefined) return formatActivityDuration(summary.finishedAt - summary.startedAt)
-  const seconds = Math.max(0, Math.floor((now - summary.startedAt) / 1_000))
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+  if (summary.running) {
+    const seconds = Math.max(0, Math.floor((now - summary.startedAt) / 1_000))
+    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+  }
+  return formatActivityDuration(
+    summary.finishedAt === undefined ? undefined : summary.finishedAt - summary.startedAt,
+  )
 }
 
 /**

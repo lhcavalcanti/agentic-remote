@@ -167,6 +167,7 @@ import {
 } from './use-session-knowledge-root'
 import { SessionActions } from './SessionActions'
 import { ActivityFold } from './ActivityFold'
+import { ActivityFocusHandoff } from './activity-focus'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
 import { activityFoldOpen, summarizeActivity, transcriptItems, type ActivityNode } from './activity-runs'
@@ -2024,14 +2025,27 @@ const ConversationMessages = memo(function ConversationMessages({
   useLayoutEffect(() => {
     carriedRef.current = carried
   })
+  // Folds the reader has not touched that are open only around a call they
+  // have open, by each call inside, as last drawn. Toggling one of those calls
+  // keeps its fold open, so closing the call does not fold it from under them.
+  const heldOpenRef = useRef(new Map<string, string>())
   const toggleActivity = useCallback(
-    (messageId: string) =>
+    (messageId: string) => {
+      const fold = heldOpenRef.current.get(messageId)
+      if (fold !== undefined) onToggleActivityFold(fold, true)
       onToggleActivity(
         messageId,
         carriedRef.current.some((message) => message.id === messageId),
-      ),
-    [onToggleActivity],
+      )
+    },
+    [onToggleActivity, onToggleActivityFold],
   )
+  // A line that had keyboard focus and is drawn anew in an update hands it to
+  // what stands for its call now; whatever is not taken goes with the update.
+  const focusHandoffRef = useRef<readonly string[] | undefined>(undefined)
+  useLayoutEffect(() => {
+    focusHandoffRef.current = undefined
+  })
   // Earlier rows go in above the reader, who stays on what they were reading:
   // the row they had at the top keeps its place on screen, however long the
   // rows above it turn out to be and however late a page arrives.
@@ -2095,8 +2109,9 @@ const ConversationMessages = memo(function ConversationMessages({
   const messages = carried.length ? [...carried, ...tail] : tail
   // Calls in a row fold into one line, and so do the calls inside an agent or
   // a skill, under its row. Rows carried from before the cut were not next to
-  // what they are drawn beside, so they never fold.
+  // what they are drawn beside, so they never join a run.
   const items = transcriptItems(messages, { foldFrom: carried.length })
+  const heldOpen = new Map<string, string>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2116,6 +2131,9 @@ const ConversationMessages = memo(function ConversationMessages({
   ): ReactNode => {
     const summary = summarizeActivity(nodes)
     const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
+    if (open && !(activityFolds && Object.hasOwn(activityFolds, key))) {
+      for (const id of summary.ids) heldOpen.set(id, key)
+    }
     return (
       <ActivityFold
         current={!open && currentToolId !== undefined && summary.ids.includes(currentToolId)}
@@ -2196,8 +2214,13 @@ const ConversationMessages = memo(function ConversationMessages({
   }
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
+    heldOpenRef.current = heldOpen
   })
-  return <div className="message-stack" ref={stackRef}>{rendered}</div>
+  return (
+    <ActivityFocusHandoff.Provider value={focusHandoffRef}>
+      <div className="message-stack" ref={stackRef}>{rendered}</div>
+    </ActivityFocusHandoff.Provider>
+  )
 })
 
 function EmptyConversation({ onCreate, onKnowledge }: {

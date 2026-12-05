@@ -1397,7 +1397,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   fold into one line saying what they did: each kind of work in the order it
   first came, at most three, then how many calls are left (**Ran 6 commands,
   read 3 files, and edited 2 files · 1 failed**), with the time from the first
-  start to the last finish. A single call MUST stay a row of its own. An
+  start to the last finish, unknown as a row's is when a call's finish was not
+  recorded. A single call MUST stay a row of its own. An
   agent's or a skill's row MUST keep its own line and title, with the same
   kind of line for the calls made inside it under it. While a call inside one
   runs, the line MUST show the running indicator and the time so far, name the
@@ -1410,9 +1411,10 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   min 12 s**). The reader's choice MUST be kept per session while the page is
   open, by the run's first call or by the agent's or skill's row, so a run
   keeps it as it grows. A fold the reader has not touched MUST open around a
-  call whose row they have open, and rows carried from before the rendered
-  history MUST NOT fold. Opening and closing a fold MUST behave as a tool
-  row's does.
+  call whose row they have open, and stay open when they close that call.
+  Rows carried from before the rendered history MUST NOT join a run. Opening
+  and closing a fold MUST behave as a tool row's does, and keyboard focus on
+  a row an update folds away MUST move to the line standing for it.
 - A tool row for a call its session logged MUST be a disclosure button
   (`aria-expanded`, `aria-controls`, Enter/Space, a visible focus ring) that
   opens in place onto the complete call: the command as a shell line or the

@@ -176,11 +176,22 @@ describe('summarizeActivity', () => {
     const summary = summarizeActivity(leaves(
       call('a', 'Bash\n$ ls', { createdAt: '2026-09-04T16:00:00.000Z', activityDurationMs: 2_000 }),
       call('b', 'Bash\n$ pnpm test', { createdAt: '2026-09-04T16:00:10.000Z', activityDurationMs: 62_000 }),
-      call('c', 'View\na.md', { createdAt: '2026-09-04T16:00:20.000Z', activityDurationMs: undefined }),
+      call('c', 'View\na.md', { createdAt: '2026-09-04T16:00:20.000Z', activityDurationMs: 40 }),
     ))
     expect(summary.startedAt).toBe(Date.parse('2026-09-04T16:00:00.000Z'))
     expect(summary.finishedAt).toBe(Date.parse('2026-09-04T16:01:12.000Z'))
     expect(summary.running).toBeUndefined()
+  })
+
+  it('leaves the finish unknown when a finished call has none recorded, as an abort leaves it', () => {
+    const summary = summarizeActivity(leaves(
+      call('a', 'Bash\n$ ls', { createdAt: '2026-09-04T16:00:00.000Z', activityDurationMs: 2_000 }),
+      call('b', 'Bash\n$ pnpm dev', { createdAt: '2026-09-04T16:00:10.000Z', activityStatus: 'failed', activityDurationMs: undefined }),
+    ))
+    expect(summary.startedAt).toBe(Date.parse('2026-09-04T16:00:00.000Z'))
+    expect(summary.finishedAt).toBeUndefined()
+    expect(activityDurationText(summary, Date.parse('2026-09-04T17:00:00.000Z'))).toBe('—')
+    expect(activitySummaryLabel(summary, 'Activity')).toBe('Activity: ran 2 commands; 1 failed')
   })
 
   it('names the newest call still running, nested or not, and has no finish yet', () => {

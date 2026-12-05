@@ -1695,8 +1695,8 @@ describe('ManagerAssistant', () => {
         act(() => client.callbacks.onText({ committed: '', tentative: 'what is running' }))
         expect(input).toHaveValue('Quick one: what is running')
         const send = screen.getByRole('button', { name: 'Send message' })
-        expect(send).toBeDisabled()
-        expect(send).toHaveAttribute('title', 'Finish dictation first')
+        expect(send).toBeEnabled()
+        expect(send).toHaveAttribute('title', 'Stop dictation and send')
 
         fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
         expect(client.stop).toHaveBeenCalledOnce()
@@ -1705,6 +1705,108 @@ describe('ManagerAssistant', () => {
         expect(screen.getByRole('button', { name: 'Dictate to Oracle' })).toBeEnabled()
         expect(sendManagerMessage).not.toHaveBeenCalled()
         expect(transcribeAudio).not.toHaveBeenCalled()
+      })
+
+      it('stops listening on Enter and sends the final words to Oracle', async () => {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.change(input, { target: { value: 'Quick one:' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        const client = liveDictationFake.clients[0]
+        await screen.findByText('Listening · 0:00')
+        act(() => client.callbacks.onText({ committed: 'what is', tentative: 'running' }))
+        fireEvent.keyDown(input, { key: 'Enter' })
+        expect(client.stop).toHaveBeenCalledOnce()
+        expect(sendManagerMessage).not.toHaveBeenCalled()
+        expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+
+        act(() => client.callbacks.onFinal('what is running now'))
+        await waitFor(() => expect(sendManagerMessage).toHaveBeenCalledWith(
+          'Quick one: what is running now', expect.anything(), expect.anything(),
+        ))
+        expect(sendManagerMessage).toHaveBeenCalledOnce()
+      })
+
+      it('hands the keyboard to the Oracle message once a clicked microphone is listening, and keeps it there on Stop', async () => {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        // A clicked button takes focus in Chromium; the click has a count, a key press none.
+        const microphone = screen.getByRole('button', { name: 'Dictate to Oracle' })
+        microphone.focus()
+        fireEvent.click(microphone, { detail: 1 })
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        await screen.findByText('Listening · 0:00')
+        await waitFor(() => expect(input).toHaveFocus())
+        expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Stop dictation' }))).toBe(false)
+      })
+
+      it('keeps focus on an Oracle microphone started from the keyboard, so pressing again stops', async () => {
+        setup()
+        await openPanel()
+        const microphone = screen.getByRole('button', { name: 'Dictate to Oracle' })
+        microphone.focus()
+        fireEvent.click(microphone, { detail: 0 })
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        await screen.findByText('Listening · 0:00')
+        expect(screen.getByRole('button', { name: 'Stop dictation' })).toHaveFocus()
+      })
+
+      it('sends nothing when Oracle closes while a send waits for the final words, even if reopened', async () => {
+        setup()
+        await openPanel()
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        const client = liveDictationFake.clients[0]
+        await screen.findByText('Listening · 0:00')
+        act(() => client.callbacks.onText({ committed: 'what is', tentative: 'running' }))
+        fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Oracle' }), { key: 'Enter' })
+        expect(client.stop).toHaveBeenCalledOnce()
+        fireEvent.click(screen.getByRole('button', { name: 'Close Oracle' }))
+        await openPanel()
+        act(() => client.callbacks.onFinal('what is running now'))
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Oracle' })).toHaveValue('what is running now'))
+        expect(sendManagerMessage).not.toHaveBeenCalled()
+      })
+
+      it('asks a suggestion clicked while dictating as Ask only, keeping the dictated words', async () => {
+        setup()
+        await openPanel()
+        fireEvent.click(screen.getByRole('button', { name: 'Delegate' }))
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        const client = liveDictationFake.clients[0]
+        await screen.findByText('Listening · 0:00')
+        act(() => client.callbacks.onText({ committed: 'and later', tentative: '' }))
+        fireEvent.click(screen.getByRole('button', { name: 'What is running right now?' }))
+        expect(client.stop).toHaveBeenCalledOnce()
+        act(() => client.callbacks.onFinal('and later'))
+        await waitFor(() => expect(sendManagerMessage).toHaveBeenCalledWith(
+          'What is running right now?', expect.anything(), expect.objectContaining({ answerOnly: true }),
+        ))
+        expect(input).toHaveValue('and later')
+      })
+
+      it('sends nothing to Oracle when dictation fails before its last words arrive', async () => {
+        setup()
+        await openPanel()
+        const input = screen.getByRole('textbox', { name: 'Message Oracle' })
+        fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        const client = liveDictationFake.clients[0]
+        await screen.findByText('Listening · 0:00')
+        act(() => client.callbacks.onText({ committed: 'what is', tentative: '' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+        expect(client.stop).toHaveBeenCalledOnce()
+        act(() => {
+          client.callbacks.onError({ code: 'engine_failed', message: 'Live dictation could not decode', fatal: true })
+          client.callbacks.onFinal('what is')
+        })
+        await waitFor(() => expect(input).toHaveValue('what is'))
+        expect(sendManagerMessage).not.toHaveBeenCalled()
       })
 
       it('restores the Oracle message on Cancel', async () => {

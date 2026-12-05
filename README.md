@@ -8,43 +8,7 @@ on trusted computers.
 **A hub is one service that serves the UI and runs sessions on its own
 computer.** LAN access does not require a second process.
 
-Agentic Remote is a trusted-administrator control plane. **Anyone who can reach
-the hub can control sessions, files, tools, and connected computers.** Choose
-one operating boundary before setup; see the full
-[deployment boundary](SECURITY.md#deployment-boundary) before sharing a hub.
-
-### Local-only: one operator
-
-For a single operator using the hub on its own computer, keep it on loopback:
-
-```bash
-./bin/agentic-remote setup \
-  --role hub \
-  --name agent-hub \
-  --host 127.0.0.1 \
-  --port 4317
-```
-
-Open <http://127.0.0.1:4317/>.
-
-### Share with additional trusted administrators
-
-A hub serves one trusted-administrator group; it is not a multi-tenant service.
-Before a LAN pilot:
-
-- Use only disposable data.
-- Put every page, HTTP API route, and WebSocket route behind authenticated
-  HTTPS protection.
-- Keep paired nodes private; do not expose them directly to pilot users or the
-  public internet.
-- Give different trust groups separate OS accounts, state, and pairings.
-
-Preview and feature switches are not access controls: they neither grant nor
-restrict hub access. This boundary does not change tool-approval defaults or
-other runtime behavior.
-
-After those protections are in place, run this once on the computer that
-should host the shared UI:
+Run this once on the computer that should host the UI:
 
 ```bash
 ./bin/agentic-remote setup \
@@ -566,8 +530,9 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
 When the computer that transcribes audio runs the Parakeet engine, the
 microphone in a session composer and **Dictate to Oracle** show the words in
 the text box while you speak; Stop leaves the final text about a second later,
-and Cancel takes the dictated words back out. Nothing is sent until you send
-it. The hub relays the stream to that computer (itself, or the one named by
+and Cancel takes the dictated words back out. The text box grows and keeps
+the newest words in view. Nothing is sent until you send it: Enter, or Send,
+while listening stops and sends the final words. The hub relays the stream to that computer (itself, or the one named by
 `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`), which decodes it with the warm
 worker; audio and text stay in memory and are never logged.
 

@@ -189,7 +189,8 @@ try {
     })
     await page.getByRole('button', { name: 'Session knowledge', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Give this session a place to read', exact: true })).toBeVisible()
-    expect(fixture.requests.some((request) => request.method === 'PUT')).toBe(false)
+    expect(fixture.requests.some((request) =>
+      request.method === 'PUT' && request.path !== '/api/last-opened-session')).toBe(false)
     await screenshot(page, fixture, 'phone-session-root-setup')
     await context.close()
   }

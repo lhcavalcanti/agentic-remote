@@ -61,6 +61,7 @@ import { SessionOrderStore } from './session-order-store.js'
 import { SessionCategoryStore } from './session-category-store.js'
 import { sessionCategoryWriter } from './session-category-routes.js'
 import { SettingsProfileStore } from './settings-profile-store.js'
+import { LastOpenedSessionStore } from './last-opened-session-store.js'
 import { ClientPresence } from './client-presence.js'
 import type { SessionService } from './session-service.js'
 import {
@@ -137,6 +138,7 @@ export interface BuildAppOptions {
   sessionOrderStore?: SessionOrderStore
   sessionCategoryStore?: SessionCategoryStore
   settingsProfileStore?: SettingsProfileStore
+  lastOpenedSessionStore?: LastOpenedSessionStore
   /** Injected speech-engine construction seam; buildApp never starts it. */
   voiceEngineFactory?: VoiceEngineFactory
   /** Injected voice transport seam; Task 6 constructs the runtime backend. */
@@ -197,6 +199,7 @@ export async function buildApp(
   sessionOrderStore?: SessionOrderStore
   sessionCategoryStore?: SessionCategoryStore
   settingsProfileStore?: SettingsProfileStore
+  lastOpenedSessionStore?: LastOpenedSessionStore
   managerAgent?: ManagerAgent
   managerStructuredMemory: ManagerStructuredMemoryRuntime
   voiceConfig: OracleVoiceConfig
@@ -473,6 +476,7 @@ export async function buildApp(
   let sessionOrderStore: SessionOrderStore | undefined
   let sessionCategoryStore: SessionCategoryStore | undefined
   let settingsProfileStore: SettingsProfileStore | undefined
+  let lastOpenedSessionStore: LastOpenedSessionStore | undefined
   let managerAgent: ManagerAgent | undefined
   let managerStore: ManagerStore | undefined
   let managerStoreReady = false
@@ -529,6 +533,10 @@ export async function buildApp(
     if (categoriesUnavailable) app.log.warn(categoriesUnavailable)
     settingsProfileStore = options.settingsProfileStore ?? new SettingsProfileStore(dataDirectory)
     await settingsProfileStore.initialize()
+    // Its own file too: it changes on every open, and in session-order.json
+    // each write would move the revision order changes are checked against.
+    lastOpenedSessionStore = options.lastOpenedSessionStore ?? new LastOpenedSessionStore(dataDirectory)
+    await lastOpenedSessionStore.initialize()
     pushService =
       options.pushService ?? new PushNotificationService(dataDirectory)
     await pushService.initialize()
@@ -907,6 +915,7 @@ export async function buildApp(
       isScheduledSession,
       managerStoreReady ? managerStore : undefined,
       sessionCategoryStore,
+      lastOpenedSessionStore,
     )
     if (!notificationCenter && managerAgent) pushService.attachOracle(managerAgent)
     app.get('/api/features', async (_request, reply) => {
@@ -1073,6 +1082,7 @@ export async function buildApp(
     sessionOrderStore,
     sessionCategoryStore,
     settingsProfileStore,
+    lastOpenedSessionStore,
     managerAgent,
     managerStructuredMemory,
     voiceConfig,

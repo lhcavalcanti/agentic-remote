@@ -9,7 +9,7 @@ import {
   type SpeechModelState,
   type TranscriptionModels,
 } from '../shared/transcription-models.js'
-import type { OracleVoiceSttProfile } from './oracle-voice-config.js'
+import { ORACLE_VOICE_RECOGNIZER_FILES, type OracleVoiceSttProfile } from './oracle-voice-config.js'
 import { MeasurementRefusal, type MeasurableModel, type SpeechModelMeasurements } from './speech-model-measurement.js'
 import {
   holdsParakeetModel,
@@ -60,9 +60,10 @@ export function installedSpeechModels(paths: SpeechModelPaths): Set<SpeechModelI
   ) {
     installed.add('whisper-small')
   }
-  for (const [id, voice] of Object.entries(VOICE_PROFILES) as Array<[SpeechModelId, { profile: string }]>) {
-    const tokens = path.join(paths.voiceProfiles, voice.profile, speechModelFacts(id).version, 'tokens.txt')
-    if (isFile(tokens)) installed.add(id)
+  for (const [id, voice] of Object.entries(VOICE_PROFILES) as Array<[SpeechModelId, { profile: string; recognizer: OracleVoiceSttProfile }]>) {
+    const directory = path.join(paths.voiceProfiles, voice.profile, speechModelFacts(id).version)
+    const files = ['tokens.txt', ...Object.values(ORACLE_VOICE_RECOGNIZER_FILES[voice.recognizer])]
+    if (files.every((file) => isFile(path.join(directory, file)))) installed.add(id)
   }
   return installed
 }
@@ -103,7 +104,8 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
       engine: { name: engine.engine, threads },
       models: SPEECH_MODELS.map((facts) => {
         const state = this.#state(facts.id, installed)
-        const measurement = results[facts.id]
+        // A model that is gone shows no numbers, whatever it measured before.
+        const measurement = state === 'not-installed' ? undefined : results[facts.id]
         return {
           ...facts,
           state,

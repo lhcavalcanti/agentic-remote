@@ -32,16 +32,20 @@ POST /api/transcription/models/measure ─────────▶ /node-api/
    one is named, with the catalogue still listed and every state unknown.
 2. `LocalTranscriptionModels` (`server/speech-model-catalog.ts`) reports each
    catalogue model's state from the files it loads: Parakeet's model
-   directory, the configured Whisper model and `whisper-cli`, and the voice
-   profiles voice-install activates. A model is **In use** when this computer
-   transcribes with it, or when Oracle voice here runs it.
+   directory, the configured Whisper model and `whisper-cli`, and each voice
+   profile's recognizer files where voice-install activates it. A model is
+   **In use** when this computer transcribes with it, or when Oracle voice here
+   runs it. A model that is no longer installed shows no earlier numbers.
 3. **Measure on <computer>** starts `SpeechModelMeasurements`
    (`server/speech-model-measurement.ts`). It reads and verifies the committed
    clips (`fixtures/voice`, which releases carry), waits while a recording or
    live dictation is being transcribed, loads the model, decodes an untimed
-   warm-up clip, then times every clip from upload to transcript. A clip that
-   real work overlapped is measured again; after 10 minutes of waiting in
-   total the measurement gives up. `server/speech-model-engines.ts` measures
+   warm-up clip, then times every clip from upload to transcript. The
+   recording service and live dictation count the work they start, so a clip
+   during which any started, however briefly, is measured again. Waiting and
+   repeated clips share a 10-minute budget, after which the measurement gives
+   up. On a node that has not loaded Parakeet yet, measuring loads it, as a
+   first recording would. `server/speech-model-engines.ts` measures
    Parakeet with the warm worker that already transcribes, or loads one just
    for the measurement, and Whisper through `whisper-cli`, each with a
    transcription service of its own whose job files never meet a recording's.

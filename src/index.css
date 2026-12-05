@@ -6334,7 +6334,9 @@ button {
 .speech-model__facts > div { display: flex; gap: 6px; min-width: 0; }
 .speech-model__facts dt { color: var(--muted); }
 .speech-model__facts dd { margin: 0; color: var(--muted-strong); overflow-wrap: anywhere; }
-.speech-model__facts a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.speech-model__facts a { position: relative; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* A touch target of 40 px or more around the small link, without moving the line. */
+.speech-model__facts a::after { position: absolute; inset: -12px -6px; content: ''; }
 .speech-model__actions { display: flex; justify-content: flex-end; margin-left: auto; }
 /* Measuring: still focusable, so the keyboard keeps its place. */
 .speech-model__actions .secondary-button[aria-disabled='true'] { cursor: progress; opacity: 0.55; }

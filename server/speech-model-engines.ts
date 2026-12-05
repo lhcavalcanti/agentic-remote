@@ -63,11 +63,12 @@ function parakeetModel(options: MeasurableSpeechModelsOptions): MeasurableModel 
     version: facts.version,
     engine: 'parakeet',
     threads: config.threads,
-    open: async () => {
+    open: async (signal) => {
       const worker = shared
         ?? (options.createParakeetWorker ?? ((workerConfig: ParakeetConfig) => new ParakeetWorker(workerConfig)))(config)
       try {
         await worker.start()
+        signal.throwIfAborted()
         const service = await measuringService(options, {
           engine: { engine: 'parakeet', parakeet: config },
           parakeetWorker: worker,

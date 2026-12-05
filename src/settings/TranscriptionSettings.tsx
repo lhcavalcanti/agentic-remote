@@ -13,7 +13,7 @@ type MicrophonePermission = PermissionState | 'unknown'
 
 export interface TranscriptionSettingsProps {
   fetchModels?: (signal?: AbortSignal) => Promise<TranscriptionModels>
-  startMeasurement?: (modelId: SpeechModelId) => Promise<MeasurementProgress | undefined>
+  startMeasurement?: (modelId: SpeechModelId) => Promise<MeasurementProgress>
   fetchCapabilities?: () => Promise<DictationCapabilities>
   queryMicrophonePermission?: () => Promise<PermissionState>
   /** How often a measurement's progress is read. */
@@ -120,6 +120,19 @@ export function TranscriptionSettings({
     }
   }, [fetchModels, models, pollMs, watched])
 
+  // A measurement already running, started here or anywhere else, is followed to its end too.
+  useEffect(() => {
+    const running = models?.measuring
+    if (!running || watched?.modelId === running.modelId) return
+    const model = models.models.find((entry) => entry.id === running.modelId)
+    setWatched({
+      modelId: running.modelId,
+      name: model?.name ?? running.modelId,
+      measuredBefore: model?.measurement?.measuredAt,
+      startedAt: running.startedAt,
+    })
+  }, [models, watched])
+
   useEffect(() => {
     if (!watched || !models || models.measuring) return
     const measuredAt = models.models.find((entry) => entry.id === watched.modelId)?.measurement?.measuredAt
@@ -143,10 +156,8 @@ export function TranscriptionSettings({
     setStartErrors((errors) => ({ ...errors, [modelId]: undefined }))
     setAnnouncement('')
     try {
-      const started = await startMeasurement(modelId)
+      const progress = await startMeasurement(modelId)
       if (!mounted.current) return
-      const progress: MeasurementProgress = started
-        ?? { modelId, phase: 'preparing', completed: 0, total: 1, startedAt: now().toISOString() }
       setWatched({ modelId, name: model.name, measuredBefore: model.measurement?.measuredAt, startedAt: progress.startedAt })
       setModels((previous) => (previous ? { ...previous, measuring: previous.measuring ?? progress } : previous))
     } catch (error) {
@@ -156,7 +167,7 @@ export function TranscriptionSettings({
     } finally {
       if (mounted.current) setStarting(undefined)
     }
-  }, [models, now, startMeasurement])
+  }, [models, startMeasurement])
 
   const reported = typeof capabilities === 'object' ? capabilities : undefined
   const computerName = models?.computerName ?? reported?.computerName
@@ -225,7 +236,8 @@ export function TranscriptionSettings({
           transcript each, through the path a recording takes: upload,
           conversion, then the model, after one warm-up clip. It waits while a
           recording or live dictation is being transcribed, measures a clip
-          again when one overlapped it, and keeps the result on that computer.
+          again when one started during it, and keeps the result on that
+          computer.
         </p>
         <p>
           Speed is processing time over the length of the audio: 0.10× real time

@@ -73,23 +73,29 @@ export interface MeasurementLog {
   warn(details: object, message: string): void
 }
 
+/** Real work here: whether a recording or live dictation is being transcribed, and how many have started. */
+export interface TranscriptionActivity {
+  busy: boolean
+  started: number
+}
+
 export interface SpeechModelMeasurementsOptions {
   dataDirectory: string
   computerName: () => string
   /** The model when it is installed here and this release can measure it. */
   model: (id: SpeechModelId) => MeasurableModel | undefined
-  /** True while a recording or live dictation is being transcribed here. */
-  busy: () => boolean
+  activity: () => TranscriptionActivity
   fixtures?: () => Promise<VoiceFixture[]>
   fixtureDirectory?: string
   now?: () => Date
   /** Milliseconds, for clip timings. */
   clock?: () => number
   pollMs?: number
-  /** How long one measurement waits for real work, in total, before it gives up. */
+  /**
+   * How long real work may hold one measurement up, waiting for it or
+   * measuring clips again that it overlapped, before the measurement gives up.
+   */
   maxWaitMs?: number
-  /** How often one clip is measured again because real work overlapped it. */
-  maxAttempts?: number
   log?: MeasurementLog
 }
 
@@ -102,11 +108,13 @@ interface Run {
   model: MeasurableModel
   progress: MeasurementProgress
   controller: AbortController
-  waitedMs: number
+  /** Time real work has cost this measurement so far. */
+  heldUpMs: number
   done: Promise<void>
 }
 
 const engineNames = { parakeet: 'Parakeet', whisper: 'Whisper' } as const
+const DEFAULT_MAX_WAIT_MS = 10 * 60_000
 
 class BusyError extends Error {}
 
@@ -150,13 +158,13 @@ export class SpeechModelMeasurements {
       model,
       progress: {
         modelId: id,
-        phase: this.#options.busy() ? 'waiting' : 'preparing',
+        phase: this.#options.activity().busy ? 'waiting' : 'preparing',
         completed: 0,
         total: 1,
         startedAt: this.#now().toISOString(),
       },
       controller: new AbortController(),
-      waitedMs: 0,
+      heldUpMs: 0,
       done: Promise.resolve(),
     }
     // Claimed before the first await, so a second start is refused.
@@ -200,7 +208,14 @@ export class SpeechModelMeasurements {
     let opened: OpenedModel | undefined
     try {
       await this.#waitForIdle(run, 'preparing')
-      opened = await abortable(model.open(signal), signal)
+      const opening = model.open(signal)
+      try {
+        opened = await abortable(opening, signal)
+      } catch (error) {
+        // A model that finishes loading after the measurement stopped is closed then.
+        if (signal.aborted) void opening.then((late) => late.close(), () => undefined)
+        throw error
+      }
       // The first decode after loading can be slower than the rest.
       const spoken = fixtures.filter((fixture) => (fixture.normalizedTranscript ?? fixture.expectedTranscript).trim())
       const warmup = [...spoken].sort((left, right) => left.durationSeconds - right.durationSeconds)[0]
@@ -238,24 +253,22 @@ export class SpeechModelMeasurements {
     }
   }
 
+  /**
+   * Measures a clip until no real work started or ran while it did; every
+   * attempt real work spoiled counts against the time it may cost.
+   */
   async #measureWhenIdle(run: Run, opened: OpenedModel, fixture: VoiceFixture): Promise<ClipMeasurement> {
-    const { busy, pollMs = 250, maxAttempts = 3 } = this.#options
-    const signal = run.controller.signal
-    for (let attempt = 1; ; attempt += 1) {
+    const { activity, maxWaitMs = DEFAULT_MAX_WAIT_MS } = this.#options
+    const clock = this.#options.clock ?? (() => performance.now())
+    for (;;) {
       await this.#waitForIdle(run, 'measuring')
-      let overlapped = busy()
-      const watch = setInterval(() => {
-        if (busy()) overlapped = true
-      }, pollMs)
-      let clip: ClipMeasurement
-      try {
-        clip = await this.#clip(opened, run.model, fixture, signal)
-      } finally {
-        clearInterval(watch)
-      }
-      if (busy()) overlapped = true
-      if (!overlapped) return clip
-      if (attempt >= maxAttempts) throw this.#busyError()
+      const before = activity()
+      const started = clock()
+      const clip = await this.#clip(opened, run.model, fixture, run.controller.signal)
+      const after = activity()
+      if (!before.busy && !after.busy && after.started === before.started) return clip
+      run.heldUpMs += clock() - started
+      if (run.heldUpMs >= maxWaitMs) throw this.#busyError()
     }
   }
 
@@ -293,13 +306,13 @@ export class SpeechModelMeasurements {
 
   /** Waits while real work runs here, then moves on to the next phase. */
   async #waitForIdle(run: Run, next: 'preparing' | 'measuring'): Promise<void> {
-    const { busy, pollMs = 250, maxWaitMs = 10 * 60_000 } = this.#options
+    const { activity, pollMs = 250, maxWaitMs = DEFAULT_MAX_WAIT_MS } = this.#options
     const signal = run.controller.signal
-    while (busy()) {
+    while (activity().busy) {
       run.progress.phase = 'waiting'
-      if (run.waitedMs >= maxWaitMs) throw this.#busyError()
+      if (run.heldUpMs >= maxWaitMs) throw this.#busyError()
       await delay(pollMs, signal)
-      run.waitedMs += pollMs
+      run.heldUpMs += pollMs
     }
     signal.throwIfAborted()
     run.progress.phase = next

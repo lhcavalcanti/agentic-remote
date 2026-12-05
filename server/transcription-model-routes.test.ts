@@ -156,7 +156,7 @@ async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name
 }
 
 /** A paired computer released before speech model measurements, or one that answers nonsense. */
-async function olderNode(answer?: unknown): Promise<{ baseUrl: string; token: string }> {
+async function olderNode(answer?: unknown, started?: unknown): Promise<{ baseUrl: string; token: string }> {
   const app = Fastify({ logger: false })
   await app.register(fastifyWebsocket)
   const token = 'older-token'
@@ -168,6 +168,7 @@ async function olderNode(answer?: unknown): Promise<{ baseUrl: string; token: st
   app.get('/node-api/history', async () => ({ sessions: [] }))
   app.get('/node-api/events', { websocket: true }, () => undefined)
   if (answer !== undefined) app.get('/node-api/transcription/models', async () => answer)
+  if (started !== undefined) app.post('/node-api/transcription/models/measure', async (_request, reply) => reply.code(202).send(started))
   apps.push(app)
   await app.listen({ host: '127.0.0.1', port: 0 })
   const { port } = app.server.address() as AddressInfo
@@ -276,6 +277,17 @@ describe('speech model routes', () => {
     await vi.waitFor(async () => {
       expect(((await models(second)).body as TranscriptionModels).unavailable)
         .toBe('Confused box sent a list of speech-to-text models this hub cannot read')
+    })
+
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Quiet box')
+    const quiet = await olderNode(await new FakeModels('Quiet box').snapshot(), {})
+    const fourth = await runtime({ role: 'hub', models: new FakeModels('Studio') })
+    await pair(fourth, quiet, 'Quiet box')
+    await vi.waitFor(async () => {
+      expect(((await models(fourth)).body as TranscriptionModels).unavailable).toBeUndefined()
+    })
+    expect(await measure(fourth, { modelId: 'parakeet-ultra' })).toEqual({
+      statusCode: 502, body: { error: 'Quiet box did not confirm the measurement' },
     })
 
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Nowhere')

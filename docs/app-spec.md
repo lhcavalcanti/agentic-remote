@@ -2247,15 +2247,17 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   and whisper.cpp's `ggml-small` while the Whisper engine exists. Each card
   MUST show the model's name, a one-line description, download and disk size,
   languages, licence, what it is used for, and its state there: **In use**,
-  **Installed**, or **Not installed**. A computer that cannot report them
-  leaves the state unknown and says why.
+  **Installed** (every file its engine loads is present), or **Not
+  installed**. A computer that cannot report them leaves the state unknown and
+  says why.
 - Each card MUST show **Speed** and **Quality** as five-step meters with the
   number and where and when it was measured beside them, never a bare score,
   and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
   s of speech in 0.7 s, measured on development, Dec 5"), not by colour alone.
-  A model without a measurement on that computer MUST say "Not measured on
-  <computer>" rather than show a number. A figure not measured there, if one
-  is ever shown, MUST cite its source and be labelled as published.
+  A model without a measurement on that computer, or no longer installed
+  there, MUST say "Not measured on <computer>" rather than show a number. A
+  figure not measured there, if one is ever shown, MUST cite its source and be
+  labelled as published.
 - Speed is the real-time factor: processing time over audio time, pooled over
   every clip, also stated as how long 10 s of speech takes. Its steps are 5 up
   to 0.10, 4 up to 0.20, 3 up to 0.35, 2 up to 0.60, and 1 above.
@@ -2270,10 +2272,11 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   measure (Parakeet and Whisper now), one measurement at a time per
   transcribing computer, and MUST NOT run while a recording or live dictation
   is being transcribed there: it waits for them, measures a clip again when
-  one overlapped it, and gives up after 10 minutes of waiting. A measurement
-  that ends early, or that another engine answered, MUST keep the previous
-  result and say why. Progress MUST show while it runs, and the result MUST be
-  announced.
+  one started during it, however briefly, and gives up once waiting and
+  repeated clips have cost it 10 minutes. A measurement that ends early, or
+  that another engine answered, MUST keep the previous result and say why.
+  Progress MUST show while it runs, including one already running when
+  Settings opens, and the result MUST be announced.
 - The result MUST stay on the computer that measured it, in
   `<data directory>/transcription/model-measurements.json`: a small versioned
   file with the model's id and version, engine, threads, time, and each clip's
@@ -2285,9 +2288,11 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   `400` otherwise) under its Host and Origin policy, routed to the
   transcribing computer as live dictation is, through its pairing-authenticated
   `/node-api/transcription/models` routes, which refuse browser origins. The
-  hub MUST validate what a node reports. A computer without those routes MUST
-  be asked to update, and an unpaired or offline one named, without failing
-  the page.
+  hub MUST validate what a node reports: a measurement attached to another
+  model or version is dropped, a list naming no model it knows falls back to
+  the catalogue, and a start the node did not confirm fails with `502`. A
+  computer without those routes MUST be asked to update, and an unpaired or
+  offline one named, without failing the page.
 - Downloading, deleting, and switching models are not part of this section
   (#737).
 

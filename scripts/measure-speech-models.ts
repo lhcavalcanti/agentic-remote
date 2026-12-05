@@ -60,7 +60,7 @@ async function main(): Promise<void> {
     dataDirectory: results,
     computerName: () => computerName,
     model: measurable,
-    busy: () => false,
+    activity: () => ({ busy: false, started: 0 }),
     log: { info: () => undefined, warn: (details, message) => console.warn(message, JSON.stringify(details)) },
   })
   try {

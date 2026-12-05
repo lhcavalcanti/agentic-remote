@@ -9,6 +9,7 @@ import {
   unreachableTranscriptionModels,
 } from './speech-model-catalog.js'
 import { SpeechModelMeasurements, type MeasurableModel } from './speech-model-measurement.js'
+import { ORACLE_VOICE_RECOGNIZER_FILES } from './oracle-voice-config.js'
 import { PARAKEET_MODEL_FILES, type TranscriptionEngineConfig } from './transcription-engine-config.js'
 
 const roots: string[] = []
@@ -33,8 +34,9 @@ async function touch(file: string, mode = 0o644): Promise<void> {
 async function installModels(data: string): Promise<{ whisperBinary: string; whisperModel: string }> {
   const parakeet = path.join(data, 'models/oracle-voice/active/parakeet-ultra/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8')
   for (const file of PARAKEET_MODEL_FILES) await touch(path.join(parakeet, file))
-  await touch(path.join(data, 'models/oracle-voice/active/multilingual-quality',
-    'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11/tokens.txt'))
+  const nemotron = path.join(data, 'models/oracle-voice/active/multilingual-quality',
+    'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11')
+  for (const file of ['tokens.txt', ...Object.values(ORACLE_VOICE_RECOGNIZER_FILES.nemotron)]) await touch(path.join(nemotron, file))
   const whisperBinary = path.join(data, 'bin/whisper-cli')
   const whisperModel = path.join(data, 'models/ggml-small.bin')
   await touch(whisperBinary, 0o755)
@@ -64,7 +66,7 @@ async function catalogue(data: string, engine: TranscriptionEngineConfig, option
     dataDirectory: data,
     computerName: () => 'development',
     model: measurable as never,
-    busy: () => false,
+    activity: () => ({ busy: false, started: 0 }),
   })
   return new LocalTranscriptionModels({
     computerName: () => 'development',
@@ -131,6 +133,30 @@ describe('speech model catalogue', () => {
       // Oracle voice here is configured with it, wherever its files are.
       'zipformer-en': 'in-use',
     })
+  })
+
+  it('counts a streaming recognizer installed only with every file Oracle voice loads', async () => {
+    const data = await dataDirectory()
+    const zipformer = path.join(data, 'models/oracle-voice/active/fast-en/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17')
+    await touch(path.join(zipformer, 'tokens.txt'))
+    const state = async () => (await (await catalogue(data, { engine: 'whisper' })).snapshot())
+      .models.find((model) => model.id === 'zipformer-en')?.state
+    expect(await state()).toBe('not-installed')
+    for (const file of Object.values(ORACLE_VOICE_RECOGNIZER_FILES.zipformer)) await touch(path.join(zipformer, file))
+    expect(await state()).toBe('installed')
+  })
+
+  it('drops the numbers of a model that is no longer installed', async () => {
+    const data = await dataDirectory()
+    const file = path.join(data, 'transcription/model-measurements.json')
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, JSON.stringify({
+      schemaVersion: 1, measurements: { 'parakeet-ultra': measurement('sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8') },
+    }))
+    const parakeet = (await (await catalogue(data, { engine: 'whisper' })).snapshot())
+      .models.find((model) => model.id === 'parakeet-ultra')
+    expect(parakeet?.state).toBe('not-installed')
+    expect(parakeet).not.toHaveProperty('measurement')
   })
 
   it('shows a measurement only for the installed version, and only measurable models offer measuring', async () => {

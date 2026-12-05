@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { ComputerSummary } from '../shared/contracts.js'
 import {
   measureRequestSchema,
+  measurementProgressSchema,
   transcriptionModelsSchema,
   type MeasureRequest,
 } from '../shared/transcription-models.js'
@@ -84,10 +85,11 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
         ? reply.code(503).send({ error: `${name} is offline` })
         : reply.code(502).send({ error: `${name} could not start the measurement: ${messageOf(error)}` })
     }
-    const measuring = transcriptionModelsSchema.shape.measuring.parse(
+    const measuring = measurementProgressSchema.safeParse(
       typeof started === 'object' && started !== null ? Reflect.get(started, 'measuring') : undefined,
     )
-    return reply.code(202).send(measuring ? { measuring } : {})
+    if (!measuring.success) return reply.code(502).send({ error: `${name} did not confirm the measurement` })
+    return reply.code(202).send({ measuring: measuring.data })
   })
 }
 

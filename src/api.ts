@@ -34,13 +34,14 @@ export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<Tr
 }
 
 /** Starts measuring a model there; the result arrives in the model list. */
-export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress | undefined> {
+export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress> {
   const started = await request<{ measuring?: unknown } | null>('/api/transcription/models/measure', {
     method: 'POST',
     body: JSON.stringify({ modelId }),
   })
   const measuring = measurementProgressSchema.safeParse(started?.measuring)
-  return measuring.success ? measuring.data : undefined
+  if (!measuring.success) throw new Error('The hub did not confirm the measurement')
+  return measuring.data
 }
 import type {
   ActivityDetail,

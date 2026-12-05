@@ -263,6 +263,14 @@ test.describe('speech-to-text models on a phone', () => {
         })).toHaveCount(1)
         await expect(speech.getByRole('img', { name: 'Quality: not measured on Studio', exact: true })).toHaveCount(2)
       }
+      // The small licence link still answers a touch 19 px above or below its middle.
+      const licence = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true }).getByRole('link', { name: 'CC-BY-4.0', exact: true })
+      await licence.scrollIntoViewIfNeeded()
+      expect(await licence.evaluate((link) => {
+        const box = link.getBoundingClientRect()
+        const middle = box.top + box.height / 2
+        return [middle - 19, middle + 19].map((y) => link.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+      })).toEqual([true, true])
       const whisper = speech.getByRole('listitem', { name: 'Whisper small', exact: true })
       const measure = whisper.getByRole('button', { name: 'Measure on Studio', exact: true })
       await measure.focus()

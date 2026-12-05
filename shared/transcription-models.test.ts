@@ -90,6 +90,23 @@ describe('schemas', () => {
     expect(speechModelMeasurementSchema.safeParse({ ...value, schemaVersion: 2 }).success).toBe(false)
   })
 
+  it('drops a measurement a computer attached to another model or version', () => {
+    const card = {
+      id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8',
+      use: 'transcription', languages: '25 European languages', licence: 'CC-BY-4.0', state: 'in-use', measurable: true,
+    }
+    const own = measurement([clip('en-a.wav', 'en', 4, 400, 10, 1)])
+    const parse = (value: unknown) => transcriptionModelsSchema.parse({ computerName: 'development', models: [value] }).models[0]
+    expect(parse({ ...card, measurement: own }).measurement).toEqual(own)
+    expect(parse({ ...card, measurement: { ...own, modelId: 'whisper-small' } })).not.toHaveProperty('measurement')
+    expect(parse({ ...card, measurement: { ...own, modelVersion: 'an-older-export' } })).not.toHaveProperty('measurement')
+  })
+
+  it('refuses a model list with no model it can read', () => {
+    expect(transcriptionModelsSchema.safeParse({ computerName: 'development', models: [] }).success).toBe(false)
+    expect(transcriptionModelsSchema.safeParse({ computerName: 'development', models: [{ id: 'future-model' }, 7] }).success).toBe(false)
+  })
+
   it('reads a model list with a model this release does not know', () => {
     const parsed = transcriptionModelsSchema.parse({
       computerName: 'development',

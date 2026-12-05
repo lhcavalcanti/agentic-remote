@@ -53,6 +53,8 @@ class FakeModel implements MeasurableModel {
   readonly heard: string[] = []
   opened = 0
   closed = 0
+  /** Holds loading the model until it resolves. */
+  loading?: Promise<void>
   answeredBy: 'parakeet' | 'whisper' = 'parakeet'
   /** Runs inside a clip, before it is answered. */
   during?: (fixture: string) => Promise<void> | void
@@ -67,6 +69,7 @@ class FakeModel implements MeasurableModel {
 
   async open() {
     this.opened += 1
+    await this.loading
     return {
       transcribe: async (file: string) => {
         const fixture = path.basename(file)
@@ -82,14 +85,14 @@ class FakeModel implements MeasurableModel {
   }
 }
 
-function measurements(root: string, overrides: Partial<SpeechModelMeasurementsOptions> & { model?: FakeModel; busy?: () => boolean } = {}) {
+function measurements(root: string, overrides: Partial<SpeechModelMeasurementsOptions> = {}) {
   const clock = { now: 0 }
-  const model = overrides.model ?? new FakeModel(clock)
+  const model = new FakeModel(clock)
   const service = new SpeechModelMeasurements({
     dataDirectory: root,
     computerName: () => 'development',
     model: (id) => (id === model.id ? model : undefined),
-    busy: () => false,
+    activity: () => ({ busy: false, started: 0 }),
     fixtures: async () => corpus,
     fixtureDirectory: '/corpus',
     now: () => new Date('2026-12-05T18:00:00.000Z'),
@@ -154,29 +157,59 @@ describe('speech model measurement', () => {
     await service.settled()
   })
 
-  it('waits until nothing is being transcribed, and measures a clip again when real work overlapped it', async () => {
+  it('waits until nothing is being transcribed', async () => {
     const root = await temporaryRoot()
-    let busy = true
-    const { service, model } = measurements(root, { busy: () => busy })
-    model.during = async (fixture) => {
-      // A recording arrives while the first measured attempt of this clip runs.
-      if (fixture === 'pt-long.wav' && model.heard.filter((heard) => heard === fixture).length === 1) {
-        busy = true
-        await new Promise((resolve) => setTimeout(resolve, 20))
-        busy = false
-      }
+    const work = { busy: true, started: 1 }
+    const { service, model } = measurements(root, { activity: () => ({ ...work }) })
+
+    expect(await service.start('parakeet-ultra')).toMatchObject({ phase: 'waiting' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(service.progress()?.phase).toBe('waiting')
+    expect(model.opened).toBe(0)
+
+    work.busy = false
+    await service.settled()
+    expect(model.heard).toEqual(['en-short.wav', 'pt-long.wav', 'en-short.wav', 'silence.wav'])
+    expect(service.lastFailure()).toBeUndefined()
+  })
+
+  it('measures a clip again when a recording started during it, however briefly', async () => {
+    const root = await temporaryRoot()
+    const work = { busy: false, started: 0 }
+    const { service, model } = measurements(root, { activity: () => ({ ...work }), pollMs: 60_000 })
+    model.during = (fixture) => {
+      // Started and finished between two looks at whether the computer is busy.
+      if (fixture === 'pt-long.wav' && model.heard.filter((heard) => heard === fixture).length === 1) work.started += 1
     }
 
     await service.start('parakeet-ultra')
-    await vi.waitFor(() => expect(service.progress()?.phase).toBe('waiting'))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(model.heard).toEqual([])
-    expect(model.opened).toBe(0)
-
-    busy = false
     await service.settled()
     expect(model.heard).toEqual(['en-short.wav', 'pt-long.wav', 'pt-long.wav', 'en-short.wav', 'silence.wav'])
     expect((await service.results())['parakeet-ultra']?.fixtures[0]).toMatchObject({ fixture: 'pt-long.wav', elapsedMs: 600 })
+  })
+
+  it('keeps measuring a clip again while real work overlaps it, until that work has cost it its budget', async () => {
+    const root = await temporaryRoot()
+    const work = { busy: false, started: 0 }
+    const overlaps = (times: number) => (fixture: string) => {
+      if (fixture === 'pt-long.wav' && model.heard.filter((heard) => heard === fixture).length <= times) work.started += 1
+    }
+    let { service, model } = measurements(root, { activity: () => ({ ...work }), maxWaitMs: 5_000 })
+    model.during = overlaps(4)
+    await service.start('parakeet-ultra')
+    await service.settled()
+    expect(model.heard.filter((heard) => heard === 'pt-long.wav')).toHaveLength(5)
+    expect(service.lastFailure()).toBeUndefined()
+    const before = await service.results()
+
+    // Each lost attempt costs its 600 ms against a 1 s budget.
+    ;({ service, model } = measurements(root, { activity: () => ({ ...work }), maxWaitMs: 1_000 }))
+    model.during = overlaps(Number.POSITIVE_INFINITY)
+    await service.start('parakeet-ultra')
+    await service.settled()
+    expect(model.heard.filter((heard) => heard === 'pt-long.wav')).toHaveLength(2)
+    expect(service.lastFailure()?.message).toBe('development kept transcribing; measure again when it is idle')
+    expect(await service.results()).toEqual(before)
   })
 
   it('gives up when the computer stays busy, and keeps the previous result', async () => {
@@ -186,7 +219,7 @@ describe('speech model measurement', () => {
     await first.service.settled()
     const before = await first.service.results()
 
-    const { service, model } = measurements(root, { busy: () => true, maxWaitMs: 30 })
+    const { service, model } = measurements(root, { activity: () => ({ busy: true, started: 1 }), maxWaitMs: 30 })
     await service.start('parakeet-ultra')
     await service.settled()
     expect(model.opened).toBe(0)
@@ -216,6 +249,20 @@ describe('speech model measurement', () => {
       'whisper-small is not installed on development', 409,
     ))
     expect(service.progress()).toBeUndefined()
+  })
+
+  it('closes a model that finishes loading after the measurement was stopped', async () => {
+    const root = await temporaryRoot()
+    const { service, model } = measurements(root)
+    const loaded = deferred()
+    model.loading = loaded.promise
+    await service.start('parakeet-ultra')
+    await vi.waitFor(() => expect(model.opened).toBe(1))
+    await service.close()
+    expect(model.closed).toBe(0)
+    loaded.resolve()
+    await vi.waitFor(() => expect(model.closed).toBe(1))
+    expect(model.heard).toEqual([])
   })
 
   it('stops a measurement when closed, without caching it', async () => {

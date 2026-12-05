@@ -477,7 +477,10 @@ export async function buildApp(
     computerName: () => identity.info.name,
     model: measurableModels,
     // Measurements wait for recordings and live dictation, never the reverse.
-    busy: () => liveDictation.busy || localTranscription.busy === true,
+    activity: () => ({
+      busy: liveDictation.busy || localTranscription.busy === true,
+      started: liveDictation.started + (localTranscription.started ?? 0),
+    }),
     log: app.log,
   })
   const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({

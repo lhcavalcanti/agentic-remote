@@ -64,7 +64,8 @@ function listing(change: Partial<TranscriptionModels> = {}): TranscriptionModels
 function setup(props: Partial<TranscriptionSettingsProps> & { models?: TranscriptionModels[] } = {}) {
   const queue = [...(props.models ?? [listing()])]
   const fetchModels = props.fetchModels ?? vi.fn(async () => (queue.length > 1 ? queue.shift()! : queue[0]))
-  const startMeasurement = props.startMeasurement ?? vi.fn(async (): Promise<MeasurementProgress | undefined> => undefined)
+  const startMeasurement = props.startMeasurement ?? vi.fn(async (modelId: SpeechModel['id']): Promise<MeasurementProgress> =>
+    ({ modelId, phase: 'preparing', completed: 0, total: 9, startedAt: measuredAt }))
   render(
     <TranscriptionSettings
       fetchCapabilities={props.fetchCapabilities ?? (async (): Promise<DictationCapabilities> => ({ live: true, computerName: 'development' }))}
@@ -172,6 +173,21 @@ describe('Speech to text models', () => {
     const calls = vi.mocked(fetchModels).mock.calls.length
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
     expect(vi.mocked(fetchModels).mock.calls.length).toBe(calls)
+  })
+
+  it('follows a measurement that was already running when Settings opened, and announces its result', async () => {
+    const running: MeasurementProgress = { modelId: 'whisper-small', phase: 'measuring', completed: 5, total: 9, startedAt: measuredAt }
+    const remeasured = measurement('whisper-small', 'whisper', [clip('en-a.wav', 'en', 10, 5_000, 20, 0)], '2026-12-05T19:00:00.000Z')
+    setup({
+      models: [
+        listing({ measuring: running }),
+        listing({ models: listing().models.map((entry) => entry.id === 'whisper-small' ? { ...entry, measurement: remeasured } : entry) }),
+      ],
+    })
+    const whisper = await screen.findByRole('listitem', { name: 'Whisper small' })
+    expect(whisper).toHaveTextContent('Measuring clip 6 of 9 on development')
+    expect(await screen.findByText('Measured Whisper small on development')).toHaveAttribute('role', 'status')
+    expect(within(whisper).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
   })
 
   it('says why a measurement could not start or stopped', async () => {

@@ -40,7 +40,7 @@ export type SpeechModelMeasurement = z.infer<typeof speechModelMeasurementSchema
 export const speechModelStateSchema = z.enum(['in-use', 'installed', 'not-installed', 'unknown'])
 export type SpeechModelState = z.infer<typeof speechModelStateSchema>
 
-export const speechModelSchema = z.object({
+const speechModelFields = z.object({
   id: speechModelIdSchema,
   name: z.string().min(1).max(80),
   description: z.string().max(300),
@@ -57,7 +57,14 @@ export const speechModelSchema = z.object({
   measurable: z.boolean(),
   measurement: speechModelMeasurementSchema.optional(),
 })
-export type SpeechModel = z.infer<typeof speechModelSchema>
+
+/** A measurement belongs on its own model's card, and only for the version installed. */
+export const speechModelSchema = speechModelFields.transform(({ measurement, ...model }): SpeechModel => (
+  measurement && measurement.modelId === model.id && measurement.modelVersion === model.version
+    ? { ...model, measurement }
+    : model
+))
+export type SpeechModel = z.output<typeof speechModelFields>
 
 export type SpeechModelFacts = Omit<SpeechModel, 'state' | 'measurable' | 'measurement'>
 
@@ -157,7 +164,7 @@ export const transcriptionModelsSchema = z.object({
   models: z.array(z.unknown()).max(50).transform((models) => models.flatMap((model) => {
     const parsed = speechModelSchema.safeParse(model)
     return parsed.success ? [parsed.data] : []
-  })),
+  })).refine((models) => models.length > 0, 'The list names no speech-to-text model this release knows'),
   measuring: tolerant(measurementProgressSchema).optional(),
   lastFailure: tolerant(measurementFailureSchema).optional(),
   /** Why the transcribing computer could not report its own models. */

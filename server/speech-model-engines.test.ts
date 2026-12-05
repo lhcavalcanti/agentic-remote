@@ -173,6 +173,18 @@ describe('measurable speech models', () => {
     expect(pool.children[0].killed).toBe(true)
   })
 
+  it('stops a worker of its own that finishes loading after the measurement stopped', async () => {
+    const { data, env } = await computer()
+    await installParakeet(data)
+    const pool = workers()
+    const model = models(data, env, { engine: 'whisper' }, { createParakeetWorker: pool.create })('parakeet-ultra')
+    const stopping = new AbortController()
+    const opening = model!.open(stopping.signal)
+    stopping.abort(new Error('Agentic Remote is stopping'))
+    await expect(opening).rejects.toThrow('Agentic Remote is stopping')
+    expect(pool.children[0].killed).toBe(true)
+  })
+
   it('measures Whisper through whisper-cli, apart from recordings in progress', async () => {
     const { data, env, clip } = await computer()
     const inProgress = path.join(data, 'tmp', 'transcriptions', 'job-recording')

@@ -259,9 +259,12 @@ describe('LocalTranscriptionService engines', () => {
     await vi.waitFor(() => expect(release).toBeDefined())
     expect(service.busy).toBe(true)
     await expect(service.transcribe(recording())).rejects.toMatchObject({ statusCode: 429 })
+    // A refused recording is no work started.
+    expect(service.started).toBe(1)
     release?.()
     await expect(first).resolves.toMatchObject({ transcript: 'first', engine: 'whisper' })
     expect(service.busy).toBe(false)
+    expect(service.started).toBe(1)
   })
 
   it('transcribes with Parakeet without needing Whisper', async () => {

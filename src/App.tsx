@@ -353,7 +353,13 @@ import {
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
-import { isHubUnreachable } from './hub-reachability'
+import {
+  hubReadErrorMessage,
+  hubReadRecoveryRequested,
+  isHubReadUnavailable,
+  isHubUnreachable,
+  requestHubReadRecovery,
+} from './hub-reachability'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -3820,11 +3826,10 @@ function startupSessionKey(
   return fallbackSessionKey(sessions, closing)
 }
 
-// After the page returns (unlock, wake), requests can fail before the network or
-// tunnel is back. Such failures only mark the data stale and retry; an error is
-// shown only if the hub stays unreachable this long after the page returned.
+// Wake and release-time outages start quiet recovery before any app-wide error.
 const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
+const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
@@ -6178,9 +6183,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         } catch (caught) {
           failure = caught
-          // While the page recovers from a return, unreachability is retried, not shown.
-          if (!(resumeRecoveringRef.current && isHubUnreachable(caught))) {
-            setError(caught instanceof Error ? caught.message : String(caught))
+          const recovering = resumeRecoveringRef.current && isHubUnreachable(caught)
+          if (!recovering && !requestHubReadRecovery(caught)) {
+            setError(hubReadErrorMessage(caught))
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -7549,9 +7554,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       })
       .catch((caught: unknown) => {
         if (active) {
-          setSessionLoadError(
-            caught instanceof Error ? caught.message : String(caught),
-          )
+          if (isHubReadUnavailable(caught) && asked <= snapshotApplied.current) return
+          if (!requestHubReadRecovery(caught)) setSessionLoadError(hubReadErrorMessage(caught))
         }
       })
       .finally(() => {
@@ -7767,11 +7771,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Set while reconnects wait for the sign-in to be renewed.
     let paused = false
     let reconnectDelay = 1_000
-    // From the page returning until a refresh gets through to the hub, refreshes
-    // that cannot reach it are retried with backoff, whoever started them.
+    // A visible page retries reads after wake or a transient gateway failure.
     let resumeSince: number | undefined
     let resumeRetry: number | undefined
     let resumeDelay = 1_000
+    let resumeMayBeRestarting = false
     // The error this recovery showed; it only ever replaces nothing or itself.
     let resumeError: string | undefined
     const stopResumeRetry = () => {
@@ -7787,6 +7791,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const endResume = () => {
       stopResumeRetry()
       resumeSince = undefined
+      resumeMayBeRestarting = false
       resumeRecoveringRef.current = false
       if (resumeError === undefined) return
       const shown = resumeError
@@ -8129,11 +8134,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Only the listing failing is a failure to load sessions. The selected
     // session's detail, Oracle and Dreamer only leave the data stale; Oracle
     // and Dreamer also report their own failures.
+    const shouldRetryRead = (caught: unknown) =>
+      !stopped && document.visibilityState === 'visible' &&
+      (isHubReadUnavailable(caught) || (resumeSince !== undefined && isHubUnreachable(caught)))
+    const recoverRead = (caught: unknown) => {
+      if (!shouldRetryRead(caught)) return false
+      resumeSince ??= Date.now()
+      resumeMayBeRestarting ||= isHubReadUnavailable(caught)
+      resumeRecoveringRef.current = true
+      setRefreshState('stale')
+      setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+      continueResume()
+      return true
+    }
+    const handleReadRecoveryRequest = (event: Event) => {
+      if (recoverRead((event as CustomEvent<unknown>).detail)) event.preventDefault()
+    }
+
     const refreshAllAuthoritativeState = async (
       onSessionListFailed?: (message: string, caught: unknown) => void,
     ) => {
       const generation = authoritativeRefreshGeneration.current + 1
       authoritativeRefreshGeneration.current = generation
+      let gatewayRecovery = false
+      const seeReadFailure = (caught: unknown) => {
+        if (authoritativeRefreshGeneration.current === generation &&
+          isHubReadUnavailable(caught) && recoverRead(caught)) gatewayRecovery = true
+      }
+      const watchRead = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
+        seeReadFailure(caught)
+        throw caught
+      })
       setRefreshState('refreshing')
       setRefreshMessage(undefined)
       // Beside the snapshot, not part of it: an unreadable list of closed
@@ -8141,22 +8172,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       void recentlyClosedRef.current.refresh()
       try {
         const settled = await Promise.allSettled([
-          refreshSnapshot((caught) => {
-            if (authoritativeRefreshGeneration.current === generation) {
-              onSessionListFailed?.(
-                caught instanceof Error ? caught.message : String(caught),
-                caught,
-              )
+          watchRead(refreshSnapshot((caught) => {
+            if (authoritativeRefreshGeneration.current === generation && !shouldRetryRead(caught)) {
+              onSessionListFailed?.(hubReadErrorMessage(caught), caught)
             }
           }).then((refreshedSessions) =>
             Promise.all(refreshedSessions.map((session) =>
-              loadBackgroundTasks(session, true)))),
-          dispatchAuthoritativeRefresh(),
+              watchRead(loadBackgroundTasks(session, true)))))),
+          dispatchAuthoritativeRefresh(seeReadFailure),
         ])
-        const failed = settled.find(
+        const failures = settled.filter(
           (result): result is PromiseRejectedResult =>
             result.status === 'rejected',
         )
+        const failed = failures.find(({ reason }) => !isHubReadUnavailable(reason)) ?? failures[0]
         if (failed) throw failed.reason
         if (authoritativeRefreshGeneration.current === generation) {
           setRefreshState('fresh')
@@ -8164,16 +8193,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       } catch (caught) {
         if (authoritativeRefreshGeneration.current !== generation) return
-        const message = caught instanceof Error ? caught.message : String(caught)
-        const unreachable = isHubUnreachable(caught)
-        setRefreshState('stale')
-        if (unreachable && resumeSince !== undefined) {
-          setRefreshMessage(HUB_RECONNECTING_MESSAGE)
-          continueResume()
-        } else {
-          setRefreshMessage(message)
+        if (isHubReadUnavailable(caught) && (gatewayRecovery || recoverRead(caught))) return
+        if (!recoverRead(caught)) {
+          setRefreshState('stale')
+          if (!gatewayRecovery) setRefreshMessage(hubReadErrorMessage(caught))
           // The hub answered, so it is reachable again.
-          if (!unreachable) endResume()
+          if (!gatewayRecovery && !isHubUnreachable(caught) && !isHubReadUnavailable(caught)) endResume()
         }
         throw caught
       }
@@ -8218,10 +8243,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Settings events are not replayed either.
         void settingsClient.sync()
         setScheduleProposalEpoch((current) => current + 1)
-        void refreshAllAuthoritativeState((message, caught) => {
-          // While the page is recovering from a return, unreachability is retried, not shown.
-          if (resumeSince === undefined || !isHubUnreachable(caught)) setSessionLoadError(message)
-        }).catch(() => undefined)
+        void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
       socket.onmessage = (message) => {
         const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
@@ -8470,25 +8492,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
 
-    // Session-list failures the hub answered with still show at once, and so
-    // does any failure once the page hides again and recovery has stopped.
-    const reportResumeListingFailure = (message: string, caught: unknown) => {
-      if (resumeSince === undefined || !isHubUnreachable(caught)) setError(message)
-    }
     const refreshAfterResume = () => {
       resumeRetry = undefined
-      void refreshAllAuthoritativeState(reportResumeListingFailure).catch(() => undefined)
+      void refreshAllAuthoritativeState(setError).catch(() => undefined)
     }
-    // Called by any refresh that could not reach the hub during a resume episode.
     function continueResume() {
       if (resumeSince === undefined || stopped || document.visibilityState !== 'visible') return
-      if (Date.now() - resumeSince >= HUB_UNREACHABLE_GRACE_MS) showResumeError(HUB_UNREACHABLE_MESSAGE)
+      if (Date.now() - resumeSince >= HUB_UNREACHABLE_GRACE_MS) {
+        showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
+      }
       if (resumeRetry !== undefined) return
       resumeRetry = window.setTimeout(refreshAfterResume, resumeDelay)
       resumeDelay = Math.min(resumeDelay * 2, 10_000)
     }
     const handleVisibility = () => {
       stopResumeRetry()
+      resumeMayBeRestarting = false
       if (document.visibilityState === 'visible') {
         resumeSince = Date.now()
         resumeRecoveringRef.current = true
@@ -8523,6 +8542,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       coordinatedAuthoritativeRefresh,
       handleCoordinatedAuthoritativeRefresh,
     )
+    window.addEventListener(hubReadRecoveryRequested, handleReadRecoveryRequest)
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('online', handleOnline)
     return () => {
@@ -8530,6 +8550,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       stopResumeRetry()
       resumeRecoveringRef.current = false
       window.removeEventListener('online', handleOnline)
+      window.removeEventListener(hubReadRecoveryRequested, handleReadRecoveryRequest)
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
         authoritativeRefreshRef.current = async () => undefined
       }

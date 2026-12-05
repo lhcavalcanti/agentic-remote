@@ -113,7 +113,8 @@ import type {
   SettingsUpdateResult,
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
-import { hubUnreachable } from './hub-reachability'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
+import { hubReadUnavailable, hubUnreachable } from './hub-reachability'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -162,30 +163,25 @@ async function responseError(
       definiteStatuses,
     ),
   }
-  if (!payload) {
-    return new SubmissionError(fallback, response.status, undefined, options)
-  }
+  const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&
+    !response.headers.has(HUB_ERROR_RESPONSE_HEADER) &&
+    // Older hubs still identify deliberate refusals such as a node redirect.
+    typeof payload?.uncertainDelivery !== 'boolean'
   // Fastify's built-in envelope carries a numeric `statusCode`, a generic
   // `error` label, and the real reason in `message`; the app's own handler
   // sends `{ error }` with optional metadata. `statusText` can be empty over
   // HTTP/2. A 5xx `message` is the raw exception and must not reach the UI.
   const isDefaultEnvelope =
-    typeof payload.statusCode === 'number' &&
-    typeof payload.message === 'string'
-  if (isDefaultEnvelope && response.status < 500) {
-    return new SubmissionError(
-      payload.message || payload.error || fallback,
-      response.status,
-      submission,
-      options,
-    )
-  }
-  return new SubmissionError(
-    payload.error || fallback,
+    typeof payload?.statusCode === 'number' &&
+    typeof payload?.message === 'string'
+  const detail = isDefaultEnvelope && response.status < 500 ? payload?.message : undefined
+  const error = new SubmissionError(
+    detail || payload?.error || fallback,
     response.status,
     submission,
     options,
   )
+  return gatewayRead ? hubReadUnavailable(error) : error
 }
 
 export async function request<TResult>(
@@ -207,11 +203,7 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    throw await responseError(
-      response,
-      undefined,
-      !init?.method || init.method.toUpperCase() === 'GET',
-    )
+    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }

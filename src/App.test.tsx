@@ -294,6 +294,8 @@ vi.mock('./api', async (importOriginal) => ({
     startup: [], computers: [], hubFlags: defaultHubFeatureFlags,
   })),
   listComputerSkills: vi.fn(async () => ({ revision: 'a'.repeat(64), skills: [], warnings: [] })),
+  fetchTranscriptionModels: vi.fn(async () => ({ computerName: 'development', models: [] })),
+  measureTranscriptionModel: vi.fn(),
   getManager: vi.fn(),
   getSchedule: vi.fn(),
   listScheduleProposals: vi.fn(),

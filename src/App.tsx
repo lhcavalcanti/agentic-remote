@@ -166,8 +166,10 @@ import {
   useSessionKnowledgeRoot,
 } from './use-session-knowledge-root'
 import { SessionActions } from './SessionActions'
+import { ActivityFold } from './ActivityFold'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
+import { activityFoldOpen, summarizeActivity, transcriptItems, type ActivityNode } from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
 import { SessionRetentionSettings } from './SessionRetentionSettings'
@@ -1895,6 +1897,14 @@ const RENDERED_HISTORY = 250
  */
 type ActivityRowStates = Readonly<Record<string, boolean>>
 
+/**
+ * The runs of calls, and the calls inside agents and skills, the reader has
+ * opened (true) or closed (false), by the run's first call or the agent's or
+ * skill's own row, so a run keeps its state as it grows. Kept while the page
+ * is open; one never touched is folded.
+ */
+type ActivityFoldStates = Readonly<Record<string, boolean>>
+
 /** The rows without the closed ones kept in place, in one session or all. */
 function releaseClosedActivityRows(
   sessions: Record<string, ActivityRowStates>,
@@ -1933,6 +1943,8 @@ const ConversationMessages = memo(function ConversationMessages({
   sessionId,
   activityRows,
   onToggleActivity,
+  activityFolds,
+  onToggleActivityFold,
 }: {
   // The transcript held, which starts `messagesStart` rows into the whole one.
   messages: ChatMessage[]
@@ -1959,6 +1971,10 @@ const ConversationMessages = memo(function ConversationMessages({
   activityRows?: ActivityRowStates
   // Whether the row came along past the cut, so a closed one can be kept.
   onToggleActivity: (messageId: string, pastWindow: boolean) => void
+  // The folds the reader has opened or closed, held by the conversation for
+  // the same reason as `showAll`.
+  activityFolds?: ActivityFoldStates
+  onToggleActivityFold: (key: string, open: boolean) => void
 }) {
   const cut = showAll
     ? 0
@@ -2077,44 +2093,10 @@ const ConversationMessages = memo(function ConversationMessages({
   // less the ones that came along with them.
   const hidden = messagesStart + cut - carried.length
   const messages = carried.length ? [...carried, ...tail] : tail
-  const activityMessages = new Map(
-    messages
-      .filter((message) => message.role === 'activity')
-      .map((message) => [message.id, message]),
-  )
-  const activityIndexes = new Map(
-    messages
-      .map((message, index) => [message.id, index] as const)
-      .filter(([id]) => activityMessages.has(id)),
-  )
-  const activityChildren = new Map<string, ChatMessage[]>()
-  const groupedActivityIds = new Set<string>()
-  for (const [parentId, parentIndex] of activityIndexes) {
-    // A child can own activity of its own, and those entries are grouped under
-    // it rather than this parent. Walking over them keeps the parent's later
-    // tools in its group instead of stopping at the first nested one and
-    // leaving them at the top level.
-    const owned = new Set<string>([parentId])
-    for (let index = parentIndex + 1; index < messages.length; index += 1) {
-      const message = messages[index]
-      if (
-        !message ||
-        message.role !== 'activity' ||
-        !message.activityGroupId ||
-        !owned.has(message.activityGroupId)
-      ) {
-        break
-      }
-      owned.add(message.id)
-      if (message.activityGroupId !== parentId) {
-        continue
-      }
-      const children = activityChildren.get(parentId) || []
-      children.push(message)
-      activityChildren.set(parentId, children)
-      groupedActivityIds.add(message.id)
-    }
-  }
+  // Calls in a row fold into one line, and so do the calls inside an agent or
+  // a skill, under its row. Rows carried from before the cut were not next to
+  // what they are drawn beside, so they never fold.
+  const items = transcriptItems(messages, { foldFrom: carried.length })
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2126,25 +2108,48 @@ const ConversationMessages = memo(function ConversationMessages({
       sessionId={sessionId}
     />
   )
-  const renderActivity = (message: ChatMessage): ReactNode => {
-    const children = activityChildren.get(message.id) || []
+  const activityFold = (
+    key: string,
+    nodes: readonly ActivityNode[],
+    label: string,
+    nested: boolean,
+  ): ReactNode => {
+    const summary = summarizeActivity(nodes)
+    const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
+    return (
+      <ActivityFold
+        current={!open && currentToolId !== undefined && summary.ids.includes(currentToolId)}
+        foldKey={key}
+        key={key}
+        label={label}
+        nested={nested}
+        onToggle={onToggleActivityFold}
+        open={open}
+        summary={summary}
+      >
+        {/* Folded calls are not drawn at all, however many there are. */}
+        {open ? nodes.map((node) => renderActivity(node)) : null}
+      </ActivityFold>
+    )
+  }
+  const renderActivity = (node: ActivityNode): ReactNode => {
+    const { message, children } = node
     if (children.length === 0) {
       return activityRow(message, message.id)
     }
     const kind = activityKindFromMessage(message)
     const groupLabel =
       kind === 'skill' ? 'Skill' : kind === 'agent' ? 'Agent' : 'Activity'
+    const name = activityPresentation(message).name
     return (
       <div
-        aria-label={`${groupLabel} ${
-          activityPresentation(message).name
-        } activity group`}
+        aria-label={`${groupLabel} ${name} activity group`}
         className="activity-group"
         key={message.id}
       >
         {activityRow(message)}
         <div className="activity-group__children">
-          {children.map((child) => renderActivity(child))}
+          {activityFold(message.id, children, `Activity in ${name}`, true)}
         </div>
       </div>
     )
@@ -2172,19 +2177,17 @@ const ConversationMessages = memo(function ConversationMessages({
   // The first row drawn in order, rather than one carried along: it is where
   // the reader is when earlier rows go in above it.
   let anchor: number | undefined
-  for (const [index, message] of messages.entries()) {
-    if (message.role === 'activity') {
-      if (groupedActivityIds.has(message.id)) {
-        continue
-      }
-      if (anchor === undefined && index >= carried.length) anchor = rendered.length
-      rendered.push(renderActivity(message))
-      continue
+  for (const item of items) {
+    if (anchor === undefined && item.index >= carried.length) anchor = rendered.length
+    if (item.kind === 'message') {
+      rendered.push(
+        <TranscriptMessage key={item.message.id} message={item.message} />,
+      )
+    } else if (item.kind === 'call') {
+      rendered.push(renderActivity(item.node))
+    } else {
+      rendered.push(activityFold(item.key, item.nodes, 'Activity', false))
     }
-    if (anchor === undefined && index >= carried.length) anchor = rendered.length
-    rendered.push(
-      <TranscriptMessage key={message.id} message={message} />,
-    )
   }
   for (const echo of pendingEchoes) {
     rendered.push(
@@ -4096,6 +4099,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [activityRows, setActivityRows] = useState<
     Record<string, ActivityRowStates>
   >({})
+  // Which folded runs of calls the reader has opened or closed, by session.
+  const [activityFolds, setActivityFolds] = useState<
+    Record<string, ActivityFoldStates>
+  >({})
   // Another session opens at its end, so moving to one lets go of every
   // closed row kept in place. Done while rendering, before anything is drawn
   // with them.
@@ -4136,6 +4143,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         return { ...current, [selectedKey]: rows }
       })
+    },
+    [selectedKey],
+  )
+  // A fold keeps whichever way the reader last turned it, open or closed.
+  const toggleSelectedActivityFold = useCallback(
+    (key: string, open: boolean) => {
+      if (!selectedKey) {
+        return
+      }
+      setActivityFolds((current) => ({
+        ...current,
+        [selectedKey]: { ...current[selectedKey], [key]: open },
+      }))
     },
     [selectedKey],
   )
@@ -15284,6 +15304,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : (
             <PauseFollowingContext.Provider value={pauseFollowing}>
               <ConversationMessages
+                activityFolds={activityFolds[sessionKey(selected)]}
                 activityRows={activityRows[sessionKey(selected)]}
                 carriedMessages={selected.carriedMessages}
                 computerId={selected.computerId}
@@ -15294,6 +15315,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadEarlier={loadEarlierMessages}
                 onShowAll={expandSelectedTranscript}
                 onToggleActivity={toggleSelectedActivity}
+                onToggleActivityFold={toggleSelectedActivityFold}
                 sessionId={selected.id}
                 showAll={expandedTranscripts[sessionKey(selected)] === true}
                 // Identity is the computer and the session together: two

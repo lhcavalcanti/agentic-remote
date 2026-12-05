@@ -3692,6 +3692,35 @@ button {
   border-left: 1px solid var(--border);
 }
 
+/* Calls in a row fold into one line saying what they did, and so do the
+   calls inside an agent or a skill, under its row. The line opens onto the
+   calls, indented as a group's are. */
+.activity-run {
+  min-width: 0;
+  margin: -12px 0;
+}
+
+.activity-fold {
+  min-width: 0;
+}
+
+.activity-fold .message--activity {
+  margin: 0;
+}
+
+/* The line is not new when the call it stands for changes, so it does not
+   slide in again with each call that starts. */
+.activity-fold > .tool-activity-slot {
+  animation: none;
+}
+
+.activity-run > .activity-fold__calls {
+  min-width: 0;
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
 .message--notice {
   padding: 9px 12px;
   color: var(--muted-strong);
@@ -3864,6 +3893,43 @@ button {
   .activity-message__chevron {
     transition: transform 150ms ease;
   }
+}
+
+/* A fold's line: what the calls did, its failures, which never truncate,
+   and while one runs, a second line naming the newest. */
+.activity-message--fold {
+  row-gap: 0;
+}
+
+.activity-message--fold .activity-message__body {
+  display: flex;
+}
+
+.activity-fold__text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-fold__failed {
+  flex: none;
+  color: var(--danger);
+  white-space: pre;
+}
+
+.activity-fold__spinner {
+  vertical-align: middle;
+}
+
+.activity-fold__running {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* An open row is being read, so it is not dimmed with the rest of history. */
@@ -4043,6 +4109,11 @@ button {
   .activity-message--toggle {
     min-height: 28px;
     align-items: center;
+  }
+
+  /* A folded line stands for many rows, so it gets a full touch target. */
+  .activity-message--fold {
+    min-height: 40px;
   }
 
   .activity-details__block figcaption {

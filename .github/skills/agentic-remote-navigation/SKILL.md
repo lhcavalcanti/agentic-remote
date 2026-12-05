@@ -78,7 +78,7 @@ Open `graphify/graph.html` for an offline visual overview. Read
 | What must the product do? | `docs/app-spec.md` (MUST/SHOULD/MAY language) |
 | How do hub and node relate? | `docs/architecture.md` |
 | What differs between providers? | `docs/provider-compatibility.md` |
-| How is it installed and secured? | `README.md` |
+| How is it installed, run, and secured? | `README.md` (quick start), `docs/operations.md`, `SECURITY.md` |
 | How are builds promoted and cleaned up? | `docs/deployment-promotion.md` |
 | Why is there a native shell, and how does it connect? | `docs/native-shell.md` |
 | Rollout approval policy | `.github/copilot-instructions.md` |

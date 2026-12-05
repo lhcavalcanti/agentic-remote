@@ -246,7 +246,7 @@ describe('LocalTranscriptionService', () => {
 })
 
 describe('LocalTranscriptionService engines', () => {
-  it('keeps Whisper to one recording at a time', async () => {
+  it('keeps Whisper to one recording at a time, and says it is busy until it finishes', async () => {
     let release: (() => void) | undefined
     const { service } = await fixture({ whisper: async (_command, args) => {
       await new Promise<void>((resolve) => { release = resolve })
@@ -254,11 +254,14 @@ describe('LocalTranscriptionService engines', () => {
       return { stdout: '', stderr: '' }
     } })
 
+    expect(service.busy).toBe(false)
     const first = service.transcribe(recording())
     await vi.waitFor(() => expect(release).toBeDefined())
+    expect(service.busy).toBe(true)
     await expect(service.transcribe(recording())).rejects.toMatchObject({ statusCode: 429 })
     release?.()
     await expect(first).resolves.toMatchObject({ transcript: 'first', engine: 'whisper' })
+    expect(service.busy).toBe(false)
   })
 
   it('transcribes with Parakeet without needing Whisper', async () => {

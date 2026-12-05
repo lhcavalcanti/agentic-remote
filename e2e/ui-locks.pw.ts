@@ -245,6 +245,40 @@ for (const viewport of uiViewports) {
   })
 }
 
+test.describe('speech-to-text models on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('fit 390 and 320 px with 40 px targets, read their meters as text, and measure from the keyboard', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'settings-speech-models')!.setup(page)
+    try {
+      const speech = page.getByRole('dialog', { name: 'App settings', exact: true }).getByRole('region', { name: 'Speech to text', exact: true })
+      const measuredOn = new Date('2026-09-04T15:40:00.000Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 })
+        await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })
+        for (const target of await speech.locator('button, summary').all()) {
+          expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+        }
+        await expect(speech.getByRole('img', {
+          name: `Speed 5 of 5: 0.07× real time, 10 s of speech in 0.7 s, measured on Studio, ${measuredOn}`, exact: true,
+        })).toHaveCount(1)
+        await expect(speech.getByRole('img', { name: 'Quality: not measured on Studio', exact: true })).toHaveCount(2)
+      }
+      const whisper = speech.getByRole('listitem', { name: 'Whisper small', exact: true })
+      const measure = whisper.getByRole('button', { name: 'Measure on Studio', exact: true })
+      await measure.focus()
+      await page.keyboard.press('Enter')
+      await expect(whisper).toContainText('Measuring clip 4 of 9 on Studio')
+      await expect(measure).toBeFocused()
+      await expect(measure).toHaveAttribute('aria-disabled', 'true')
+      await expect(speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
+        .getByRole('button', { name: 'Measure on Studio', exact: true })).toBeDisabled()
+      expect(fixture.requests.filter((request) => request.method === 'POST' && request.path.startsWith('/api/transcription/')))
+        .toEqual([{ method: 'POST', path: '/api/transcription/models/measure' }])
+      await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })
+    } finally { fixture.assertHealthy() }
+  })
+})
+
 for (const viewport of uiViewports) {
   test.describe(`recently closed ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })

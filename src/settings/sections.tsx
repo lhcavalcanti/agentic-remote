@@ -21,6 +21,7 @@ import { DisplayNameSetting } from '../rail/DisplayNameSetting'
 import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
 import { SkillsSettings } from './SkillsSettings'
+import { TranscriptionSettings } from './TranscriptionSettings'
 import { providerName } from '../session-presentation'
 
 export type SettingsSectionProps = AppSettingsDialogProps & {
@@ -85,6 +86,8 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     scope: 'hub',
     searchLabels: [
       'New sessions', 'Model', 'Reasoning effort', 'Context size', 'Agent mode', 'Start new sessions in', 'How new sessions start',
+      'Speech to text', 'Speech-to-text models', 'Transcription', 'Transcribing computer', 'Transcribes on', 'Engine', 'Live dictation', 'Dictation',
+      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Measure', 'Parakeet', 'Whisper',
       ...(['copilot', 'claude'] as const).flatMap((provider) =>
         ['model', 'reasoning effort', 'context size', 'agent mode'].map((field) => `${providerName(provider)} default ${field}`)),
     ],
@@ -144,6 +147,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               session. Oracle has its own setting.
             </p>
           </section>
+          <TranscriptionSettings />
         </div>
       </>
     ),

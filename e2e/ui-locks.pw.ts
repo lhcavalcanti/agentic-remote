@@ -1414,8 +1414,8 @@ function sessionRowLayout(row: Element) {
 
 /**
  * Where a row's badges, title text and folder line start, the middle of the
- * title's line, its unread dot, and the inner edge of the row's leading bar,
- * where the gutter for that dot begins.
+ * title's line, its unread dot, and where the gutter for that dot begins:
+ * past the row's border and the room it keeps for a starting session's mark.
  */
 function sessionRowText(row: Element) {
   const title = row.querySelector('.session-item__text > strong')!
@@ -1427,13 +1427,14 @@ function sessionRowText(row: Element) {
   const line = range.getClientRects()[0]
   const left = (selector: string) => row.querySelector(selector)!.getBoundingClientRect().left
   const dot = row.querySelector('.session-item__unread-dot')?.getBoundingClientRect()
+  const style = getComputedStyle(row)
   return {
     name: title.textContent ?? '',
     badges: left('.session-item__badges > :first-child'),
     title: line.left,
     titleMiddle: (line.top + line.bottom) / 2,
     folder: left('.session-item__where > :first-child'),
-    gutter: row.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(row).borderLeftWidth),
+    gutter: row.getBoundingClientRect().left + Number.parseFloat(style.getPropertyValue('--session-bar')),
     dot: dot ? { left: dot.left, right: dot.right, top: dot.top, bottom: dot.bottom } : undefined,
   }
 }
@@ -1651,10 +1652,37 @@ for (const viewport of [uiViewports[0], phone]) {
       })
     }
 
-    // The header, search, filters, New category and the group or category
-    // header above the first session take less room (#700), and every control
-    // among them keeps its size.
     for (const scene of ['session-list', 'session-categories'] as const) {
+      // Rows, categories and the rule under them share the search box's edges,
+      // whether or not a scrollbar takes room beside them.
+      test(`line the rows, categories and their rule up with the search box in ${scene}`, async ({ page, baseURL }) => {
+        const fixture = await openScene(page, baseURL, scene)
+        try {
+          const layout = await page.getByRole('navigation', { name: 'Sessions', exact: true }).evaluate((nav) => {
+            const sides = (element: Element) => {
+              const box = element.getBoundingClientRect()
+              return { left: box.left, right: box.right }
+            }
+            const scroll = nav.querySelector<HTMLElement>('.session-list__scroll')!
+            return {
+              search: sides(nav.querySelector('.session-search')!),
+              filters: sides(nav.querySelector('.session-filters')!),
+              scrollbar: scroll.offsetWidth - scroll.clientWidth,
+              blocks: [...nav.querySelectorAll('.session-categories, .session-category, .session-item')].map(sides),
+            }
+          })
+          expect(layout.blocks.length, 'rows and categories').toBeGreaterThan(3)
+          expect(Math.abs(layout.filters.left - layout.search.left), 'filters').toBeLessThanOrEqual(0.5)
+          for (const block of layout.blocks) {
+            expect(Math.abs(block.left - layout.search.left), 'left edge').toBeLessThanOrEqual(0.5)
+            expect(Math.abs(block.right - (layout.search.right - layout.scrollbar)), 'right edge').toBeLessThanOrEqual(0.5)
+          }
+        } finally { fixture.assertHealthy() }
+      })
+
+      // The header, search, filters, New category and the group or category
+      // header above the first session take less room (#700), and every control
+      // among them keeps its size.
       test(`keep the chrome above the first session within its budget in ${scene}`, async ({ page, baseURL }) => {
         const fixture = await openScene(page, baseURL, scene)
         try {

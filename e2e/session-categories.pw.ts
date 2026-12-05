@@ -369,13 +369,29 @@ for (const device of devices) {
             .toBeLessThanOrEqual((await bounds(category.locator('.session-category__header'))).height + 1)
           expect((await bounds(header)).height).toBeGreaterThanOrEqual(device.target)
         }
-        // Marked as the open row is: tinted, with a bar at each side.
+        // Marked as the open row is: the accent tint, and a filled accent
+        // marker in the margin beside it.
         const marker = await list.locator('.session-category--holds-selected > .session-category__header').evaluate((element) => {
           const style = getComputedStyle(element)
-          return { background: style.backgroundColor, bars: style.boxShadow }
+          const drawn = getComputedStyle(element, '::before')
+          const probe = document.createElement('i')
+          element.append(probe)
+          const token = (name: string) => {
+            probe.style.color = `var(${name})`
+            return getComputedStyle(probe).color
+          }
+          const tokens = { tint: token('--accent-tint'), accent: token('--accent-foreground') }
+          probe.remove()
+          return {
+            background: style.backgroundColor,
+            ring: style.boxShadow,
+            mark: { fill: drawn.backgroundColor, width: drawn.width, height: drawn.height, left: drawn.left },
+            ...tokens,
+          }
         })
-        expect(marker.background).not.toBe('rgba(0, 0, 0, 0)')
-        expect(marker.bars).toMatch(/inset.*inset/)
+        expect(marker.background).toBe(marker.tint)
+        expect(marker.ring).toBe('none')
+        expect(marker.mark).toEqual({ fill: marker.accent, width: '4px', height: '24px', left: '-9px' })
         expect(await list.locator('.session-list__scroll').evaluate(
           (element) => element.scrollWidth - element.clientWidth,
         )).toBeLessThanOrEqual(0)

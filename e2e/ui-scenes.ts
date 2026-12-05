@@ -5,6 +5,7 @@ import { oracleHostStatusFixture } from './oracle-host-status-fixture'
 import { fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules } from './shell-fixtures'
 import {
   FIXTURE_NOW,
+  KNOWLEDGE_DOCUMENT_TITLE,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
@@ -85,6 +86,7 @@ export const uiSceneNames = [
   'scheduler-unpaired-target',
   'recently-closed',
   'recently-closed-expanded',
+  'workspace-overview',
 ] as const
 
 export type UISceneName = typeof uiSceneNames[number]
@@ -345,6 +347,23 @@ export function createUIScenes(
           ],
         }
       }
+      if (name === 'workspace-overview') {
+        // The README's first picture: a category holding two unread sessions,
+        // one of them waiting on a question, around the open one, with
+        // Knowledge open beside the conversation where it fits.
+        const key = (computerId: string, id: string) => `${computerId}:${id}`
+        state.sessionOrder.unread = [key('fixture-studio', 'fixture-review-recovery'), key('fixture-studio', 'fixture-draft-summary')]
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{
+            id: 'reviews', name: 'Reviews', collapsed: false,
+            sessions: [
+              key('fixture-studio', 'fixture-review-recovery'), key('fixture-studio', SELECTED_SESSION_ID),
+              key('fixture-studio', 'fixture-draft-summary'),
+            ],
+          }],
+        }
+      }
       const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light'
       if (busyQueue) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
@@ -356,9 +375,11 @@ export function createUIScenes(
         ]
         session.queuedCount = session.queuedPrompts.length
       }
+      // Knowledge docks beside the conversation only where both fit.
+      const docked = name === 'workspace-overview' && page.viewportSize()!.width > 960
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: origin,
-        knowledgeMode: 'hidden',
+        knowledgeMode: docked ? 'docked' : 'hidden',
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
@@ -477,6 +498,15 @@ export function createUIScenes(
         }
       } else if (name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
+      } else if (name === 'workspace-overview') {
+        if (docked) {
+          const reader = page.locator('.workspace-preview__content.markdown-body')
+          await expect(reader.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE, exact: true })).toBeVisible()
+          await expect(reader.getByRole('link', { name: 'release checklist', exact: true })).toBeVisible()
+        } else {
+          // A narrower screen shows the list and its marks instead.
+          await openSessions(page)
+        }
       } else if (name === 'session-actions') {
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         const actions = page.getByRole('group', { name: 'Session actions', exact: true })

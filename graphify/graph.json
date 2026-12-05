@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "c82d9cc8345278b55a7b4c1c7915bfea51d08e57",
+  "built_at_commit": "b9f2031a61c2eca5c14a8ea6bf57c1c07ffc7f08",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -271708,7 +271708,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L935",
+      "source_location": "L924",
       "target": "src_api_activatesession",
       "weight": 1.0
     },
@@ -271719,7 +271719,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1314",
+      "source_location": "L1303",
       "target": "src_api_activityargumentformats",
       "weight": 1.0
     },
@@ -271730,7 +271730,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1313",
+      "source_location": "L1302",
       "target": "src_api_activitydetailstatuses",
       "weight": 1.0
     },
@@ -271741,7 +271741,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1312",
+      "source_location": "L1301",
       "target": "src_api_activitykinds",
       "weight": 1.0
     },
@@ -271752,7 +271752,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L622",
+      "source_location": "L611",
       "target": "src_api_addcomputer",
       "weight": 1.0
     },
@@ -271763,7 +271763,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L690",
+      "source_location": "L679",
       "target": "src_api_addknowledgeroot",
       "weight": 1.0
     },
@@ -271774,7 +271774,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1268",
+      "source_location": "L1257",
       "target": "src_api_asksession",
       "weight": 1.0
     },
@@ -271785,7 +271785,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L498",
+      "source_location": "L487",
       "target": "src_api_bootstrapsessionorder",
       "weight": 1.0
     },
@@ -271796,7 +271796,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1357",
+      "source_location": "L1346",
       "target": "src_api_cancelbackgroundtask",
       "weight": 1.0
     },
@@ -271807,7 +271807,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1585",
+      "source_location": "L1574",
       "target": "src_api_cancelmanager",
       "weight": 1.0
     },
@@ -271818,7 +271818,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1257",
+      "source_location": "L1246",
       "target": "src_api_cancelsession",
       "weight": 1.0
     },
@@ -271829,7 +271829,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L611",
+      "source_location": "L600",
       "target": "src_api_checkhubsignin",
       "weight": 1.0
     },
@@ -271840,7 +271840,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1114",
+      "source_location": "L1103",
       "target": "src_api_clearconversation",
       "weight": 1.0
     },
@@ -271851,7 +271851,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1379",
+      "source_location": "L1368",
       "target": "src_api_closesession",
       "weight": 1.0
     },
@@ -271862,7 +271862,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1143",
+      "source_location": "L1132",
       "target": "src_api_configureretention",
       "weight": 1.0
     },
@@ -271873,7 +271873,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1099",
+      "source_location": "L1088",
       "target": "src_api_configureruntime",
       "weight": 1.0
     },
@@ -271884,7 +271884,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1218",
+      "source_location": "L1207",
       "target": "src_api_createoraclevoiceticket",
       "weight": 1.0
     },
@@ -271895,7 +271895,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L911",
+      "source_location": "L900",
       "target": "src_api_createsession",
       "weight": 1.0
     },
@@ -271906,7 +271906,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1022",
+      "source_location": "L1011",
       "target": "src_api_definitedispatchrefusals",
       "weight": 1.0
     },
@@ -271917,7 +271917,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L700",
+      "source_location": "L689",
       "target": "src_api_deleteknowledgeroot",
       "weight": 1.0
     },
@@ -271928,7 +271928,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1438",
+      "source_location": "L1427",
       "target": "src_api_deletepushsubscription",
       "weight": 1.0
     },
@@ -271939,7 +271939,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1371",
+      "source_location": "L1360",
       "target": "src_api_deletesession",
       "weight": 1.0
     },
@@ -271950,7 +271950,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L979",
+      "source_location": "L968",
       "target": "src_api_dispatchqueuedprompt",
       "weight": 1.0
     },
@@ -271961,7 +271961,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1526",
+      "source_location": "L1515",
       "target": "src_api_editqueuedmanagermessage",
       "weight": 1.0
     },
@@ -271972,7 +271972,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1242",
+      "source_location": "L1231",
       "target": "src_api_executecommand",
       "weight": 1.0
     },
@@ -271983,7 +271983,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L387",
+      "source_location": "L376",
       "target": "src_api_fetchhubfeatureflags",
       "weight": 1.0
     },
@@ -271994,7 +271994,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L522",
+      "source_location": "L511",
       "target": "src_api_fetchlastopenedsession",
       "weight": 1.0
     },
@@ -272005,7 +272005,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L549",
+      "source_location": "L538",
       "target": "src_api_fetchsessioncategories",
       "weight": 1.0
     },
@@ -272016,7 +272016,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L441",
+      "source_location": "L430",
       "target": "src_api_fetchsessionorder",
       "weight": 1.0
     },
@@ -272027,7 +272027,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L405",
+      "source_location": "L394",
       "target": "src_api_fetchsettingsprofile",
       "weight": 1.0
     },
@@ -272049,7 +272049,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1342",
+      "source_location": "L1331",
       "target": "src_api_getactivitydetail",
       "weight": 1.0
     },
@@ -272071,7 +272071,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1468",
+      "source_location": "L1457",
       "target": "src_api_getmanager",
       "weight": 1.0
     },
@@ -272082,7 +272082,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1212",
+      "source_location": "L1201",
       "target": "src_api_getoraclevoicecapabilities",
       "weight": 1.0
     },
@@ -272093,7 +272093,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L925",
+      "source_location": "L914",
       "target": "src_api_getproviderruntimeoptions",
       "weight": 1.0
     },
@@ -272104,7 +272104,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1422",
+      "source_location": "L1411",
       "target": "src_api_getpushpublickey",
       "weight": 1.0
     },
@@ -272115,7 +272115,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1446",
+      "source_location": "L1435",
       "target": "src_api_getpushsettings",
       "weight": 1.0
     },
@@ -272126,7 +272126,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1089",
+      "source_location": "L1078",
       "target": "src_api_getruntimeoptions",
       "weight": 1.0
     },
@@ -272137,7 +272137,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1570",
+      "source_location": "L1559",
       "target": "src_api_getschedule",
       "weight": 1.0
     },
@@ -272148,7 +272148,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L857",
+      "source_location": "L846",
       "target": "src_api_getsession",
       "weight": 1.0
     },
@@ -272159,7 +272159,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L751",
+      "source_location": "L740",
       "target": "src_api_getsessionknowledgeroot",
       "weight": 1.0
     },
@@ -272170,7 +272170,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L222",
+      "source_location": "L211",
       "target": "src_api_hub_snapshot_timeout_ms",
       "weight": 1.0
     },
@@ -272181,7 +272181,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L224",
+      "source_location": "L213",
       "target": "src_api_hubsnapshotrequest",
       "weight": 1.0
     },
@@ -272192,7 +272192,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L425",
+      "source_location": "L414",
       "target": "src_api_importsettingsprofile",
       "weight": 1.0
     },
@@ -272203,7 +272203,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1324",
+      "source_location": "L1313",
       "target": "src_api_isactivitydetail",
       "weight": 1.0
     },
@@ -272214,7 +272214,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1316",
+      "source_location": "L1305",
       "target": "src_api_isactivitytext",
       "weight": 1.0
     },
@@ -272225,7 +272225,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L302",
+      "source_location": "L291",
       "target": "src_api_ismcpsummary",
       "weight": 1.0
     },
@@ -272236,7 +272236,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1024",
+      "source_location": "L1013",
       "target": "src_api_isqueueddispatchresult",
       "weight": 1.0
     },
@@ -272247,7 +272247,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L264",
+      "source_location": "L253",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -272258,7 +272258,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L294",
+      "source_location": "L283",
       "target": "src_api_isskillsummary",
       "weight": 1.0
     },
@@ -272269,7 +272269,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L508",
+      "source_location": "L497",
       "target": "src_api_lastopenedsessionfrom",
       "weight": 1.0
     },
@@ -272280,7 +272280,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1291",
+      "source_location": "L1280",
       "target": "src_api_listbackgroundtasks",
       "weight": 1.0
     },
@@ -272291,7 +272291,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L678",
+      "source_location": "L667",
       "target": "src_api_listclosedsessions",
       "weight": 1.0
     },
@@ -272302,7 +272302,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L901",
+      "source_location": "L890",
       "target": "src_api_listcommands",
       "weight": 1.0
     },
@@ -272313,7 +272313,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L615",
+      "source_location": "L604",
       "target": "src_api_listcomputers",
       "weight": 1.0
     },
@@ -272335,7 +272335,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L790",
+      "source_location": "L779",
       "target": "src_api_listdirectories",
       "weight": 1.0
     },
@@ -272346,7 +272346,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L672",
+      "source_location": "L661",
       "target": "src_api_listhistory",
       "weight": 1.0
     },
@@ -272357,7 +272357,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L766",
+      "source_location": "L755",
       "target": "src_api_listknowledgeentries",
       "weight": 1.0
     },
@@ -272368,7 +272368,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L683",
+      "source_location": "L672",
       "target": "src_api_listknowledgeroots",
       "weight": 1.0
     },
@@ -272379,7 +272379,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1563",
+      "source_location": "L1552",
       "target": "src_api_listscheduleproposals",
       "weight": 1.0
     },
@@ -272390,7 +272390,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L654",
+      "source_location": "L643",
       "target": "src_api_listsessionlisting",
       "weight": 1.0
     },
@@ -272401,7 +272401,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L361",
+      "source_location": "L350",
       "target": "src_api_listsessionmcpservers",
       "weight": 1.0
     },
@@ -272412,7 +272412,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L650",
+      "source_location": "L639",
       "target": "src_api_listsessions",
       "weight": 1.0
     },
@@ -272423,7 +272423,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L334",
+      "source_location": "L323",
       "target": "src_api_listsessionskills",
       "weight": 1.0
     },
@@ -272434,7 +272434,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L814",
+      "source_location": "L803",
       "target": "src_api_listworkspace",
       "weight": 1.0
     },
@@ -272445,7 +272445,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L261",
+      "source_location": "L250",
       "target": "src_api_mcpstatuses",
       "weight": 1.0
     },
@@ -272456,7 +272456,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L262",
+      "source_location": "L251",
       "target": "src_api_mcptransports",
       "weight": 1.0
     },
@@ -272478,7 +272478,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1169",
+      "source_location": "L1158",
       "target": "src_api_movesessiontotmux",
       "weight": 1.0
     },
@@ -272489,7 +272489,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L272",
+      "source_location": "L261",
       "target": "src_api_optionalboolean",
       "weight": 1.0
     },
@@ -272500,7 +272500,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L276",
+      "source_location": "L265",
       "target": "src_api_optionalcount",
       "weight": 1.0
     },
@@ -272511,7 +272511,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L268",
+      "source_location": "L257",
       "target": "src_api_optionaltext",
       "weight": 1.0
     },
@@ -272522,7 +272522,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1207",
+      "source_location": "L1196",
       "target": "src_api_oraclevoiceticket",
       "weight": 1.0
     },
@@ -272533,7 +272533,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1301",
+      "source_location": "L1290",
       "target": "src_api_readbackgroundtask",
       "weight": 1.0
     },
@@ -272544,7 +272544,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L778",
+      "source_location": "L767",
       "target": "src_api_readknowledgefile",
       "weight": 1.0
     },
@@ -272555,7 +272555,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L323",
+      "source_location": "L312",
       "target": "src_api_readresourcesnapshot",
       "weight": 1.0
     },
@@ -272566,7 +272566,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L886",
+      "source_location": "L875",
       "target": "src_api_readsessionmessages",
       "weight": 1.0
     },
@@ -272577,7 +272577,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L824",
+      "source_location": "L813",
       "target": "src_api_readworkspacefile",
       "weight": 1.0
     },
@@ -272588,7 +272588,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1128",
+      "source_location": "L1117",
       "target": "src_api_recoverconversation",
       "weight": 1.0
     },
@@ -272599,7 +272599,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L632",
+      "source_location": "L621",
       "target": "src_api_removecomputer",
       "weight": 1.0
     },
@@ -272610,7 +272610,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1479",
+      "source_location": "L1468",
       "target": "src_api_removemanagerfile",
       "weight": 1.0
     },
@@ -272621,7 +272621,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1517",
+      "source_location": "L1506",
       "target": "src_api_removequeuedmanagermessage",
       "weight": 1.0
     },
@@ -272632,7 +272632,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L964",
+      "source_location": "L953",
       "target": "src_api_removequeuedprompt",
       "weight": 1.0
     },
@@ -272643,7 +272643,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L949",
+      "source_location": "L938",
       "target": "src_api_renamesession",
       "weight": 1.0
     },
@@ -272654,7 +272654,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1077",
+      "source_location": "L1066",
       "target": "src_api_reorderqueuedprompts",
       "weight": 1.0
     },
@@ -272665,7 +272665,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1390",
+      "source_location": "L1379",
       "target": "src_api_replypermission",
       "weight": 1.0
     },
@@ -272676,7 +272676,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1406",
+      "source_location": "L1395",
       "target": "src_api_replyuserinput",
       "weight": 1.0
     },
@@ -272687,7 +272687,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L198",
+      "source_location": "L187",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -272698,7 +272698,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L722",
+      "source_location": "L711",
       "target": "src_api_requestsessionknowledgeroot",
       "weight": 1.0
     },
@@ -272709,7 +272709,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L247",
+      "source_location": "L236",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -272720,7 +272720,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1589",
+      "source_location": "L1578",
       "target": "src_api_resetmanager",
       "weight": 1.0
     },
@@ -272731,7 +272731,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1552",
+      "source_location": "L1541",
       "target": "src_api_resolvemanagerconfirmation",
       "weight": 1.0
     },
@@ -272742,7 +272742,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1577",
+      "source_location": "L1566",
       "target": "src_api_resolvescheduleproposal",
       "weight": 1.0
     },
@@ -272753,7 +272753,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L280",
+      "source_location": "L269",
       "target": "src_api_resourcemetadata",
       "weight": 1.0
     },
@@ -272764,7 +272764,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L259",
+      "source_location": "L248",
       "target": "src_api_resourcescopes",
       "weight": 1.0
     },
@@ -272775,7 +272775,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L260",
+      "source_location": "L249",
       "target": "src_api_resourcesources",
       "weight": 1.0
     },
@@ -272786,7 +272786,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L310",
+      "source_location": "L299",
       "target": "src_api_resourcesummary",
       "weight": 1.0
     },
@@ -272808,7 +272808,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1155",
+      "source_location": "L1144",
       "target": "src_api_restartsession",
       "weight": 1.0
     },
@@ -272819,7 +272819,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1544",
+      "source_location": "L1533",
       "target": "src_api_retrymanagermessage",
       "weight": 1.0
     },
@@ -272830,7 +272830,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L599",
+      "source_location": "L588",
       "target": "src_api_savecollapsedcategoryshows",
       "weight": 1.0
     },
@@ -272841,7 +272841,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L449",
+      "source_location": "L438",
       "target": "src_api_savehiddensessionvisibility",
       "weight": 1.0
     },
@@ -272852,7 +272852,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L536",
+      "source_location": "L525",
       "target": "src_api_savelastopenedsession",
       "weight": 1.0
     },
@@ -272863,7 +272863,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1429",
+      "source_location": "L1418",
       "target": "src_api_savepushsubscription",
       "weight": 1.0
     },
@@ -272874,7 +272874,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L567",
+      "source_location": "L556",
       "target": "src_api_savesessioncategorychange",
       "weight": 1.0
     },
@@ -272885,7 +272885,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L460",
+      "source_location": "L449",
       "target": "src_api_savesessionhidden",
       "weight": 1.0
     },
@@ -272896,7 +272896,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L486",
+      "source_location": "L475",
       "target": "src_api_savesessionorderlane",
       "weight": 1.0
     },
@@ -272907,7 +272907,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L473",
+      "source_location": "L462",
       "target": "src_api_savesessionunread",
       "weight": 1.0
     },
@@ -272918,7 +272918,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L413",
+      "source_location": "L402",
       "target": "src_api_savesettingschanges",
       "weight": 1.0
     },
@@ -272929,7 +272929,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L834",
+      "source_location": "L823",
       "target": "src_api_searchworkspace",
       "weight": 1.0
     },
@@ -272940,7 +272940,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1500",
+      "source_location": "L1489",
       "target": "src_api_sendmanagermessage",
       "weight": 1.0
     },
@@ -272951,7 +272951,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1183",
+      "source_location": "L1172",
       "target": "src_api_sendmessage",
       "weight": 1.0
     },
@@ -272962,7 +272962,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1461",
+      "source_location": "L1450",
       "target": "src_api_sendtestpushnotification",
       "weight": 1.0
     },
@@ -272973,7 +272973,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L706",
+      "source_location": "L695",
       "target": "src_api_sessionknowledgerequesterror",
       "weight": 1.0
     },
@@ -272984,7 +272984,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L638",
+      "source_location": "L627",
       "target": "src_api_sessionlisting",
       "weight": 1.0
     },
@@ -272995,7 +272995,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L254",
+      "source_location": "L243",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273006,7 +273006,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L849",
+      "source_location": "L838",
       "target": "src_api_sessionreadinflight",
       "weight": 1.0
     },
@@ -273017,7 +273017,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L846",
+      "source_location": "L835",
       "target": "src_api_sessionreads",
       "weight": 1.0
     },
@@ -273028,7 +273028,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L556",
+      "source_location": "L545",
       "target": "src_api_sessionrefs",
       "weight": 1.0
     },
@@ -273039,7 +273039,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1450",
+      "source_location": "L1439",
       "target": "src_api_setsessionnotificationsmuted",
       "weight": 1.0
     },
@@ -273061,7 +273061,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1198",
+      "source_location": "L1187",
       "target": "src_api_transcribeaudio",
       "weight": 1.0
     },
@@ -273072,7 +273072,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1534",
+      "source_location": "L1523",
       "target": "src_api_updatemanagersettings",
       "weight": 1.0
     },
@@ -273083,7 +273083,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1065",
+      "source_location": "L1054",
       "target": "src_api_updatequeuedprompt",
       "weight": 1.0
     },
@@ -273094,7 +273094,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L758",
+      "source_location": "L747",
       "target": "src_api_updatesessionknowledgeroot",
       "weight": 1.0
     },
@@ -273105,7 +273105,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1472",
+      "source_location": "L1461",
       "target": "src_api_uploadmanagerfile",
       "weight": 1.0
     },
@@ -273116,7 +273116,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L1225",
+      "source_location": "L1214",
       "target": "src_api_uploadsessionfile",
       "weight": 1.0
     },
@@ -273127,7 +273127,7 @@
       "relation": "contains",
       "source": "src_api",
       "source_file": "src/api.ts",
-      "source_location": "L800",
+      "source_location": "L789",
       "target": "src_api_validatesessiondirectory",
       "weight": 1.0
     },
@@ -273247,7 +273247,7 @@
       "relation": "calls",
       "source": "src_api_activatesession",
       "source_file": "src/api.ts",
-      "source_location": "L940",
+      "source_location": "L929",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273259,7 +273259,7 @@
       "relation": "calls",
       "source": "src_api_asksession",
       "source_file": "src/api.ts",
-      "source_location": "L1275",
+      "source_location": "L1264",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273271,7 +273271,7 @@
       "relation": "calls",
       "source": "src_api_cancelbackgroundtask",
       "source_file": "src/api.ts",
-      "source_location": "L1362",
+      "source_location": "L1351",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273283,7 +273283,7 @@
       "relation": "calls",
       "source": "src_api_cancelbackgroundtask",
       "source_file": "src/api.ts",
-      "source_location": "L1363",
+      "source_location": "L1352",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273295,7 +273295,7 @@
       "relation": "calls",
       "source": "src_api_cancelmanager",
       "source_file": "src/api.ts",
-      "source_location": "L1586",
+      "source_location": "L1575",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -273307,7 +273307,7 @@
       "relation": "calls",
       "source": "src_api_cancelsession",
       "source_file": "src/api.ts",
-      "source_location": "L1261",
+      "source_location": "L1250",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273319,7 +273319,7 @@
       "relation": "calls",
       "source": "src_api_checkhubsignin",
       "source_file": "src/api.ts",
-      "source_location": "L612",
+      "source_location": "L601",
       "target": "src_hub_sign_in_hubfetch",
       "weight": 1.0
     },
@@ -273331,7 +273331,7 @@
       "relation": "calls",
       "source": "src_api_clearconversation",
       "source_file": "src/api.ts",
-      "source_location": "L1119",
+      "source_location": "L1108",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273343,7 +273343,7 @@
       "relation": "calls",
       "source": "src_api_closesession",
       "source_file": "src/api.ts",
-      "source_location": "L1384",
+      "source_location": "L1373",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273355,7 +273355,7 @@
       "relation": "calls",
       "source": "src_api_configureretention",
       "source_file": "src/api.ts",
-      "source_location": "L1149",
+      "source_location": "L1138",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273367,7 +273367,7 @@
       "relation": "calls",
       "source": "src_api_configureruntime",
       "source_file": "src/api.ts",
-      "source_location": "L1105",
+      "source_location": "L1094",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273379,7 +273379,7 @@
       "relation": "calls",
       "source": "src_api_createoraclevoiceticket",
       "source_file": "src/api.ts",
-      "source_location": "L1219",
+      "source_location": "L1208",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273391,7 +273391,7 @@
       "relation": "calls",
       "source": "src_api_createsession",
       "source_file": "src/api.ts",
-      "source_location": "L916",
+      "source_location": "L905",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273403,7 +273403,7 @@
       "relation": "calls",
       "source": "src_api_deleteknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L701",
+      "source_location": "L690",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -273415,7 +273415,7 @@
       "relation": "calls",
       "source": "src_api_deletepushsubscription",
       "source_file": "src/api.ts",
-      "source_location": "L1439",
+      "source_location": "L1428",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -273427,7 +273427,7 @@
       "relation": "calls",
       "source": "src_api_deletesession",
       "source_file": "src/api.ts",
-      "source_location": "L1375",
+      "source_location": "L1364",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -273439,7 +273439,7 @@
       "relation": "calls",
       "source": "src_api_deletesession",
       "source_file": "src/api.ts",
-      "source_location": "L1375",
+      "source_location": "L1364",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273451,7 +273451,7 @@
       "relation": "calls",
       "source": "src_api_dispatchqueuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L1014",
+      "source_location": "L1003",
       "target": "src_api_isqueueddispatchresult",
       "weight": 1.0
     },
@@ -273463,7 +273463,7 @@
       "relation": "calls",
       "source": "src_api_dispatchqueuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L1011",
+      "source_location": "L1000",
       "target": "src_api_responseerror",
       "weight": 1.0
     },
@@ -273475,7 +273475,7 @@
       "relation": "calls",
       "source": "src_api_dispatchqueuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L988",
+      "source_location": "L977",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273487,7 +273487,7 @@
       "relation": "calls",
       "source": "src_api_dispatchqueuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L987",
+      "source_location": "L976",
       "target": "src_hub_sign_in_hubfetch",
       "weight": 1.0
     },
@@ -273499,7 +273499,7 @@
       "relation": "calls",
       "source": "src_api_executecommand",
       "source_file": "src/api.ts",
-      "source_location": "L1248",
+      "source_location": "L1237",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273511,7 +273511,7 @@
       "relation": "calls",
       "source": "src_api_fetchlastopenedsession",
       "source_file": "src/api.ts",
-      "source_location": "L528",
+      "source_location": "L517",
       "target": "src_api_lastopenedsessionfrom",
       "weight": 1.0
     },
@@ -273535,7 +273535,7 @@
       "relation": "calls",
       "source": "src_api_getactivitydetail",
       "source_file": "src/api.ts",
-      "source_location": "L1351",
+      "source_location": "L1340",
       "target": "src_api_isactivitydetail",
       "weight": 1.0
     },
@@ -273547,7 +273547,7 @@
       "relation": "calls",
       "source": "src_api_getactivitydetail",
       "source_file": "src/api.ts",
-      "source_location": "L1348",
+      "source_location": "L1337",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273571,7 +273571,7 @@
       "relation": "calls",
       "source": "src_api_getmanager",
       "source_file": "src/api.ts",
-      "source_location": "L1469",
+      "source_location": "L1458",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273583,7 +273583,7 @@
       "relation": "calls",
       "source": "src_api_getoraclevoicecapabilities",
       "source_file": "src/api.ts",
-      "source_location": "L1213",
+      "source_location": "L1202",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273595,7 +273595,7 @@
       "relation": "calls",
       "source": "src_api_getproviderruntimeoptions",
       "source_file": "src/api.ts",
-      "source_location": "L929",
+      "source_location": "L918",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273607,7 +273607,7 @@
       "relation": "calls",
       "source": "src_api_getpushsettings",
       "source_file": "src/api.ts",
-      "source_location": "L1447",
+      "source_location": "L1436",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273619,7 +273619,7 @@
       "relation": "calls",
       "source": "src_api_getruntimeoptions",
       "source_file": "src/api.ts",
-      "source_location": "L1093",
+      "source_location": "L1082",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273631,7 +273631,7 @@
       "relation": "calls",
       "source": "src_api_getruntimeoptions",
       "source_file": "src/api.ts",
-      "source_location": "L1094",
+      "source_location": "L1083",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273644,7 +273644,7 @@
       "relation": "imports_from",
       "source": "src_api_getschedule",
       "source_file": "src/api.ts",
-      "source_location": "L1571",
+      "source_location": "L1560",
       "target": "shared_schedules",
       "weight": 1.0
     },
@@ -273656,7 +273656,7 @@
       "relation": "calls",
       "source": "src_api_getsession",
       "source_file": "src/api.ts",
-      "source_location": "L870",
+      "source_location": "L859",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273668,7 +273668,7 @@
       "relation": "calls",
       "source": "src_api_getsessionknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L755",
+      "source_location": "L744",
       "target": "src_api_requestsessionknowledgeroot",
       "weight": 1.0
     },
@@ -273680,7 +273680,7 @@
       "relation": "calls",
       "source": "src_api_hubsnapshotrequest",
       "source_file": "src/api.ts",
-      "source_location": "L237",
+      "source_location": "L226",
       "target": "src_hub_reachability_hubunreachable",
       "weight": 1.0
     },
@@ -273692,7 +273692,7 @@
       "relation": "calls",
       "source": "src_api_isactivitydetail",
       "source_file": "src/api.ts",
-      "source_location": "L1333",
+      "source_location": "L1322",
       "target": "src_api_isactivitytext",
       "weight": 1.0
     },
@@ -273704,7 +273704,7 @@
       "relation": "calls",
       "source": "src_api_isactivitydetail",
       "source_file": "src/api.ts",
-      "source_location": "L1325",
+      "source_location": "L1314",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -273716,7 +273716,7 @@
       "relation": "calls",
       "source": "src_api_isactivitydetail",
       "source_file": "src/api.ts",
-      "source_location": "L1332",
+      "source_location": "L1321",
       "target": "src_api_optionalcount",
       "weight": 1.0
     },
@@ -273728,7 +273728,7 @@
       "relation": "indirect_call",
       "source": "src_api_isactivitydetail",
       "source_file": "src/api.ts",
-      "source_location": "L1331",
+      "source_location": "L1320",
       "target": "src_api_optionaltext",
       "weight": 1.0
     },
@@ -273740,7 +273740,7 @@
       "relation": "calls",
       "source": "src_api_isactivitytext",
       "source_file": "src/api.ts",
-      "source_location": "L1317",
+      "source_location": "L1306",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -273752,7 +273752,7 @@
       "relation": "calls",
       "source": "src_api_isactivitytext",
       "source_file": "src/api.ts",
-      "source_location": "L1321",
+      "source_location": "L1310",
       "target": "src_api_optionalcount",
       "weight": 1.0
     },
@@ -273764,7 +273764,7 @@
       "relation": "calls",
       "source": "src_api_ismcpsummary",
       "source_file": "src/api.ts",
-      "source_location": "L303",
+      "source_location": "L292",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -273776,7 +273776,7 @@
       "relation": "calls",
       "source": "src_api_ismcpsummary",
       "source_file": "src/api.ts",
-      "source_location": "L305",
+      "source_location": "L294",
       "target": "src_api_optionalboolean",
       "weight": 1.0
     },
@@ -273788,7 +273788,7 @@
       "relation": "calls",
       "source": "src_api_ismcpsummary",
       "source_file": "src/api.ts",
-      "source_location": "L305",
+      "source_location": "L294",
       "target": "src_api_optionalcount",
       "weight": 1.0
     },
@@ -273800,7 +273800,7 @@
       "relation": "calls",
       "source": "src_api_ismcpsummary",
       "source_file": "src/api.ts",
-      "source_location": "L305",
+      "source_location": "L294",
       "target": "src_api_optionaltext",
       "weight": 1.0
     },
@@ -273812,7 +273812,7 @@
       "relation": "calls",
       "source": "src_api_isskillsummary",
       "source_file": "src/api.ts",
-      "source_location": "L295",
+      "source_location": "L284",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -273824,7 +273824,7 @@
       "relation": "calls",
       "source": "src_api_isskillsummary",
       "source_file": "src/api.ts",
-      "source_location": "L298",
+      "source_location": "L287",
       "target": "src_api_optionalboolean",
       "weight": 1.0
     },
@@ -273836,7 +273836,7 @@
       "relation": "calls",
       "source": "src_api_isskillsummary",
       "source_file": "src/api.ts",
-      "source_location": "L296",
+      "source_location": "L285",
       "target": "src_api_optionaltext",
       "weight": 1.0
     },
@@ -273848,7 +273848,7 @@
       "relation": "calls",
       "source": "src_api_lastopenedsessionfrom",
       "source_file": "src/api.ts",
-      "source_location": "L509",
+      "source_location": "L498",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -273860,7 +273860,7 @@
       "relation": "calls",
       "source": "src_api_listbackgroundtasks",
       "source_file": "src/api.ts",
-      "source_location": "L1295",
+      "source_location": "L1284",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273872,7 +273872,7 @@
       "relation": "calls",
       "source": "src_api_listbackgroundtasks",
       "source_file": "src/api.ts",
-      "source_location": "L1296",
+      "source_location": "L1285",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273884,7 +273884,7 @@
       "relation": "calls",
       "source": "src_api_listcommands",
       "source_file": "src/api.ts",
-      "source_location": "L906",
+      "source_location": "L895",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -273908,7 +273908,7 @@
       "relation": "calls",
       "source": "src_api_listdirectories",
       "source_file": "src/api.ts",
-      "source_location": "L795",
+      "source_location": "L784",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273920,7 +273920,7 @@
       "relation": "calls",
       "source": "src_api_listknowledgeentries",
       "source_file": "src/api.ts",
-      "source_location": "L771",
+      "source_location": "L760",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -273933,7 +273933,7 @@
       "relation": "imports_from",
       "source": "src_api_listscheduleproposals",
       "source_file": "src/api.ts",
-      "source_location": "L1564",
+      "source_location": "L1553",
       "target": "shared_schedule_proposals",
       "weight": 1.0
     },
@@ -273945,7 +273945,7 @@
       "relation": "indirect_call",
       "source": "src_api_listsessionmcpservers",
       "source_file": "src/api.ts",
-      "source_location": "L369",
+      "source_location": "L358",
       "target": "src_api_ismcpsummary",
       "weight": 1.0
     },
@@ -273957,7 +273957,7 @@
       "relation": "calls",
       "source": "src_api_listsessionmcpservers",
       "source_file": "src/api.ts",
-      "source_location": "L367",
+      "source_location": "L356",
       "target": "src_api_readresourcesnapshot",
       "weight": 1.0
     },
@@ -273969,7 +273969,7 @@
       "relation": "calls",
       "source": "src_api_listsessionmcpservers",
       "source_file": "src/api.ts",
-      "source_location": "L368",
+      "source_location": "L357",
       "target": "src_api_resourcemetadata",
       "weight": 1.0
     },
@@ -273981,7 +273981,7 @@
       "relation": "calls",
       "source": "src_api_listsessionmcpservers",
       "source_file": "src/api.ts",
-      "source_location": "L374",
+      "source_location": "L363",
       "target": "src_api_resourcesummary",
       "weight": 1.0
     },
@@ -273993,7 +273993,7 @@
       "relation": "calls",
       "source": "src_api_listsessionmcpservers",
       "source_file": "src/api.ts",
-      "source_location": "L367",
+      "source_location": "L356",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274005,7 +274005,7 @@
       "relation": "calls",
       "source": "src_api_listsessions",
       "source_file": "src/api.ts",
-      "source_location": "L651",
+      "source_location": "L640",
       "target": "src_api_listsessionlisting",
       "weight": 1.0
     },
@@ -274017,7 +274017,7 @@
       "relation": "indirect_call",
       "source": "src_api_listsessionskills",
       "source_file": "src/api.ts",
-      "source_location": "L342",
+      "source_location": "L331",
       "target": "src_api_isskillsummary",
       "weight": 1.0
     },
@@ -274029,7 +274029,7 @@
       "relation": "calls",
       "source": "src_api_listsessionskills",
       "source_file": "src/api.ts",
-      "source_location": "L340",
+      "source_location": "L329",
       "target": "src_api_readresourcesnapshot",
       "weight": 1.0
     },
@@ -274041,7 +274041,7 @@
       "relation": "calls",
       "source": "src_api_listsessionskills",
       "source_file": "src/api.ts",
-      "source_location": "L341",
+      "source_location": "L330",
       "target": "src_api_resourcemetadata",
       "weight": 1.0
     },
@@ -274053,7 +274053,7 @@
       "relation": "calls",
       "source": "src_api_listsessionskills",
       "source_file": "src/api.ts",
-      "source_location": "L347",
+      "source_location": "L336",
       "target": "src_api_resourcesummary",
       "weight": 1.0
     },
@@ -274065,7 +274065,7 @@
       "relation": "calls",
       "source": "src_api_listsessionskills",
       "source_file": "src/api.ts",
-      "source_location": "L340",
+      "source_location": "L329",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274077,7 +274077,7 @@
       "relation": "calls",
       "source": "src_api_listworkspace",
       "source_file": "src/api.ts",
-      "source_location": "L819",
+      "source_location": "L808",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274089,7 +274089,7 @@
       "relation": "calls",
       "source": "src_api_listworkspace",
       "source_file": "src/api.ts",
-      "source_location": "L820",
+      "source_location": "L809",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274101,7 +274101,7 @@
       "relation": "calls",
       "source": "src_api_movesessiontotmux",
       "source_file": "src/api.ts",
-      "source_location": "L1174",
+      "source_location": "L1163",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274113,7 +274113,7 @@
       "relation": "calls",
       "source": "src_api_readbackgroundtask",
       "source_file": "src/api.ts",
-      "source_location": "L1306",
+      "source_location": "L1295",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274125,7 +274125,7 @@
       "relation": "calls",
       "source": "src_api_readbackgroundtask",
       "source_file": "src/api.ts",
-      "source_location": "L1307",
+      "source_location": "L1296",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274137,7 +274137,7 @@
       "relation": "calls",
       "source": "src_api_readknowledgefile",
       "source_file": "src/api.ts",
-      "source_location": "L783",
+      "source_location": "L772",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274149,7 +274149,7 @@
       "relation": "calls",
       "source": "src_api_readsessionmessages",
       "source_file": "src/api.ts",
-      "source_location": "L895",
+      "source_location": "L884",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274161,7 +274161,7 @@
       "relation": "calls",
       "source": "src_api_readsessionmessages",
       "source_file": "src/api.ts",
-      "source_location": "L896",
+      "source_location": "L885",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274173,7 +274173,7 @@
       "relation": "calls",
       "source": "src_api_readworkspacefile",
       "source_file": "src/api.ts",
-      "source_location": "L829",
+      "source_location": "L818",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274185,7 +274185,7 @@
       "relation": "calls",
       "source": "src_api_readworkspacefile",
       "source_file": "src/api.ts",
-      "source_location": "L830",
+      "source_location": "L819",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274197,7 +274197,7 @@
       "relation": "calls",
       "source": "src_api_recoverconversation",
       "source_file": "src/api.ts",
-      "source_location": "L1134",
+      "source_location": "L1123",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274209,7 +274209,7 @@
       "relation": "calls",
       "source": "src_api_removecomputer",
       "source_file": "src/api.ts",
-      "source_location": "L633",
+      "source_location": "L622",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -274221,7 +274221,7 @@
       "relation": "calls",
       "source": "src_api_removemanagerfile",
       "source_file": "src/api.ts",
-      "source_location": "L1487",
+      "source_location": "L1476",
       "target": "src_api_requestvoid",
       "weight": 1.0
     },
@@ -274233,7 +274233,7 @@
       "relation": "calls",
       "source": "src_api_removequeuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L970",
+      "source_location": "L959",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274245,7 +274245,7 @@
       "relation": "calls",
       "source": "src_api_removequeuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L971",
+      "source_location": "L960",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274257,7 +274257,7 @@
       "relation": "calls",
       "source": "src_api_renamesession",
       "source_file": "src/api.ts",
-      "source_location": "L955",
+      "source_location": "L944",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274269,7 +274269,7 @@
       "relation": "calls",
       "source": "src_api_reorderqueuedprompts",
       "source_file": "src/api.ts",
-      "source_location": "L1083",
+      "source_location": "L1072",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274281,7 +274281,7 @@
       "relation": "calls",
       "source": "src_api_replypermission",
       "source_file": "src/api.ts",
-      "source_location": "L1397",
+      "source_location": "L1386",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274293,7 +274293,7 @@
       "relation": "calls",
       "source": "src_api_replyuserinput",
       "source_file": "src/api.ts",
-      "source_location": "L1413",
+      "source_location": "L1402",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274305,7 +274305,7 @@
       "relation": "calls",
       "source": "src_api_request",
       "source_file": "src/api.ts",
-      "source_location": "L217",
+      "source_location": "L206",
       "target": "src_api_responseerror",
       "weight": 1.0
     },
@@ -274317,7 +274317,7 @@
       "relation": "calls",
       "source": "src_api_request",
       "source_file": "src/api.ts",
-      "source_location": "L212",
+      "source_location": "L201",
       "target": "src_hub_sign_in_hubfetch",
       "weight": 1.0
     },
@@ -274329,7 +274329,7 @@
       "relation": "calls",
       "source": "src_api_request",
       "source_file": "src/api.ts",
-      "source_location": "L202",
+      "source_location": "L191",
       "target": "src_session_response_order_currentsessioneventsequence",
       "weight": 1.0
     },
@@ -274341,7 +274341,7 @@
       "relation": "calls",
       "source": "src_api_request",
       "source_file": "src/api.ts",
-      "source_location": "L219",
+      "source_location": "L208",
       "target": "src_session_response_order_remembersessionresponse",
       "weight": 1.0
     },
@@ -274353,7 +274353,7 @@
       "relation": "calls",
       "source": "src_api_requestsessionknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L742",
+      "source_location": "L731",
       "target": "src_api_responseerror",
       "weight": 1.0
     },
@@ -274365,7 +274365,7 @@
       "relation": "calls",
       "source": "src_api_requestsessionknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L741",
+      "source_location": "L730",
       "target": "src_api_sessionknowledgerequesterror",
       "weight": 1.0
     },
@@ -274377,7 +274377,7 @@
       "relation": "calls",
       "source": "src_api_requestsessionknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L727",
+      "source_location": "L716",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274389,7 +274389,7 @@
       "relation": "calls",
       "source": "src_api_requestsessionknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L727",
+      "source_location": "L716",
       "target": "src_hub_sign_in_hubfetch",
       "weight": 1.0
     },
@@ -274401,7 +274401,7 @@
       "relation": "calls",
       "source": "src_api_requestvoid",
       "source_file": "src/api.ts",
-      "source_location": "L250",
+      "source_location": "L239",
       "target": "src_api_responseerror",
       "weight": 1.0
     },
@@ -274413,7 +274413,7 @@
       "relation": "calls",
       "source": "src_api_requestvoid",
       "source_file": "src/api.ts",
-      "source_location": "L248",
+      "source_location": "L237",
       "target": "src_hub_sign_in_hubfetch",
       "weight": 1.0
     },
@@ -274425,7 +274425,7 @@
       "relation": "calls",
       "source": "src_api_resetmanager",
       "source_file": "src/api.ts",
-      "source_location": "L1590",
+      "source_location": "L1579",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274438,7 +274438,7 @@
       "relation": "imports_from",
       "source": "src_api_resolvescheduleproposal",
       "source_file": "src/api.ts",
-      "source_location": "L1578",
+      "source_location": "L1567",
       "target": "shared_schedule_proposals",
       "weight": 1.0
     },
@@ -274450,7 +274450,7 @@
       "relation": "calls",
       "source": "src_api_resourcemetadata",
       "source_file": "src/api.ts",
-      "source_location": "L286",
+      "source_location": "L275",
       "target": "src_api_isrecord",
       "weight": 1.0
     },
@@ -274462,7 +274462,7 @@
       "relation": "calls",
       "source": "src_api_resourcemetadata",
       "source_file": "src/api.ts",
-      "source_location": "L290",
+      "source_location": "L279",
       "target": "src_api_optionalboolean",
       "weight": 1.0
     },
@@ -274474,7 +274474,7 @@
       "relation": "calls",
       "source": "src_api_resourcemetadata",
       "source_file": "src/api.ts",
-      "source_location": "L290",
+      "source_location": "L279",
       "target": "src_api_optionalcount",
       "weight": 1.0
     },
@@ -274486,7 +274486,7 @@
       "relation": "calls",
       "source": "src_api_resourcemetadata",
       "source_file": "src/api.ts",
-      "source_location": "L290",
+      "source_location": "L279",
       "target": "src_api_optionaltext",
       "weight": 1.0
     },
@@ -274534,7 +274534,7 @@
       "relation": "calls",
       "source": "src_api_responseerror",
       "source_file": "src/api.ts",
-      "source_location": "L171",
+      "source_location": "L178",
       "target": "shared_submission_error_submissionerror",
       "weight": 1.0
     },
@@ -274546,7 +274546,7 @@
       "relation": "calls",
       "source": "src_api_responseerror",
       "source_file": "src/api.ts",
-      "source_location": "L172",
+      "source_location": "L184",
       "target": "src_hub_reachability_hubreadunavailable",
       "weight": 1.0
     },
@@ -274558,7 +274558,7 @@
       "relation": "calls",
       "source": "src_api_restartsession",
       "source_file": "src/api.ts",
-      "source_location": "L1160",
+      "source_location": "L1149",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274570,7 +274570,7 @@
       "relation": "calls",
       "source": "src_api_savesessioncategorychange",
       "source_file": "src/api.ts",
-      "source_location": "L580",
+      "source_location": "L569",
       "target": "src_api_sessionrefs",
       "weight": 1.0
     },
@@ -274582,7 +274582,7 @@
       "relation": "calls",
       "source": "src_api_savesettingschanges",
       "source_file": "src/api.ts",
-      "source_location": "L417",
+      "source_location": "L406",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274594,7 +274594,7 @@
       "relation": "calls",
       "source": "src_api_searchworkspace",
       "source_file": "src/api.ts",
-      "source_location": "L840",
+      "source_location": "L829",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274606,7 +274606,7 @@
       "relation": "calls",
       "source": "src_api_searchworkspace",
       "source_file": "src/api.ts",
-      "source_location": "L841",
+      "source_location": "L830",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274618,7 +274618,7 @@
       "relation": "calls",
       "source": "src_api_sendmessage",
       "source_file": "src/api.ts",
-      "source_location": "L1189",
+      "source_location": "L1178",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -274630,7 +274630,7 @@
       "relation": "calls",
       "source": "src_api_sendtestpushnotification",
       "source_file": "src/api.ts",
-      "source_location": "L1462",
+      "source_location": "L1451",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -274642,7 +274642,7 @@
       "relation": "references",
       "source": "src_api_sessionknowledgerequesterror",
       "source_file": "src/api.ts",
-      "source_location": "L708",
+      "source_location": "L697",
       "target": "shared_contracts_sessionknowledgebinding",
       "weight": 1.0
     },
@@ -274653,7 +274653,7 @@
       "relation": "method",
       "source": "src_api_sessionknowledgerequesterror",
       "source_file": "src/api.ts",
-      "source_location": "L710",
+      "source_location": "L699",
       "target": "src_api_sessionknowledgerequesterror_constructor",
       "weight": 1.0
     },
@@ -274665,7 +274665,7 @@
       "relation": "references",
       "source": "src_api_sessionknowledgerequesterror_constructor",
       "source_file": "src/api.ts",
-      "source_location": "L710",
+      "source_location": "L699",
       "target": "shared_contracts_sessionknowledgebinding",
       "weight": 1.0
     },
@@ -274677,7 +274677,7 @@
       "relation": "references",
       "source": "src_api_sessionlisting",
       "source_file": "src/api.ts",
-      "source_location": "L639",
+      "source_location": "L628",
       "target": "shared_contracts_managedsession",
       "weight": 1.0
     },
@@ -274689,7 +274689,7 @@
       "relation": "calls",
       "source": "src_api_setsessionnotificationsmuted",
       "source_file": "src/api.ts",
-      "source_location": "L1455",
+      "source_location": "L1444",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -275144,7 +275144,7 @@
       "relation": "contains",
       "source": "src_api_test",
       "source_file": "src/api.test.ts",
-      "source_location": "L894",
+      "source_location": "L901",
       "target": "src_api_test_failwith",
       "weight": 1.0
     },
@@ -275288,7 +275288,7 @@
       "relation": "calls",
       "source": "src_api_test_failwith",
       "source_file": "src/api.test.ts",
-      "source_location": "L902",
+      "source_location": "L909",
       "target": "src_api_sendmessage",
       "weight": 1.0
     },
@@ -275312,7 +275312,7 @@
       "relation": "calls",
       "source": "src_api_transcribeaudio",
       "source_file": "src/api.ts",
-      "source_location": "L1201",
+      "source_location": "L1190",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -275324,7 +275324,7 @@
       "relation": "calls",
       "source": "src_api_updatequeuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L1071",
+      "source_location": "L1060",
       "target": "src_api_request",
       "weight": 1.0
     },
@@ -275336,7 +275336,7 @@
       "relation": "calls",
       "source": "src_api_updatequeuedprompt",
       "source_file": "src/api.ts",
-      "source_location": "L1072",
+      "source_location": "L1061",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -275348,7 +275348,7 @@
       "relation": "calls",
       "source": "src_api_updatesessionknowledgeroot",
       "source_file": "src/api.ts",
-      "source_location": "L763",
+      "source_location": "L752",
       "target": "src_api_requestsessionknowledgeroot",
       "weight": 1.0
     },
@@ -275360,7 +275360,7 @@
       "relation": "calls",
       "source": "src_api_uploadsessionfile",
       "source_file": "src/api.ts",
-      "source_location": "L1233",
+      "source_location": "L1222",
       "target": "src_api_sessionpath",
       "weight": 1.0
     },
@@ -450197,7 +450197,7 @@
       "label": "activateSession()",
       "norm_label": "activatesession()",
       "source_file": "src/api.ts",
-      "source_location": "L935"
+      "source_location": "L924"
     },
     {
       "_origin": "ast",
@@ -450208,7 +450208,7 @@
       "label": "activityArgumentFormats",
       "norm_label": "activityargumentformats",
       "source_file": "src/api.ts",
-      "source_location": "L1314"
+      "source_location": "L1303"
     },
     {
       "_origin": "ast",
@@ -450219,7 +450219,7 @@
       "label": "activityDetailStatuses",
       "norm_label": "activitydetailstatuses",
       "source_file": "src/api.ts",
-      "source_location": "L1313"
+      "source_location": "L1302"
     },
     {
       "_origin": "ast",
@@ -450230,7 +450230,7 @@
       "label": "activityKinds",
       "norm_label": "activitykinds",
       "source_file": "src/api.ts",
-      "source_location": "L1312"
+      "source_location": "L1301"
     },
     {
       "_callable": true,
@@ -450242,7 +450242,7 @@
       "label": "addComputer()",
       "norm_label": "addcomputer()",
       "source_file": "src/api.ts",
-      "source_location": "L622"
+      "source_location": "L611"
     },
     {
       "_callable": true,
@@ -450254,7 +450254,7 @@
       "label": "addKnowledgeRoot()",
       "norm_label": "addknowledgeroot()",
       "source_file": "src/api.ts",
-      "source_location": "L690"
+      "source_location": "L679"
     },
     {
       "_callable": true,
@@ -450266,7 +450266,7 @@
       "label": "askSession()",
       "norm_label": "asksession()",
       "source_file": "src/api.ts",
-      "source_location": "L1268"
+      "source_location": "L1257"
     },
     {
       "_callable": true,
@@ -450278,7 +450278,7 @@
       "label": "bootstrapSessionOrder()",
       "norm_label": "bootstrapsessionorder()",
       "source_file": "src/api.ts",
-      "source_location": "L498"
+      "source_location": "L487"
     },
     {
       "_callable": true,
@@ -450290,7 +450290,7 @@
       "label": "cancelBackgroundTask()",
       "norm_label": "cancelbackgroundtask()",
       "source_file": "src/api.ts",
-      "source_location": "L1357"
+      "source_location": "L1346"
     },
     {
       "_callable": true,
@@ -450302,7 +450302,7 @@
       "label": "cancelManager()",
       "norm_label": "cancelmanager()",
       "source_file": "src/api.ts",
-      "source_location": "L1585"
+      "source_location": "L1574"
     },
     {
       "_callable": true,
@@ -450314,7 +450314,7 @@
       "label": "cancelSession()",
       "norm_label": "cancelsession()",
       "source_file": "src/api.ts",
-      "source_location": "L1257"
+      "source_location": "L1246"
     },
     {
       "_callable": true,
@@ -450326,7 +450326,7 @@
       "label": "checkHubSignIn()",
       "norm_label": "checkhubsignin()",
       "source_file": "src/api.ts",
-      "source_location": "L611"
+      "source_location": "L600"
     },
     {
       "_callable": true,
@@ -450338,7 +450338,7 @@
       "label": "clearConversation()",
       "norm_label": "clearconversation()",
       "source_file": "src/api.ts",
-      "source_location": "L1114"
+      "source_location": "L1103"
     },
     {
       "_callable": true,
@@ -450350,7 +450350,7 @@
       "label": "closeSession()",
       "norm_label": "closesession()",
       "source_file": "src/api.ts",
-      "source_location": "L1379"
+      "source_location": "L1368"
     },
     {
       "_callable": true,
@@ -450362,7 +450362,7 @@
       "label": "configureRetention()",
       "norm_label": "configureretention()",
       "source_file": "src/api.ts",
-      "source_location": "L1143"
+      "source_location": "L1132"
     },
     {
       "_callable": true,
@@ -450374,7 +450374,7 @@
       "label": "configureRuntime()",
       "norm_label": "configureruntime()",
       "source_file": "src/api.ts",
-      "source_location": "L1099"
+      "source_location": "L1088"
     },
     {
       "_callable": true,
@@ -450386,7 +450386,7 @@
       "label": "createOracleVoiceTicket()",
       "norm_label": "createoraclevoiceticket()",
       "source_file": "src/api.ts",
-      "source_location": "L1218"
+      "source_location": "L1207"
     },
     {
       "_callable": true,
@@ -450398,7 +450398,7 @@
       "label": "createSession()",
       "norm_label": "createsession()",
       "source_file": "src/api.ts",
-      "source_location": "L911"
+      "source_location": "L900"
     },
     {
       "_origin": "ast",
@@ -450409,7 +450409,7 @@
       "label": "definiteDispatchRefusals",
       "norm_label": "definitedispatchrefusals",
       "source_file": "src/api.ts",
-      "source_location": "L1022"
+      "source_location": "L1011"
     },
     {
       "_callable": true,
@@ -450421,7 +450421,7 @@
       "label": "deleteKnowledgeRoot()",
       "norm_label": "deleteknowledgeroot()",
       "source_file": "src/api.ts",
-      "source_location": "L700"
+      "source_location": "L689"
     },
     {
       "_callable": true,
@@ -450433,7 +450433,7 @@
       "label": "deletePushSubscription()",
       "norm_label": "deletepushsubscription()",
       "source_file": "src/api.ts",
-      "source_location": "L1438"
+      "source_location": "L1427"
     },
     {
       "_callable": true,
@@ -450445,7 +450445,7 @@
       "label": "deleteSession()",
       "norm_label": "deletesession()",
       "source_file": "src/api.ts",
-      "source_location": "L1371"
+      "source_location": "L1360"
     },
     {
       "_callable": true,
@@ -450457,7 +450457,7 @@
       "label": "dispatchQueuedPrompt()",
       "norm_label": "dispatchqueuedprompt()",
       "source_file": "src/api.ts",
-      "source_location": "L979"
+      "source_location": "L968"
     },
     {
       "_callable": true,
@@ -450469,7 +450469,7 @@
       "label": "editQueuedManagerMessage()",
       "norm_label": "editqueuedmanagermessage()",
       "source_file": "src/api.ts",
-      "source_location": "L1526"
+      "source_location": "L1515"
     },
     {
       "_callable": true,
@@ -450481,7 +450481,7 @@
       "label": "executeCommand()",
       "norm_label": "executecommand()",
       "source_file": "src/api.ts",
-      "source_location": "L1242"
+      "source_location": "L1231"
     },
     {
       "_callable": true,
@@ -450493,7 +450493,7 @@
       "label": "fetchHubFeatureFlags()",
       "norm_label": "fetchhubfeatureflags()",
       "source_file": "src/api.ts",
-      "source_location": "L387"
+      "source_location": "L376"
     },
     {
       "_callable": true,
@@ -450505,7 +450505,7 @@
       "label": "fetchLastOpenedSession()",
       "norm_label": "fetchlastopenedsession()",
       "source_file": "src/api.ts",
-      "source_location": "L522"
+      "source_location": "L511"
     },
     {
       "_callable": true,
@@ -450517,7 +450517,7 @@
       "label": "fetchSessionCategories()",
       "norm_label": "fetchsessioncategories()",
       "source_file": "src/api.ts",
-      "source_location": "L549"
+      "source_location": "L538"
     },
     {
       "_callable": true,
@@ -450529,7 +450529,7 @@
       "label": "fetchSessionOrder()",
       "norm_label": "fetchsessionorder()",
       "source_file": "src/api.ts",
-      "source_location": "L441"
+      "source_location": "L430"
     },
     {
       "_callable": true,
@@ -450541,7 +450541,7 @@
       "label": "fetchSettingsProfile()",
       "norm_label": "fetchsettingsprofile()",
       "source_file": "src/api.ts",
-      "source_location": "L405"
+      "source_location": "L394"
     },
     {
       "_callable": true,
@@ -450565,7 +450565,7 @@
       "label": "getActivityDetail()",
       "norm_label": "getactivitydetail()",
       "source_file": "src/api.ts",
-      "source_location": "L1342"
+      "source_location": "L1331"
     },
     {
       "_callable": true,
@@ -450589,7 +450589,7 @@
       "label": "getManager()",
       "norm_label": "getmanager()",
       "source_file": "src/api.ts",
-      "source_location": "L1468"
+      "source_location": "L1457"
     },
     {
       "_callable": true,
@@ -450601,7 +450601,7 @@
       "label": "getOracleVoiceCapabilities()",
       "norm_label": "getoraclevoicecapabilities()",
       "source_file": "src/api.ts",
-      "source_location": "L1212"
+      "source_location": "L1201"
     },
     {
       "_callable": true,
@@ -450613,7 +450613,7 @@
       "label": "getProviderRuntimeOptions()",
       "norm_label": "getproviderruntimeoptions()",
       "source_file": "src/api.ts",
-      "source_location": "L925"
+      "source_location": "L914"
     },
     {
       "_callable": true,
@@ -450625,7 +450625,7 @@
       "label": "getPushPublicKey()",
       "norm_label": "getpushpublickey()",
       "source_file": "src/api.ts",
-      "source_location": "L1422"
+      "source_location": "L1411"
     },
     {
       "_callable": true,
@@ -450637,7 +450637,7 @@
       "label": "getPushSettings()",
       "norm_label": "getpushsettings()",
       "source_file": "src/api.ts",
-      "source_location": "L1446"
+      "source_location": "L1435"
     },
     {
       "_callable": true,
@@ -450649,7 +450649,7 @@
       "label": "getRuntimeOptions()",
       "norm_label": "getruntimeoptions()",
       "source_file": "src/api.ts",
-      "source_location": "L1089"
+      "source_location": "L1078"
     },
     {
       "_callable": true,
@@ -450661,7 +450661,7 @@
       "label": "getSchedule()",
       "norm_label": "getschedule()",
       "source_file": "src/api.ts",
-      "source_location": "L1570"
+      "source_location": "L1559"
     },
     {
       "_callable": true,
@@ -450673,7 +450673,7 @@
       "label": "getSession()",
       "norm_label": "getsession()",
       "source_file": "src/api.ts",
-      "source_location": "L857"
+      "source_location": "L846"
     },
     {
       "_callable": true,
@@ -450685,7 +450685,7 @@
       "label": "getSessionKnowledgeRoot()",
       "norm_label": "getsessionknowledgeroot()",
       "source_file": "src/api.ts",
-      "source_location": "L751"
+      "source_location": "L740"
     },
     {
       "_origin": "ast",
@@ -450696,7 +450696,7 @@
       "label": "HUB_SNAPSHOT_TIMEOUT_MS",
       "norm_label": "hub_snapshot_timeout_ms",
       "source_file": "src/api.ts",
-      "source_location": "L222"
+      "source_location": "L211"
     },
     {
       "_callable": true,
@@ -450708,7 +450708,7 @@
       "label": "hubSnapshotRequest()",
       "norm_label": "hubsnapshotrequest()",
       "source_file": "src/api.ts",
-      "source_location": "L224"
+      "source_location": "L213"
     },
     {
       "_callable": true,
@@ -450720,7 +450720,7 @@
       "label": "importSettingsProfile()",
       "norm_label": "importsettingsprofile()",
       "source_file": "src/api.ts",
-      "source_location": "L425"
+      "source_location": "L414"
     },
     {
       "_callable": true,
@@ -450732,7 +450732,7 @@
       "label": "isActivityDetail()",
       "norm_label": "isactivitydetail()",
       "source_file": "src/api.ts",
-      "source_location": "L1324"
+      "source_location": "L1313"
     },
     {
       "_callable": true,
@@ -450744,7 +450744,7 @@
       "label": "isActivityText()",
       "norm_label": "isactivitytext()",
       "source_file": "src/api.ts",
-      "source_location": "L1316"
+      "source_location": "L1305"
     },
     {
       "_callable": true,
@@ -450756,7 +450756,7 @@
       "label": "isMcpSummary()",
       "norm_label": "ismcpsummary()",
       "source_file": "src/api.ts",
-      "source_location": "L302"
+      "source_location": "L291"
     },
     {
       "_callable": true,
@@ -450768,7 +450768,7 @@
       "label": "isQueuedDispatchResult()",
       "norm_label": "isqueueddispatchresult()",
       "source_file": "src/api.ts",
-      "source_location": "L1024"
+      "source_location": "L1013"
     },
     {
       "_callable": true,
@@ -450780,7 +450780,7 @@
       "label": "isRecord()",
       "norm_label": "isrecord()",
       "source_file": "src/api.ts",
-      "source_location": "L264"
+      "source_location": "L253"
     },
     {
       "_callable": true,
@@ -450792,7 +450792,7 @@
       "label": "isSkillSummary()",
       "norm_label": "isskillsummary()",
       "source_file": "src/api.ts",
-      "source_location": "L294"
+      "source_location": "L283"
     },
     {
       "_callable": true,
@@ -450804,7 +450804,7 @@
       "label": "lastOpenedSessionFrom()",
       "norm_label": "lastopenedsessionfrom()",
       "source_file": "src/api.ts",
-      "source_location": "L508"
+      "source_location": "L497"
     },
     {
       "_callable": true,
@@ -450816,7 +450816,7 @@
       "label": "listBackgroundTasks()",
       "norm_label": "listbackgroundtasks()",
       "source_file": "src/api.ts",
-      "source_location": "L1291"
+      "source_location": "L1280"
     },
     {
       "_callable": true,
@@ -450828,7 +450828,7 @@
       "label": "listClosedSessions()",
       "norm_label": "listclosedsessions()",
       "source_file": "src/api.ts",
-      "source_location": "L678"
+      "source_location": "L667"
     },
     {
       "_callable": true,
@@ -450840,7 +450840,7 @@
       "label": "listCommands()",
       "norm_label": "listcommands()",
       "source_file": "src/api.ts",
-      "source_location": "L901"
+      "source_location": "L890"
     },
     {
       "_callable": true,
@@ -450852,7 +450852,7 @@
       "label": "listComputers()",
       "norm_label": "listcomputers()",
       "source_file": "src/api.ts",
-      "source_location": "L615"
+      "source_location": "L604"
     },
     {
       "_callable": true,
@@ -450876,7 +450876,7 @@
       "label": "listDirectories()",
       "norm_label": "listdirectories()",
       "source_file": "src/api.ts",
-      "source_location": "L790"
+      "source_location": "L779"
     },
     {
       "_callable": true,
@@ -450888,7 +450888,7 @@
       "label": "listHistory()",
       "norm_label": "listhistory()",
       "source_file": "src/api.ts",
-      "source_location": "L672"
+      "source_location": "L661"
     },
     {
       "_callable": true,
@@ -450900,7 +450900,7 @@
       "label": "listKnowledgeEntries()",
       "norm_label": "listknowledgeentries()",
       "source_file": "src/api.ts",
-      "source_location": "L766"
+      "source_location": "L755"
     },
     {
       "_callable": true,
@@ -450912,7 +450912,7 @@
       "label": "listKnowledgeRoots()",
       "norm_label": "listknowledgeroots()",
       "source_file": "src/api.ts",
-      "source_location": "L683"
+      "source_location": "L672"
     },
     {
       "_callable": true,
@@ -450924,7 +450924,7 @@
       "label": "listScheduleProposals()",
       "norm_label": "listscheduleproposals()",
       "source_file": "src/api.ts",
-      "source_location": "L1563"
+      "source_location": "L1552"
     },
     {
       "_callable": true,
@@ -450936,7 +450936,7 @@
       "label": "listSessionListing()",
       "norm_label": "listsessionlisting()",
       "source_file": "src/api.ts",
-      "source_location": "L654"
+      "source_location": "L643"
     },
     {
       "_callable": true,
@@ -450948,7 +450948,7 @@
       "label": "listSessionMcpServers()",
       "norm_label": "listsessionmcpservers()",
       "source_file": "src/api.ts",
-      "source_location": "L361"
+      "source_location": "L350"
     },
     {
       "_callable": true,
@@ -450960,7 +450960,7 @@
       "label": "listSessions()",
       "norm_label": "listsessions()",
       "source_file": "src/api.ts",
-      "source_location": "L650"
+      "source_location": "L639"
     },
     {
       "_callable": true,
@@ -450972,7 +450972,7 @@
       "label": "listSessionSkills()",
       "norm_label": "listsessionskills()",
       "source_file": "src/api.ts",
-      "source_location": "L334"
+      "source_location": "L323"
     },
     {
       "_callable": true,
@@ -450984,7 +450984,7 @@
       "label": "listWorkspace()",
       "norm_label": "listworkspace()",
       "source_file": "src/api.ts",
-      "source_location": "L814"
+      "source_location": "L803"
     },
     {
       "_origin": "ast",
@@ -450995,7 +450995,7 @@
       "label": "mcpStatuses",
       "norm_label": "mcpstatuses",
       "source_file": "src/api.ts",
-      "source_location": "L261"
+      "source_location": "L250"
     },
     {
       "_origin": "ast",
@@ -451006,7 +451006,7 @@
       "label": "mcpTransports",
       "norm_label": "mcptransports",
       "source_file": "src/api.ts",
-      "source_location": "L262"
+      "source_location": "L251"
     },
     {
       "_callable": true,
@@ -451030,7 +451030,7 @@
       "label": "moveSessionToTmux()",
       "norm_label": "movesessiontotmux()",
       "source_file": "src/api.ts",
-      "source_location": "L1169"
+      "source_location": "L1158"
     },
     {
       "_callable": true,
@@ -451042,7 +451042,7 @@
       "label": "optionalBoolean()",
       "norm_label": "optionalboolean()",
       "source_file": "src/api.ts",
-      "source_location": "L272"
+      "source_location": "L261"
     },
     {
       "_callable": true,
@@ -451054,7 +451054,7 @@
       "label": "optionalCount()",
       "norm_label": "optionalcount()",
       "source_file": "src/api.ts",
-      "source_location": "L276"
+      "source_location": "L265"
     },
     {
       "_callable": true,
@@ -451066,7 +451066,7 @@
       "label": "optionalText()",
       "norm_label": "optionaltext()",
       "source_file": "src/api.ts",
-      "source_location": "L268"
+      "source_location": "L257"
     },
     {
       "_callable": true,
@@ -451079,7 +451079,7 @@
       "label": "OracleVoiceTicket",
       "norm_label": "oraclevoiceticket",
       "source_file": "src/api.ts",
-      "source_location": "L1207"
+      "source_location": "L1196"
     },
     {
       "_callable": true,
@@ -451091,7 +451091,7 @@
       "label": "readBackgroundTask()",
       "norm_label": "readbackgroundtask()",
       "source_file": "src/api.ts",
-      "source_location": "L1301"
+      "source_location": "L1290"
     },
     {
       "_callable": true,
@@ -451103,7 +451103,7 @@
       "label": "readKnowledgeFile()",
       "norm_label": "readknowledgefile()",
       "source_file": "src/api.ts",
-      "source_location": "L778"
+      "source_location": "L767"
     },
     {
       "_callable": true,
@@ -451115,7 +451115,7 @@
       "label": "readResourceSnapshot()",
       "norm_label": "readresourcesnapshot()",
       "source_file": "src/api.ts",
-      "source_location": "L323"
+      "source_location": "L312"
     },
     {
       "_callable": true,
@@ -451127,7 +451127,7 @@
       "label": "readSessionMessages()",
       "norm_label": "readsessionmessages()",
       "source_file": "src/api.ts",
-      "source_location": "L886"
+      "source_location": "L875"
     },
     {
       "_callable": true,
@@ -451139,7 +451139,7 @@
       "label": "readWorkspaceFile()",
       "norm_label": "readworkspacefile()",
       "source_file": "src/api.ts",
-      "source_location": "L824"
+      "source_location": "L813"
     },
     {
       "_callable": true,
@@ -451151,7 +451151,7 @@
       "label": "recoverConversation()",
       "norm_label": "recoverconversation()",
       "source_file": "src/api.ts",
-      "source_location": "L1128"
+      "source_location": "L1117"
     },
     {
       "_callable": true,
@@ -451163,7 +451163,7 @@
       "label": "removeComputer()",
       "norm_label": "removecomputer()",
       "source_file": "src/api.ts",
-      "source_location": "L632"
+      "source_location": "L621"
     },
     {
       "_callable": true,
@@ -451175,7 +451175,7 @@
       "label": "removeManagerFile()",
       "norm_label": "removemanagerfile()",
       "source_file": "src/api.ts",
-      "source_location": "L1479"
+      "source_location": "L1468"
     },
     {
       "_callable": true,
@@ -451187,7 +451187,7 @@
       "label": "removeQueuedManagerMessage()",
       "norm_label": "removequeuedmanagermessage()",
       "source_file": "src/api.ts",
-      "source_location": "L1517"
+      "source_location": "L1506"
     },
     {
       "_callable": true,
@@ -451199,7 +451199,7 @@
       "label": "removeQueuedPrompt()",
       "norm_label": "removequeuedprompt()",
       "source_file": "src/api.ts",
-      "source_location": "L964"
+      "source_location": "L953"
     },
     {
       "_callable": true,
@@ -451211,7 +451211,7 @@
       "label": "renameSession()",
       "norm_label": "renamesession()",
       "source_file": "src/api.ts",
-      "source_location": "L949"
+      "source_location": "L938"
     },
     {
       "_callable": true,
@@ -451223,7 +451223,7 @@
       "label": "reorderQueuedPrompts()",
       "norm_label": "reorderqueuedprompts()",
       "source_file": "src/api.ts",
-      "source_location": "L1077"
+      "source_location": "L1066"
     },
     {
       "_callable": true,
@@ -451235,7 +451235,7 @@
       "label": "replyPermission()",
       "norm_label": "replypermission()",
       "source_file": "src/api.ts",
-      "source_location": "L1390"
+      "source_location": "L1379"
     },
     {
       "_callable": true,
@@ -451247,7 +451247,7 @@
       "label": "replyUserInput()",
       "norm_label": "replyuserinput()",
       "source_file": "src/api.ts",
-      "source_location": "L1406"
+      "source_location": "L1395"
     },
     {
       "_callable": true,
@@ -451259,7 +451259,7 @@
       "label": "request()",
       "norm_label": "request()",
       "source_file": "src/api.ts",
-      "source_location": "L198"
+      "source_location": "L187"
     },
     {
       "_callable": true,
@@ -451271,7 +451271,7 @@
       "label": "requestSessionKnowledgeRoot()",
       "norm_label": "requestsessionknowledgeroot()",
       "source_file": "src/api.ts",
-      "source_location": "L722"
+      "source_location": "L711"
     },
     {
       "_callable": true,
@@ -451283,7 +451283,7 @@
       "label": "requestVoid()",
       "norm_label": "requestvoid()",
       "source_file": "src/api.ts",
-      "source_location": "L247"
+      "source_location": "L236"
     },
     {
       "_callable": true,
@@ -451295,7 +451295,7 @@
       "label": "resetManager()",
       "norm_label": "resetmanager()",
       "source_file": "src/api.ts",
-      "source_location": "L1589"
+      "source_location": "L1578"
     },
     {
       "_callable": true,
@@ -451307,7 +451307,7 @@
       "label": "resolveManagerConfirmation()",
       "norm_label": "resolvemanagerconfirmation()",
       "source_file": "src/api.ts",
-      "source_location": "L1552"
+      "source_location": "L1541"
     },
     {
       "_callable": true,
@@ -451319,7 +451319,7 @@
       "label": "resolveScheduleProposal()",
       "norm_label": "resolvescheduleproposal()",
       "source_file": "src/api.ts",
-      "source_location": "L1577"
+      "source_location": "L1566"
     },
     {
       "_callable": true,
@@ -451331,7 +451331,7 @@
       "label": "resourceMetadata()",
       "norm_label": "resourcemetadata()",
       "source_file": "src/api.ts",
-      "source_location": "L280"
+      "source_location": "L269"
     },
     {
       "_origin": "ast",
@@ -451342,7 +451342,7 @@
       "label": "resourceScopes",
       "norm_label": "resourcescopes",
       "source_file": "src/api.ts",
-      "source_location": "L259"
+      "source_location": "L248"
     },
     {
       "_origin": "ast",
@@ -451353,7 +451353,7 @@
       "label": "resourceSources",
       "norm_label": "resourcesources",
       "source_file": "src/api.ts",
-      "source_location": "L260"
+      "source_location": "L249"
     },
     {
       "_callable": true,
@@ -451365,7 +451365,7 @@
       "label": "resourceSummary()",
       "norm_label": "resourcesummary()",
       "source_file": "src/api.ts",
-      "source_location": "L310"
+      "source_location": "L299"
     },
     {
       "_callable": true,
@@ -451389,7 +451389,7 @@
       "label": "restartSession()",
       "norm_label": "restartsession()",
       "source_file": "src/api.ts",
-      "source_location": "L1155"
+      "source_location": "L1144"
     },
     {
       "_callable": true,
@@ -451401,7 +451401,7 @@
       "label": "retryManagerMessage()",
       "norm_label": "retrymanagermessage()",
       "source_file": "src/api.ts",
-      "source_location": "L1544"
+      "source_location": "L1533"
     },
     {
       "_callable": true,
@@ -451413,7 +451413,7 @@
       "label": "saveCollapsedCategoryShows()",
       "norm_label": "savecollapsedcategoryshows()",
       "source_file": "src/api.ts",
-      "source_location": "L599"
+      "source_location": "L588"
     },
     {
       "_callable": true,
@@ -451425,7 +451425,7 @@
       "label": "saveHiddenSessionVisibility()",
       "norm_label": "savehiddensessionvisibility()",
       "source_file": "src/api.ts",
-      "source_location": "L449"
+      "source_location": "L438"
     },
     {
       "_callable": true,
@@ -451437,7 +451437,7 @@
       "label": "saveLastOpenedSession()",
       "norm_label": "savelastopenedsession()",
       "source_file": "src/api.ts",
-      "source_location": "L536"
+      "source_location": "L525"
     },
     {
       "_callable": true,
@@ -451449,7 +451449,7 @@
       "label": "savePushSubscription()",
       "norm_label": "savepushsubscription()",
       "source_file": "src/api.ts",
-      "source_location": "L1429"
+      "source_location": "L1418"
     },
     {
       "_callable": true,
@@ -451461,7 +451461,7 @@
       "label": "saveSessionCategoryChange()",
       "norm_label": "savesessioncategorychange()",
       "source_file": "src/api.ts",
-      "source_location": "L567"
+      "source_location": "L556"
     },
     {
       "_callable": true,
@@ -451473,7 +451473,7 @@
       "label": "saveSessionHidden()",
       "norm_label": "savesessionhidden()",
       "source_file": "src/api.ts",
-      "source_location": "L460"
+      "source_location": "L449"
     },
     {
       "_callable": true,
@@ -451485,7 +451485,7 @@
       "label": "saveSessionOrderLane()",
       "norm_label": "savesessionorderlane()",
       "source_file": "src/api.ts",
-      "source_location": "L486"
+      "source_location": "L475"
     },
     {
       "_callable": true,
@@ -451497,7 +451497,7 @@
       "label": "saveSessionUnread()",
       "norm_label": "savesessionunread()",
       "source_file": "src/api.ts",
-      "source_location": "L473"
+      "source_location": "L462"
     },
     {
       "_callable": true,
@@ -451509,7 +451509,7 @@
       "label": "saveSettingsChanges()",
       "norm_label": "savesettingschanges()",
       "source_file": "src/api.ts",
-      "source_location": "L413"
+      "source_location": "L402"
     },
     {
       "_callable": true,
@@ -451521,7 +451521,7 @@
       "label": "searchWorkspace()",
       "norm_label": "searchworkspace()",
       "source_file": "src/api.ts",
-      "source_location": "L834"
+      "source_location": "L823"
     },
     {
       "_callable": true,
@@ -451533,7 +451533,7 @@
       "label": "sendManagerMessage()",
       "norm_label": "sendmanagermessage()",
       "source_file": "src/api.ts",
-      "source_location": "L1500"
+      "source_location": "L1489"
     },
     {
       "_callable": true,
@@ -451545,7 +451545,7 @@
       "label": "sendMessage()",
       "norm_label": "sendmessage()",
       "source_file": "src/api.ts",
-      "source_location": "L1183"
+      "source_location": "L1172"
     },
     {
       "_callable": true,
@@ -451557,7 +451557,7 @@
       "label": "sendTestPushNotification()",
       "norm_label": "sendtestpushnotification()",
       "source_file": "src/api.ts",
-      "source_location": "L1461"
+      "source_location": "L1450"
     },
     {
       "_callable": true,
@@ -451570,7 +451570,7 @@
       "label": "SessionKnowledgeRequestError",
       "norm_label": "sessionknowledgerequesterror",
       "source_file": "src/api.ts",
-      "source_location": "L706"
+      "source_location": "L695"
     },
     {
       "_callable": true,
@@ -451582,7 +451582,7 @@
       "label": ".constructor()",
       "norm_label": ".constructor()",
       "source_file": "src/api.ts",
-      "source_location": "L710"
+      "source_location": "L699"
     },
     {
       "_callable": true,
@@ -451595,7 +451595,7 @@
       "label": "SessionListing",
       "norm_label": "sessionlisting",
       "source_file": "src/api.ts",
-      "source_location": "L638"
+      "source_location": "L627"
     },
     {
       "_callable": true,
@@ -451607,7 +451607,7 @@
       "label": "sessionPath()",
       "norm_label": "sessionpath()",
       "source_file": "src/api.ts",
-      "source_location": "L254"
+      "source_location": "L243"
     },
     {
       "_callable": true,
@@ -451619,7 +451619,7 @@
       "label": "sessionReadInFlight()",
       "norm_label": "sessionreadinflight()",
       "source_file": "src/api.ts",
-      "source_location": "L849"
+      "source_location": "L838"
     },
     {
       "_origin": "ast",
@@ -451630,7 +451630,7 @@
       "label": "sessionReads",
       "norm_label": "sessionreads",
       "source_file": "src/api.ts",
-      "source_location": "L846"
+      "source_location": "L835"
     },
     {
       "_callable": true,
@@ -451642,7 +451642,7 @@
       "label": "sessionRefs()",
       "norm_label": "sessionrefs()",
       "source_file": "src/api.ts",
-      "source_location": "L556"
+      "source_location": "L545"
     },
     {
       "_callable": true,
@@ -451654,7 +451654,7 @@
       "label": "setSessionNotificationsMuted()",
       "norm_label": "setsessionnotificationsmuted()",
       "source_file": "src/api.ts",
-      "source_location": "L1450"
+      "source_location": "L1439"
     },
     {
       "_origin": "ast",
@@ -451677,7 +451677,7 @@
       "label": "failWith()",
       "norm_label": "failwith()",
       "source_file": "src/api.test.ts",
-      "source_location": "L894"
+      "source_location": "L901"
     },
     {
       "_callable": true,
@@ -451701,7 +451701,7 @@
       "label": "transcribeAudio()",
       "norm_label": "transcribeaudio()",
       "source_file": "src/api.ts",
-      "source_location": "L1198"
+      "source_location": "L1187"
     },
     {
       "_callable": true,
@@ -451713,7 +451713,7 @@
       "label": "updateManagerSettings()",
       "norm_label": "updatemanagersettings()",
       "source_file": "src/api.ts",
-      "source_location": "L1534"
+      "source_location": "L1523"
     },
     {
       "_callable": true,
@@ -451725,7 +451725,7 @@
       "label": "updateQueuedPrompt()",
       "norm_label": "updatequeuedprompt()",
       "source_file": "src/api.ts",
-      "source_location": "L1065"
+      "source_location": "L1054"
     },
     {
       "_callable": true,
@@ -451737,7 +451737,7 @@
       "label": "updateSessionKnowledgeRoot()",
       "norm_label": "updatesessionknowledgeroot()",
       "source_file": "src/api.ts",
-      "source_location": "L758"
+      "source_location": "L747"
     },
     {
       "_callable": true,
@@ -451749,7 +451749,7 @@
       "label": "uploadManagerFile()",
       "norm_label": "uploadmanagerfile()",
       "source_file": "src/api.ts",
-      "source_location": "L1472"
+      "source_location": "L1461"
     },
     {
       "_callable": true,
@@ -451761,7 +451761,7 @@
       "label": "uploadSessionFile()",
       "norm_label": "uploadsessionfile()",
       "source_file": "src/api.ts",
-      "source_location": "L1225"
+      "source_location": "L1214"
     },
     {
       "_callable": true,
@@ -451773,7 +451773,7 @@
       "label": "validateSessionDirectory()",
       "norm_label": "validatesessiondirectory()",
       "source_file": "src/api.ts",
-      "source_location": "L800"
+      "source_location": "L789"
     },
     {
       "_origin": "ast",

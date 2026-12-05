@@ -167,32 +167,21 @@ async function responseError(
     !response.headers.has(HUB_ERROR_RESPONSE_HEADER) &&
     // Older hubs still identify deliberate refusals such as a node redirect.
     typeof payload?.uncertainDelivery !== 'boolean'
-  if (!payload) {
-    const error = new SubmissionError(fallback, response.status, undefined, options)
-    return gatewayRead ? hubReadUnavailable(error) : error
-  }
   // Fastify's built-in envelope carries a numeric `statusCode`, a generic
   // `error` label, and the real reason in `message`; the app's own handler
   // sends `{ error }` with optional metadata. `statusText` can be empty over
   // HTTP/2. A 5xx `message` is the raw exception and must not reach the UI.
   const isDefaultEnvelope =
-    typeof payload.statusCode === 'number' &&
-    typeof payload.message === 'string'
-  if (isDefaultEnvelope && response.status < 500) {
-    const error = new SubmissionError(
-      payload.message || payload.error || fallback,
-      response.status,
-      submission,
-      options,
-    )
-    return gatewayRead ? hubReadUnavailable(error) : error
-  }
-  return new SubmissionError(
-    payload.error || fallback,
+    typeof payload?.statusCode === 'number' &&
+    typeof payload?.message === 'string'
+  const detail = isDefaultEnvelope && response.status < 500 ? payload?.message : undefined
+  const error = new SubmissionError(
+    detail || payload?.error || fallback,
     response.status,
     submission,
     options,
   )
+  return gatewayRead ? hubReadUnavailable(error) : error
 }
 
 export async function request<TResult>(

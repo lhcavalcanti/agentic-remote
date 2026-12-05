@@ -224,6 +224,13 @@ describe('API request headers', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  it.each([502, 503, 504])('recognizes a JSON gateway %i as retryable on refresh', async (status) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: 'Upstream unavailable',
+    }, { status })))
+    await expect(listComputers()).rejects.toMatchObject({ statusCode: status, hubReadUnavailable: true })
+  })
+
   it('keeps actionable errors from a healthy hub out of restart recovery', async () => {
     const message = 'Workshop returned an HTTP 301 redirect. Configure the final node URL; redirects are not followed.'
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({

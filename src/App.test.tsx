@@ -10715,7 +10715,7 @@ describe('App', () => {
     })
   })
 
-  it('shows an error instead of dropping pasted files while recording', async () => {
+  it('shows a rejected-paste warning while recording and clears it when transcribing', async () => {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -10727,9 +10727,15 @@ describe('App', () => {
 
       stop() {
         this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', {
+          data: new Blob(['voice'], { type: this.mimeType }),
+        }))
         this.dispatchEvent(new Event('stop'))
       }
     }
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({
+      transcript: 'A finished recording', durationSeconds: 1,
+    })
     const originalMediaDevices = navigator.mediaDevices
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -10761,6 +10767,9 @@ describe('App', () => {
       .not.toHaveLength(0)
     expect(uploadSessionFile).not.toHaveBeenCalled()
     expect(textarea).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+    await waitFor(() => expect(textarea).toHaveValue('A finished recording'))
+    expect(screen.queryAllByText('Stop recording before attaching files.')).toHaveLength(0)
 
     vi.unstubAllGlobals()
     Object.defineProperty(navigator, 'mediaDevices', {

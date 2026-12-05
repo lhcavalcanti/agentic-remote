@@ -12017,12 +12017,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     file: File,
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
+    keepBatchError = false,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
+    if (!keepBatchError) setError(undefined)
     try {
       const result = await transcribeAudio(file)
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
@@ -12343,7 +12345,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
           ) {
-            await transcribeFile(item.file, targetSession, intakeSequence)
+            await transcribeFile(item.file, targetSession, intakeSequence, true)
           }
         } finally {
           for (const key of new Set([

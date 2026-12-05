@@ -132,8 +132,13 @@ Copilot, or Claude credentials.
 
 Run this once on the computer that should serve the app:
 
+For a LAN pilot, first configure the host firewall to block direct LAN access
+to the hub listener on port `4317`. Only the authenticated HTTPS reverse proxy
+should be able to reach it.
+
 ```bash
-./bin/agentic-remote setup \
+AGENTIC_REMOTE_ALLOWED_ORIGINS=https://agent-hub.example.com \
+  ./bin/agentic-remote setup \
   --role hub \
   --name agent-hub \
   --host 192.168.1.10 \
@@ -145,7 +150,10 @@ model, and starts `agentic-remote.service` on HTTP at
 `192.168.1.10:4317`. For a shared pilot, do not give users that HTTP address or
 allow them to reach the hub listener directly. Put all page, HTTP API, and
 WebSocket traffic behind an authenticated HTTPS reverse proxy, then give pilot
-users its URL, such as <https://agent-hub.example.com/>.
+users its URL, such as <https://agent-hub.example.com/>. Set
+`AGENTIC_REMOTE_ALLOWED_ORIGINS` to the pilot's HTTPS origin before sharing;
+explicit origins replace the defaults, so include any other origins you
+intentionally use.
 
 > [!IMPORTANT]
 > The hub has no login of its own. Keep it on a private network or behind an

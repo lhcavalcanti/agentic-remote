@@ -8,7 +8,43 @@ on trusted computers.
 **A hub is one service that serves the UI and runs sessions on its own
 computer.** LAN access does not require a second process.
 
-Run this once on the computer that should host the UI:
+Agentic Remote is a trusted-administrator control plane. **Anyone who can reach
+the hub can control sessions, files, tools, and connected computers.** Choose
+one operating boundary before setup; see the full
+[deployment boundary](SECURITY.md#deployment-boundary) before sharing a hub.
+
+### Local-only: one operator
+
+For a single operator using the hub on its own computer, keep it on loopback:
+
+```bash
+./bin/agentic-remote setup \
+  --role hub \
+  --name agent-hub \
+  --host 127.0.0.1 \
+  --port 4317
+```
+
+Open <http://127.0.0.1:4317/>.
+
+### Share with additional trusted administrators
+
+A hub serves one trusted-administrator group; it is not a multi-tenant service.
+Before a LAN pilot:
+
+- Use only disposable data.
+- Put every page, HTTP API route, and WebSocket route behind authenticated
+  HTTPS protection.
+- Keep paired nodes private; do not expose them directly to pilot users or the
+  public internet.
+- Give different trust groups separate OS accounts, state, and pairings.
+
+Preview and feature switches are not access controls: they neither grant nor
+restrict hub access. This boundary does not change tool-approval defaults or
+other runtime behavior.
+
+After those protections are in place, run this once on the computer that
+should host the shared UI:
 
 ```bash
 ./bin/agentic-remote setup \

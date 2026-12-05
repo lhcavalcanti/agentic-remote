@@ -1192,12 +1192,23 @@ export async function sendMessage(
   return response.session
 }
 
-export async function transcribeAudio(file: File): Promise<AudioTranscription> {
+function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
+  const hostname = globalThis.location?.hostname ?? ''
+  if (file.size > 16_000_000 &&
+    (hostname === 'devtunnels.ms' || hostname.endsWith('.devtunnels.ms'))) {
+    throw new Error(
+      'Microsoft Dev Tunnels limits uploads to 16 MB. Use a smaller file or recording, or open the hub without that tunnel.',
+    )
+  }
   const body = new FormData()
-  body.append('audio', file, file.name)
+  body.append(field, file, file.name)
+  return body
+}
+
+export async function transcribeAudio(file: File): Promise<AudioTranscription> {
   return request<AudioTranscription>('/api/transcriptions', {
     method: 'POST',
-    body,
+    body: fileUploadBody('audio', file),
   })
 }
 
@@ -1224,13 +1235,11 @@ export async function uploadSessionFile(
   sessionId: string,
   file: File,
 ): Promise<SessionFileUpload> {
-  const body = new FormData()
-  body.append('file', file, file.name)
   const response = await request<{ file: SessionFileUpload }>(
     `${sessionPath(computerId, sessionId)}/files`,
     {
       method: 'POST',
-      body,
+      body: fileUploadBody('file', file),
     },
   )
   return response.file
@@ -1467,9 +1476,10 @@ export function getManager(): Promise<ManagerSnapshot> {
 }
 
 export async function uploadManagerFile(file: File): Promise<ManagerAttachment> {
-  const body = new FormData()
-  body.append('file', file, file.name)
-  const response = await request<{ file: ManagerAttachment }>('/api/manager/files', { method: 'POST', body })
+  const response = await request<{ file: ManagerAttachment }>('/api/manager/files', {
+    method: 'POST',
+    body: fileUploadBody('file', file),
+  })
   return response.file
 }
 

@@ -249,7 +249,7 @@ describe('LocalTranscriptionService engines', () => {
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 
-  it('admits one Parakeet recording beside the active one and refuses a third', async () => {
+  it('admits one Parakeet recording beside the active one, refuses a third, and says it is busy until both finish', async () => {
     const releases: Array<() => void> = []
     const engine = parakeet(async () => {
       await new Promise<void>((resolve) => { releases.push(resolve) })
@@ -257,19 +257,25 @@ describe('LocalTranscriptionService engines', () => {
     })
     const { dataDirectory, service } = await fixture({ parakeet: engine })
 
+    expect(service.busy).toBe(false)
     const first = service.transcribe(recording())
     const second = service.transcribe(recording())
     await vi.waitFor(() => expect(releases).toHaveLength(2))
+    expect(service.busy).toBe(true)
     await expect(service.transcribe(recording())).rejects.toMatchObject({
       statusCode: 429,
       message: 'Another audio recording is already being transcribed',
     })
+    // A refused recording is no work started.
+    expect(service.started).toBe(2)
     for (const release of releases) release()
 
     await expect(Promise.all([first, second])).resolves.toMatchObject([
       { transcript: 'queued fine', engine: 'parakeet' },
       { transcript: 'queued fine', engine: 'parakeet' },
     ])
+    expect(service.busy).toBe(false)
+    expect(service.started).toBe(2)
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 

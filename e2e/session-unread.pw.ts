@@ -120,14 +120,13 @@ async function overflow(locator: Locator) {
   return locator.evaluate((element) => element.scrollWidth - element.clientWidth)
 }
 
-/** Each side's computed border, and the row's own background. */
+/** Each side's computed border width and style, and the row's own background. */
 async function edges(item: Locator) {
   return item.evaluate((element) => {
     const style = getComputedStyle(element)
     const side = (name: string) => ({
       width: style.getPropertyValue(`border-${name}-width`),
       style: style.getPropertyValue(`border-${name}-style`),
-      color: style.getPropertyValue(`border-${name}-color`),
     })
     return {
       top: side('top'),
@@ -140,9 +139,33 @@ async function edges(item: Locator) {
 }
 
 const NONE = 'rgba(0, 0, 0, 0)'
+const UNFRAMED = { width: '0px', style: 'none' }
 
-function bar(color: string) {
-  return { width: '3px', style: 'solid', color }
+/**
+ * The marker beside a row's leading edge, if it draws one: its fill, its
+ * outline colour, its size, the clear space between it and the row, how far
+ * its middle is from the row's, and whether the list's scroller leaves it in
+ * sight.
+ */
+async function marker(item: Locator) {
+  return item.evaluate((element) => {
+    const drawn = getComputedStyle(element, '::before')
+    if (drawn.content === 'none') return undefined
+    const row = element.getBoundingClientRect()
+    const scroller = element.closest('.session-list__scroll')!.getBoundingClientRect()
+    const left = row.left + Number.parseFloat(drawn.left)
+    const width = Number.parseFloat(drawn.width)
+    const height = Number.parseFloat(drawn.height)
+    return {
+      fill: drawn.backgroundColor,
+      outline: drawn.borderTopStyle === 'none' ? 'none' : drawn.borderTopColor,
+      width: drawn.width,
+      height: drawn.height,
+      gap: row.left - (left + width),
+      offCentre: Number.parseFloat(drawn.top) + height / 2 - row.height / 2,
+      inSight: left >= scroller.left,
+    }
+  })
 }
 
 /** Where a row's content sits inside it, so a cue that pushes text aside shows. */
@@ -292,7 +315,7 @@ for (const device of devices) {
     }
 
     for (const appearance of ['graphite', 'light'] as const) {
-      test(`bars unread and open rows on both sides without moving their text in the ${appearance} theme`, async ({ page }, testInfo) => {
+      test(`marks the open and hidden rows beside their edge and unread rows by their dot and title, without moving their text, in the ${appearance} theme`, async ({ page }, testInfo) => {
         const { fixture, list } = await open(page, testInfo.project.use.baseURL!, device.name === 'phone', {
           appearance,
           state: edgeState(),
@@ -310,54 +333,57 @@ for (const device of devices) {
           const dot = await unread.locator('.session-item__unread-dot').evaluate(
             (element) => getComputedStyle(element).backgroundColor,
           )
-          expect(dot).toBe(await resolved(unread, 'var(--accent-foreground)'))
-          const text = await resolved(selected, 'var(--text)')
-          const outline = await resolved(list, 'var(--border-strong)')
+          const accent = await resolved(selected, 'var(--accent-foreground)')
+          const muted = await resolved(list, 'var(--muted)')
+          expect(dot).toBe(accent)
           const plain = await edges(ordinary)
-          for (const side of [plain.top, plain.right, plain.bottom, plain.left]) expect(side.color).toBe(NONE)
 
-          // Unread: a bar on each side in the dot's own colour, and no tint.
-          const marked = await edges(unread)
-          expect(marked.left).toEqual(bar(dot))
-          expect(marked.right).toEqual(bar(dot))
-          expect([marked.top.color, marked.bottom.color]).toEqual([NONE, NONE])
-          expect(marked.background).toBe(plain.background)
-
-          // Open: the same bars in the text colour whatever the computer, on its tint.
-          const current = await edges(selected)
-          expect(current.left).toEqual(bar(text))
-          expect(current.right).toEqual(bar(text))
-          expect(current.left.color).not.toBe(await resolved(selected, 'var(--computer-accent)'))
-          expect(current.background).not.toBe(plain.background)
-
-          // Hidden and unread: the bars take the place of the side dashes.
-          const listed = await edges(hidden)
-          expect(listed.left).toEqual(bar(dot))
-          expect(listed.right).toEqual(bar(dot))
-          expect(listed.top).toEqual({ width: '1px', style: 'dashed', color: outline })
-          expect(listed.bottom).toEqual({ width: '1px', style: 'dashed', color: outline })
-
-          // Readable against the row and against the list around it.
-          for (const [item, colour] of [[unread, dot], [selected, text], [hidden, dot]] as const) {
-            expect(await contrast(item, colour)).toBeGreaterThanOrEqual(3)
-            expect(await contrast(item.locator('..'), colour)).toBeGreaterThanOrEqual(3)
+          // No row is outlined or bracketed. Unread is its dot and bold
+          // title, with no marker or tint of its own.
+          for (const item of [ordinary, unread, selected, hidden]) {
+            const drawn = await edges(item)
+            for (const side of [drawn.top, drawn.right, drawn.bottom, drawn.left]) expect(side).toEqual(UNFRAMED)
           }
+          expect(await marker(ordinary)).toBeUndefined()
+          expect(await marker(unread)).toBeUndefined()
+          expect((await edges(unread)).background).toBe(plain.background)
 
-          // Every row keeps room for the bars, so nothing moves between states.
+          // Open: the accent tint, and one filled accent marker in the margin
+          // beside its leading edge, clear of it and centred on it, whatever
+          // the computer.
+          const open = await marker(selected)
+          expect(open).toMatchObject({ fill: accent, outline: 'none', width: '4px', height: '24px', inSight: true })
+          expect(open!.gap).toBeGreaterThanOrEqual(4)
+          expect(Math.abs(open!.offCentre)).toBeLessThanOrEqual(0.5)
+          expect(accent).not.toBe(await resolved(selected, 'var(--computer-accent)'))
+          expect((await edges(selected)).background).toBe(await resolved(selected, 'var(--accent-tint)'))
+
+          // Hidden and unread: a hollow marker in the muted colour in the
+          // same place, and the dot and bold title.
+          expect(await marker(hidden)).toEqual({ ...open, fill: NONE, outline: muted })
+
+          // The dot is readable against its row and the list, and both
+          // markers against the list around them.
+          for (const item of [unread, hidden]) {
+            expect(await contrast(item, dot)).toBeGreaterThanOrEqual(3)
+            expect(await contrast(item.locator('..'), dot)).toBeGreaterThanOrEqual(3)
+          }
+          expect(await contrast(selected.locator('..'), accent)).toBeGreaterThanOrEqual(3)
+          expect(await contrast(hidden.locator('..'), muted)).toBeGreaterThanOrEqual(3)
+
+          // The markers stand outside the rows, so nothing moves between states.
           const place = await inset(ordinary)
           for (const item of [unread, selected, hidden]) expect(await inset(item)).toEqual(place)
 
-          // Marked unread while open, it keeps the open bars; the dot and the
-          // bold title still say unread.
+          // Marked unread while open, it keeps its tint and filled marker; the
+          // dot and the bold title say unread.
           await selected.hover()
           await selected.getByRole('button', { name: 'Mark Plan the knowledge workspace as unread' }).click()
           await expect(selected).toHaveClass(/session-item--unread/)
           await expect(selected).toHaveClass(/session-item--active/)
           await expect(selected.locator('.session-item__unread-dot')).toHaveCSS('background-color', dot)
           await expect(selected.locator('.session-item__text > strong')).toHaveCSS('font-weight', '700')
-          const both = await edges(selected)
-          expect(both.left).toEqual(bar(text))
-          expect(both.right).toEqual(bar(text))
+          expect(await marker(selected)).toEqual(open)
           expect(await inset(selected)).toEqual(place)
           await page.mouse.move(0, 0)
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())

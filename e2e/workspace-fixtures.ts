@@ -42,6 +42,7 @@ import type {
   ComputerSummary,
   HubEvent,
   KnowledgeRoot,
+  LastOpenedSession,
   ManagedSession,
   RuntimeModelOption,
   SessionKnowledgeBinding,
@@ -55,6 +56,14 @@ import {
 } from '../shared/knowledge-path'
 import { closedSessionContext } from '../shared/closed-sessions'
 import { pageWholeSession, windowSession } from '../shared/transcript-window'
+import type { DictationCapabilities } from '../shared/dictation'
+import {
+  SPEECH_MODELS,
+  measureRequestSchema,
+  type ClipMeasurement,
+  type SpeechModelMeasurement,
+  type TranscriptionModels,
+} from '../shared/transcription-models'
 
 export const FIXTURE_NOW = '2026-09-04T16:20:00.000Z'
 export const SELECTED_SESSION_ID = 'fixture-plan-workspace'
@@ -726,8 +735,13 @@ export const fixtureEndpoints = [
   'GET /api/history',
   'GET /api/closed-sessions',
   'GET /api/push/settings',
+  'GET /api/last-opened-session',
+  'PUT /api/last-opened-session',
   'GET /api/version',
   'GET /api/diagnostics/health',
+  'GET /api/dictation/capabilities',
+  'GET /api/transcription/models',
+  'POST /api/transcription/models/measure',
   'GET /api/computers/:computerId/skills',
   'PATCH /api/computers/:computerId/skills',
   'GET /api/knowledge/roots',
@@ -779,6 +793,62 @@ export interface WorkspaceFixtureOptions {
   realClock?: boolean
 }
 
+/** One fictional measurement on the fixture hub, shaped like a real one over the committed clips. */
+function fixtureSpeechMeasurement(
+  modelId: 'parakeet-ultra' | 'whisper-small',
+  milliseconds: readonly number[],
+  edits: readonly number[],
+): SpeechModelMeasurement {
+  const clips: Array<Omit<ClipMeasurement, 'elapsedMs' | 'edits'>> = [
+    { fixture: 'en-short-female-clean.wav', language: 'en', audioSeconds: 4.14, referenceWords: 10, outcome: 'transcribed', tags: ['clean', 'short', 'female'] },
+    { fixture: 'en-long-male-clean.wav', language: 'en', audioSeconds: 11.46, referenceWords: 24, outcome: 'transcribed', tags: ['clean', 'long', 'male'] },
+    { fixture: 'pt-BR-short-male-clean.wav', language: 'pt-BR', audioSeconds: 5.52, referenceWords: 11, outcome: 'transcribed', tags: ['clean', 'short', 'male'] },
+    { fixture: 'pt-BR-long-male-clean.wav', language: 'pt-BR', audioSeconds: 12.9, referenceWords: 32, outcome: 'transcribed', tags: ['clean', 'long', 'male'] },
+    { fixture: 'en-short-female-noisy.wav', language: 'en', audioSeconds: 4.14, referenceWords: 10, outcome: 'transcribed', tags: ['noisy', 'short', 'female'] },
+    { fixture: 'pt-BR-short-male-noisy.wav', language: 'pt-BR', audioSeconds: 5.52, referenceWords: 11, outcome: 'transcribed', tags: ['noisy', 'short', 'male'] },
+    { fixture: 'en-short-background-speech.wav', language: 'en', audioSeconds: 4.14, referenceWords: 10, outcome: 'transcribed', tags: ['background-speech', 'short'] },
+    { fixture: 'en-false-start.wav', language: 'en', audioSeconds: 5.49, referenceWords: 13, outcome: 'transcribed', tags: ['false-start', 'restart'] },
+    { fixture: 'silence-2s.wav', language: 'und', audioSeconds: 2, referenceWords: 0, outcome: 'no-speech', tags: ['silence'] },
+  ]
+  const facts = SPEECH_MODELS.find((model) => model.id === modelId)!
+  return {
+    schemaVersion: 1,
+    modelId,
+    modelVersion: facts.version,
+    engine: modelId === 'parakeet-ultra' ? 'parakeet' : 'whisper',
+    threads: modelId === 'parakeet-ultra' ? 4 : 3,
+    measuredAt: '2026-09-04T15:40:00.000Z',
+    computerName: 'Studio',
+    fixtures: clips.map((clip, index) => ({ ...clip, elapsedMs: milliseconds[index], edits: edits[index] })),
+  }
+}
+
+/** The fixture hub's speech-to-text models: Parakeet in use, Whisper installed, both measured. */
+export function fixtureSpeechModels(): TranscriptionModels {
+  const measurements: Partial<Record<string, SpeechModelMeasurement>> = {
+    'parakeet-ultra': fixtureSpeechMeasurement('parakeet-ultra',
+      [330, 730, 410, 1_030, 280, 420, 360, 390, 180], [2, 1, 1, 0, 10, 0, 2, 8, 0]),
+    'whisper-small': fixtureSpeechMeasurement('whisper-small',
+      [7_660, 8_350, 7_690, 9_450, 7_820, 7_760, 7_590, 7_630, 7_110], [4, 0, 0, 2, 10, 0, 6, 8, 1]),
+  }
+  const states: Record<string, TranscriptionModels['models'][number]['state']> = {
+    'parakeet-ultra': 'in-use', 'whisper-small': 'installed', 'nemotron-streaming': 'not-installed', 'zipformer-en': 'not-installed',
+  }
+  return {
+    computerName: 'Studio',
+    engine: { name: 'parakeet', threads: 4 },
+    models: SPEECH_MODELS.map((facts) => {
+      const measurement = measurements[facts.id]
+      return {
+        ...facts,
+        state: states[facts.id],
+        measurable: facts.use === 'transcription',
+        ...(measurement ? { measurement } : {}),
+      }
+    }),
+  }
+}
+
 export interface WorkspaceFixtureState {
   hubFlags: HubFeatureFlags
   models: RuntimeModelOption[]
@@ -790,9 +860,15 @@ export interface WorkspaceFixtureState {
   sessionOrder: SessionOrderSnapshot
   /** The hub's categories, committed with the hub's own rules. */
   sessionCategories: SessionCategoriesSnapshot
+  /** The session last opened in any page sharing this state. */
+  lastOpenedSession: LastOpenedSession | null
   eventSockets: Set<WebSocketRoute>
   nextRootId: number
   settings: SettingsProfileRecord
+  /** The transcribing computer's speech-to-text models; every value is fictional. */
+  speechModels: TranscriptionModels
+  /** Recording and uploading, as on a hub without the Parakeet engine, unless a scene says otherwise. */
+  dictationCapabilities: DictationCapabilities
 }
 
 const FIXTURE_SETTINGS_PROFILE_ID = 'fixture-settings'
@@ -834,9 +910,12 @@ export function createWorkspaceFixtureState(): WorkspaceFixtureState {
       ),
     },
     sessionCategories: { revision: 0, categories: [] },
+    lastOpenedSession: null,
     eventSockets: new Set(),
     nextRootId: 1,
     settings: { revision: 0, values: {}, keyRevisions: {} },
+    speechModels: fixtureSpeechModels(),
+    dictationCapabilities: { live: false, reason: 'Live dictation needs the Parakeet engine on Studio', computerName: 'Studio' },
   }
 }
 
@@ -1439,6 +1518,25 @@ export async function setupWorkspaceFixture(
       await respond({ sessionOrder: state.sessionOrder })
       return
     }
+    if (path === '/api/last-opened-session' && method === 'GET') {
+      await respond({ lastOpened: state.lastOpenedSession })
+      return
+    }
+    if (path === '/api/last-opened-session' && method === 'PUT') {
+      const input = request.postDataJSON() as { computerId?: unknown; sessionId?: unknown }
+      if (typeof input.computerId !== 'string' || !input.computerId ||
+        typeof input.sessionId !== 'string' || !input.sessionId) {
+        await respond({ error: 'Name the session that was opened' }, 400)
+        return
+      }
+      state.lastOpenedSession = {
+        computerId: input.computerId,
+        sessionId: input.sessionId,
+        openedAt: options.realClock ? new Date().toISOString() : FIXTURE_NOW,
+      }
+      await respond({ lastOpened: state.lastOpenedSession })
+      return
+    }
     // The hub's list visibility, hidden and unread sessions, committed like its order.
     const commitSessionOrder = async (change: Partial<SessionOrderSnapshot>) => {
       state.sessionOrder = {
@@ -1601,8 +1699,24 @@ export async function setupWorkspaceFixture(
       return
     }
     if (method === 'GET' && path === '/api/dictation/capabilities') {
-      // Recording and uploading, as on a hub without the Parakeet engine.
-      await respond({ live: false, reason: 'Live dictation needs the Parakeet engine on Studio', computerName: 'Studio' })
+      await respond(state.dictationCapabilities)
+      return
+    }
+    if (method === 'GET' && path === '/api/transcription/models') {
+      await respond(state.speechModels)
+      return
+    }
+    if (method === 'POST' && path === '/api/transcription/models/measure') {
+      const parsed = measureRequestSchema.safeParse(request.postDataJSON())
+      const model = parsed.success ? state.speechModels.models.find((entry) => entry.id === parsed.data.modelId) : undefined
+      if (!model?.measurable || state.speechModels.measuring) {
+        await reject(route, 'Unexpected fixture measurement')
+        return
+      }
+      // Partway through, so a scene shows its progress.
+      const measuring = { modelId: model.id, phase: 'measuring' as const, completed: 3, total: 9, startedAt: FIXTURE_NOW }
+      state.speechModels = { ...state.speechModels, measuring }
+      await respond({ measuring }, 202)
       return
     }
     if (method === 'POST' && path === '/api/transcriptions') {

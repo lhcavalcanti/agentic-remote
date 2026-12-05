@@ -114,6 +114,10 @@ export interface AudioUpload {
 }
 
 export interface TranscriptionService {
+  /** Whether a recording is being transcribed on this computer now. */
+  readonly busy?: boolean
+  /** How many recordings this computer has started to transcribe. */
+  readonly started?: number
   initialize(): Promise<void>
   transcribe(
     upload: AudioUpload,
@@ -147,7 +151,7 @@ const silentLogger: TranscriptionLogger = {
   info: () => undefined,
 }
 
-interface LocalTranscriptionOptions {
+export interface LocalTranscriptionOptions {
   dataDirectory: string
   ffmpegBinary?: string
   ffprobeBinary?: string
@@ -178,15 +182,16 @@ async function defaultCommandRunner(
 
 export function localTranscriptionOptions(
   dataDirectory: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): LocalTranscriptionOptions {
   return {
     dataDirectory,
     ffmpegBinary:
-      process.env.AGENTIC_REMOTE_FFMPEG_BIN?.trim() ||
+      env.AGENTIC_REMOTE_FFMPEG_BIN?.trim() ||
       packagedFfmpegPath ||
       '/usr/bin/ffmpeg',
     ffprobeBinary:
-      process.env.AGENTIC_REMOTE_FFPROBE_BIN?.trim() ||
+      env.AGENTIC_REMOTE_FFPROBE_BIN?.trim() ||
       packagedFfprobePath ||
       '/usr/bin/ffprobe',
   }
@@ -229,6 +234,7 @@ export class LocalTranscriptionService implements TranscriptionService {
   private readonly modelOverride: boolean
   private readonly logger: TranscriptionLogger
   private readonly active = new Set<AbortController>()
+  private admitted = 0
   private packagedMediaValidated = false
 
   constructor(options: LocalTranscriptionOptions) {
@@ -285,6 +291,7 @@ export class LocalTranscriptionService implements TranscriptionService {
 
     const controller = new AbortController()
     this.active.add(controller)
+    this.admitted += 1
     const abort = () => controller.abort(signal?.reason)
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) {
@@ -344,6 +351,16 @@ export class LocalTranscriptionService implements TranscriptionService {
         await rm(jobDirectory, { force: true, recursive: true })
       }
     }
+  }
+
+  /** Whether a recording is being transcribed now. */
+  get busy(): boolean {
+    return this.active.size > 0
+  }
+
+  /** How many recordings it has started to transcribe, so a short one between two looks is not missed. */
+  get started(): number {
+    return this.admitted
   }
 
   async stop(): Promise<void> {

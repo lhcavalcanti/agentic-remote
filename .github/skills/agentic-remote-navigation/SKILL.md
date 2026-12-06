@@ -315,7 +315,9 @@ bin/agentic-remote-gate <PR>    # merge gate: both checks + Chromium specs on th
 ```
 
 - Vitest projects `fast`, `canary`, and `tmux` partition the files, so
-  `pnpm test` still runs each file once, serially. Add a new real-tmux file to
+  `pnpm test` still runs each file once. `fast` files run in parallel (half
+  the cores; `AGENTIC_REMOTE_TEST_WORKERS=1` makes them serial), while
+  `canary` and `tmux` stay serial because they share the host tmux. Add a new real-tmux file to
   `canaryTests` or `tmuxTests` in `vite.config.ts`; otherwise it lands in
   `fast`, which must pass without tmux, Copilot, or Claude.
 - `tsconfig.e2e.json` type-checks `e2e/` with the DOM and the server its

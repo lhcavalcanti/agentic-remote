@@ -795,7 +795,7 @@ export interface WorkspaceFixtureOptions {
 
 /** One fictional measurement on the fixture hub, shaped like a real one over the committed clips. */
 function fixtureSpeechMeasurement(
-  modelId: 'parakeet-ultra' | 'whisper-small',
+  modelId: 'parakeet-ultra',
   milliseconds: readonly number[],
   edits: readonly number[],
 ): SpeechModelMeasurement {
@@ -815,24 +815,22 @@ function fixtureSpeechMeasurement(
     schemaVersion: 1,
     modelId,
     modelVersion: facts.version,
-    engine: modelId === 'parakeet-ultra' ? 'parakeet' : 'whisper',
-    threads: modelId === 'parakeet-ultra' ? 4 : 3,
+    engine: 'parakeet',
+    threads: 4,
     measuredAt: '2026-09-04T15:40:00.000Z',
     computerName: 'Studio',
     fixtures: clips.map((clip, index) => ({ ...clip, elapsedMs: milliseconds[index], edits: edits[index] })),
   }
 }
 
-/** The fixture hub's speech-to-text models: Parakeet in use, Whisper installed, both measured. */
+/** The fixture hub's speech-to-text models: Parakeet in use and measured. */
 export function fixtureSpeechModels(): TranscriptionModels {
   const measurements: Partial<Record<string, SpeechModelMeasurement>> = {
     'parakeet-ultra': fixtureSpeechMeasurement('parakeet-ultra',
       [330, 730, 410, 1_030, 280, 420, 360, 390, 180], [2, 1, 1, 0, 10, 0, 2, 8, 0]),
-    'whisper-small': fixtureSpeechMeasurement('whisper-small',
-      [7_660, 8_350, 7_690, 9_450, 7_820, 7_760, 7_590, 7_630, 7_110], [4, 0, 0, 2, 10, 0, 6, 8, 1]),
   }
   const states: Record<string, TranscriptionModels['models'][number]['state']> = {
-    'parakeet-ultra': 'in-use', 'whisper-small': 'installed', 'nemotron-streaming': 'not-installed', 'zipformer-en': 'not-installed',
+    'parakeet-ultra': 'in-use', 'nemotron-streaming': 'not-installed', 'zipformer-en': 'not-installed',
   }
   return {
     computerName: 'Studio',

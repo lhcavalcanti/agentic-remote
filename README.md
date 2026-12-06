@@ -18,41 +18,6 @@ on your machines. One computer serves it as the hub and others pair with it.
 Each session runs on its own computer, with that computer's repositories,
 sign-ins, and history, and you follow and steer all of them from one list.
 
-Agentic Remote is a trusted-administrator control plane. **Anyone who can reach
-the hub can control sessions, files, tools, and connected computers.** Choose
-one operating boundary before setup; see the full
-[deployment boundary](SECURITY.md#deployment-boundary) before sharing a hub.
-
-### Local-only: one operator
-
-For a single operator using the hub on its own computer, keep it on loopback:
-
-```bash
-./bin/agentic-remote setup \
-  --role hub \
-  --name agent-hub \
-  --host 127.0.0.1 \
-  --port 4317
-```
-
-Open <http://127.0.0.1:4317/>.
-
-### Share with additional trusted administrators
-
-A hub serves one trusted-administrator group; it is not a multi-tenant service.
-Before a LAN pilot:
-
-- Use only disposable data.
-- Put every page, HTTP API route, and WebSocket route behind authenticated
-  HTTPS protection.
-- Keep paired nodes private; do not expose them directly to pilot users or the
-  public internet.
-- Give different trust groups separate OS accounts, state, and pairings.
-
-Preview and feature switches are not access controls: they neither grant nor
-restrict hub access. This boundary does not change tool-approval defaults or
-other runtime behavior.
-
 - **Every computer in one list.** Sessions are grouped by computer or in
   categories you name, with Needs you, Working, and Unread filters.
 - **Copilot and Claude side by side.** Start, queue, steer, and stop sessions,
@@ -117,6 +82,28 @@ processes, and provider history remain on the computer that owns each session,
 and a session never moves to another computer. See
 [Architecture](docs/architecture.md) for routing and ownership.
 
+## Choose who can access the hub
+
+The hub has no login of its own. **Anyone who can reach it can control agent
+sessions, read or change files, and run tools and commands on connected
+computers.** It serves one trusted-administrator group, not separate tenants.
+Use separate OS accounts, state, and pairings for different trust groups. See
+the [deployment boundary](SECURITY.md#deployment-boundary).
+
+For one operator on the hub computer, choose the local-only setup below. Before
+sharing a pilot with additional trusted administrators:
+
+- Use only disposable data.
+- Require authenticated HTTPS for every page, HTTP API request, and WebSocket
+  connection. Before running LAN setup, configure the host firewall so only
+  the authenticated reverse proxy can reach the hub listener on port `4317`.
+  Never expose the listener directly to the internet.
+- Keep paired nodes private. Pilot users connect only through the hub's
+  authenticated HTTPS URL, not directly to a node or the hub's HTTP listener.
+
+Preview and feature switches are not access controls. These setup choices do
+not change tool-approval defaults.
+
 ## Quick start
 
 You need:
@@ -130,35 +117,39 @@ You need:
 Agentic Remote uses those existing sign-ins. It does not copy or store GitHub,
 Copilot, or Claude credentials.
 
-Run this once on the computer that should serve the app:
+Setup builds the app, publishes an immutable release, installs the dictation
+model, and starts `agentic-remote.service`.
 
-For a LAN pilot, first configure the host firewall to block direct LAN access
-to the hub listener on port `4317`. Only the authenticated HTTPS reverse proxy
-should be able to reach it.
+### Local-only: one operator
+
+Run this on the hub computer and open <http://127.0.0.1:4317/> there:
+
+```bash
+./bin/agentic-remote setup \
+  --role hub \
+  --name agent-hub \
+  --host 127.0.0.1 \
+  --port 4317
+```
+
+### Shared HTTPS pilot: additional trusted administrators
+
+Only after the firewall and authenticated proxy are in place, run setup with
+the exact HTTPS browser origin in `AGENTIC_REMOTE_ALLOWED_ORIGINS`. An explicit
+list replaces the defaults, so include any other origins you intentionally
+use. The allowlist is not a substitute for gateway authentication.
 
 ```bash
 AGENTIC_REMOTE_ALLOWED_ORIGINS=https://agent-hub.example.com \
   ./bin/agentic-remote setup \
-  --role hub \
-  --name agent-hub \
-  --host 192.168.1.10 \
-  --port 4317
+    --role hub \
+    --name agent-hub \
+    --host 192.168.1.10 \
+    --port 4317
 ```
 
-Setup builds the app, publishes an immutable release, installs the dictation
-model, and starts `agentic-remote.service` on HTTP at
-`192.168.1.10:4317`. For a shared pilot, do not give users that HTTP address or
-allow them to reach the hub listener directly. Put all page, HTTP API, and
-WebSocket traffic behind an authenticated HTTPS reverse proxy, then give pilot
-users its URL, such as <https://agent-hub.example.com/>. Set
-`AGENTIC_REMOTE_ALLOWED_ORIGINS` to the pilot's HTTPS origin before sharing;
-explicit origins replace the defaults, so include any other origins you
-intentionally use.
-
-> [!IMPORTANT]
-> The hub has no login of its own. Keep it on a private network or behind an
-> authenticated reverse proxy, and never expose it directly to the internet.
-> See the [security policy](SECURITY.md).
+Give pilot users only the proxy URL, such as <https://agent-hub.example.com/>.
+The HTTP listener at `192.168.1.10:4317` is for the proxy, not pilot users.
 
 ### Add another computer
 
@@ -184,6 +175,15 @@ flowchart TB
     Node["worker-node<br/>192.168.1.11:4317<br/>headless"]
     Hub -->|"pairing token"| Node
 ```
+
+### Access through Microsoft Dev Tunnels
+
+Follow the [private tunnel setup](docs/operations.md#access-through-microsoft-dev-tunnels).
+Include the exact `https://…devtunnels.ms` browser origin and `http://localhost`
+in `AGENTIC_REMOTE_ALLOWED_ORIGINS`: Dev Tunnels forwards a bare `Host: localhost`
+by default. Keep `devtunnel host` running; a restarted temporary tunnel gets a new
+URL. Microsoft limits web uploads to **16 MB per request** (including multipart
+overhead) and bandwidth to **5 GB per user per month**.
 
 ## Documentation
 

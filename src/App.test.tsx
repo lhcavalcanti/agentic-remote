@@ -19817,7 +19817,7 @@ describe('App', () => {
 
   it('does not resurrect a session removed during reconnect detail loading', async () => {
     let resolveDetail!: (value: ManagedSession) => void
-    vi.mocked(listSessions).mockResolvedValue([{ ...session, revision: 1 }])
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, revision: 1, messages: [] }])
     vi.mocked(getSession)
       .mockResolvedValueOnce({ ...session, revision: 1 })
       .mockReturnValueOnce(
@@ -19826,12 +19826,17 @@ describe('App', () => {
         }),
       )
     render(<App />)
-    await screen.findAllByText('Project chat')
+    // The title can render before the initial detail and selection are ready.
+    await screen.findByText('Hello agent', {}, { timeout: 10_000 })
 
-    MockWebSocket.instances[0]?.onopen?.()
-    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    const [socket] = MockWebSocket.instances
+    await act(async () => { socket.onopen!() })
+    await waitFor(() => {
+      expect(getSession).toHaveBeenCalledTimes(2)
+      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, undefined, { passive: true })
+    }, { timeout: 10_000 })
     act(() => {
-      MockWebSocket.instances[0]?.onmessage?.({
+      socket.onmessage!({
         data: JSON.stringify({
           type: 'session.removed',
           computerId: computer.id,
@@ -19839,16 +19844,16 @@ describe('App', () => {
         }),
       } as MessageEvent)
     })
+    const expectRemoved = () => {
+      expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Agentic Remote')
+      expect(screen.queryAllByText(session.title)).toHaveLength(0)
+      expect(screen.queryByText('Hello agent')).not.toBeInTheDocument()
+    }
+    await waitFor(expectRemoved, { timeout: 10_000 })
     await act(async () => {
       resolveDetail({ ...session, revision: 1 })
     })
-
-    await waitFor(() =>
-      expect(document.querySelector('.conversation-header__title')).toHaveTextContent(
-        'Agentic Remote',
-      ),
-    )
-    expect(screen.queryByText('Hello agent')).not.toBeInTheDocument()
+    expectRemoved()
   })
 
   it('replaces stale tool history from the reconnect snapshot', async () => {

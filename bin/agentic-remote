@@ -117,10 +117,11 @@ function startupSignals(items) {
 // setup. As on the server, a hub whose AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER
 // names another computer loads no engine, and the automatic engine looks for
 // these model files where voice-install activates the profile.
-function voiceModelState({ manifest, profile: id, platform, role, name, assignment, setting, dataDirectory }) {
+function voiceModelState({ manifest, profile: id, platform, role, name, assignment, setting, dataDirectory, modelOverride }) {
   const skipped = (detail) => ({ state: 'skipped', detail })
   const choice = String(setting ?? '').trim()
-  if (['off', 'false', '0', 'no', 'disabled'].includes(choice.toLowerCase())) {
+  const configured = String(modelOverride ?? '').trim()
+  if (!configured && ['off', 'false', '0', 'no', 'disabled'].includes(choice.toLowerCase())) {
     return skipped(`turned off by AGENTIC_REMOTE_VOICE_MODEL=${choice}`)
   }
   const assigned = String(assignment ?? '').trim()
@@ -139,6 +140,19 @@ function voiceModelState({ manifest, profile: id, platform, role, name, assignme
       return skipped(`this hub sends recordings to ${assigned}`)
     }
   }
+  const inspect = (file, follow = true) => {
+    try { return follow ? fs.statSync(file) : fs.lstatSync(file) } catch {}
+  }
+  // PARAKEET_MODEL_FILES in server/transcription-engine-config.ts.
+  const missingFile = (directory) => ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']
+    .find((file) => !inspect(path.join(directory, file))?.isFile())
+  if (configured) {
+    const directory = path.resolve(dataDirectory, configured)
+    const missing = missingFile(directory)
+    return missing
+      ? { state: 'failed', detail: `${directory} is missing ${missing}; repair it or unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR` }
+      : { state: 'active', detail: `configured model files at ${directory}` }
+  }
   let profile
   try {
     profile = JSON.parse(fs.readFileSync(manifest, 'utf8')).profiles.find((candidate) => candidate?.id === id)
@@ -148,15 +162,10 @@ function voiceModelState({ manifest, profile: id, platform, role, name, assignme
     return { state: 'failed', detail: `the voice profile manifest has no usable ${id} profile` }
   }
   if (!profile.platforms.includes(platform)) return skipped(`${id} has no model for ${platform}`)
-  const inspect = (file, follow = true) => {
-    try { return follow ? fs.statSync(file) : fs.lstatSync(file) } catch {}
-  }
   const voiceRoot = path.join(dataDirectory, 'models/oracle-voice')
   const active = path.join(voiceRoot, 'active', id)
   const directory = path.join(active, modelName)
-  // PARAKEET_MODEL_FILES in server/transcription-engine-config.ts.
-  const missing = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']
-    .find((file) => !inspect(path.join(directory, file))?.isFile())
+  const missing = missingFile(directory)
   const failure = path.join(voiceRoot, 'setup-failures', id)
   const failed = inspect(failure)
   const activated = inspect(active, false)
@@ -643,19 +652,6 @@ function providerChecks() {
 }
 
 function assetChecks() {
-  const whisper = value('AGENTIC_REMOTE_WHISPER_BIN')
-  const model = value('AGENTIC_REMOTE_WHISPER_MODEL')
-  if (!whisper && !model) {
-    add('transcription.whisper', 'skip', 'Local Whisper transcription is not configured')
-    add('transcription.model', 'skip', 'Local Whisper transcription is not configured')
-  } else {
-    const binary = whisper || path.join(process.env.HOME, '.local/bin/whisper-cli')
-    const modelFile = model || path.join(dataDirectory, 'models/ggml-small.bin')
-    add('transcription.whisper', executable(binary) ? 'ok' : 'fail',
-      executable(binary) ? 'Configured whisper-cli is executable' : 'Configured whisper-cli is missing or not executable')
-    add('transcription.model', metadata(modelFile)?.isFile() ? 'ok' : 'fail',
-      metadata(modelFile)?.isFile() ? 'Whisper model is present' : 'Whisper model is missing')
-  }
   if (value('AGENTIC_REMOTE_ORACLE_VOICE') !== 'on') {
     return add('voice.assets', 'skip', 'Oracle voice is off')
   }
@@ -695,9 +691,25 @@ function voiceModelCheck() {
     assignment: value('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER'),
     setting: value('AGENTIC_REMOTE_VOICE_MODEL'),
     dataDirectory,
+    modelOverride: value('AGENTIC_REMOTE_PARAKEET_MODEL_DIR'),
   })
-  // Transcription falls back to Whisper without it, so it never fails the diagnosis.
+  // Missing voice does not prevent chat or the service from running.
   add('voice.model', { active: 'ok', skipped: 'skip' }[state] || 'warn', `${state}: ${detail}`)
+}
+
+// Whisper settings left from before 3.0.0, which the server no longer honours.
+function retiredTranscriptionSettings() {
+  const engine = /^whisper$/i.test(value('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE'))
+  const ignored = ['AGENTIC_REMOTE_WHISPER_BIN', 'AGENTIC_REMOTE_WHISPER_MODEL', 'AGENTIC_REMOTE_WHISPER_THREADS']
+    .filter((key) => value(key))
+  if (!engine && ignored.length === 0) return
+  const effects = [
+    ...(engine ? ['AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper works as auto'] : []),
+    ...(ignored.length ? [`${ignored.join(', ')} ${ignored.length === 1 ? 'is' : 'are'} ignored`] : []),
+  ]
+  const them = engine && ignored.length === 0 ? 'it' : 'them'
+  add('transcription.settings', 'warn', `Whisper is no longer supported: ${effects.join(', and ')}; `
+    + `remove ${them} from ${environmentFile} (setup drops ${them})`)
 }
 
 function originCheck() {
@@ -805,6 +817,7 @@ async function main() {
   providerChecks()
   assetChecks()
   voiceModelCheck()
+  retiredTranscriptionSettings()
   originCheck()
   tunnelChecks()
   startupCheck(active)
@@ -1475,7 +1488,7 @@ print_voice_configuration() {
     printf '%s\n' \
       "" \
       "AGENTIC_REMOTE_TRANSCRIPTION_ENGINE defaults to auto, which finds this model by itself." \
-      "Restart Agentic Remote on this computer to load it; Whisper remains the fallback."
+      "Restart Agentic Remote on this computer to load it."
     return
   fi
   printf '\nSet these values in %s:\n' "$ENV_FILE"
@@ -1498,7 +1511,7 @@ print_voice_configuration() {
   done < <(voice_manifest_query "$profile_id" configuration)
   if [[ "$kind" == transcription ]]; then
     printf '%s\n' \
-      "Set them on the computer that transcribes, then restart Agentic Remote there; Whisper remains the fallback."
+      "Set them on the computer that transcribes, then restart Agentic Remote there."
   else
     printf '%s\n' \
       "Oracle voice remains disabled until AGENTIC_REMOTE_ORACLE_VOICE=on is set."
@@ -1713,7 +1726,7 @@ NODE
 
 # Setup's step: installs, or reuses with no network, the default transcription
 # profile on a computer that transcribes. A failure is only a warning, so setup
-# and promotions still succeed; transcription falls back to Whisper meanwhile.
+# and promotions still succeed; voice is unavailable without a working model.
 install_default_voice_model() {
   local role="$1" name="$2" assignment="$3" setting="$4" data_directory="$5"
   local failure_record="$data_directory/models/oracle-voice/setup-failures/$DEFAULT_TRANSCRIPTION_PROFILE"
@@ -1760,7 +1773,7 @@ install_default_voice_model() {
   { mkdir -p -- "${failure_record%/*}" && printf '%s\n' "$reason" >"$failure_record"; } 2>/dev/null || true
   printf 'Warning: could not install the voice model %s: %s. %s\n' \
     "$DEFAULT_TRANSCRIPTION_PROFILE" "$reason" \
-    "Transcription falls back to Whisper, and the next setup retries." >&2
+    "Without a working Parakeet model, voice is unavailable. The next setup retries." >&2
 }
 
 append_preserved_voice_configuration() {
@@ -1788,6 +1801,13 @@ append_preserved_voice_configuration() {
         ;;
     esac
   done < <(compgen -e)
+  local engine="${voice_configuration[AGENTIC_REMOTE_TRANSCRIPTION_ENGINE]:-}"
+  # Quoted or not, as systemd and the server read it.
+  local retired_engine=$'^[[:space:]]*["\']?[[:space:]]*whisper[[:space:]]*["\']?[[:space:]]*$'
+  if [[ "${engine,,}" =~ $retired_engine ]]; then
+    printf 'Warning: Whisper is no longer supported; dropping AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper.\n' >&2
+    unset 'voice_configuration[AGENTIC_REMOTE_TRANSCRIPTION_ENGINE]'
+  fi
   if ((${#voice_configuration[@]} == 0)); then
     return
   fi

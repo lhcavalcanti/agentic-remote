@@ -10,6 +10,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import type { Dirent } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -320,7 +321,15 @@ describe('workspace browser', () => {
       }
       return entry
     }
-    vi.mocked(readdir).mockImplementation(async (directory) => {
+    const readdirWithFileTypes = vi.mocked(readdir) as unknown as {
+      mockImplementation: (
+        implementation: (
+          directory: string,
+          options: { encoding?: 'utf8'; withFileTypes: true },
+        ) => Promise<Dirent[]>,
+      ) => void
+    }
+    readdirWithFileTypes.mockImplementation(async (directory) => {
       if (String(directory) === root) {
         return [
           ...Array.from({ length: 4_999 }, () => entryFor('filler.txt')),

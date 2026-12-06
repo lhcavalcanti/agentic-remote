@@ -41,7 +41,11 @@ afterEach(async () => {
 // injects through the environment (some agents disable core.fsmonitor that
 // way), so the gate is tested without hardening it did not provide.
 const operatorEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)/.test(name)),
+  // The operator's own worker override (a serial run of this suite sets it)
+  // must not leak into the gate under test; tests that need it pass it.
+  Object.entries(process.env).filter(
+    ([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)/.test(name) && name !== 'AGENTIC_REMOTE_TEST_WORKERS',
+  ),
 )
 
 const gitEnv = {
@@ -135,7 +139,11 @@ async function fixture(): Promise<Fixture> {
   await run('git', ['clone', '--quiet', origin, work], { env: gitEnv })
   await writeFile(
     path.join(work, 'package.json'),
-    JSON.stringify({ name: 'fixture', packageManager: 'pnpm@10.34.5' }),
+    JSON.stringify({
+      name: 'fixture',
+      packageManager: 'pnpm@10.34.5',
+      scripts: { check: 'true', 'check:production': 'true' },
+    }),
   )
   await git(work, 'add', '-A')
   await git(work, 'commit', '--quiet', '-m', 'base')
@@ -464,7 +472,7 @@ describe('agentic-remote-gate', () => {
       expect(status.endpoint).toBe(`repos/${REPO}/statuses/${f.mainSha}`)
     }
     expect(list[1].description).toMatch(
-      /^normal\+production: 5099 passed, 1 skipped; browser: 9 passed \(\d+[sm]\)$/,
+      /^normal: 5099 passed, 1 skipped; production: 5099 passed, 1 skipped; browser: 9 passed \(\d+[sm]\)$/,
     )
 
     const log = await calls(f)
@@ -478,7 +486,7 @@ describe('agentic-remote-gate', () => {
         /^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ exec playwright install --dry-run --only-shell chromium$/,
       ),
       expect.stringMatching(/^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ check$/),
-      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check$/),
+      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check:production$/),
       expect.stringMatching(
         /^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ exec playwright test --project=chromium --forbid-only --reporter=line$/,
       ),
@@ -512,6 +520,56 @@ describe('agentic-remote-gate', () => {
     expect(await readFile(path.join(dir, 'check.log'), 'utf8')).toContain('Tests  5099 passed')
     await expectNoClone(f)
   })
+
+  it('falls back to the full production check on a commit without check:production', async () => {
+    const f = await fixture()
+    const work = path.join(f.root, 'work')
+    await writeFile(
+      path.join(work, 'package.json'),
+      JSON.stringify({ name: 'fixture', packageManager: 'pnpm@10.34.5', scripts: { check: 'true' } }),
+    )
+    await git(work, 'commit', '--quiet', '-am', 'before check:production')
+    await git(work, 'push', '--quiet', 'origin', 'HEAD:refs/heads/older')
+    const sha = await git(work, 'rev-parse', 'HEAD')
+    const result = await gate(f, [sha, '--repo', REPO])
+    expect(result.code, result.output).toBe(0)
+
+    const corepack = (await calls(f)).filter((line) => line.startsWith('corepack '))
+    expect(corepack).toContainEqual(
+      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check$/),
+    )
+    expect(corepack.some((line) => line.endsWith(' check:production'))).toBe(false)
+    expect((await statuses(f)).at(-1)?.state).toBe('success')
+  })
+
+  it('passes a validated AGENTIC_REMOTE_TEST_WORKERS into both checks only', async () => {
+    const f = await fixture()
+    const result = await gate(f, [f.mainSha, '--repo', REPO], { AGENTIC_REMOTE_TEST_WORKERS: '1' })
+    expect(result.code, result.output).toBe(0)
+
+    const commands = await sandboxCommands(f)
+    const workers = commands.map(({ command }) => clearedEnvironment(command).AGENTIC_REMOTE_TEST_WORKERS)
+    const checks = commands.map(({ command }) => command.at(-1))
+    for (const [index, check] of checks.entries()) {
+      const isCheck = check === 'check' || check === 'check:production'
+      expect(workers[index], check).toBe(isCheck ? '1' : undefined)
+    }
+    expect(checks.filter((check) => check === 'check' || check === 'check:production')).toHaveLength(2)
+  })
+
+  it.each(['0', '-2', 'half', '1; true'])(
+    'refuses AGENTIC_REMOTE_TEST_WORKERS=%s before running a check',
+    async (value) => {
+      const f = await fixture()
+      const result = await gate(f, [f.mainSha, '--repo', REPO], { AGENTIC_REMOTE_TEST_WORKERS: value })
+      expect(result.code).not.toBe(0)
+      const list = await statuses(f)
+      expect(list.at(-1)?.state).toBe('failure')
+      expect(list.at(-1)?.description).toMatch(/^AGENTIC_REMOTE_TEST_WORKERS must be a positive integer/)
+      const checks = (await sandboxCommands(f)).map(({ command }) => command.at(-1))
+      expect(checks).not.toContain('check')
+    },
+  )
 
   it('resolves a pull request number to its head SHA and tests that commit', async () => {
     const f = await fixture()
@@ -906,7 +964,7 @@ describe('agentic-remote-gate', () => {
       ['rebuild'],
       ['exec', 'playwright', 'install', '--dry-run', '--only-shell', 'chromium'],
       ['check'],
-      ['check'],
+      ['check:production'],
       ['exec', 'playwright', 'test', '--project=chromium', '--forbid-only', '--reporter=line'],
     ])
     const allowed = [

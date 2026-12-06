@@ -5,8 +5,8 @@
 #
 # The hosted light check is advisory, so merge readiness rests on this gate: a
 # fresh clone of the exact SHA, `pnpm check`, then `NODE_ENV=production pnpm
-# check`, then the hermetic Chromium specs, with the tree still clean after
-# each. Gates on one host run one at a time, because the suites interfere with
+# check:production`, then the hermetic Chromium specs, with the tree still clean
+# after each. Gates on one host run one at a time, because the suites interfere with
 # each other through real tmux.
 #
 # Everything the pull request controls (install, lint, tests, build) runs in a
@@ -177,8 +177,8 @@ usage() {
   cat >&2 <<'USAGE'
 Usage: agentic-remote-gate <full-sha|PR-number> [--repo owner/name] [--no-status] [--no-wait]
 
-Clones the exact commit, runs `pnpm check` and `NODE_ENV=production pnpm check`,
-and records the `agentic-remote/full-gate` commit status on that commit.
+Clones the exact commit, runs `pnpm check` and
+`NODE_ENV=production pnpm check:production`, and records the `agentic-remote/full-gate` commit status on that commit.
 
   --repo owner/name  GitHub repository (default: this checkout's origin)
   --no-status        do not post commit statuses
@@ -816,18 +816,32 @@ run_browser_preflight
 
 # Both checks share one clone: the production run guards the inherited
 # NODE_ENV regression, not a different dependency set, so reinstalling would
-# only add time.
+# only add time. It runs the `fast` files (every component test, where that
+# regression shows) and the build, not the real-tmux suite again: tmux tests do
+# not read NODE_ENV, and repeating them doubled the gate for no extra signal.
+# A commit from before `check:production` existed keeps the original, full
+# production check, so older SHAs still gate. The script list comes from the
+# trusted object store, not the work tree the install could have rewritten.
+production_script=check
+if tree_git show "$SHA:package.json" 2>/dev/null |
+  "$PYTHON" -I -c 'import json, sys; sys.exit(0 if "check:production" in json.load(sys.stdin).get("scripts", {}) else 1)'; then
+  production_script=check:production
+fi
+# An operator may pin the `fast` project's worker count (1 runs it serially);
+# only a positive integer crosses into the scrubbed sandbox environment.
+test_workers=()
+if [[ -n "${AGENTIC_REMOTE_TEST_WORKERS:-}" ]]; then
+  [[ "$AGENTIC_REMOTE_TEST_WORKERS" =~ ^[1-9][0-9]{0,3}$ ]] ||
+    fail "AGENTIC_REMOTE_TEST_WORKERS must be a positive integer"
+  test_workers=(AGENTIC_REMOTE_TEST_WORKERS="$AGENTIC_REMOTE_TEST_WORKERS")
+fi
 run_check "normal check" normal "$GATE_DIR/check.log" \
-  corepack "$PNPM" --dir "$CLONE" check
+  ${test_workers[@]+"${test_workers[@]}"} corepack "$PNPM" --dir "$CLONE" check
 normal_counts="$CHECK_COUNTS"
 run_check "production check" production "$GATE_DIR/production-check.log" \
-  NODE_ENV=production corepack "$PNPM" --dir "$CLONE" check
+  ${test_workers[@]+"${test_workers[@]}"} NODE_ENV=production corepack "$PNPM" --dir "$CLONE" "$production_script"
 production_counts="$CHECK_COUNTS"
 run_browser_check
 
 PHASE="reporting"
-if [[ "$normal_counts" == "$production_counts" ]]; then
-  conclude success "normal+production: $normal_counts; browser: $BROWSER_COUNTS ($(elapsed))"
-else
-  conclude success "normal: $normal_counts; production: $production_counts; browser: $BROWSER_COUNTS ($(elapsed))"
-fi
+conclude success "normal: $normal_counts; production: $production_counts; browser: $BROWSER_COUNTS ($(elapsed))"

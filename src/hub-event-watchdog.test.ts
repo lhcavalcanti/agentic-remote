@@ -38,6 +38,26 @@ it('suspends liveness checks while hidden and clears them when the socket goes a
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('does not enforce open-socket silence until the hub confirms keepalive support', () => {
+  vi.useFakeTimers()
+  let opened = false
+  let keepaliveConfirmed = false
+  const expired = vi.fn()
+  const watchdog = watchHubEventSocket(expired, () => true, () => !opened || keepaliveConfirmed)
+  watchdog.activity()
+  vi.advanceTimersByTime(5_000)
+  opened = true
+  watchdog.activity()
+  vi.advanceTimersByTime(120_000)
+  expect(expired).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+
+  keepaliveConfirmed = true
+  watchdog.activity()
+  vi.advanceTimersByTime(60_000)
+  expect(expired).toHaveBeenCalledOnce()
+})
+
 it('jitters event retries without stretching the maximum delay past 30 seconds', () => {
   expect(eventReconnectDelay(1_000, 0)).toBe(800)
   expect(eventReconnectDelay(1_000, 0.5)).toBe(1_000)

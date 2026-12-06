@@ -12,7 +12,8 @@ test('replaces a silent event socket and reconnects promptly on network return',
   const initial = [...state.eventSockets][0]!
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500)
 
-  await page.clock.fastForward(30_000)
+  await page.clock.fastForward(75_000)
+  expect(state.eventSockets.has(initial)).toBe(true)
   initial.send('{"type":"keepalive"}')
   await page.evaluate(() => undefined)
   await page.clock.fastForward(40_000)

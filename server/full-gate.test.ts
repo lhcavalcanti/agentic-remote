@@ -41,7 +41,11 @@ afterEach(async () => {
 // injects through the environment (some agents disable core.fsmonitor that
 // way), so the gate is tested without hardening it did not provide.
 const operatorEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)/.test(name)),
+  // The operator's own worker override (a serial run of this suite sets it)
+  // must not leak into the gate under test; tests that need it pass it.
+  Object.entries(process.env).filter(
+    ([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)/.test(name) && name !== 'AGENTIC_REMOTE_TEST_WORKERS',
+  ),
 )
 
 const gitEnv = {
@@ -135,7 +139,11 @@ async function fixture(): Promise<Fixture> {
   await run('git', ['clone', '--quiet', origin, work], { env: gitEnv })
   await writeFile(
     path.join(work, 'package.json'),
-    JSON.stringify({ name: 'fixture', packageManager: 'pnpm@10.34.5' }),
+    JSON.stringify({
+      name: 'fixture',
+      packageManager: 'pnpm@10.34.5',
+      scripts: { check: 'true', 'check:production': 'true' },
+    }),
   )
   await git(work, 'add', '-A')
   await git(work, 'commit', '--quiet', '-m', 'base')
@@ -164,10 +172,11 @@ async function fixture(): Promise<Fixture> {
     'gh',
     [
       'printf "gh %s\\n" "$*" >>"$CALL_LOG"',
-      'endpoint="" state="" context="" description=""',
+      'endpoint="" state="" context="" description="" include=0',
       'while (($#)); do',
       '  case "$1" in',
       '    repos/*) endpoint="$1" ;;',
+      '    --include|-i) include=1 ;;',
       '    -f) case "$2" in',
       '          state=*) state="${2#state=}" ;;',
       '          context=*) context="${2#context=}" ;;',
@@ -180,6 +189,29 @@ async function fixture(): Promise<Fixture> {
       'case "$endpoint" in',
       '  */statuses/*)',
       '    printf "%s\\t%s\\t%s\\t%s\\n" "$endpoint" "$state" "$context" "$description" >>"$STATUS_LOG"',
+      '    if [[ "$state" == "${GH_PLAN_STATE:-success}" && -n "${GH_STATUS_PLAN:-}" ]]; then',
+      '      attempt="$(awk -F "\\t" -v state="$state" \'$2 == state { count++ } END { print count }\' "$STATUS_LOG")"',
+      '      IFS=, read -r -a plan <<<"$GH_STATUS_PLAN"',
+      '      IFS=: read -r kind code reset <<<"${plan[attempt-1]:-ok}"',
+      '      case "$kind" in',
+      '        ok) exit 0 ;;',
+      '        stall)',
+      '          printf "in flight\\n" >"$STATUS_REQUEST_MARK"',
+      '          /usr/bin/sleep 3',
+      '          printf "published\\n" >"$STATUS_PUBLISH_MARK"',
+      '          exit 0 ;;',
+      '        dns) printf "error connecting to api.github.example\\ncheck your internet connection or https://githubstatus.com\\n" >&2 ;;',
+      '        network) printf \'gh: Post "https://api.github.example/statuses": connection reset\\n\' >&2 ;;',
+      '        http|rate)',
+      '          if ((include)); then',
+      '            printf "HTTP/2.0 %s Synthetic refusal\\r\\n" "$code"',
+      '            [[ "$kind" != rate ]] || printf "X-Ratelimit-Remaining: 0\\r\\nX-RateLimit-Reset: %s\\r\\n" "$reset"',
+      '            printf "\\r\\n"',
+      '          fi ;;',
+      '        *) exit 2 ;;',
+      '      esac',
+      '      exit 1',
+      '    fi',
       '    [[ "$state" != "${GH_FAIL_STATE:-}" ]] || exit 1',
       '    exit "${GH_STATUS_EXIT:-0}" ;;',
       '  */pulls/7) printf "%s\\n" "$PR_SHA" ;;',
@@ -391,6 +423,51 @@ async function calls(f: Fixture): Promise<string[]> {
   return (await readFile(f.callLog, 'utf8')).split('\n').filter(Boolean)
 }
 
+const statusClockStart = 1_700_000_000
+
+async function stubStatusClock(f: Fixture, blockInSleep = false): Promise<void> {
+  const clock = JSON.stringify(path.join(f.root, 'status-clock'))
+  await writeFile(path.join(f.root, 'status-clock'), `${statusClockStart}\n`)
+  const realDate = (await run('sh', ['-c', 'command -v date'])).stdout.trim()
+  const realSleep = (await run('sh', ['-c', 'command -v sleep'])).stdout.trim()
+  await stub(f.bin, 'date', [
+    `if [[ "$*" == +%s ]]; then cat ${clock}; exit; fi`,
+    `exec ${JSON.stringify(realDate)} "$@"`,
+  ].join('\n'))
+  await stub(f.bin, 'sleep', [
+    'if [[ "$1" =~ ^[0-9]+$ ]]; then',
+    `  read -r now <${clock}`,
+    `  printf "%s\\n" "$((now + $1))" >${clock}`,
+    '  printf "status sleep %s\\n" "$1" >>"$CALL_LOG"',
+    ...(blockInSleep ? [
+      `  printf "waiting\\n" >${JSON.stringify(path.join(f.root, 'status-waiting'))}`,
+      `  exec ${JSON.stringify(realSleep)} "$@"`,
+    ] : []),
+    '  exit 0',
+    'fi',
+    `exec ${JSON.stringify(realSleep)} "$@"`,
+  ].join('\n'))
+}
+
+async function statusSleeps(f: Fixture): Promise<number[]> {
+  return (await calls(f)).filter((line) => line.startsWith('status sleep '))
+    .map((line) => Number(line.slice('status sleep '.length)))
+}
+
+async function failCloneAllocation(f: Fixture, allocatingResponse?: string): Promise<void> {
+  const mktemp = (await run('sh', ['-c', 'command -v mktemp'])).stdout.trim()
+  await stub(f.bin, 'mktemp', [
+    '[[ "$*" != "-d" ]] || exit 23',
+    ...(allocatingResponse ? [
+      'if [[ "$*" == *status-response.* && -s "$STATUS_LOG" ]]; then',
+      `  printf "allocating\\n" >${JSON.stringify(allocatingResponse)}`,
+      '  /usr/bin/sleep 1',
+      'fi',
+    ] : []),
+    `exec ${JSON.stringify(mktemp)} "$@"`,
+  ].join('\n'))
+}
+
 async function waitFor(file: string): Promise<string> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (existsSync(file)) {
@@ -464,7 +541,7 @@ describe('agentic-remote-gate', () => {
       expect(status.endpoint).toBe(`repos/${REPO}/statuses/${f.mainSha}`)
     }
     expect(list[1].description).toMatch(
-      /^normal\+production: 5099 passed, 1 skipped; browser: 9 passed \(\d+[sm]\)$/,
+      /^normal: 5099 passed, 1 skipped; production: 5099 passed, 1 skipped; browser: 9 passed \(\d+[sm]\)$/,
     )
 
     const log = await calls(f)
@@ -478,7 +555,7 @@ describe('agentic-remote-gate', () => {
         /^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ exec playwright install --dry-run --only-shell chromium$/,
       ),
       expect.stringMatching(/^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ check$/),
-      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check$/),
+      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check:production$/),
       expect.stringMatching(
         /^corepack NODE_ENV=unset pnpm@10\.34\.5 --dir \S+ exec playwright test --project=chromium --forbid-only --reporter=line$/,
       ),
@@ -512,6 +589,56 @@ describe('agentic-remote-gate', () => {
     expect(await readFile(path.join(dir, 'check.log'), 'utf8')).toContain('Tests  5099 passed')
     await expectNoClone(f)
   })
+
+  it('falls back to the full production check on a commit without check:production', async () => {
+    const f = await fixture()
+    const work = path.join(f.root, 'work')
+    await writeFile(
+      path.join(work, 'package.json'),
+      JSON.stringify({ name: 'fixture', packageManager: 'pnpm@10.34.5', scripts: { check: 'true' } }),
+    )
+    await git(work, 'commit', '--quiet', '-am', 'before check:production')
+    await git(work, 'push', '--quiet', 'origin', 'HEAD:refs/heads/older')
+    const sha = await git(work, 'rev-parse', 'HEAD')
+    const result = await gate(f, [sha, '--repo', REPO])
+    expect(result.code, result.output).toBe(0)
+
+    const corepack = (await calls(f)).filter((line) => line.startsWith('corepack '))
+    expect(corepack).toContainEqual(
+      expect.stringMatching(/^corepack NODE_ENV=production pnpm@10\.34\.5 --dir \S+ check$/),
+    )
+    expect(corepack.some((line) => line.endsWith(' check:production'))).toBe(false)
+    expect((await statuses(f)).at(-1)?.state).toBe('success')
+  })
+
+  it('passes a validated AGENTIC_REMOTE_TEST_WORKERS into both checks only', async () => {
+    const f = await fixture()
+    const result = await gate(f, [f.mainSha, '--repo', REPO], { AGENTIC_REMOTE_TEST_WORKERS: '1' })
+    expect(result.code, result.output).toBe(0)
+
+    const commands = await sandboxCommands(f)
+    const workers = commands.map(({ command }) => clearedEnvironment(command).AGENTIC_REMOTE_TEST_WORKERS)
+    const checks = commands.map(({ command }) => command.at(-1))
+    for (const [index, check] of checks.entries()) {
+      const isCheck = check === 'check' || check === 'check:production'
+      expect(workers[index], check).toBe(isCheck ? '1' : undefined)
+    }
+    expect(checks.filter((check) => check === 'check' || check === 'check:production')).toHaveLength(2)
+  })
+
+  it.each(['0', '-2', 'half', '1; true'])(
+    'refuses AGENTIC_REMOTE_TEST_WORKERS=%s before running a check',
+    async (value) => {
+      const f = await fixture()
+      const result = await gate(f, [f.mainSha, '--repo', REPO], { AGENTIC_REMOTE_TEST_WORKERS: value })
+      expect(result.code).not.toBe(0)
+      const list = await statuses(f)
+      expect(list.at(-1)?.state).toBe('failure')
+      expect(list.at(-1)?.description).toMatch(/^AGENTIC_REMOTE_TEST_WORKERS must be a positive integer/)
+      const checks = (await sandboxCommands(f)).map(({ command }) => command.at(-1))
+      expect(checks).not.toContain('check')
+    },
+  )
 
   it('resolves a pull request number to its head SHA and tests that commit', async () => {
     const f = await fixture()
@@ -906,7 +1033,7 @@ describe('agentic-remote-gate', () => {
       ['rebuild'],
       ['exec', 'playwright', 'install', '--dry-run', '--only-shell', 'chromium'],
       ['check'],
-      ['check'],
+      ['check:production'],
       ['exec', 'playwright', 'test', '--project=chromium', '--forbid-only', '--reporter=line'],
     ])
     const allowed = [
@@ -1098,20 +1225,133 @@ describe('agentic-remote-gate', () => {
     await expectNoClone(f)
   })
 
-  it('falls back to failure when the final status cannot be posted', async () => {
+  it.each([403, 429])('waits until the GitHub reset after a rate-limited %i on the exact gated SHA', async (code) => {
     const f = await fixture()
-    const result = await gate(f, [f.mainSha, '--repo', REPO], { GH_FAIL_STATE: 'success' })
-    expect(result.code).not.toBe(0)
+    await stubStatusClock(f)
+    const result = await gate(f, ['7', '--repo', REPO], {
+      GH_STATUS_PLAN: `rate:${code}:${statusClockStart + 123},ok`,
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(await statusSleeps(f)).toEqual([123])
+    const list = await statuses(f)
+    expectSafe(f, list)
+    expect(list.map((s) => [s.state, s.endpoint])).toEqual(
+      ['pending', 'success', 'success'].map((state) => [state, `repos/${REPO}/statuses/${f.prSha}`]),
+    )
+    expect((await calls(f)).filter((line) => line.includes('/pulls/7'))).toHaveLength(1)
+    expect(await readFile(path.join(f.gates, f.prSha, 'summary'), 'utf8')).toContain('status_post=posted')
+  })
+
+  it('retries network and server errors with exponential backoff', async () => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    const result = await gate(f, [f.mainSha, '--repo', REPO], {
+      GH_STATUS_PLAN: 'http:502,dns,network,ok',
+    })
+    expect(result.code, result.output).toBe(0)
+    expect(await statusSleeps(f)).toEqual([1, 2, 4])
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success', 'success', 'success', 'success'])
+  })
+
+  it('accepts a GitHub 201 even if gh fails while consuming the response', async () => {
+    const f = await fixture()
+    const result = await gate(f, [f.mainSha, '--repo', REPO], { GH_STATUS_PLAN: 'http:201' })
+    expect(result.code, result.output).toBe(0)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success'])
+    expect(await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')).toContain('status_post=posted')
+  })
+
+  it.each([
+    ['a non-rate-limited refusal', 'http:403,ok', [], 1],
+    ['exhausted transient retries', 'network,http:500,http:503,http:504,ok', [1, 2, 4], 4],
+    ['two rate-limit windows over the total cap', `rate:403:${statusClockStart + 3_800},rate:429:${statusClockStart + 4_000},ok`, [3_800], 2],
+  ] as const)('preserves a passing result and records publication failure separately for %s', async (_label, plan, sleeps, attempts) => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    const result = await gate(f, [f.mainSha, '--repo', REPO], { GH_STATUS_PLAN: plan })
+    expect(result.code, result.output).not.toBe(0)
 
     const list = await statuses(f)
     expectSafe(f, list)
-    expect(list.map((s) => s.state)).toEqual(['pending', 'success', 'failure'])
-    expect(list[2].description).toMatch(/^could not record success/)
+    expect(list.map((s) => s.state)).toEqual(['pending', ...Array<string>(attempts).fill('success')])
+    expect(await statusSleeps(f)).toEqual(sleeps)
     const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
-    expect(summary.trim().split('\n').filter((line) => line.startsWith('result=')).at(-1)).toBe(
-      'result=failure',
-    )
+    expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual(['result=success'])
+    expect(summary).toContain('status_post=failed')
     await expectNoClone(f)
+  })
+
+  it('can interrupt a rate-limit wait without changing an already passing result', async () => {
+    const f = await fixture()
+    await stubStatusClock(f, true)
+    const running = start(f, [f.mainSha, '--repo', REPO], {
+      GH_STATUS_PLAN: `rate:403:${statusClockStart + 123},ok`,
+    })
+    await waitFor(path.join(f.root, 'status-waiting'))
+    process.kill(running.pid, 'SIGTERM')
+    const result = await running.done
+    expect(result.code, result.output).toBe(143)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success'])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual(['result=success'])
+    expect(summary).toContain('status_post=interrupted')
+    await expectNoClone(f)
+  })
+
+  it.each(['success', 'failure'] as const)('interrupts an in-flight %s retry before gh can publish after cancellation', async (state) => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    if (state === 'failure') await failCloneAllocation(f)
+    const inFlight = path.join(f.root, 'status-in-flight')
+    const published = path.join(f.root, 'status-published')
+    const running = start(f, [f.mainSha, '--repo', REPO], {
+      GH_PLAN_STATE: state,
+      GH_STATUS_PLAN: 'http:502,stall',
+      STATUS_REQUEST_MARK: inFlight,
+      STATUS_PUBLISH_MARK: published,
+    })
+    await waitFor(inFlight)
+    process.kill(running.pid, 'SIGTERM')
+    const result = await running.done
+    expect(result.code, result.output).toBe(143)
+    expect(existsSync(published)).toBe(false)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', state, state])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual([`result=${state}`])
+    expect(summary).toContain('status_post=interrupted')
+    expect((await readdir(f.gates)).some((name) => name.startsWith('status-response.'))).toBe(false)
+    await expectNoClone(f)
+  })
+
+  it('retries and records the exit trap’s failure publication for a non-signal exit', async () => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    await failCloneAllocation(f)
+    const result = await gate(f, [f.mainSha, '--repo', REPO], {
+      GH_PLAN_STATE: 'failure', GH_STATUS_PLAN: 'http:502,ok',
+    })
+    expect(result.code, result.output).toBe(23)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'failure', 'failure'])
+    expect(await statusSleeps(f)).toEqual([1])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary).toContain('result=failure')
+    expect(summary).toContain('status_post=posted')
+  })
+
+  it('does not start an exit-trap post when cancelled during response-file allocation', async () => {
+    const f = await fixture()
+    const allocating = path.join(f.root, 'allocating-response')
+    await failCloneAllocation(f, allocating)
+    const running = start(f, [f.mainSha, '--repo', REPO])
+    await waitFor(allocating)
+    process.kill(running.pid, 'SIGTERM')
+    const result = await running.done
+    expect(result.code, result.output).toBe(143)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending'])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary).toContain('result=failure')
+    expect(summary).toContain('status_post=interrupted')
+    expect((await readdir(f.gates)).some((name) => name.startsWith('status-response.'))).toBe(false)
   })
 
   it('detects untracked output even when status.showUntrackedFiles is no', async () => {

@@ -10718,7 +10718,7 @@ describe('App', () => {
     })
   })
 
-  it('shows an error instead of dropping pasted files while recording', async () => {
+  it('shows a rejected-paste warning while recording and clears it when transcribing', async () => {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -10730,9 +10730,15 @@ describe('App', () => {
 
       stop() {
         this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', {
+          data: new Blob(['voice'], { type: this.mimeType }),
+        }))
         this.dispatchEvent(new Event('stop'))
       }
     }
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({
+      transcript: 'A finished recording', durationSeconds: 1,
+    })
     const originalMediaDevices = navigator.mediaDevices
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -10764,6 +10770,9 @@ describe('App', () => {
       .not.toHaveLength(0)
     expect(uploadSessionFile).not.toHaveBeenCalled()
     expect(textarea).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+    await waitFor(() => expect(textarea).toHaveValue('A finished recording'))
+    expect(screen.queryAllByText('Stop recording before attaching files.')).toHaveLength(0)
 
     vi.unstubAllGlobals()
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -11090,6 +11099,60 @@ describe('App', () => {
       replacement.computerId,
       replacement.id,
     ])
+  })
+
+  it('keeps an oversized audio warning alongside later errors in the attachment batch', async () => {
+    const warning = 'Microsoft Dev Tunnels limits uploads to 16 MB.'
+    vi.mocked(transcribeAudio)
+      .mockRejectedValueOnce(new Error(warning))
+      .mockResolvedValueOnce({ transcript: 'A short recording', durationSeconds: 2 })
+      .mockRejectedValueOnce(new Error('Could not transcribe the second recording.'))
+    vi.mocked(uploadSessionFile).mockResolvedValueOnce({
+      name: 'notes.pdf', path: '/private/uploads/notes.pdf', size: 5,
+    }).mockRejectedValueOnce(new Error('Could not upload the report.'))
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [
+          new File(['large audio'], 'large.wav', { type: 'audio/wav' }),
+          new File(['short audio'], 'short.wav', { type: 'audio/wav' }),
+          new File(['broken audio'], 'broken.wav', { type: 'audio/wav' }),
+          new File(['notes'], 'notes.pdf', { type: 'application/pdf' }),
+          new File(['report'], 'report.pdf', { type: 'application/pdf' }),
+        ],
+        items: [],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => {
+      expect((textarea as HTMLTextAreaElement).value).toContain('A short recording')
+      expect((textarea as HTMLTextAreaElement).value).toContain('notes.pdf')
+      const alert = screen.getAllByRole('alert').find((element) => element.textContent?.includes(warning))
+      expect(alert).toBeVisible()
+      expect(alert).toHaveTextContent('Could not transcribe the second recording.')
+      expect(alert).toHaveTextContent('Could not upload the report.')
+    })
+  })
+
+  it.each(['picker', 'paste'] as const)('shows the tunnel limit before the app limit for a session attachment from %s', async (intake) => {
+    const dom = Reflect.get(globalThis, 'jsdom') as { reconfigure: (options: { url: string }) => void }
+    const originalUrl = window.location.href
+    dom.reconfigure({ url: 'https://fixture-4317.usw2.devtunnels.ms/' })
+    try {
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      const file = new File([new Uint8Array(26 * 1024 * 1024)], 'large.pdf', { type: 'application/pdf' })
+      if (intake === 'picker') {
+        fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [file] } })
+      } else {
+        fireEvent.paste(textarea, { clipboardData: { files: [file], items: [], getData: () => '' } })
+      }
+      expect(await screen.findByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+      expect(uploadSessionFile).not.toHaveBeenCalled()
+    } finally {
+      dom.reconfigure({ url: originalUrl })
+    }
   })
 
   it('transcribes later audio in a pasted batch after clear replaces the session', async () => {
@@ -19662,6 +19725,51 @@ describe('App', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('arms the event watchdog on visibility return even when reconnect is deduped', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      const before = MockWebSocket.instances.length
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      const connecting = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(connecting, 'close')
+      visibility.mockReturnValue('visible')
+      act(() => document.dispatchEvent(new Event('visibilitychange')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for keepalive support before enforcing an opened event socket deadline', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      visibility.mockReturnValue('visible')
+      act(() => window.dispatchEvent(new Event('online')))
+      const socket = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(socket, 'close')
+      act(() => socket.onopen?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+      expect(close).not.toHaveBeenCalled()
+
+      act(() => socket.onmessage?.({ data: '{"type":"keepalive"}' } as MessageEvent))
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('resynchronizes sessions when the event stream reconnects', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
@@ -19782,7 +19890,7 @@ describe('App', () => {
 
   it('does not resurrect a session removed during reconnect detail loading', async () => {
     let resolveDetail!: (value: ManagedSession) => void
-    vi.mocked(listSessions).mockResolvedValue([{ ...session, revision: 1 }])
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, revision: 1, messages: [] }])
     vi.mocked(getSession)
       .mockResolvedValueOnce({ ...session, revision: 1 })
       .mockReturnValueOnce(
@@ -19791,12 +19899,17 @@ describe('App', () => {
         }),
       )
     render(<App />)
-    await screen.findAllByText('Project chat')
+    // The title can render before the initial detail and selection are ready.
+    await screen.findByText('Hello agent', {}, { timeout: 10_000 })
 
-    MockWebSocket.instances[0]?.onopen?.()
-    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    const [socket] = MockWebSocket.instances
+    await act(async () => { socket.onopen!() })
+    await waitFor(() => {
+      expect(getSession).toHaveBeenCalledTimes(2)
+      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, undefined, { passive: true })
+    }, { timeout: 10_000 })
     act(() => {
-      MockWebSocket.instances[0]?.onmessage?.({
+      socket.onmessage!({
         data: JSON.stringify({
           type: 'session.removed',
           computerId: computer.id,
@@ -19804,16 +19917,16 @@ describe('App', () => {
         }),
       } as MessageEvent)
     })
+    const expectRemoved = () => {
+      expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Agentic Remote')
+      expect(screen.queryAllByText(session.title)).toHaveLength(0)
+      expect(screen.queryByText('Hello agent')).not.toBeInTheDocument()
+    }
+    await waitFor(expectRemoved, { timeout: 10_000 })
     await act(async () => {
       resolveDetail({ ...session, revision: 1 })
     })
-
-    await waitFor(() =>
-      expect(document.querySelector('.conversation-header__title')).toHaveTextContent(
-        'Agentic Remote',
-      ),
-    )
-    expect(screen.queryByText('Hello agent')).not.toBeInTheDocument()
+    expectRemoved()
   })
 
   it('replaces stale tool history from the reconnect snapshot', async () => {

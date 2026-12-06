@@ -1,6 +1,10 @@
 const HUB_EVENT_SILENCE_MS = 60_000
 
-export function watchHubEventSocket(onSilent: () => void, visible: () => boolean) {
+export function watchHubEventSocket(
+  onSilent: () => void,
+  visible: () => boolean,
+  expectsTraffic: () => boolean = () => true,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined
   const stop = () => {
     clearTimeout(timer)
@@ -10,10 +14,10 @@ export function watchHubEventSocket(onSilent: () => void, visible: () => boolean
     stop,
     activity() {
       stop()
-      if (!visible()) return
+      if (!visible() || !expectsTraffic()) return
       timer = setTimeout(() => {
         timer = undefined
-        if (visible()) onSilent()
+        if (visible() && expectsTraffic()) onSilent()
       }, HUB_EVENT_SILENCE_MS)
     },
   }

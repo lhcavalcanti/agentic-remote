@@ -289,6 +289,7 @@ import {
   sessionFileValidationError,
   supportsSessionFile,
 } from '../shared/session-files'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import {
   activateSession,
   cancelBackgroundTask,
@@ -8232,11 +8233,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
       socket = current
       eventSocketRef.current = current
+      let opened = false
+      let keepaliveConfirmed = false
+      // Older hubs ignore keepalive=1. Bound their opening handshake, but
+      // do not treat silence after opening as a failure without confirmation.
       const liveness = watchHubEventSocket(() => {
         onSocketClosed(current)
         // A half-open socket may never complete the close handshake.
         current.close(4000, 'Event stream silent')
-      }, visible)
+      }, visible, () => !opened || keepaliveConfirmed)
       watchdog = liveness
       liveness.activity()
       const patches = new SessionPatchReceiver((request) => {
@@ -8244,6 +8249,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       })
       current.onopen = () => {
         if (socket !== current) return
+        opened = true
         liveness.activity()
         setEventSocketOpen(true)
         publishFeatureEvent({ type: 'hub.connected' })
@@ -8265,8 +8271,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       current.onmessage = (message) => {
         if (socket !== current) return
+        const keepalive = message.data === HUB_EVENT_KEEPALIVE
+        keepaliveConfirmed ||= keepalive
         liveness.activity()
-        if (message.data === HUB_EVENT_KEEPALIVE) return
+        if (keepalive) return
         const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
         if (!event) return
         publishFeatureEvent(event)
@@ -8504,7 +8512,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (stopped) return
       const now = performance.now()
       // A wake can deliver both online and visibilitychange.
-      if (socket && now - restartedAt < 250) return
+      if (socket && now - restartedAt < 250) {
+        watchdog?.activity()
+        return
+      }
       restartedAt = now
       clearSocketRetry()
       reconnectDelay = 1_000
@@ -12070,13 +12081,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     file: File,
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
+    reportBatchError?: (message: string) => void,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
-    setError(undefined)
+    if (!reportBatchError) setError(undefined)
     try {
       const result = await transcribeAudio(file)
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
@@ -12088,7 +12100,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      const reportError = reportBatchError ?? setError
+      reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
       if (audioInputRef.current) {
@@ -12250,7 +12263,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     recorder.stop()
   }
 
-  async function uploadFile(attachment: ComposerAttachment) {
+  async function uploadFile(
+    attachment: ComposerAttachment,
+    reportError: (message: string) => void = setError,
+  ) {
     if (!attachment.file) {
       updateAttachment(attachment.ownerKey, attachment.id, {
         status: 'failed',
@@ -12260,7 +12276,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     setUploadingFile(true)
-    setError(undefined)
     updateAttachment(attachment.ownerKey, attachment.id, {
       status: 'uploading',
       error: undefined,
@@ -12301,7 +12316,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           error: message,
           retryable: true,
         })
-        setError(message)
+        reportError(message)
       }
     } finally {
       setUploadingFile(false)
@@ -12361,7 +12376,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         work.push({ file, audio: true })
       } else if (liveTarget) {
         const preflightError = preflightErrors.get(file)
-        const error = preflightError?.message || sessionFileValidationError(file)
+        const error = preflightError?.message ?? devTunnelsUploadError(file) ?? sessionFileValidationError(file)
         const attachment: ComposerAttachment = {
           id: attachmentId(),
           ownerKey,
@@ -12388,6 +12403,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!work.some((item) => item.audio)) {
       releaseIntake?.()
     }
+    if (work.some((item) => item.audio || item.attachment.status !== 'failed')) {
+      setError(undefined)
+    }
+    const batchErrors = new Set<string>()
+    const reportBatchError = (message: string) => {
+      batchErrors.add(message)
+      setError([...batchErrors].join(' '))
+    }
     for (const item of work) {
       if (item.audio) {
         try {
@@ -12395,7 +12418,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
           ) {
-            await transcribeFile(item.file, targetSession, intakeSequence)
+            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12412,7 +12435,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } else if (item.attachment.status !== 'failed') {
         const current = currentAttachment(item.attachment.id)
         if (current) {
-          await uploadFile(current)
+          await uploadFile(current, reportBatchError)
         }
       }
     }
@@ -12470,7 +12493,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           for (const file of files) {
             const validationError = isAudioFile(file)
               ? undefined
-              : sessionFileValidationError(file)
+              : devTunnelsUploadError(file) ?? sessionFileValidationError(file)
             if (validationError) {
               preflightErrors.set(file, {
                 message: validationError,
@@ -12546,7 +12569,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => uploadFile(attachment))
+    return queueAttachmentWork(() => {
+      if (attachment.file) setError(undefined)
+      return uploadFile(attachment)
+    })
   }
 
   function audioFileChanged(event: ChangeEvent<HTMLInputElement>) {

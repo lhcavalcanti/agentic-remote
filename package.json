@@ -1,7 +1,7 @@
 {
   "name": "agentic-remote",
   "private": true,
-  "version": "2.16.1",
+  "version": "3.0.3",
   "packageManager": "pnpm@10.34.5",
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -28,7 +28,8 @@
     "test:e2e": "playwright test",
     "test:ui-locks": "playwright test e2e/ui-locks.pw.ts --project chromium",
     "screens": "TSX_DISABLE_CACHE=1 node --import tsx e2e/capture-screens.ts",
-    "check": "pnpm lint && pnpm test && pnpm build"
+    "check": "pnpm lint && pnpm test && pnpm build",
+    "check:production": "pnpm test:fast && pnpm build"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.334",

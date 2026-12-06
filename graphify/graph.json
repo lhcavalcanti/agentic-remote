@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "2948560209df8a6884562582e15ef7927ca1c921",
+  "built_at_commit": "3538616b5aa4aff73f5f40782fed5f28666769a4",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -94361,7 +94361,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L394",
+      "source_location": "L398",
       "target": "server_full_gate_test_calls",
       "weight": 1.0
     },
@@ -94372,7 +94372,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L422",
+      "source_location": "L426",
       "target": "server_full_gate_test_clearedenvironment",
       "weight": 1.0
     },
@@ -94383,7 +94383,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L454",
+      "source_location": "L458",
       "target": "server_full_gate_test_expectnoclone",
       "weight": 1.0
     },
@@ -94394,7 +94394,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L443",
+      "source_location": "L447",
       "target": "server_full_gate_test_expectsafe",
       "weight": 1.0
     },
@@ -94405,7 +94405,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L100",
+      "source_location": "L104",
       "target": "server_full_gate_test_fixture",
       "weight": 1.0
     },
@@ -94427,7 +94427,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L380",
+      "source_location": "L384",
       "target": "server_full_gate_test_gate",
       "weight": 1.0
     },
@@ -94438,7 +94438,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L55",
+      "source_location": "L59",
       "target": "server_full_gate_test_git",
       "weight": 1.0
     },
@@ -94449,7 +94449,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L47",
+      "source_location": "L51",
       "target": "server_full_gate_test_gitenv",
       "weight": 1.0
     },
@@ -94460,7 +94460,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L433",
+      "source_location": "L437",
       "target": "server_full_gate_test_hassequence",
       "weight": 1.0
     },
@@ -94471,7 +94471,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L437",
+      "source_location": "L441",
       "target": "server_full_gate_test_indexofsequence",
       "weight": 1.0
     },
@@ -94493,7 +94493,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L91",
+      "source_location": "L95",
       "target": "server_full_gate_test_result",
       "weight": 1.0
     },
@@ -94515,7 +94515,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L409",
+      "source_location": "L413",
       "target": "server_full_gate_test_sandboxcommands",
       "weight": 1.0
     },
@@ -94526,7 +94526,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L354",
+      "source_location": "L358",
       "target": "server_full_gate_test_start",
       "weight": 1.0
     },
@@ -94537,7 +94537,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L84",
+      "source_location": "L88",
       "target": "server_full_gate_test_status",
       "weight": 1.0
     },
@@ -94548,7 +94548,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L384",
+      "source_location": "L388",
       "target": "server_full_gate_test_statuses",
       "weight": 1.0
     },
@@ -94559,7 +94559,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L60",
+      "source_location": "L64",
       "target": "server_full_gate_test_stub",
       "weight": 1.0
     },
@@ -94570,7 +94570,7 @@
       "relation": "contains",
       "source": "server_full_gate_test",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L398",
+      "source_location": "L402",
       "target": "server_full_gate_test_waitfor",
       "weight": 1.0
     },
@@ -94582,7 +94582,7 @@
       "relation": "calls",
       "source": "server_full_gate_test_fixture",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L144",
+      "source_location": "L148",
       "target": "server_full_gate_test_git",
       "weight": 1.0
     },
@@ -94594,7 +94594,7 @@
       "relation": "calls",
       "source": "server_full_gate_test_fixture",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L134",
+      "source_location": "L138",
       "target": "server_full_gate_test_run",
       "weight": 1.0
     },
@@ -94606,7 +94606,7 @@
       "relation": "calls",
       "source": "server_full_gate_test_fixture",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L155",
+      "source_location": "L159",
       "target": "server_full_gate_test_stub",
       "weight": 1.0
     },
@@ -94618,7 +94618,7 @@
       "relation": "calls",
       "source": "server_full_gate_test_gate",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L381",
+      "source_location": "L385",
       "target": "server_full_gate_test_start",
       "weight": 1.0
     },
@@ -94630,7 +94630,7 @@
       "relation": "calls",
       "source": "server_full_gate_test_git",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L56",
+      "source_location": "L60",
       "target": "server_full_gate_test_run",
       "weight": 1.0
     },
@@ -382600,7 +382600,7 @@
       "label": "calls()",
       "norm_label": "calls()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L394"
+      "source_location": "L398"
     },
     {
       "_callable": true,
@@ -382612,7 +382612,7 @@
       "label": "clearedEnvironment()",
       "norm_label": "clearedenvironment()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L422"
+      "source_location": "L426"
     },
     {
       "_callable": true,
@@ -382624,7 +382624,7 @@
       "label": "expectNoClone()",
       "norm_label": "expectnoclone()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L454"
+      "source_location": "L458"
     },
     {
       "_callable": true,
@@ -382636,7 +382636,7 @@
       "label": "expectSafe()",
       "norm_label": "expectsafe()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L443"
+      "source_location": "L447"
     },
     {
       "_callable": true,
@@ -382649,7 +382649,7 @@
       "label": "Fixture",
       "norm_label": "fixture",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L66"
+      "source_location": "L70"
     },
     {
       "_origin": "ast",
@@ -382672,7 +382672,7 @@
       "label": "gate()",
       "norm_label": "gate()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L380"
+      "source_location": "L384"
     },
     {
       "_callable": true,
@@ -382684,7 +382684,7 @@
       "label": "git()",
       "norm_label": "git()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L55"
+      "source_location": "L59"
     },
     {
       "_origin": "ast",
@@ -382695,7 +382695,7 @@
       "label": "gitEnv",
       "norm_label": "gitenv",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L47"
+      "source_location": "L51"
     },
     {
       "_callable": true,
@@ -382707,7 +382707,7 @@
       "label": "hasSequence()",
       "norm_label": "hassequence()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L433"
+      "source_location": "L437"
     },
     {
       "_callable": true,
@@ -382719,7 +382719,7 @@
       "label": "indexOfSequence()",
       "norm_label": "indexofsequence()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L437"
+      "source_location": "L441"
     },
     {
       "_origin": "ast",
@@ -382743,7 +382743,7 @@
       "label": "Result",
       "norm_label": "result",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L91"
+      "source_location": "L95"
     },
     {
       "_origin": "ast",
@@ -382766,7 +382766,7 @@
       "label": "sandboxCommands()",
       "norm_label": "sandboxcommands()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L409"
+      "source_location": "L413"
     },
     {
       "_callable": true,
@@ -382778,7 +382778,7 @@
       "label": "start()",
       "norm_label": "start()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L354"
+      "source_location": "L358"
     },
     {
       "_callable": true,
@@ -382791,7 +382791,7 @@
       "label": "Status",
       "norm_label": "status",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L84"
+      "source_location": "L88"
     },
     {
       "_callable": true,
@@ -382803,7 +382803,7 @@
       "label": "statuses()",
       "norm_label": "statuses()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L384"
+      "source_location": "L388"
     },
     {
       "_callable": true,
@@ -382815,7 +382815,7 @@
       "label": "stub()",
       "norm_label": "stub()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L60"
+      "source_location": "L64"
     },
     {
       "_callable": true,
@@ -382827,7 +382827,7 @@
       "label": "waitFor()",
       "norm_label": "waitfor()",
       "source_file": "server/full-gate.test.ts",
-      "source_location": "L398"
+      "source_location": "L402"
     },
     {
       "_origin": "ast",

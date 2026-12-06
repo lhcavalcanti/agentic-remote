@@ -1182,7 +1182,7 @@
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
-    "server/full-gate.test.ts": "a68249cb36081f0e2f61f2bf45aabf9dc53715986f01de6542ef43f808ccb035",
+    "server/full-gate.test.ts": "50843e06b30a7cb61cf524fb386cd2a5c561a71ebbaf159235053a6bd6cd767c",
     "server/history-projection.test.ts": "21dafd80c118238e83ae63320993d68fcb62b3a5179b56d0bc114501ba79550f",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
@@ -2113,13 +2113,13 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "31ea1d0a9c35fe8d0de1655765be6117ca73e2ec52795865f21329faebc1f2d4",
+    "GRAPH_REPORT.md": "e36f555a643f7cfc5b6ee565ecaa0562036f90f0ee1792f9c871b0e93cd2c2eb",
     "communities.json": "705c7856cf85f11265bd4680e0e07996c0e595cc4dfed05776b6a43a8ff04c94",
-    "graph.html": "3b8745b659afa9c74e6aac24e1c7196afe4514088e0baaa561f343b0c94a1805",
-    "graph.json": "90a5b78a62e6e24e46f025eca417c476570cadf5464ee7c62c2c47b8c64a2f96"
+    "graph.html": "2367f889d5a024551fddc76f84fbb3b256de283ae9e694e704411d09d39ac5c3",
+    "graph.json": "3b488e00415d2f50a4382a911fcfae9d9aceb47f927b6df8b5e814c0f835fb0a"
   },
   "schema_version": 1,
-  "source_commit": "2948560209df8a6884562582e15ef7927ca1c921",
-  "source_fingerprint": "f4f83bca8c1400416a11a94cf8d7c011097f6c7d2c32aa68b53cfe4f69a23755",
+  "source_commit": "3538616b5aa4aff73f5f40782fed5f28666769a4",
+  "source_fingerprint": "3116129b3fec02f2bea495882302c70a2e9b109888cc70656638e616c9e8392c",
   "working_tree_changes": []
 }

@@ -109,7 +109,8 @@ collisions.
 Settings reflects hub revocation independently of local storage. It removes
 only the matching saved grant and leaves the native subscription inert: browser
 unsubscribe can act on the whole registration, including another tab's
-replacement. Explicitly enabling notifications can replace a retired endpoint.
+replacement. An explicit Disable on this browser unsubscribes unless a newer
+grant has already been saved. Explicit Enable can replace a retired endpoint.
 
 Delivery snapshots eligible management IDs and endpoint hashes, then rechecks
 each active grant and endpoint immediately before calling the sender.

@@ -260,14 +260,14 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
 
 export async function disablePushNotifications(): Promise<void> {
   const device = storedPushDevice()
-  if (device) {
-    await revokePushDeviceForBrowser(device.managementId)
-    return
-  }
+  if (device) await revokePushDeviceForBrowser(device.managementId)
+  if (storedPushDevice()) return
   const subscription = await pushSubscription()
   if (!subscription || storedPushDevice()) return
-  await deletePushSubscription(subscription.endpoint)
-  await subscription.unsubscribe()
+  if (!device) {
+    await deletePushSubscription(subscription.endpoint)
+  }
+  if (!storedPushDevice()) await subscription.unsubscribe()
 }
 
 export async function revokePushDeviceForBrowser(

@@ -7,6 +7,7 @@ import {
   claimPushDeviceSubscription,
   checkForPwaUpdate,
   clearSessionPushNotifications,
+  disablePushNotifications,
   enablePushNotifications,
   PWA_UPDATE_EVENT,
   pushDeviceManagementId,
@@ -728,6 +729,28 @@ describe('push subscriptions across a hub change', () => {
     expect(replacement.unsubscribe).not.toHaveBeenCalled()
     expect(pushDeviceManagementId()).toBeUndefined()
   })
+
+  it.each([false, true])('unsubscribes on explicit Disable only if there is no replacement grant: %s',
+    async (replaced) => {
+      const { unsubscribe } = install(NEW_KEY, NEW_KEY)
+      const fetch = vi.mocked(globalThis.fetch)
+      let releaseRevoke!: (value: Response) => void
+      fetch.mockReturnValueOnce(new Promise((resolve) => { releaseRevoke = resolve }))
+      localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+      const disabling = disablePushNotifications()
+      try {
+        await vi.waitFor(() => expect(fetch.mock.calls[0]?.[1]?.method).toBe('DELETE'))
+        if (replaced) localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(claimed))
+        releaseRevoke(new Response(null, { status: 204 }))
+        await disabling
+        expect(unsubscribe).toHaveBeenCalledTimes(replaced ? 0 : 1)
+        expect(pushDeviceManagementId()).toBe(replaced ? claimed.managementId : undefined)
+      } finally {
+        releaseRevoke(new Response(null, { status: 204 }))
+        await disabling.catch(() => undefined)
+      }
+    },
+  )
 
   it('preserves a replacement grant saved while the hub revokes the old one', async () => {
     const { getSubscription } = install(NEW_KEY, NEW_KEY)

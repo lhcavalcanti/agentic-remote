@@ -1,8 +1,13 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { PushSubscription, RequestOptions, SendResult } from 'web-push'
 import * as webPush from 'web-push'
-import type { HubEvent, ManagedSession } from '../shared/contracts.js'
+import type {
+  HubEvent,
+  ManagedSession,
+  PushDeviceSummary,
+} from '../shared/contracts.js'
 import type { ManagerEvent } from '../shared/manager.js'
 import type { NotificationRecorder } from './notification-center-service.js'
 import {
@@ -22,6 +27,29 @@ interface HubEventSource {
   listSessions?(): Promise<ManagedSession[]>
 }
 
+function sameSubscription(
+  left: PushSubscription | undefined,
+  right: PushSubscription,
+): boolean {
+  return left?.endpoint === right.endpoint &&
+    left.keys.p256dh === right.keys.p256dh &&
+    left.keys.auth === right.keys.auth
+}
+
+function endpointCollision(
+  state: PushState,
+  endpointHash: string,
+): 'active' | 'retired' | undefined {
+  if (state.devices.some((device) =>
+    !device.revokedAt &&
+    device.endpointHash === endpointHash &&
+    device.subscription,
+  )) {
+    return 'active'
+  }
+  return isRetiredEndpoint(state, endpointHash) ? 'retired' : undefined
+}
+
 interface OracleEventSource {
   on(event: 'event', listener: (event: ManagerEvent) => void): unknown
   off(event: 'event', listener: (event: ManagerEvent) => void): unknown
@@ -37,11 +65,34 @@ export interface PushPolicy {
 }
 
 interface PushState {
-  version: 1
+  version: 2
   publicKey: string
   privateKey: string
-  subscriptions: PushSubscription[]
+  devices: PushDevice[]
   mutedSessions: string[]
+}
+
+interface PushDevice {
+  managementId: string
+  label: string
+  generic: boolean
+  endpointHash: string
+  retiredEndpointHashes: string[]
+  grantHash?: string
+  grantPending: boolean
+  subscription?: PushSubscription
+  revokedAt?: string
+}
+
+export interface PushDeviceGrant {
+  managementId: string
+  grant: string
+}
+
+interface DeviceAdmission {
+  managementId: string
+  grantHash?: string
+  endpointHash: string
 }
 
 type PushSender = (
@@ -52,6 +103,8 @@ type PushSender = (
 
 export class PushNotificationService {
   private readonly statePath: string
+  private readonly migratedStatePath: string
+  private activeStatePath?: string
   private state?: PushState
   private writeQueue: Promise<void> = Promise.resolve()
   private manager?: HubEventSource
@@ -62,6 +115,7 @@ export class PushNotificationService {
   private recorder?: NotificationRecorder
   private readonly notifiedActions = new Set<string>()
   private readonly sessionStatuses = new Map<string, ManagedSession['status']>()
+  private readonly pendingMutedSessions = new Set<string>()
 
   constructor(
     dataDirectory: string,
@@ -69,41 +123,64 @@ export class PushNotificationService {
     private readonly keyGenerator = webPush.generateVAPIDKeys,
   ) {
     this.statePath = path.join(dataDirectory, 'push-notifications.json')
+    this.migratedStatePath = path.join(dataDirectory, 'push-notifications-v2.json')
   }
 
   async initialize(): Promise<void> {
     await mkdir(path.dirname(this.statePath), { recursive: true, mode: 0o700 })
+    let raw: unknown
+    let legacySnapshotReady = false
     try {
-      const state = JSON.parse(
-        await readFile(this.statePath, 'utf8'),
-      ) as Omit<PushState, 'mutedSessions'> & { mutedSessions?: string[] }
-      if (
-        state.version !== 1 ||
-        !state.publicKey ||
-        !state.privateKey ||
-        !Array.isArray(state.subscriptions)
-      ) {
-        throw new Error('Unsupported push notification state format')
+      raw = JSON.parse(await readFile(this.migratedStatePath, 'utf8')) as unknown
+      this.activeStatePath = this.migratedStatePath
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error
       }
-      this.state = {
-        ...state,
-        mutedSessions: Array.isArray(state.mutedSessions)
-          ? state.mutedSessions
-          : [],
+    }
+    try {
+      if (raw === undefined) {
+        raw = JSON.parse(await readFile(this.statePath, 'utf8')) as unknown
+        this.activeStatePath = this.statePath
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw error
       }
       const keys = this.keyGenerator()
-      this.state = {
-        version: 1,
+      const state: PushState = {
+        version: 2,
         publicKey: keys.publicKey,
         privateKey: keys.privateKey,
-        subscriptions: [],
+        devices: [],
         mutedSessions: [],
       }
-      await this.persist()
+      this.activeStatePath = this.migratedStatePath
+      await this.persistLegacySnapshot(state)
+      legacySnapshotReady = true
+      await this.persistSnapshot(state)
+      this.state = state
+    }
+    if (raw !== undefined) {
+      const parsed = asRecord(raw)
+      if (parsed.version === 1) {
+        const state = migrateLegacyState(parsed)
+        this.activeStatePath = this.migratedStatePath
+        await this.persistSnapshot(state)
+        this.state = state
+      } else {
+        const state = parseCurrentState(parsed)
+        if (this.activeStatePath !== this.migratedStatePath) {
+          this.activeStatePath = this.migratedStatePath
+          await this.persistLegacySnapshot(state)
+          legacySnapshotReady = true
+          await this.persistSnapshot(state)
+        }
+        this.state = state
+      }
+    }
+    if (this.activeStatePath === this.migratedStatePath && !legacySnapshotReady) {
+      await this.persistLegacySnapshot(this.requireState())
     }
     webPush.setVapidDetails(
       process.env.AGENTIC_REMOTE_VAPID_SUBJECT?.trim() ||
@@ -172,25 +249,192 @@ export class PushNotificationService {
     return this.requireState().publicKey
   }
 
+  /** Compatibility for older browsers that only know endpoint subscriptions. */
   async subscribe(subscription: PushSubscription): Promise<void> {
-    const state = this.requireState()
-    const index = state.subscriptions.findIndex(
-      (entry) => entry.endpoint === subscription.endpoint,
-    )
-    if (index >= 0) {
-      state.subscriptions[index] = subscription
-    } else {
-      state.subscriptions.push(subscription)
-    }
-    await this.persist()
+    validateSubscription(subscription)
+    const endpointHash = hashEndpoint(subscription.endpoint)
+    await this.updateState((state) => {
+      const existing = state.devices.find((device) =>
+        !device.revokedAt && device.subscription?.endpoint === subscription.endpoint,
+      )
+      if (existing) {
+        if (!sameSubscription(existing.subscription, subscription)) {
+          throw pushError('Push endpoint is already enrolled with different keys', 409)
+        }
+        return { changed: false, value: undefined }
+      }
+      if (isRetiredEndpoint(state, endpointHash)) {
+        throw pushError('This push device has been revoked', 410)
+      }
+      state.devices.push(createDevice(subscription, 'Legacy device', false))
+      return { changed: true, value: undefined }
+    })
   }
 
   async unsubscribe(endpoint: string): Promise<void> {
-    const state = this.requireState()
-    state.subscriptions = state.subscriptions.filter(
-      (subscription) => subscription.endpoint !== endpoint,
-    )
-    await this.persist()
+    await this.updateState((state) => {
+      let changed = false
+      for (const device of state.devices) {
+        if (device.revokedAt || device.subscription?.endpoint !== endpoint) continue
+        revoke(device)
+        changed = true
+      }
+      return { changed, value: undefined }
+    })
+  }
+
+  async enrollDevice(
+    subscription: PushSubscription,
+    label = 'This device',
+  ): Promise<PushDeviceGrant> {
+    validateSubscription(subscription)
+    const normalizedLabel = validateDeviceLabel(label)
+    return this.updateState<PushDeviceGrant>((state) => {
+      const existing = state.devices.find((device) =>
+        !device.revokedAt && device.subscription?.endpoint === subscription.endpoint,
+      )
+      if (existing) {
+        if (!sameSubscription(existing.subscription, subscription)) {
+          throw pushError('Push endpoint is already enrolled with different keys', 409)
+        }
+        const grant = deviceGrant(state, existing.managementId)
+        const grantHash = hashGrant(grant)
+        const changed = existing.label !== normalizedLabel ||
+          existing.grantHash !== grantHash ||
+          existing.grantPending
+        existing.label = normalizedLabel
+        existing.subscription = subscription
+        existing.endpointHash = hashEndpoint(subscription.endpoint)
+        existing.grantHash = grantHash
+        existing.grantPending = false
+        return {
+          changed,
+          value: { managementId: existing.managementId, grant },
+        }
+      }
+      const endpointHash = hashEndpoint(subscription.endpoint)
+      if (isRetiredEndpoint(state, endpointHash)) {
+        throw pushError('This push device has been revoked', 410)
+      }
+      const device = createDevice(subscription, normalizedLabel, false)
+      const grant = deviceGrant(state, device.managementId)
+      device.grantHash = hashGrant(grant)
+      device.grantPending = false
+      state.devices.push(device)
+      return {
+        changed: true,
+        value: { managementId: device.managementId, grant },
+      }
+    })
+  }
+
+  async claimDevice(
+    subscription: PushSubscription,
+    label = 'This device',
+  ): Promise<PushDeviceGrant | undefined> {
+    validateSubscription(subscription)
+    validateDeviceLabel(label)
+    return this.updateState<PushDeviceGrant | undefined>((state) => {
+      const device = state.devices.find((candidate) =>
+        !candidate.revokedAt &&
+        candidate.subscription?.endpoint === subscription.endpoint &&
+        candidate.subscription.keys.p256dh === subscription.keys.p256dh &&
+        candidate.subscription.keys.auth === subscription.keys.auth,
+      )
+      if (!device) return { changed: false, value: undefined }
+      const grant = deviceGrant(state, device.managementId)
+      const grantHash = hashGrant(grant)
+      const changed = device.grantPending || device.grantHash !== grantHash
+      device.subscription = subscription
+      device.endpointHash = hashEndpoint(subscription.endpoint)
+      device.grantHash = grantHash
+      device.grantPending = false
+      return {
+        changed,
+        value: { managementId: device.managementId, grant },
+      }
+    })
+  }
+
+  async refreshDevice(
+    managementId: string,
+    grant: string,
+    subscription: PushSubscription,
+  ): Promise<void> {
+    validateSubscription(subscription)
+    const suppliedGrantHash = hashGrant(grant)
+    await this.updateState((state) => {
+      const device = state.devices.find((candidate) =>
+        candidate.managementId === managementId,
+      )
+      if (!device) throw pushError('Push device not found', 404)
+      if (device.revokedAt) throw pushError('This push device has been revoked', 410)
+      if (!device.grantHash || device.grantHash !== suppliedGrantHash) {
+        throw pushError('Push device grant is invalid', 403)
+      }
+      const nextHash = hashEndpoint(subscription.endpoint)
+      if (device.subscription?.endpoint !== subscription.endpoint) {
+        const collision = endpointCollision(state, nextHash)
+        if (collision === 'active') {
+          throw pushError('Push endpoint is already enrolled', 409)
+        }
+        if (collision === 'retired') {
+          throw pushError('This push endpoint has been retired', 410)
+        }
+        device.retiredEndpointHashes = [
+          ...new Set([...device.retiredEndpointHashes, device.endpointHash]),
+        ]
+      }
+      device.subscription = subscription
+      device.endpointHash = nextHash
+      return { changed: true, value: undefined }
+    })
+  }
+
+  devices(): PushDeviceSummary[] {
+    return this.requireState().devices
+      .filter((device) => !device.revokedAt && device.subscription)
+      .map(({ managementId, label, generic }) => ({ managementId, label, generic }))
+      .sort((left, right) => left.label.localeCompare(right.label) ||
+        left.managementId.localeCompare(right.managementId))
+  }
+
+  async updateDevice(
+    managementId: string,
+    updates: { label?: string; generic?: boolean },
+  ): Promise<void> {
+    const label = updates.label === undefined
+      ? undefined
+      : validateDeviceLabel(updates.label)
+    await this.updateState((state) => {
+      const device = state.devices.find((candidate) =>
+        candidate.managementId === managementId && !candidate.revokedAt && candidate.subscription,
+      )
+      if (!device) throw pushError('Push device not found', 404)
+      let changed = false
+      if (label !== undefined && label !== device.label) {
+        device.label = label
+        changed = true
+      }
+      if (updates.generic !== undefined && updates.generic !== device.generic) {
+        device.generic = updates.generic
+        changed = true
+      }
+      return { changed, value: undefined }
+    })
+  }
+
+  async revokeDevice(managementId: string): Promise<void> {
+    await this.updateState((state) => {
+      const device = state.devices.find((candidate) =>
+        candidate.managementId === managementId,
+      )
+      if (!device || device.revokedAt) {
+        return { changed: false, value: undefined }
+      }
+      revoke(device)
+      return { changed: true, value: undefined }
+    })
   }
 
   settings(): { mutedSessions: string[] } {
@@ -204,16 +448,19 @@ export class PushNotificationService {
     sessionId: string,
     muted: boolean,
   ): Promise<{ mutedSessions: string[] }> {
-    const state = this.requireState()
     const key = this.sessionKey(computerId, sessionId)
-    const mutedSessions = new Set(state.mutedSessions)
-    if (muted) {
-      mutedSessions.add(key)
-    } else {
-      mutedSessions.delete(key)
-    }
-    state.mutedSessions = [...mutedSessions].sort()
-    await this.persist()
+    await this.updateState((state) => {
+      const mutedSessions = new Set(state.mutedSessions)
+      if (muted) mutedSessions.add(key)
+      else mutedSessions.delete(key)
+      const next = [...mutedSessions].sort()
+      if (next.length === state.mutedSessions.length &&
+          next.every((session, index) => session === state.mutedSessions[index])) {
+        return { changed: false, value: undefined }
+      }
+      state.mutedSessions = next
+      return { changed: true, value: undefined }
+    })
     return this.settings()
   }
 
@@ -262,7 +509,7 @@ export class PushNotificationService {
   private readonly deliverEvent = (event: HubEvent, persisted?: Promise<void>) => {
     if (event.type === 'schedule.run.notification') {
       const record = event.notification
-      if (record.muted || (record.sessionId && this.requireState().mutedSessions.includes(`${record.computerId}:${record.sessionId}`))) return
+      if (record.muted || (record.sessionId && this.isSessionMuted(`${record.computerId}:${record.sessionId}`))) return
       void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted).catch((error: unknown) => {
         console.warn('Unable to send schedule outcome notification:', error)
       })
@@ -281,6 +528,9 @@ export class PushNotificationService {
         }
       }
       this.removeMutedSessions(prefix, false)
+      for (const key of this.pendingMutedSessions) {
+        if (key.startsWith(prefix)) this.pendingMutedSessions.delete(key)
+      }
       return
     }
     if (event.type === 'session.removed') {
@@ -296,6 +546,7 @@ export class PushNotificationService {
         )
       } else {
         this.removeMutedSessions(removedKey, true)
+        this.pendingMutedSessions.delete(removedKey)
       }
       return
     }
@@ -332,7 +583,7 @@ export class PushNotificationService {
         this.notifiedActions.delete(key)
       }
     }
-    const muted = this.requireState().mutedSessions.includes(sessionKey)
+    const muted = this.isSessionMuted(sessionKey)
     if (action && !muted) {
       if (!this.notifiedActions.has(action.key)) {
         this.notifiedActions.add(action.key)
@@ -369,29 +620,40 @@ export class PushNotificationService {
   }
 
   private moveMutedSession(fromKey: string, toKey: string): void {
-    const state = this.requireState()
-    if (!state.mutedSessions.includes(fromKey)) {
-      return
-    }
-    state.mutedSessions = [
-      ...state.mutedSessions.filter((session) => session !== fromKey),
-      toKey,
-    ]
-    void this.persist().catch((error: unknown) => {
+    if (!this.isSessionMuted(fromKey)) return
+    this.pendingMutedSessions.add(toKey)
+    void this.updateState((state) => {
+      if (!state.mutedSessions.includes(fromKey)) {
+        return { changed: false, value: undefined }
+      }
+      state.mutedSessions = [
+        ...state.mutedSessions.filter((session) => session !== fromKey),
+        toKey,
+      ]
+      return { changed: true, value: undefined }
+    }).then(() => {
+      this.pendingMutedSessions.delete(toKey)
+    }, (error: unknown) => {
       console.warn('Unable to persist notification mute transfer:', error)
     })
   }
 
+  private isSessionMuted(sessionKey: string): boolean {
+    return this.pendingMutedSessions.has(sessionKey) ||
+      this.requireState().mutedSessions.includes(sessionKey)
+  }
+
   private removeMutedSessions(value: string, exact: boolean): void {
-    const state = this.requireState()
-    const remaining = state.mutedSessions.filter((session) =>
-      exact ? session !== value : !session.startsWith(value),
-    )
-    if (remaining.length === state.mutedSessions.length) {
-      return
-    }
-    state.mutedSessions = remaining
-    void this.persist().catch((error: unknown) => {
+    void this.updateState((state) => {
+      const remaining = state.mutedSessions.filter((session) =>
+        exact ? session !== value : !session.startsWith(value),
+      )
+      if (remaining.length === state.mutedSessions.length) {
+        return { changed: false, value: undefined }
+      }
+      state.mutedSessions = remaining
+      return { changed: true, value: undefined }
+    }).catch((error: unknown) => {
       console.warn('Unable to persist notification mute cleanup:', error)
     })
   }
@@ -441,25 +703,37 @@ export class PushNotificationService {
     if (category && !notificationAllowed(this.policy.scope?.(), category)) {
       return 0
     }
-    const state = this.requireState()
-    if (state.subscriptions.length === 0) {
+    const candidates = this.requireState().devices
+      .filter((device) => !device.revokedAt && device.subscription)
+      .map((device): DeviceAdmission => ({
+        managementId: device.managementId,
+        grantHash: device.grantHash,
+        endpointHash: device.endpointHash,
+      }))
+    if (candidates.length === 0) {
       return 0
     }
-    const subscriptions = persisted ? [...state.subscriptions] : state.subscriptions
-    // Admission starts before policy checks. Only external delivery waits for
-    // durability; event-time mute/presence/scope and clear-transfer semantics
-    // remain exactly the same even if disk I/O is slow.
     if (persisted) await persisted
-    const expired = new Set<string>()
+    const expired: DeviceAdmission[] = []
     const failures: unknown[] = []
     let sent = 0
     await Promise.all(
-      subscriptions.map(async (subscription) => {
+      candidates.map(async (candidate) => {
+        await this.writeQueue
+        const device = this.requireState().devices.find((entry) =>
+          entry.managementId === candidate.managementId &&
+          !entry.revokedAt &&
+          entry.subscription &&
+          entry.grantHash === candidate.grantHash &&
+          entry.endpointHash === candidate.endpointHash,
+        )
+        if (!device?.subscription) return
+        const devicePayload = device.generic
+          ? genericPayload(payload)
+          : payload
         try {
-          await this.sender(subscription, JSON.stringify(payload), {
+          await this.sender(device.subscription, JSON.stringify(devicePayload), {
             TTL: payload.priority === 'high' ? 3_600 : 900,
-            // FCM rejects RFC 8030's `very-low`, so the lowest portable
-            // urgency is `low`.
             urgency:
               payload.priority === 'high'
                 ? 'high'
@@ -471,19 +745,19 @@ export class PushNotificationService {
         } catch (error) {
           const statusCode = (error as { statusCode?: number }).statusCode
           if (statusCode === 404 || statusCode === 410) {
-            expired.add(subscription.endpoint)
+            expired.push(candidate)
             return
           }
-
-          failures.push(error)
+          failures.push(new Error(
+            typeof statusCode === 'number' && Number.isInteger(statusCode)
+              ? `Push delivery failed with status ${statusCode}`
+              : 'Push delivery failed',
+          ))
         }
       }),
     )
-    if (expired.size > 0) {
-      state.subscriptions = state.subscriptions.filter(
-        (subscription) => !expired.has(subscription.endpoint),
-      )
-      await this.persist()
+    for (const candidate of expired) {
+      await this.expireDevice(candidate)
     }
     if (failures.length > 0) {
       throw new AggregateError(
@@ -494,6 +768,20 @@ export class PushNotificationService {
     return sent
   }
 
+  private async expireDevice(candidate: DeviceAdmission): Promise<void> {
+    await this.updateState((state) => {
+      const device = state.devices.find((entry) =>
+        entry.managementId === candidate.managementId &&
+        !entry.revokedAt &&
+        entry.grantHash === candidate.grantHash &&
+        entry.endpointHash === candidate.endpointHash,
+      )
+      if (!device) return { changed: false, value: undefined }
+      revoke(device)
+      return { changed: true, value: undefined }
+    })
+  }
+
   private requireState(): PushState {
     if (!this.state) {
       throw new Error('Push notification service is not initialized')
@@ -501,15 +789,292 @@ export class PushNotificationService {
     return this.state
   }
 
-  private persist(): Promise<void> {
-    const snapshot = JSON.stringify(this.requireState(), null, 2)
+  private updateState<T>(
+    update: (state: PushState) => { changed: boolean; value: T },
+  ): Promise<T> {
     const task = this.writeQueue.then(async () => {
-      const temporaryPath = `${this.statePath}.tmp`
-      await writeFile(temporaryPath, snapshot, { mode: 0o600 })
-      await rename(temporaryPath, this.statePath)
+      const next = structuredClone(this.requireState())
+      const outcome = update(next)
+      if (outcome.changed) {
+        await this.persistSnapshot(next)
+        this.state = next
+        if (this.activeStatePath === this.migratedStatePath) {
+          await this.persistLegacySnapshot(next)
+        }
+      }
+      return outcome.value
     })
-    this.writeQueue = task.catch(() => undefined)
+    this.writeQueue = task.then(() => undefined, () => undefined)
     return task
+  }
+
+  private async persistSnapshot(state: PushState): Promise<void> {
+    if (!this.activeStatePath) {
+      throw new Error('Push notification state path is not initialized')
+    }
+    await writeDurableSnapshot(this.activeStatePath, state)
+  }
+
+  private async persistLegacySnapshot(state: PushState): Promise<void> {
+    await writeDurableSnapshot(this.statePath, {
+      version: 1,
+      publicKey: state.publicKey,
+      privateKey: state.privateKey,
+      subscriptions: state.devices.flatMap((device) =>
+        !device.revokedAt && device.subscription ? [device.subscription] : [],
+      ),
+      mutedSessions: state.mutedSessions,
+    })
+  }
+}
+
+async function writeDurableSnapshot(filePath: string, snapshot: unknown): Promise<void> {
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`
+  let renamed = false
+  try {
+    const file = await open(temporaryPath, 'wx', 0o600)
+    try {
+      await file.writeFile(JSON.stringify(snapshot, null, 2))
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await rename(temporaryPath, filePath)
+    renamed = true
+    const directory = await open(path.dirname(filePath), 'r')
+    try {
+      await directory.sync()
+    } finally {
+      await directory.close()
+    }
+  } catch (error) {
+    if (!renamed) {
+      try {
+        await unlink(temporaryPath)
+      } catch (cleanupError) {
+        if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw new AggregateError(
+            [error, cleanupError],
+            'Unable to persist or clean up push notification state',
+          )
+        }
+      }
+    }
+    throw error
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Unsupported push notification state format')
+  }
+  return value as Record<string, unknown>
+}
+
+function migrateLegacyState(record: Record<string, unknown>): PushState {
+  if (
+    typeof record.publicKey !== 'string' || !record.publicKey ||
+    typeof record.privateKey !== 'string' || !record.privateKey ||
+    !Array.isArray(record.subscriptions) ||
+    (record.mutedSessions !== undefined &&
+      (!Array.isArray(record.mutedSessions) ||
+        !record.mutedSessions.every((value) => typeof value === 'string')))
+  ) {
+    throw new Error('Unsupported push notification state format')
+  }
+  return {
+    version: 2,
+    publicKey: record.publicKey,
+    privateKey: record.privateKey,
+    devices: record.subscriptions.map((value, index) => {
+      const subscription = parseSubscription(value)
+      return createDevice(subscription, `Legacy device ${index + 1}`, false)
+    }),
+    mutedSessions: (record.mutedSessions as string[] | undefined) ?? [],
+  }
+}
+
+function parseCurrentState(record: Record<string, unknown>): PushState {
+  if (
+    record.version !== 2 ||
+    typeof record.publicKey !== 'string' || !record.publicKey ||
+    typeof record.privateKey !== 'string' || !record.privateKey ||
+    !Array.isArray(record.devices) ||
+    !Array.isArray(record.mutedSessions) ||
+    !record.mutedSessions.every((value) => typeof value === 'string')
+  ) {
+    throw new Error('Unsupported push notification state format')
+  }
+  return {
+    version: 2,
+    publicKey: record.publicKey,
+    privateKey: record.privateKey,
+    devices: record.devices.map((value) => {
+      const device = asRecord(value)
+      if (
+        typeof device.managementId !== 'string' ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(device.managementId) ||
+        typeof device.label !== 'string' ||
+        typeof device.generic !== 'boolean' ||
+        typeof device.endpointHash !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(device.endpointHash) ||
+        !Array.isArray(device.retiredEndpointHashes) ||
+        !device.retiredEndpointHashes.every((hash) =>
+          typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash),
+        ) ||
+        typeof device.grantPending !== 'boolean' ||
+        (device.grantPending && device.grantHash !== undefined) ||
+        (device.grantHash !== undefined &&
+          (typeof device.grantHash !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(device.grantHash))) ||
+        (device.revokedAt !== undefined && typeof device.revokedAt !== 'string')
+      ) {
+        throw new Error('Unsupported push notification state format')
+      }
+      const subscription = device.subscription === undefined
+        ? undefined
+        : parseSubscription(device.subscription)
+      if (
+        (device.revokedAt && subscription) ||
+        (!device.revokedAt && !subscription) ||
+        (subscription && hashEndpoint(subscription.endpoint) !== device.endpointHash) ||
+        (!device.revokedAt && !device.grantPending && !device.grantHash)
+      ) {
+        throw new Error('Unsupported push notification state format')
+      }
+      return {
+        managementId: device.managementId,
+        label: validateDeviceLabel(device.label),
+        generic: device.generic,
+        endpointHash: device.endpointHash,
+        retiredEndpointHashes: device.retiredEndpointHashes as string[],
+        grantHash: device.grantHash as string | undefined,
+        grantPending: device.grantPending,
+        subscription,
+        revokedAt: device.revokedAt as string | undefined,
+      }
+    }),
+    mutedSessions: record.mutedSessions as string[],
+  }
+}
+
+function validateSubscription(subscription: PushSubscription): PushSubscription {
+  if (
+    !subscription ||
+    typeof subscription.endpoint !== 'string' ||
+    !subscription.endpoint ||
+    typeof subscription.keys?.p256dh !== 'string' ||
+    !subscription.keys.p256dh ||
+    typeof subscription.keys?.auth !== 'string' ||
+    !subscription.keys.auth
+  ) {
+    throw new Error('Invalid push subscription')
+  }
+  return subscription
+}
+
+function parseSubscription(value: unknown): PushSubscription {
+  const record = asRecord(value)
+  const keys = asRecord(record.keys)
+  const { endpoint, expirationTime } = record
+  if (
+    typeof endpoint !== 'string' ||
+    !endpoint ||
+    (expirationTime !== undefined &&
+      expirationTime !== null &&
+      typeof expirationTime !== 'number') ||
+    typeof keys.p256dh !== 'string' ||
+    !keys.p256dh ||
+    typeof keys.auth !== 'string' ||
+    !keys.auth
+  ) {
+    throw new Error('Unsupported push notification state format')
+  }
+  return {
+    endpoint,
+    expirationTime: expirationTime as number | null | undefined,
+    keys: { p256dh: keys.p256dh, auth: keys.auth },
+  }
+}
+
+function validateDeviceLabel(value: string): string {
+  const label = value.trim()
+  if (
+    !label ||
+    [...label].length > 64 ||
+    [...label].some((character) => {
+      const codePoint = character.codePointAt(0) ?? -1
+      return codePoint < 32 || (codePoint >= 127 && codePoint <= 159)
+    })
+  ) {
+    throw pushError('Device labels must be 1–64 characters without control characters', 400)
+  }
+  return label
+}
+
+function createDevice(
+  subscription: PushSubscription,
+  label: string,
+  generic: boolean,
+  grantHash?: string,
+): PushDevice {
+  return {
+    managementId: randomUUID(),
+    label,
+    generic,
+    endpointHash: hashEndpoint(subscription.endpoint),
+    retiredEndpointHashes: [],
+    ...(grantHash ? { grantHash } : {}),
+    grantPending: !grantHash,
+    subscription,
+  }
+}
+
+function revoke(device: PushDevice): void {
+  if (device.subscription) {
+    device.retiredEndpointHashes = [
+      ...new Set([...device.retiredEndpointHashes, device.endpointHash]),
+    ]
+  }
+  delete device.subscription
+  delete device.grantHash
+  device.grantPending = false
+  device.revokedAt = new Date().toISOString()
+}
+
+function isRetiredEndpoint(state: PushState, endpointHash: string): boolean {
+  return state.devices.some((device) =>
+    device.endpointHash === endpointHash ||
+    device.retiredEndpointHashes.includes(endpointHash),
+  )
+}
+
+function deviceGrant(state: PushState, managementId: string): string {
+  return createHmac('sha256', state.privateKey)
+    .update(`agentic-remote-push-device:${managementId}`)
+    .digest('base64url')
+}
+
+function hashGrant(grant: string): string {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(grant)) {
+    throw pushError('Invalid push device grant', 400)
+  }
+  return createHash('sha256').update(grant).digest('hex')
+}
+
+function hashEndpoint(endpoint: string): string {
+  return createHash('sha256').update(endpoint).digest('hex')
+}
+
+function pushError(message: string, statusCode: number): Error & { statusCode: number } {
+  return Object.assign(new Error(message), { statusCode })
+}
+
+function genericPayload(payload: NotificationPayload): NotificationPayload {
+  return {
+    ...payload,
+    title: 'Agentic Remote',
+    body: 'You have an update. Open Agentic Remote for details.',
   }
 }
 

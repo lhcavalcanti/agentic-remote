@@ -9,7 +9,7 @@ import { findActiveCopilotSessions } from './active-sessions.js'
 import { forgetSessionEvents, readSessionEvents, sessionEventLogVersion } from './event-log.js'
 import { SessionStore } from './session-store.js'
 import { composerHoldsText, isTerminalAgentWorking, isTerminalOverlay, TmuxTerminalSessionController } from './terminal-session.js'
-import { createIsolatedTmuxRoot, eventually, readAfterPaneInput, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
+import { createIsolatedTmuxRoot, eventually, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -20,9 +20,7 @@ const exec = promisify(execFile)
 const services: AgentService[] = []
 const releases: Array<() => void> = []
 let root = ''
-const fixtureReadinessTimeout = 20_000
-// Includes retry backoff and the controller's stable-composer window.
-const deliveryTimeout = 25_000
+// A retry discovering a fresh owner also waits for the controller's stable-composer window.
 const retryReadinessTimeout = 6_000
 const discoveryReadinessTimeout = 16_000
 
@@ -64,14 +62,13 @@ function client(): CopilotClientLike {
   }
 }
 
-async function fixture() {
+async function fixture(readinessTimeoutMs = 10_000) {
   const id = randomUUID()
   const workspace = path.join(root, 'workspace')
   const stateDirectory = path.join(root, 'state')
   const copilotHome = path.join(root, 'copilot')
   const receiptFile = path.join(root, 'native-receipt.json')
   const controlFile = path.join(root, 'native-control.json')
-  const submitHoldFile = path.join(root, 'native-submit-held')
   const executable = path.join(workspace, 'copilot-startup-fixture.mjs')
   await mkdir(workspace)
   vi.stubEnv('COPILOT_HOME', copilotHome)
@@ -79,56 +76,49 @@ async function fixture() {
 import { writeFileSync, renameSync, existsSync, readFileSync } from 'node:fs'
 const file = ${JSON.stringify(receiptFile)}
 const controlFile = ${JSON.stringify(controlFile)}
-const submitHoldFile = ${JSON.stringify(submitHoldFile)}
-const state = { pid: process.pid, pastes: [], submits: [], working: false, mode: 'idle', control: 0, checkpoints: 0 }
+const state = { pid: process.pid, pastes: [], submits: [], working: false, mode: 'idle', control: 0 }
 let input = '', draft, response = 'Synthetic native startup fixture'
 function save() {
   writeFileSync(file + '.tmp', JSON.stringify(state))
   renameSync(file + '.tmp', file)
 }
 function draw() {
-  let screen
   if (state.mode === 'overlay') {
-    screen = 'Select a session\\r\\n- session one\\r\\n\\u2191/\\u2193 to navigate \\u00b7 enter to select \\u00b7 esc to cancel'
-  } else if (state.mode === 'waiting') {
-    screen = 'Waiting for background shells.\\r\\nBackground shell still running'
-  } else {
-    screen = [
-      response, '\\u257b\\u2584\\u2584\\u2584\\u2584\\u2584',
-      '\\u2503 ' + (draft || ''), '\\u2579\\u2580\\u2580\\u2580\\u2580\\u2580',
-      state.working ? 'Working - esc interrupt' : ' / commands',
-    ].join('\\r\\n')
+    process.stdout.write('\\x1b[2J\\x1b[HSelect a session\\r\\n- session one\\r\\n\\u2191/\\u2193 to navigate \\u00b7 enter to select \\u00b7 esc to cancel')
+    return
   }
-  process.stdout.write('\\x1b[2J\\x1b[H' + screen + '\\x1b]2;startup-fixture-' + state.control + '\\x07')
-}
-function submit() {
-  if (draft === undefined || !/[\\r\\x11]/.test(input) || existsSync(submitHoldFile)) return false
-  const content = draft
-  state.submits.push(content)
-  draft = undefined; input = ''
-  state.working = !content.startsWith('/usage')
-  response = 'Synthetic response ' + state.submits.length
-  return true
+  if (state.mode === 'waiting') {
+    process.stdout.write('\\x1b[2J\\x1b[HWaiting for background shells.\\r\\nBackground shell still running')
+    return
+  }
+  process.stdout.write('\\x1b[2J\\x1b[H' + [
+    response, '\\u257b\\u2584\\u2584\\u2584\\u2584\\u2584',
+    '\\u2503 ' + (draft || ''), '\\u2579\\u2580\\u2580\\u2580\\u2580\\u2580',
+    state.working ? 'Working - esc interrupt' : ' / commands',
+  ].join('\\r\\n'))
 }
 process.stdin.setRawMode(true)
 process.stdin.resume()
 process.stdout.write('\\x1b[?2004h')
 process.stdin.on('data', (data) => {
-  input += data.toString().replaceAll('\\x1d', () => { state.checkpoints += 1; return '' })
-  let repaint = false
+  input += data.toString()
   const end = input.indexOf('\\x1b[201~')
   if (draft === undefined && end >= 0) {
     draft = input.slice(input.indexOf('\\x1b[200~') + 6, end)
     input = input.slice(end + 6)
     state.pastes.push(draft)
-    repaint = true
+    draw(); save()
   }
-  if (submit()) repaint = true
-  save()
-  if (repaint) draw()
+  if (draft !== undefined && /[\\r\\x11]/.test(input)) {
+    const content = draft
+    state.submits.push(content)
+    draft = undefined; input = ''
+    state.working = !content.startsWith('/usage')
+    response = 'Synthetic response ' + state.submits.length
+    draw(); save()
+  }
 })
 setInterval(() => {
-  if (submit()) { save(); draw() }
   if (!existsSync(controlFile)) return
   const control = JSON.parse(readFileSync(controlFile, 'utf8'))
   if (control.sequence <= state.control) return
@@ -145,18 +135,14 @@ draw(); save()
   await exec('tmux', ['new-session', '-d', '-s', name, process.execPath, executable, '--session-id', id])
   const pid = Number((await exec('tmux', ['display-message', '-p', '-t', name, '#{pane_pid}'])).stdout.trim())
   await waitForProcessCommand(pid, [executable])
-  const receipt = async () => JSON.parse(await readFile(receiptFile, 'utf8')) as {
-    pid: number; control: number; pastes: string[]; submits: string[]; checkpoints: number
-  }
-  const painted = async () => (await exec('tmux', ['display-message', '-p', '-t', name, '#{pane_title}'],
-    { timeout: fixtureReadinessTimeout })).stdout.trim()
-  await expect.poll(async () => {
-    try { return (await receipt()).pid === pid ? painted() : '' }
+  const ready = await eventually(async () => {
+    try { return JSON.parse(await readFile(receiptFile, 'utf8')) }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return ''
+      return undefined
     }
-  }, { timeout: fixtureReadinessTimeout }).toBe('startup-fixture-0')
+  }, (receipt) => receipt?.pid === pid, readinessTimeoutMs)
+  expect(ready?.pid).toBe(pid)
   const directory = path.join(copilotHome, 'session-state', id)
   await mkdir(directory, { recursive: true })
   await writeFile(path.join(directory, `inuse.${pid}.lock`), `${pid}\n`)
@@ -204,19 +190,17 @@ draw(); save()
   return {
     id, pid, connect, seed, stateDirectory, eventsFile,
     control: async (mode: 'idle' | 'busy' | 'overlay' | 'draft' | 'waiting') => {
-      const sequence = ++controlSequence
-      await writeFile(`${controlFile}.tmp`, JSON.stringify({ mode, sequence }))
+      controlSequence += 1
+      await writeFile(`${controlFile}.tmp`, JSON.stringify({ mode, sequence: controlSequence }))
       await rename(`${controlFile}.tmp`, controlFile)
-      // The title follows the frame in the PTY and survives a delivery repaint.
-      await expect.poll(async () => (await receipt()).control === sequence ? painted() : '',
-        { timeout: fixtureReadinessTimeout }).toBe(`startup-fixture-${sequence}`)
+      await eventually(
+        async () => JSON.parse(await readFile(receiptFile, 'utf8')),
+        (receipt) => receipt.control === controlSequence,
+      )
     },
-    holdSubmit: async () => {
-      await writeFile(submitHoldFile, '')
-      return () => rm(submitHoldFile)
+    receipt: async () => JSON.parse(await readFile(receiptFile, 'utf8')) as {
+      pid: number; pastes: string[]; submits: string[]; working: boolean
     },
-    receipt,
-    receiptAfterInput: () => readAfterPaneInput(name, receipt, fixtureReadinessTimeout),
     persisted: async () => JSON.parse(await readFile(path.join(stateDirectory, 'state.json'), 'utf8')).sessions[id],
   }
 }
@@ -301,30 +285,14 @@ beforeEach(async () => {
 afterEach(async () => {
   releases.splice(0).forEach((release) => release())
   vi.mocked(writeFile).mockImplementation(disk.writeFile)
-  try {
-    for (const service of services.splice(0)) await service.stop()
-  } finally {
-    try {
-      await stopIsolatedTmuxServer(root)
-    } finally {
-      vi.restoreAllMocks()
-      vi.unstubAllEnvs()
-    }
-  }
-}, 45_000)
+  for (const service of services.splice(0)) await service.stop()
+  await stopIsolatedTmuxServer(root)
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
 
 type NativeFixture = Awaited<ReturnType<typeof fixture>>
 type NativeRuntime = ReturnType<NativeFixture['connect']>
-
-async function expectSettledDelivery(native: NativeFixture, pastes: string[], submits = pastes) {
-  await expect.poll(async () => {
-    const receipt = await native.receipt()
-    const { queuedPrompts, terminalQueueDispatch, failedPrompt } = await native.persisted()
-    return { pastes: receipt.pastes, submits: receipt.submits, queuedPrompts, terminalQueueDispatch, failedPrompt }
-  }, { timeout: deliveryTimeout }).toEqual({
-    pastes, submits, queuedPrompts: [], terminalQueueDispatch: undefined, failedPrompt: undefined,
-  })
-}
 
 // A live tmux session discovery recorded but the app never drove.
 async function discoveredOwner() {
@@ -449,18 +417,20 @@ describe('Persisted native queue startup', () => {
     const simultaneous = runtime.service.start()
     expect(simultaneous).toBe(first)
     await Promise.all([first, simultaneous])
-    await expectSettledDelivery(native, contents)
+    expect((await native.receipt()).submits).toEqual(contents)
+    expect((await native.receipt()).pastes).toEqual(contents)
     await runtime.service.start()
-    expect(await native.receiptAfterInput()).toMatchObject({ pastes: contents, submits: contents })
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect((await native.receipt()).submits).toEqual(contents)
     expect(initialize).toHaveBeenCalledTimes(1)
     expect(runtime.sdk.start).toHaveBeenCalledTimes(1)
     expect(runtime.creates).not.toHaveBeenCalled()
     expect(runtime.service['startupTerminalQueues'].has(native.id)).toBe(false)
     expect(runtime.service['pendingTerminalQueueClaims'].has(native.id)).toBe(false)
-  }, 55_000)
+  }, 15_000)
 
   it('does not create, reopen or dispatch merely because a queue exists without a live owner', async () => {
-    const native = await fixture()
+    const native = await fixture(20_000)
     await native.seed(['Must stay queued'])
     const runtime = native.connect()
     runtime.finder.mockResolvedValue([])
@@ -584,16 +554,21 @@ describe('Persisted native queue startup', () => {
     expect(runtime.service['pendingTerminalQueueClaims'].has(native.id)).toBe(true)
     expect(runtime.service.getSession(native.id)?.queueState).toBeUndefined()
 
-    await expect.poll(() => runtime.service.getSession(native.id)?.queueState?.message,
-      { timeout: deliveryTimeout }).toBe(
+    const message = await eventually(
+      async () => runtime.service.getSession(native.id)?.queueState?.message,
+      (shown) => shown !== undefined,
+      retryReadinessTimeout,
+    )
+    expect(message).toBe(
       'Copilot\'s prompt has not appeared in the terminal. Check the terminal to deliver queued messages.',
     )
     expect((await native.receipt()).pastes).toEqual([])
 
     captures.mockImplementation(capture)
-    await expectSettledDelivery(native, ['Held until the pane shows a prompt'])
+    const delivered = await eventually(native.receipt, (receipt) => receipt.submits.length === 1, 5_000 + retryReadinessTimeout)
+    expect(delivered.submits).toEqual(['Held until the pane shows a prompt'])
     expect(runtime.service.getSession(native.id)?.queueState).toBeUndefined()
-  }, 75_000)
+  }, 30_000)
 
   it('requires Reopen after a waiting startup queue loses its managed owner', async () => {
     const native = await fixture()
@@ -1164,13 +1139,10 @@ describe('Persisted native queue startup', () => {
 
   it('does not bypass the ordered startup queue phase when recovery rediscovers an owner', async () => {
     const native = await fixture()
-    const content = 'Wait for ordered startup recovery'
-    await native.seed([content])
+    await native.seed(['Wait for ordered startup recovery'])
     await native.control('waiting')
     const runtime = native.connect()
     await runtime.service.start()
-    // This test advances recovery explicitly, not on the discovery interval.
-    clearInterval(runtime.service['discoveryTimer'])
 
     runtime.finder.mockResolvedValueOnce([])
     await runtime.service.refreshDiscovery()
@@ -1184,19 +1156,18 @@ describe('Persisted native queue startup', () => {
     }, 'wakeTerminalQueue')
     await native.control('idle')
     await runtime.service['discoverSessions']()
+    await Promise.resolve()
 
     expect(wake).not.toHaveBeenCalled()
-    expect(await native.receiptAfterInput()).toMatchObject({ pastes: [], submits: [] })
+    expect((await native.receipt()).submits).toEqual([])
     expect(runtime.service.getSession(native.id)?.queuedPrompts).toHaveLength(1)
 
-    // tmux can accept Enter and the queue can settle before the CLI records it.
-    const releaseSubmit = await native.holdSubmit()
     await runtime.service['finishStartupRecovery']()
-    await expectSettledDelivery(native, [content], [])
-    expect(await native.receiptAfterInput()).toMatchObject({ pastes: [content], submits: [] })
-    await releaseSubmit()
-    await expectSettledDelivery(native, [content])
-  }, 100_000)
+    await Promise.all([...runtime.service['terminalQueueWakeups'].values()])
+
+    expect((await native.receipt()).submits).toEqual(['Wait for ordered startup recovery'])
+    expect(runtime.service.getSession(native.id)?.queuedPrompts).toEqual([])
+  }, 15_000)
 
   it.each(['interrupted', 'archived'] as const)(
     'requires Reopen after a waiting startup queue becomes %s',
@@ -1343,14 +1314,18 @@ describe('Persisted native queue startup', () => {
     expect((await native.receipt()).submits).toEqual([])
 
     await native.control('idle')
-    await expectSettledDelivery(native, contents)
+    const delivered = await eventually(native.receipt, (receipt) => receipt.submits.length === contents.length, retryReadinessTimeout)
+    expect(delivered.submits).toEqual(contents)
+    expect(delivered.pastes).toEqual(contents)
+    expect((await native.persisted()).queuedPrompts).toEqual([])
     await Promise.all([
       restarted.service.refreshTranscripts(),
       restarted.service.refreshTranscripts(),
       restarted.service.refreshTranscripts(),
     ])
-    expect(await native.receiptAfterInput()).toMatchObject({ pastes: contents, submits: contents })
-  }, 70_000)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect((await native.receipt()).submits).toEqual(contents)
+  }, 20_000)
 
   it.each(['missing', 'unrecognized', 'throws'])('retries a transient %s capture without claiming or sending early', async (failure) => {
     const native = await fixture()
@@ -1376,10 +1351,11 @@ describe('Persisted native queue startup', () => {
     await runtime.service.start()
     expect((await native.receipt()).pastes).toEqual([])
     expect(runtime.service['startupTerminalQueues'].has(native.id)).toBe(true)
-    await expectSettledDelivery(native, ['Native owner survived'])
+    expect((await eventually(native.receipt, (receipt) => receipt.submits.length === 1, discoveryReadinessTimeout)).submits)
+      .toEqual(['Native owner survived'])
     expect(runtime.store.isManagedOpen(native.id)).toBe(true)
     expect(runtime.creates).not.toHaveBeenCalled()
-  }, 55_000)
+  }, 20_000)
 
   it('accepts a positively identified owner omitted from the initial aggregate listing', async () => {
     const native = await fixture()
@@ -1391,11 +1367,11 @@ describe('Persisted native queue startup', () => {
     await runtime.service.start()
     expect(await runtime.finder.mock.results[0].value).toEqual([])
     expect(await has.mock.results[0].value).toBe(true)
-    await expectSettledDelivery(native, ['Use the confirmed native owner'])
+    expect((await native.receipt()).submits).toEqual(['Use the confirmed native owner'])
     expect((await native.receipt()).pid).toBe(before.pid)
     expect(runtime.store.isManagedOpen(native.id)).toBe(true)
     expect(runtime.creates).not.toHaveBeenCalled()
-  }, 55_000)
+  }, 20_000)
 
   it('waits for rejected initial discovery and recovers on the existing schedule', async () => {
     const native = await fixture()

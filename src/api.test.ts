@@ -34,9 +34,11 @@ import {
   removeManagerFile,
   readKnowledgeFile,
   request,
+  refreshPushDevice,
   sendMessage,
   sendTestPushNotification,
   transcribeAudio,
+  updatePushDevice,
   uploadSessionFile,
   validateSessionDirectory,
 } from './api'
@@ -82,6 +84,31 @@ describe('API request headers', () => {
       '/api/manager/files/upload-id',
       expect.objectContaining({ method: 'DELETE' }),
     )
+  })
+
+  it('sends JSON content types for void push-management requests', async () => {
+    const fetchMock = vi.fn(async (
+      _input: RequestInfo | URL,
+      _init?: RequestInit,
+    ) => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const subscription = {
+      endpoint: 'https://push.example.test/device',
+      expirationTime: null,
+      keys: { p256dh: 'public-key', auth: 'auth-key' },
+    }
+
+    await updatePushDevice('management-id', { label: 'Desk browser' })
+    await refreshPushDevice('management-id', 'a'.repeat(43), subscription)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+    }
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'PATCH',
+      body: JSON.stringify({ label: 'Desk browser' }),
+    })
   })
 
   it('bounds a stalled Oracle upload DELETE while preserving sign-in expiry errors', async () => {

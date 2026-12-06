@@ -2851,9 +2851,10 @@ fires falsely shows up without a user report:
 - A refusal is a 4xx response from a matched route, or a 501 a route raises
   because this computer cannot do what was asked; 404s for unknown routes
   are not counted. A 401 or 403 a route raises as an error, such as a path
-  outside the session folder or a refused memory change, is counted. The
-  pairing-token and Host/Origin checks reply directly without a reason, so
-  those are not counted.
+  outside the session folder or a refused memory change, is counted. The hub
+  counts matched-route allowlist failures as `host-not-allowed` or
+  `origin-not-allowed`, checking Host first. Unnamed 401 or 403 replies,
+  such as the node pairing-token check, are not counted.
 - Each refusal is keyed by route template (for example
   `/api/computers/:computerId/sessions/:sessionId/messages`), method, status,
   and a stable reason code: the error's `reasonCode` (such as

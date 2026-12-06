@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "2cbf2eefc939e853cba73c6fbb5555fcc1bb18fe",
+  "built_at_commit": "8f91005309bfa724fe8abb324e50990c03c45979",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -103064,7 +103064,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1468",
+      "source_location": "L1470",
       "target": "server_client_presence_clientpresence_remove",
       "weight": 1.0
     },
@@ -103076,7 +103076,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1464",
+      "source_location": "L1466",
       "target": "server_client_presence_clientpresence_update",
       "weight": 1.0
     },
@@ -103088,7 +103088,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L993",
+      "source_location": "L995",
       "target": "server_computer_manager_computermanager_activatesession",
       "weight": 1.0
     },
@@ -103100,7 +103100,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1305",
+      "source_location": "L1307",
       "target": "server_computer_manager_computermanager_asksession",
       "weight": 1.0
     },
@@ -103112,7 +103112,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1295",
+      "source_location": "L1297",
       "target": "server_computer_manager_computermanager_cancel",
       "weight": 1.0
     },
@@ -103124,7 +103124,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1360",
+      "source_location": "L1362",
       "target": "server_computer_manager_computermanager_cancelbackgroundtask",
       "weight": 1.0
     },
@@ -103136,7 +103136,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1288",
+      "source_location": "L1290",
       "target": "server_computer_manager_computermanager_cancelwithack",
       "weight": 1.0
     },
@@ -103148,7 +103148,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L599",
+      "source_location": "L601",
       "target": "server_computer_manager_computermanager_capturecomputerregistration",
       "weight": 1.0
     },
@@ -103160,7 +103160,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1123",
+      "source_location": "L1125",
       "target": "server_computer_manager_computermanager_clearconversation",
       "weight": 1.0
     },
@@ -103172,7 +103172,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1374",
+      "source_location": "L1376",
       "target": "server_computer_manager_computermanager_closesession",
       "weight": 1.0
     },
@@ -103184,7 +103184,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1021",
+      "source_location": "L1023",
       "target": "server_computer_manager_computermanager_configureretention",
       "weight": 1.0
     },
@@ -103196,7 +103196,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1180",
+      "source_location": "L1182",
       "target": "server_computer_manager_computermanager_configureruntime",
       "weight": 1.0
     },
@@ -103208,7 +103208,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L956",
+      "source_location": "L958",
       "target": "server_computer_manager_computermanager_createsession",
       "weight": 1.0
     },
@@ -103220,7 +103220,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1388",
+      "source_location": "L1390",
       "target": "server_computer_manager_computermanager_deletesession",
       "weight": 1.0
     },
@@ -103232,7 +103232,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1206",
+      "source_location": "L1208",
       "target": "server_computer_manager_computermanager_dispatchqueuedprompt",
       "weight": 1.0
     },
@@ -103244,7 +103244,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1247",
+      "source_location": "L1249",
       "target": "server_computer_manager_computermanager_executecommand",
       "weight": 1.0
     },
@@ -103256,7 +103256,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L768",
+      "source_location": "L770",
       "target": "server_computer_manager_computermanager_getsession",
       "weight": 1.0
     },
@@ -103268,7 +103268,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1320",
+      "source_location": "L1322",
       "target": "server_computer_manager_computermanager_listbackgroundtasks",
       "weight": 1.0
     },
@@ -103280,7 +103280,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L583",
+      "source_location": "L585",
       "target": "server_computer_manager_computermanager_listclosedsessions",
       "weight": 1.0
     },
@@ -103292,7 +103292,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L839",
+      "source_location": "L841",
       "target": "server_computer_manager_computermanager_listcommands",
       "weight": 1.0
     },
@@ -103304,7 +103304,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L553",
+      "source_location": "L555",
       "target": "server_computer_manager_computermanager_listcomputers",
       "weight": 1.0
     },
@@ -103316,7 +103316,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L734",
+      "source_location": "L736",
       "target": "server_computer_manager_computermanager_listdirectories",
       "weight": 1.0
     },
@@ -103328,7 +103328,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L579",
+      "source_location": "L581",
       "target": "server_computer_manager_computermanager_listhistory",
       "weight": 1.0
     },
@@ -103340,7 +103340,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L624",
+      "source_location": "L626",
       "target": "server_computer_manager_computermanager_listknowledge",
       "weight": 1.0
     },
@@ -103352,7 +103352,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L860",
+      "source_location": "L862",
       "target": "server_computer_manager_computermanager_listmcpservers",
       "weight": 1.0
     },
@@ -103364,7 +103364,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1600",
+      "source_location": "L1602",
       "target": "server_computer_manager_computermanager_listsessions",
       "weight": 1.0
     },
@@ -103376,7 +103376,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L576",
+      "source_location": "L578",
       "target": "server_computer_manager_computermanager_listsessionswithauthority",
       "weight": 1.0
     },
@@ -103388,7 +103388,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L851",
+      "source_location": "L853",
       "target": "server_computer_manager_computermanager_listskills",
       "weight": 1.0
     },
@@ -103400,7 +103400,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L796",
+      "source_location": "L798",
       "target": "server_computer_manager_computermanager_listworkspace",
       "weight": 1.0
     },
@@ -103412,7 +103412,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1159",
+      "source_location": "L1161",
       "target": "server_computer_manager_computermanager_movetoterminal",
       "weight": 1.0
     },
@@ -103424,7 +103424,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L984",
+      "source_location": "L986",
       "target": "server_computer_manager_computermanager_providerruntimeoptions",
       "weight": 1.0
     },
@@ -103436,7 +103436,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1346",
+      "source_location": "L1348",
       "target": "server_computer_manager_computermanager_readactivitydetail",
       "weight": 1.0
     },
@@ -103448,7 +103448,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1332",
+      "source_location": "L1334",
       "target": "server_computer_manager_computermanager_readbackgroundtask",
       "weight": 1.0
     },
@@ -103460,7 +103460,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L717",
+      "source_location": "L719",
       "target": "server_computer_manager_computermanager_readknowledgefile",
       "weight": 1.0
     },
@@ -103472,7 +103472,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L782",
+      "source_location": "L784",
       "target": "server_computer_manager_computermanager_readmessages",
       "weight": 1.0
     },
@@ -103484,7 +103484,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L763",
+      "source_location": "L765",
       "target": "server_computer_manager_computermanager_readsession",
       "weight": 1.0
     },
@@ -103496,7 +103496,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L812",
+      "source_location": "L814",
       "target": "server_computer_manager_computermanager_readworkspacefile",
       "weight": 1.0
     },
@@ -103508,7 +103508,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1278",
+      "source_location": "L1280",
       "target": "server_computer_manager_computermanager_reconcilelaunch",
       "weight": 1.0
     },
@@ -103520,7 +103520,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1139",
+      "source_location": "L1141",
       "target": "server_computer_manager_computermanager_recoverconversation",
       "weight": 1.0
     },
@@ -103532,7 +103532,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L558",
+      "source_location": "L560",
       "target": "server_computer_manager_computermanager_registercomputer",
       "weight": 1.0
     },
@@ -103544,7 +103544,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L565",
+      "source_location": "L567",
       "target": "server_computer_manager_computermanager_removecomputer",
       "weight": 1.0
     },
@@ -103556,7 +103556,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1193",
+      "source_location": "L1195",
       "target": "server_computer_manager_computermanager_removequeuedprompt",
       "weight": 1.0
     },
@@ -103568,7 +103568,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1007",
+      "source_location": "L1009",
       "target": "server_computer_manager_computermanager_renamesession",
       "weight": 1.0
     },
@@ -103580,7 +103580,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1233",
+      "source_location": "L1235",
       "target": "server_computer_manager_computermanager_reorderqueuedprompts",
       "weight": 1.0
     },
@@ -103592,7 +103592,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1401",
+      "source_location": "L1403",
       "target": "server_computer_manager_computermanager_replypermission",
       "weight": 1.0
     },
@@ -103604,7 +103604,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1418",
+      "source_location": "L1420",
       "target": "server_computer_manager_computermanager_replyuserinput",
       "weight": 1.0
     },
@@ -103616,7 +103616,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1149",
+      "source_location": "L1151",
       "target": "server_computer_manager_computermanager_restartsession",
       "weight": 1.0
     },
@@ -103628,7 +103628,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1169",
+      "source_location": "L1171",
       "target": "server_computer_manager_computermanager_runtimeoptions",
       "weight": 1.0
     },
@@ -103640,7 +103640,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L827",
+      "source_location": "L829",
       "target": "server_computer_manager_computermanager_searchworkspace",
       "weight": 1.0
     },
@@ -103652,7 +103652,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1260",
+      "source_location": "L1262",
       "target": "server_computer_manager_computermanager_sendmessage",
       "weight": 1.0
     },
@@ -103664,7 +103664,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1219",
+      "source_location": "L1221",
       "target": "server_computer_manager_computermanager_updatequeuedprompt",
       "weight": 1.0
     },
@@ -103676,7 +103676,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L614",
+      "source_location": "L616",
       "target": "server_computer_manager_computermanager_validateknowledgeroot",
       "weight": 1.0
     },
@@ -103688,7 +103688,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L747",
+      "source_location": "L749",
       "target": "server_computer_manager_computermanager_validatesessiondirectory",
       "weight": 1.0
     },
@@ -103700,7 +103700,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L538",
+      "source_location": "L537",
       "target": "server_hub_routes_hostallowed",
       "weight": 1.0
     },
@@ -103712,7 +103712,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1634",
+      "source_location": "L1636",
       "target": "server_hub_routes_managereventsource_off",
       "weight": 1.0
     },
@@ -103724,7 +103724,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1443",
+      "source_location": "L1445",
       "target": "server_hub_routes_managereventsource_on",
       "weight": 1.0
     },
@@ -103736,7 +103736,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L539",
+      "source_location": "L541",
       "target": "server_hub_routes_originallowed",
       "weight": 1.0
     },
@@ -103748,7 +103748,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L701",
+      "source_location": "L703",
       "target": "server_hub_routes_scopedknowledgepath",
       "weight": 1.0
     },
@@ -103760,7 +103760,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L723",
+      "source_location": "L725",
       "target": "server_hub_routes_scopeknowledgefile",
       "weight": 1.0
     },
@@ -103772,7 +103772,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L704",
+      "source_location": "L706",
       "target": "server_hub_routes_scopeknowledgelisting",
       "weight": 1.0
     },
@@ -103784,7 +103784,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1082",
+      "source_location": "L1084",
       "target": "server_hub_routes_sessionmutecarrier_setsessionmuted",
       "weight": 1.0
     },
@@ -103796,7 +103796,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1040",
+      "source_location": "L1042",
       "target": "server_hub_routes_sessionmutecarrier_settings",
       "weight": 1.0
     },
@@ -103808,7 +103808,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L693",
+      "source_location": "L695",
       "target": "server_knowledge_store_knowledgestore_getroot",
       "weight": 1.0
     },
@@ -103820,7 +103820,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L607",
+      "source_location": "L609",
       "target": "server_knowledge_store_knowledgestore_getrootconfinement",
       "weight": 1.0
     },
@@ -103832,7 +103832,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L587",
+      "source_location": "L589",
       "target": "server_knowledge_store_knowledgestore_listroots",
       "weight": 1.0
     },
@@ -103844,7 +103844,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L682",
+      "source_location": "L684",
       "target": "server_knowledge_store_knowledgestore_removeroot",
       "weight": 1.0
     },
@@ -103856,7 +103856,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L570",
+      "source_location": "L572",
       "target": "server_knowledge_store_knowledgestore_removerootsforcomputer",
       "weight": 1.0
     },
@@ -103868,7 +103868,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L653",
+      "source_location": "L655",
       "target": "server_knowledge_store_knowledgestore_reserveroot",
       "weight": 1.0
     },
@@ -103880,7 +103880,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1479",
+      "source_location": "L1481",
       "target": "server_notification_center_service_notificationcenterservice_admission",
       "weight": 1.0
     },
@@ -103904,7 +103904,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L544",
+      "source_location": "L546",
       "target": "server_oracle_voice_routes_registeroraclevoiceroutes",
       "weight": 1.0
     },
@@ -103916,7 +103916,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L596",
+      "source_location": "L538",
       "target": "server_refusal_metrics_noterefusalreason",
       "weight": 1.0
     },
@@ -103928,7 +103928,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L948",
+      "source_location": "L950",
       "target": "server_session_category_routes_listedinsessionorder",
       "weight": 1.0
     },
@@ -103940,7 +103940,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L946",
+      "source_location": "L948",
       "target": "server_session_category_routes_registersessioncategoryroutes",
       "weight": 1.0
     },
@@ -103952,7 +103952,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L547",
+      "source_location": "L549",
       "target": "server_session_knowledge_routes_registersessionknowledgeroutes",
       "weight": 1.0
     },
@@ -103964,7 +103964,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1556",
+      "source_location": "L1558",
       "target": "server_session_order_store_sessionorderstore_appendsession",
       "weight": 1.0
     },
@@ -103976,7 +103976,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L908",
+      "source_location": "L910",
       "target": "server_session_order_store_sessionorderstore_bootstrap",
       "weight": 1.0
     },
@@ -103988,7 +103988,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L967",
+      "source_location": "L969",
       "target": "server_session_order_store_sessionorderstore_indexof",
       "weight": 1.0
     },
@@ -104000,7 +104000,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1587",
+      "source_location": "L1589",
       "target": "server_session_order_store_sessionorderstore_removecomputer",
       "weight": 1.0
     },
@@ -104012,7 +104012,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1580",
+      "source_location": "L1582",
       "target": "server_session_order_store_sessionorderstore_removesession",
       "weight": 1.0
     },
@@ -104024,7 +104024,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L881",
+      "source_location": "L883",
       "target": "server_session_order_store_sessionorderstore_replacelane",
       "weight": 1.0
     },
@@ -104036,7 +104036,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1093",
+      "source_location": "L1095",
       "target": "server_session_order_store_sessionorderstore_replacesession",
       "weight": 1.0
     },
@@ -104048,7 +104048,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L896",
+      "source_location": "L898",
       "target": "server_session_order_store_sessionorderstore_setsessionhidden",
       "weight": 1.0
     },
@@ -104060,7 +104060,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L897",
+      "source_location": "L899",
       "target": "server_session_order_store_sessionorderstore_setsessionunread",
       "weight": 1.0
     },
@@ -104072,7 +104072,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L871",
+      "source_location": "L873",
       "target": "server_session_order_store_sessionorderstore_setvisibility",
       "weight": 1.0
     },
@@ -104096,7 +104096,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1428",
+      "source_location": "L1430",
       "target": "server_session_patches_sessionpublications",
       "weight": 1.0
     },
@@ -104108,7 +104108,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1465",
+      "source_location": "L1467",
       "target": "server_session_patches_sessionpublications_add",
       "weight": 1.0
     },
@@ -104120,7 +104120,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1520",
+      "source_location": "L1522",
       "target": "server_session_patches_sessionpublications_broadcast",
       "weight": 1.0
     },
@@ -104132,7 +104132,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1467",
+      "source_location": "L1469",
       "target": "server_session_patches_sessionpublications_delete",
       "weight": 1.0
     },
@@ -104144,7 +104144,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1456",
+      "source_location": "L1458",
       "target": "server_session_patches_sessionpublications_resync",
       "weight": 1.0
     },
@@ -104156,7 +104156,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1458",
+      "source_location": "L1460",
       "target": "server_session_patches_sessionpublications_resynctasks",
       "weight": 1.0
     },
@@ -104216,7 +104216,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1539",
+      "source_location": "L1541",
       "target": "server_session_unread_tracker_sessionunreadtracker",
       "weight": 1.0
     },
@@ -104228,7 +104228,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1560",
+      "source_location": "L1562",
       "target": "server_session_unread_tracker_sessionunreadtracker_observe",
       "weight": 1.0
     },
@@ -104240,7 +104240,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L912",
+      "source_location": "L914",
       "target": "server_settings_profile_routes_registersettingsprofileroutes",
       "weight": 1.0
     },
@@ -104252,7 +104252,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L760",
+      "source_location": "L762",
       "target": "server_transcript_window_query_sessionreadoptions",
       "weight": 1.0
     },
@@ -104276,7 +104276,7 @@
       "relation": "calls",
       "source": "server_hub_routes_registerhubroutes",
       "source_file": "server/hub-routes.ts",
-      "source_location": "L1365",
+      "source_location": "L1367",
       "target": "shared_background_tasks_summarizebackgroundtasks",
       "weight": 1.0
     },
@@ -181017,7 +181017,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L105",
+      "source_location": "L104",
       "target": "server_refusal_metrics_countsasrefusal",
       "weight": 1.0
     },
@@ -181039,7 +181039,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L122",
+      "source_location": "L121",
       "target": "server_refusal_metrics_httprefusalreason",
       "weight": 1.0
     },
@@ -181061,7 +181061,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L159",
+      "source_location": "L158",
       "target": "server_refusal_metrics_notedreasons",
       "weight": 1.0
     },
@@ -181072,7 +181072,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L165",
+      "source_location": "L164",
       "target": "server_refusal_metrics_noterefusalreason",
       "weight": 1.0
     },
@@ -181094,7 +181094,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L129",
+      "source_location": "L128",
       "target": "server_refusal_metrics_reasoncodefromchain",
       "weight": 1.0
     },
@@ -181149,7 +181149,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L145",
+      "source_location": "L144",
       "target": "server_refusal_metrics_refusalreasonfromerror",
       "weight": 1.0
     },
@@ -181171,7 +181171,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L174",
+      "source_location": "L173",
       "target": "server_refusal_metrics_registerrefusalmetrics",
       "weight": 1.0
     },
@@ -181182,7 +181182,7 @@
       "relation": "contains",
       "source": "server_refusal_metrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L118",
+      "source_location": "L117",
       "target": "server_refusal_metrics_safereason",
       "weight": 1.0
     },
@@ -181194,7 +181194,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_noterefusalreason",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L166",
+      "source_location": "L165",
       "target": "server_refusal_metrics_safereason",
       "weight": 1.0
     },
@@ -181206,7 +181206,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_reasoncodefromchain",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L133",
+      "source_location": "L132",
       "target": "server_refusal_metrics_safereason",
       "weight": 1.0
     },
@@ -181275,7 +181275,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_refusalreasonfromerror",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L147",
+      "source_location": "L146",
       "target": "server_refusal_metrics_httprefusalreason",
       "weight": 1.0
     },
@@ -181287,7 +181287,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_refusalreasonfromerror",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L148",
+      "source_location": "L147",
       "target": "server_refusal_metrics_reasoncodefromchain",
       "weight": 1.0
     },
@@ -181299,7 +181299,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_refusalreasonfromerror",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L150",
+      "source_location": "L149",
       "target": "server_refusal_metrics_safereason",
       "weight": 1.0
     },
@@ -181311,7 +181311,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_registerrefusalmetrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L179",
+      "source_location": "L178",
       "target": "server_refusal_metrics_countsasrefusal",
       "weight": 1.0
     },
@@ -181323,7 +181323,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_registerrefusalmetrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L184",
+      "source_location": "L183",
       "target": "server_refusal_metrics_httprefusalreason",
       "weight": 1.0
     },
@@ -181335,7 +181335,7 @@
       "relation": "calls",
       "source": "server_refusal_metrics_registerrefusalmetrics",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L186",
+      "source_location": "L185",
       "target": "server_refusal_metrics_refusalcounter_record",
       "weight": 1.0
     },
@@ -362815,7 +362815,7 @@
       "source_file": "shell/src-tauri/Cargo.toml",
       "source_location": "L1",
       "type": "package",
-      "version": "3.0.0"
+      "version": "3.0.1"
     },
     {
       "_origin": "ast",
@@ -413812,7 +413812,7 @@
       "label": "countsAsRefusal()",
       "norm_label": "countsasrefusal()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L105"
+      "source_location": "L104"
     },
     {
       "_origin": "ast",
@@ -413835,7 +413835,7 @@
       "label": "httpRefusalReason()",
       "norm_label": "httprefusalreason()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L122"
+      "source_location": "L121"
     },
     {
       "_callable": true,
@@ -413858,7 +413858,7 @@
       "label": "notedReasons",
       "norm_label": "notedreasons",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L159"
+      "source_location": "L158"
     },
     {
       "_callable": true,
@@ -413870,7 +413870,7 @@
       "label": "noteRefusalReason()",
       "norm_label": "noterefusalreason()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L165"
+      "source_location": "L164"
     },
     {
       "_origin": "ast",
@@ -413893,7 +413893,7 @@
       "label": "reasonCodeFromChain()",
       "norm_label": "reasoncodefromchain()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L129"
+      "source_location": "L128"
     },
     {
       "_origin": "ast",
@@ -413991,7 +413991,7 @@
       "label": "refusalReasonFromError()",
       "norm_label": "refusalreasonfromerror()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L145"
+      "source_location": "L144"
     },
     {
       "_callable": true,
@@ -414016,7 +414016,7 @@
       "label": "registerRefusalMetrics()",
       "norm_label": "registerrefusalmetrics()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L174"
+      "source_location": "L173"
     },
     {
       "_origin": "ast",
@@ -414096,7 +414096,7 @@
       "label": "safeReason()",
       "norm_label": "safereason()",
       "source_file": "server/refusal-metrics.ts",
-      "source_location": "L118"
+      "source_location": "L117"
     },
     {
       "_origin": "ast",

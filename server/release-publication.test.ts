@@ -45,7 +45,8 @@ async function publicationFixture() {
   const functions = [
     'config_value', 'validate_host', 'validate_port', 'validate_role', 'validate_name', 'validate_release_id',
     'refresh_promotion_lifecycle_if_installed', 'derived_origins', 'sync_release_paths',
-    'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'publish_release',
+    'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'pending_promotion_recovery_target',
+    'publish_release',
     'append_preserved_voice_configuration',
     'setup_service', 'rollback_service',
   ].map((name) => {
@@ -766,6 +767,44 @@ fs.fsyncSync = (fd) => {
 
     await run('publish_release', { AGENTIC_REMOTE_EXPECTED_CURRENT: other })
     expect(await readFile(path.join(current, 'dist', 'index.html'), 'utf8')).toBe('candidate')
+  })
+
+  it('keeps the recovery target an older monitor journaled when a rollback moved current first', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('recorded')
+    await run('publish_release')
+    const recorded = await realpath(current)
+    await utimes(recorded, 1, 1)
+    await build('rolled-back-to')
+    await run('publish_release')
+    const other = await realpath(current)
+    await utimes(other, 2, 2)
+    await rm(current)
+    await symlink(recorded, current)
+    const state = path.join(path.dirname(config), '.local', 'state', 'agentic-remote-monitor')
+    await mkdir(state, { recursive: true })
+    await writeFile(path.join(state, 'pending-promotion'), JSON.stringify({
+      version: 1, phase: 'prepared', previous_release: recorded, release_root: await realpath(releases),
+    }))
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(other)
+
+    // The monitor that recorded `recorded` predates AGENTIC_REMOTE_EXPECTED_CURRENT.
+    await build('candidate')
+    await run('publish_release')
+    const candidate = await realpath(current)
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([recorded, other, candidate].map((entry) => path.basename(entry)).sort())
+
+    // With no pending promotion, the next publication returns to two releases.
+    await rm(path.join(state, 'pending-promotion'))
+    await build('next')
+    await run('publish_release')
+    const next = await realpath(current)
+    expect((await readdir(releases)).filter((entry) => entry !== 'current').sort())
+      .toEqual([candidate, next].map((entry) => path.basename(entry)).sort())
   })
 
   it.each(['publish_release', 'rollback_service'] as const)(

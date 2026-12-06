@@ -130,7 +130,9 @@ new current release) and one stable rollback: the release that was current
 before it. The monitor passes the release it journaled as its recovery target
 in `AGENTIC_REMOTE_EXPECTED_CURRENT`; publication re-checks it under the release
 lock and refuses, publishing and pruning nothing, if a rollback moved `current`
-in between. A failure that simply exits would therefore leave the failed
+in between. A monitor too old to pass it (the one running the first promotion
+to this release) is covered by its journal instead: while a pending promotion
+records a recovery target in this inventory, publication never prunes it. A failure that simply exits would therefore leave the failed
 candidate serving traffic, and repeated retries would evict the last known-good
 release. On any failure after the switch, restore the previous release pointer,
 restart the service, and leave the success marker unchanged so the next run

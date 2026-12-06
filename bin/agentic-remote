@@ -2002,6 +2002,28 @@ acquire_release_lock() {
   RELEASE_LOCK_FD="$lock_fd"
 }
 
+# Prints the previous_release a pending promotion journal records for this
+# release inventory, if any. The journal is the monitor's own state, at its
+# default location unless AGENTIC_REMOTE_MONITOR_STATE_DIR names another.
+pending_promotion_recovery_target() {
+  local journal
+  journal="${AGENTIC_REMOTE_MONITOR_STATE_DIR:-$HOME/.local/state/agentic-remote-monitor}/pending-promotion"
+  [[ -f "$journal" && ! -L "$journal" ]] || return 0
+  node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const [journal, releases] = process.argv.slice(1);
+    let record;
+    try { record = JSON.parse(fs.readFileSync(journal, "utf8")); } catch { process.exit(0); }
+    const target = record && record.previous_release;
+    if (typeof target !== "string" || !target || typeof record.release_root !== "string") process.exit(0);
+    let root;
+    try { root = fs.realpathSync(record.release_root); } catch { process.exit(0); }
+    if (root !== releases || path.dirname(target) !== releases) process.exit(0);
+    process.stdout.write(target);
+  ' "$journal" "$1"
+}
+
 publish_release() {
   local releases_dir release_id release_dir temporary_link staging_dir staging_parent stable_release
   release_id="${1:-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}}"
@@ -2091,6 +2113,14 @@ publish_release() {
     -e "$stable_release/.promotion-failed" ]]; then
     stable_release=""
   fi
+  # A promotion monitor that predates AGENTIC_REMOTE_EXPECTED_CURRENT (the one
+  # running the first promotion to this release) cannot ask for the check
+  # above, so the recovery target its pending journal records is never pruned,
+  # even when a rollback moved current after it was recorded.
+  protected_release=""
+  if [[ -z "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" ]]; then
+    protected_release="$(pending_promotion_recovery_target "$releases_dir")" || protected_release=""
+  fi
   find "$releases_dir" -mindepth 1 -maxdepth 1 -type d \
     ! -exec test -e '{}/.promotion-failed' \; -printf '%T@ %p\0' |
     sort -z -nr |
@@ -2098,6 +2128,7 @@ publish_release() {
       while IFS= read -r -d '' entry; do
         old_release="${entry#* }"
         [[ "$old_release" != "$release_dir" ]] || continue
+        [[ "$old_release" != "$protected_release" ]] || continue
         if [[ -z "$stable_release" ]]; then
           stable_release="$old_release"
           continue

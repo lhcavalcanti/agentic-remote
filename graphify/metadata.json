@@ -751,9 +751,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 272,
+  "communities": 285,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30094,
+  "edges": 30101,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -787,7 +787,7 @@
     "README.md": "6bc4e29e642efc7beccaff0d7c50624266e807825ab47ebf568d9d1ce721a514",
     "SECURITY.md": "9ab540cc7b4028f8aea1643ebf09ec2223f3f76a1558b9cc2e90a4b6e59a7326",
     "bin/agentic-remote": "8f0855afcfb65de63c350429ffbda520924a33d01e7d2c829efa66ea95c38fd4",
-    "bin/agentic-remote-gate": "6123e0470e55eee02147f0161db6304abd9e87a4c2207eebe85e9be5e6052400",
+    "bin/agentic-remote-gate": "e1285ac53f5dfadf85ca072db46100a209056a0b6fdc5a8b01d6807fefbb120a",
     "bin/agentic-remote-promotion-monitor": "e3b0ccc2e8c99b5e725cc5e85f3b422aac901ce386f8f8ca21023d867497d881",
     "bin/agentic-remote-promotion-setup": "a98d649946727ac53fe1df94ceea5a8dfe3bae83a0ea1f30da343e0699e220aa",
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
@@ -1182,7 +1182,7 @@
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
-    "server/full-gate.test.ts": "88ad515cd0861edb23ac9c3a0bf27b09ffa48131c6ff9fdaf5a18cf88c73a1fd",
+    "server/full-gate.test.ts": "17d7addfd3283453147412daae0a72bb72e0dac30bfb94c2d56560edf1a06508",
     "server/history-projection.test.ts": "21dafd80c118238e83ae63320993d68fcb62b3a5179b56d0bc114501ba79550f",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
@@ -1809,7 +1809,7 @@
     "vite.config.ts": "17768f7d83e39d3a0cd2a3048776940c5372325692c4ceed7a25df780128cce0"
   },
   "mode": "local-ast-only",
-  "nodes": 10507,
+  "nodes": 10509,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2113,14 +2113,14 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1db6935f845f48f5ffa30d877744d9f00183548be003671ffbe3568945be0f85",
-    "communities.json": "941882634faaf93245a7ed34f480cffd6f0a88e3dfced6adb6e6bb176900695e",
-    "graph.html": "850fd674927c783e1d0d24963cc6b8f570bb11adced367c1fba2c1dc813b5193",
-    "graph.json": "eb4c025ee04418fb5cb3d53532b4ee95c522996e425ffd93641b03e3d75ba8cf"
+    "GRAPH_REPORT.md": "c3899aaf460f9c54aac222f53a9e37a4a88182f9a0db1a8d2bab8edb832ad6b8",
+    "communities.json": "49e50a37f528dd6949c4d9e483fa52468aa0a5d4a3b44022ad50e577a13ded3f",
+    "graph.html": "71bb0dd82572405814edab89c4b1ff2b450d45cdd3b3135600f056c8179a79e2",
+    "graph.json": "3993fdafa1584288eadf45a939a689175e8809c4108239336cc0bb1addc0f242"
   },
   "schema_version": 1,
-  "source_commit": "30db03f7cc06ec3f81560515ff59ff50e08a3180",
-  "source_fingerprint": "7d2070a8d9d6154f37c1807b4e7ca627c79857c911db17a79516a8b2f3a29af5",
+  "source_commit": "d31213160b06b3dbd341caafbdc6cc1def7ba871",
+  "source_fingerprint": "7b1c89dc68723cedf6fccc88a1394f0827e017373e4c4afda223a7c1eb6c8119",
   "working_tree_changes": [
     "bin/agentic-remote-gate",
     "server/full-gate.test.ts"

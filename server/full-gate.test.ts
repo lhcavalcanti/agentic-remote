@@ -187,6 +187,11 @@ async function fixture(): Promise<Fixture> {
       '      IFS=: read -r kind code reset <<<"${plan[attempt-1]:-ok}"',
       '      case "$kind" in',
       '        ok) exit 0 ;;',
+      '        stall)',
+      '          printf "in flight\\n" >"$STATUS_REQUEST_MARK"',
+      '          /usr/bin/sleep 3',
+      '          printf "published\\n" >"$STATUS_PUBLISH_MARK"',
+      '          exit 0 ;;',
       '        dns) printf "error connecting to api.github.example\\ncheck your internet connection or https://githubstatus.com\\n" >&2 ;;',
       '        network) printf \'gh: Post "https://api.github.example/statuses": connection reset\\n\' >&2 ;;',
       '        http|rate)',
@@ -439,6 +444,14 @@ async function stubStatusClock(f: Fixture, blockInSleep = false): Promise<void> 
 async function statusSleeps(f: Fixture): Promise<number[]> {
   return (await calls(f)).filter((line) => line.startsWith('status sleep '))
     .map((line) => Number(line.slice('status sleep '.length)))
+}
+
+async function failCloneAllocation(f: Fixture): Promise<void> {
+  const mktemp = (await run('sh', ['-c', 'command -v mktemp'])).stdout.trim()
+  await stub(f.bin, 'mktemp', [
+    '[[ "$*" != "-d" ]] || exit 23',
+    `exec ${JSON.stringify(mktemp)} "$@"`,
+  ].join('\n'))
 }
 
 async function waitFor(file: string): Promise<string> {
@@ -1176,6 +1189,14 @@ describe('agentic-remote-gate', () => {
     expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success', 'success', 'success', 'success'])
   })
 
+  it('accepts a GitHub 201 even if gh fails while consuming the response', async () => {
+    const f = await fixture()
+    const result = await gate(f, [f.mainSha, '--repo', REPO], { GH_STATUS_PLAN: 'http:201' })
+    expect(result.code, result.output).toBe(0)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'success'])
+    expect(await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')).toContain('status_post=posted')
+  })
+
   it.each([
     ['a non-rate-limited refusal', 'http:403,ok', [], 1],
     ['exhausted transient retries', 'network,http:500,http:503,http:504,ok', [1, 2, 4], 4],
@@ -1211,6 +1232,46 @@ describe('agentic-remote-gate', () => {
     expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual(['result=success'])
     expect(summary).toContain('status_post=interrupted')
     await expectNoClone(f)
+  })
+
+  it.each(['success', 'failure'] as const)('interrupts an in-flight %s retry before gh can publish after cancellation', async (state) => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    if (state === 'failure') await failCloneAllocation(f)
+    const inFlight = path.join(f.root, 'status-in-flight')
+    const published = path.join(f.root, 'status-published')
+    const running = start(f, [f.mainSha, '--repo', REPO], {
+      GH_PLAN_STATE: state,
+      GH_STATUS_PLAN: 'http:502,stall',
+      STATUS_REQUEST_MARK: inFlight,
+      STATUS_PUBLISH_MARK: published,
+    })
+    await waitFor(inFlight)
+    process.kill(running.pid, 'SIGTERM')
+    const result = await running.done
+    expect(result.code, result.output).toBe(143)
+    expect(existsSync(published)).toBe(false)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', state, state])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary.split('\n').filter((line) => line.startsWith('result='))).toEqual([`result=${state}`])
+    expect(summary).toContain('status_post=interrupted')
+    expect((await readdir(f.gates)).some((name) => name.startsWith('status-response.'))).toBe(false)
+    await expectNoClone(f)
+  })
+
+  it('retries and records the exit trap’s failure publication for a non-signal exit', async () => {
+    const f = await fixture()
+    await stubStatusClock(f)
+    await failCloneAllocation(f)
+    const result = await gate(f, [f.mainSha, '--repo', REPO], {
+      GH_PLAN_STATE: 'failure', GH_STATUS_PLAN: 'http:502,ok',
+    })
+    expect(result.code, result.output).toBe(23)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending', 'failure', 'failure'])
+    expect(await statusSleeps(f)).toEqual([1])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary).toContain('result=failure')
+    expect(summary).toContain('status_post=posted')
   })
 
   it('detects untracked output even when status.showUntrackedFiles is no', async () => {

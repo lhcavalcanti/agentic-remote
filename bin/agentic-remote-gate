@@ -248,6 +248,12 @@ record() {
   printf '%s=%s\n' "$1" "$2" >>"$GATE_DIR/summary"
 }
 
+clear_status_response() {
+  [[ -n "$STATUS_RESPONSE_FILE" ]] || return 0
+  rm -f -- "$STATUS_RESPONSE_FILE"
+  STATUS_RESPONSE_FILE=""
+}
+
 post_status() {
   local state="$1" description="$2" retry="${3:-1}"
   # Built from fixed text and counts only; never paths, output, or secrets.
@@ -259,18 +265,26 @@ post_status() {
   local response status http line reset limited delay budget attempt_timeout
   local transient_retries=0 last_reset=0
   while :; do
+    ((retry && SIGNAL_EXIT)) && return 1
     now="$(date +%s)" || return 1
     budget=$((deadline - SECONDS))
     ((wall_deadline - now >= budget)) || budget=$((wall_deadline - now))
     ((budget > 0)) || return 1
     attempt_timeout=$((budget < STATUS_POST_TIMEOUT ? budget : STATUS_POST_TIMEOUT))
-    status=0
-    response="$(NO_COLOR=1 GH_FORCE_TTY= GH_DEBUG= GH_NO_UPDATE_NOTIFIER=1 timeout -k 2 "$attempt_timeout" \
+    STATUS_RESPONSE_FILE="$(mktemp -- "$STATE_ROOT/status-response.XXXXXX")" || return 1
+    NO_COLOR=1 GH_FORCE_TTY= GH_DEBUG= GH_NO_UPDATE_NOTIFIER=1 \
+      setsid timeout --foreground -k 2 "$attempt_timeout" \
       gh api --include --silent --method POST "repos/$REPO/statuses/$SHA" \
       -f "state=$state" -f "context=$CONTEXT" -f "description=$description" \
-      9>&- 2>&1)" || status=$?
+      </dev/null >"$STATUS_RESPONSE_FILE" 2>&1 9>&- &
+    CHILD_PID=$!
+    status=0
+    wait "$CHILD_PID" || status=$?
+    CHILD_PID=""
+    response="$(<"$STATUS_RESPONSE_FILE")"
+    clear_status_response
+    ((retry && SIGNAL_EXIT)) && return 1
     ((status == 0)) && return 0
-    ((retry)) || return 1
 
     # Read only the HTTP header block. Never log response bodies or gh output.
     http="" reset=0 limited=0
@@ -291,6 +305,9 @@ post_status() {
       fi
     done <<<"$response"
 
+    # GitHub has created the status even if gh could not read the rest of the response.
+    [[ "$http" != 201 ]] || return 0
+    ((retry)) || return 1
     now="$(date +%s)" || return 1
     case "$http" in
       403|429)
@@ -424,10 +441,15 @@ stop_egress() {
 
 on_signal() {
   trap '' INT TERM
+  SIGNAL_EXIT=143
+  [[ "$1" != INT ]] || SIGNAL_EXIT=130
   INTERRUPTED="interrupted during $PHASE"
   log "received $1; stopping"
-  [[ "$1" == INT ]] && exit 130
-  exit 143
+  if ((FINISHING)); then
+    stop_child
+    return
+  fi
+  exit "$SIGNAL_EXIT"
 }
 
 finish() {
@@ -435,19 +457,37 @@ finish() {
   set +e
   trap - EXIT
   trap '' INT TERM
+  FINISHING=1
   stop_child
   stop_egress
+  clear_status_response
   if ((FINAL_POSTING)); then record status_post interrupted; fi
   if ((PENDING_POSTED && !CONCLUDED)); then
     local description="${INTERRUPTED:-gate stopped during $PHASE}"
+    local retry=0 publication=posted
     description="$description ($(elapsed))"
     [[ -z "${GATE_DIR:-}" ]] || {
       record result failure
       record description "$description"
     }
     log "failure: $description" >&2
-    post_status failure "$description" 0 ||
-      log "ERROR: could not record the $CONTEXT status on $SHA" >&2
+    if ((POST_STATUS)); then
+      if ((!SIGNAL_EXIT)); then
+        retry=1
+        trap 'on_signal INT' INT
+        trap 'on_signal TERM' TERM
+      fi
+      if ! post_status failure "$description" "$retry"; then
+        publication=failed
+        if ((retry && SIGNAL_EXIT)); then
+          publication=interrupted
+          code="$SIGNAL_EXIT"
+        fi
+        log "ERROR: could not record the $CONTEXT status on $SHA" >&2
+      fi
+      trap '' INT TERM
+      [[ -z "${GATE_DIR:-}" ]] || record status_post "$publication"
+    fi
     ((code != 0)) || code=1
   fi
   if [[ -n "${WORK_DIR:-}" && -d "$WORK_DIR" ]]; then
@@ -751,6 +791,9 @@ PHASE="startup"
 PENDING_POSTED=0
 CONCLUDED=0
 FINAL_POSTING=0
+FINISHING=0
+SIGNAL_EXIT=0
+STATUS_RESPONSE_FILE=""
 INTERRUPTED=""
 CHILD_PID=""
 WORK_DIR=""

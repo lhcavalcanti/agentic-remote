@@ -1,7 +1,6 @@
 import { FileText, LoaderCircle, RotateCcw, X } from 'lucide-react'
 import type { ManagerAttachment } from '../shared/manager'
-import { managerFileValidationError } from '../shared/manager-files'
-import type { useOracleAttachments } from './use-oracle-attachments'
+import { oracleFileValidationError, type useOracleAttachments } from './use-oracle-attachments'
 
 function attachmentSize(size: number): string {
   if (size < 1024) return `${size} B`
@@ -29,7 +28,7 @@ export function OracleAttachmentChips({ attachments, disabled = false }: {
               )}
             </small>
           </div>
-          {file.state === 'failed' && file.file && !managerFileValidationError(file.file) ? (
+          {file.state === 'failed' && file.file && !oracleFileValidationError(file.file) ? (
             <button aria-label={`Retry ${file.name}`} className="composer-attachment__action" disabled={disabled} onClick={() => attachments.retry(file.key)} type="button">
               <RotateCcw aria-hidden="true" size={16} />
             </button>

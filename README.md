@@ -134,10 +134,12 @@ Run this on the hub computer and open <http://127.0.0.1:4317/> there:
 
 ### Shared HTTPS pilot: additional trusted administrators
 
-Only after the firewall and authenticated proxy are in place, run setup with
-the exact HTTPS browser origin in `AGENTIC_REMOTE_ALLOWED_ORIGINS`. An explicit
-list replaces the defaults, so include any other origins you intentionally
-use. The allowlist is not a substitute for gateway authentication.
+For this example, configure the proxy to preserve the public `Host` header
+(`agent-hub.example.com`), not rewrite it to the backend address. Only after
+the firewall and authenticated proxy are in place, run setup with the exact
+HTTPS browser origin in `AGENTIC_REMOTE_ALLOWED_ORIGINS`. An explicit list
+replaces the defaults, so include any other origins you intentionally use.
+The allowlist is not a substitute for gateway authentication.
 
 ```bash
 AGENTIC_REMOTE_ALLOWED_ORIGINS=https://agent-hub.example.com \

@@ -10726,7 +10726,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
     let sync: Promise<BackgroundTaskSnapshot>
     sync = (async () => {
-      let snapshot: BackgroundTaskSnapshot
+      let read: Awaited<ReturnType<typeof this.readBackgroundTasks>>
       // Reads are coalesced, so a whole run of an agent can begin and end
       // inside one sync. Whether anything was seen running is carried across
       // the loop: judging it by the state this sync opened on missed a turn
@@ -10744,19 +10744,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (owns()) {
           this.backgroundTaskResyncNeeded.delete(sessionId)
         }
-        snapshot = await this.readBackgroundTasks(sessionId, sdkSession, owns)
-        sawRunning = sawRunning || this.hasRunningSdkBackgroundAgent(sessionId)
+        read = await this.readBackgroundTasks(sessionId, sdkSession, owns)
+        sawRunning = sawRunning || read.runningAgent
       } while (owns() && this.backgroundTaskResyncNeeded.has(sessionId))
-      if (
-        !this.externalSessionIds.has(sessionId) &&
-        wakeQueue &&
-        owns() &&
-        sawRunning &&
-        !this.hasRunningSdkBackgroundAgent(sessionId)
-      ) {
-        this.wakeSdkQueue(sessionId)
+      // An empty interim answer says nothing about the pending resync.
+      if (owns() && !read.runningAgent) {
+        if (sdkSession) this.runningSdkBackgroundAgents.delete(sdkSession)
+        if (!this.externalSessionIds.has(sessionId) && wakeQueue && sawRunning) {
+          this.wakeSdkQueue(sessionId)
+        }
       }
-      return snapshot
+      return read.snapshot
     })().finally(() => {
       if (this.backgroundTaskSyncs.get(sessionId) === sync) {
         this.backgroundTaskSyncs.delete(sessionId)
@@ -10771,15 +10769,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     sdkSession: CopilotSessionLike | undefined,
     owns: () => boolean,
-  ): Promise<BackgroundTaskSnapshot> {
-    const install = (tasks: BackgroundTask[], supported: boolean, runningAgent = false) => {
-      if (!owns()) return this.backgroundTaskTracker.get(sessionId)
-      if (sdkSession) {
-        if (runningAgent) this.runningSdkBackgroundAgents.add(sdkSession)
-        else this.runningSdkBackgroundAgents.delete(sdkSession)
-      }
-      return this.replaceBackgroundTasks(sessionId, tasks, supported)
-    }
+  ) {
+    const install = (tasks: BackgroundTask[], supported: boolean, runningAgent = false) => ({
+      snapshot: owns()
+        ? this.replaceBackgroundTasks(sessionId, tasks, supported)
+        : this.backgroundTaskTracker.get(sessionId),
+      runningAgent,
+    })
     const tasks = sdkSession?.rpc.tasks
     if (!tasks?.list) {
       return install([], false)
@@ -10805,6 +10801,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
     const runningAgent = listed.some((task) =>
       task.type === 'agent' && task.status === 'running' && task.executionMode === 'background')
+    // Panel progress can stall or fail after the roster has found active work.
+    if (runningAgent && sdkSession && owns()) this.runningSdkBackgroundAgents.add(sdkSession)
     const entries = [...listed]
       .sort(
         (left, right) =>

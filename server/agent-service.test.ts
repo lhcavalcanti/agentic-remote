@@ -2642,7 +2642,46 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('waits for the final task resync before waking an SDK queue', async () => {
+  it('holds an SDK queue when a hidden agent is listed before progress stalls and fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    client.session.backgroundTasks.push({
+      type: 'agent', id: 'hidden-review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }, ...Array.from({ length: 101 }, (_, index): CopilotTaskInfo => ({
+      type: 'shell', id: `shell-${index}`, status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+    })))
+    let failProgress: ((error: Error) => void) | undefined
+    vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementationOnce(() =>
+      new Promise((_resolve, reject) => { failProgress = reject }))
+    const failed = new Error('Synthetic progress failure')
+    const listing = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+    try {
+      await vi.waitFor(() => expect(failProgress).toBeDefined())
+      await service.sendMessage(created.id, 'Queue while progress waits', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      failProgress?.(failed)
+      expect(await listing).toBe(failed)
+      await service.sendMessage(created.id, 'Queue after progress fails', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(2)
+      expect(client.session.sentPrompts).toEqual([])
+    } finally {
+      failProgress?.(failed)
+      await listing
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('waits for the final task resync even when the SDK foreground turn ends mid-sync', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -2664,11 +2703,17 @@ describe('AgentService deletion', () => {
       executionMode: 'background',
     })
     await service.listBackgroundTasks(created.id)
+    await service.sendMessage(created.id, 'Foreground prompt')
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
     await service.sendMessage(created.id, 'Continue after every review', true)
 
     let releaseFirst!: () => void
+    let releaseFinal!: () => void
     const firstRead = new Promise<void>((resolve) => {
       releaseFirst = resolve
+    })
+    const finalRead = new Promise<void>((resolve) => {
+      releaseFinal = resolve
     })
     let reads = 0
     const replacementAgent = {
@@ -2685,6 +2730,7 @@ describe('AgentService deletion', () => {
         await firstRead
         return { tasks: [] }
       }
+      await finalRead
       return { tasks: [replacementAgent] }
     }
 
@@ -2692,32 +2738,40 @@ describe('AgentService deletion', () => {
       created.id,
       client.session,
     )
-    await vi.waitFor(() => expect(reads).toBe(1))
-    void service['syncBackgroundTasks'](created.id, client.session)
-    releaseFirst()
-    await completionSync
+    try {
+      await vi.waitFor(() => expect(reads).toBe(1))
+      void service['syncBackgroundTasks'](created.id, client.session)
+      releaseFirst()
+      await vi.waitFor(() => expect(reads).toBe(2))
+      const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
 
-    expect(client.session.sentPrompts).toEqual([])
-    expect(service.store.get(created.id)?.queuedCount).toBe(1)
-    expect(
-      service['backgroundTaskTracker'].get(created.id).tasks,
-    ).toEqual([
-      expect.objectContaining({ id: 'task-new', status: 'running' }),
-    ])
+      releaseFinal()
+      await completionSync
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(service['backgroundTaskTracker'].get(created.id).tasks).toEqual([
+        expect.objectContaining({ id: 'task-new', status: 'running' }),
+      ])
 
-    Object.assign(replacementAgent, {
-      status: 'completed',
-      completedAt: '2026-09-08T14:02:00.000Z',
-    })
-    await service['syncBackgroundTasks'](created.id, client.session)
-    await vi.waitFor(() =>
-      expect(client.session.sentPrompts).toEqual([
-        'Continue after every review',
-      ]),
-    )
-
-    client.session.resolvePrompt()
-    await service.stop()
+      Object.assign(replacementAgent, {
+        status: 'completed',
+        completedAt: '2026-09-08T14:02:00.000Z',
+      })
+      await service['syncBackgroundTasks'](created.id, client.session)
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after every review',
+      ]))
+    } finally {
+      releaseFirst()
+      releaseFinal()
+      await completionSync
+      client.session.resolvePrompt()
+      await service.stop()
+    }
   })
 
   it('wakes a queue when a coalesced task sync began idle and ended idle', async () => {
@@ -3005,12 +3059,12 @@ describe('AgentService deletion', () => {
     const created = await service.createSession(directory, false)
     // Something was running when this read began, so its answer would look
     // like a release if it were still allowed to speak.
-    service['backgroundTaskTracker'].replace(created.id, [{
+    client.session.backgroundTasks.push({
       id: 'task-disconnecting', type: 'agent',
       description: 'Review in the old runtime', status: 'running',
       startedAt: '2026-09-08T14:00:00.000Z', executionMode: 'background',
-      canCancel: false,
-    }], true)
+    })
+    await service.listBackgroundTasks(created.id)
 
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })

@@ -8,6 +8,7 @@ import {
   rm,
   stat,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
@@ -65,6 +66,28 @@ async function fixture() {
   await symlink(path.join(outside, 'private.md'), path.join(root, 'outside.md'))
   await symlink(root, path.join(root, 'docs', 'project-loop'))
   return { root }
+}
+
+async function afterDescriptorStat(change: (filename: string) => Promise<void>) {
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(open).mockImplementation(async (filename, flags, mode) => {
+    const handle = await actual.open(filename, flags, mode)
+    const readStat = handle.stat.bind(handle)
+    vi.spyOn(handle, 'stat').mockImplementationOnce(async () => {
+      const metadata = await readStat()
+      await change(String(filename))
+      return metadata
+    })
+    return handle
+  })
+}
+
+async function searchBatch(root: string, count: number, size: number) {
+  for (let index = 0; index < count; index += 1) {
+    const file = path.join(root, `batch-${index}.txt`)
+    await writeFile(file, 'x')
+    await truncate(file, size)
+  }
 }
 
 describe('workspace browser', () => {
@@ -365,6 +388,44 @@ describe('workspace browser', () => {
     expect(
       vi.mocked(realpath).mock.calls.some(([target]) => String(target) === afterBudget),
     ).toBe(false)
+  })
+
+  it('refuses a preview that grows past its limit after descriptor validation', async () => {
+    const { root } = await fixture()
+    await afterDescriptorStat((filename) => truncate(filename, 2 * 1024 * 1024 + 8_192))
+
+    const error = await readWorkspaceFile(root, 'README.md').then(
+      () => undefined,
+      (caught: unknown) => caught,
+    )
+    expect(error).toMatchObject({ statusCode: 413 })
+  })
+
+  it('charges the search budget for bytes read rather than stale sizes of shrinking files', async () => {
+    const { root } = await fixture()
+    await searchBatch(root, 10, 2 * 1024 * 1024)
+    await writeFile(path.join(root, 'final.txt'), 'Budget marker in file content')
+    await afterDescriptorStat(async (filename) => {
+      if (path.basename(filename).startsWith('batch-')) await truncate(filename, 1)
+    })
+
+    await expect(searchWorkspace(root, 'budget marker')).resolves.toEqual({
+      results: [{ name: 'final.txt', path: 'final.txt', kind: 'file', line: 1, snippet: 'Budget marker in file content' }],
+      truncated: false,
+    })
+  })
+
+  it('counts reads of growing files against the search budget even when they are refused', async () => {
+    const { root } = await fixture()
+    await searchBatch(root, 11, 1)
+    await afterDescriptorStat(async (filename) => {
+      if (path.basename(filename).startsWith('batch-')) await truncate(filename, 2 * 1024 * 1024 + 1)
+    })
+
+    await expect(searchWorkspace(root, 'budget marker')).resolves.toEqual({
+      results: [],
+      truncated: true,
+    })
   })
 
   it('searches an allowed text alias without broadening refused alias types', async () => {

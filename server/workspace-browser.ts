@@ -96,6 +96,8 @@ export class WorkspaceBrowserError extends Error {
   }
 }
 
+class WorkspaceSearchBudgetReached extends Error {}
+
 export async function listWorkspace(
   rootPath: string,
   requestedPath = '.',
@@ -165,7 +167,7 @@ export async function readWorkspaceFile(
   const metadata = await stat(resolved)
   const extension = path.extname(resolved).toLowerCase()
   const kind = fileKind(resolved)
-  const openedFile = await readVerifiedWorkspaceFile(
+  const data = await readVerifiedWorkspaceFile(
     root,
     resolved,
     metadata,
@@ -184,10 +186,10 @@ export async function readWorkspaceFile(
           : kind === 'html'
             ? 'text/html; charset=utf-8'
             : 'text/plain; charset=utf-8',
-    size: openedFile.size,
+    size: data.length,
     ...(binary
-      ? { base64: openedFile.data.toString('base64') }
-      : { content: openedFile.data.toString('utf8') }),
+      ? { base64: data.toString('base64') }
+      : { content: data.toString('utf8') }),
   }
 }
 
@@ -211,7 +213,7 @@ export async function searchWorkspace(
   const results: WorkspaceSearchResult[] = []
   const visitedDirectories = new Set<string>()
   let visitedFiles = 0
-  let searchedTextBytes = 0
+  const textBudget = { remaining: MAX_SEARCH_TEXT_BYTES }
   let truncated = false
 
   async function visit(directory: string): Promise<void> {
@@ -267,22 +269,22 @@ export async function searchWorkspace(
         searchableExtensions.has(path.extname(entry.name).toLowerCase()) &&
         metadata.size <= MAX_TEXT_BYTES
       ) {
-        if (searchedTextBytes + metadata.size > MAX_SEARCH_TEXT_BYTES) {
-          truncated = true
-          return
-        }
-        searchedTextBytes += metadata.size
         let content: string | undefined
         try {
-          const openedFile = await readVerifiedWorkspaceFile(
+          const data = await readVerifiedWorkspaceFile(
             root,
             candidate,
             metadata,
             searchReadPolicy,
             entry.name,
+            textBudget,
           )
-          content = openedFile.data.toString('utf8')
+          content = data.toString('utf8')
         } catch (error) {
+          if (error instanceof WorkspaceSearchBudgetReached) {
+            truncated = true
+            return
+          }
           if (!(error instanceof WorkspaceBrowserError)) {
             throw error
           }
@@ -321,7 +323,8 @@ async function readVerifiedWorkspaceFile(
   metadata: Stats,
   policy: VerifiedReadPolicy,
   typePath = resolved,
-): Promise<{ data: Buffer; size: number }> {
+  budget?: { remaining: number },
+): Promise<Buffer> {
   if (!metadata.isFile()) {
     throw new WorkspaceBrowserError('Workspace path must be a file', 400)
   }
@@ -373,10 +376,27 @@ async function readVerifiedWorkspaceFile(
     if (opened.size > limit) {
       throw new WorkspaceBrowserError(policy.tooLargeMessage(limit), 413)
     }
-    return {
-      data: await handle.readFile(),
-      size: opened.size,
+    // One byte beyond the file limit detects growth without reading to EOF.
+    // A search never spends that probe byte beyond its remaining budget.
+    const cap = Math.min(limit + 1, budget?.remaining ?? Infinity)
+    const chunks: Buffer[] = []
+    let size = 0
+    while (size < cap) {
+      const expected = size <= opened.size ? opened.size - size + 1 : Infinity
+      const buffer = Buffer.allocUnsafe(Math.min(cap - size, expected, 64 * 1024))
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, size)
+      if (bytesRead === 0) break
+      chunks.push(buffer.subarray(0, bytesRead))
+      size += bytesRead
+      if (budget) budget.remaining -= bytesRead
     }
+    if (size > limit) {
+      throw new WorkspaceBrowserError(policy.tooLargeMessage(limit), 413)
+    }
+    if (budget?.remaining === 0 && (await handle.stat()).size > size) {
+      throw new WorkspaceSearchBudgetReached()
+    }
+    return chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, size)
   } finally {
     await handle.close()
   }

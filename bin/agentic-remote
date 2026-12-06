@@ -697,6 +697,21 @@ function voiceModelCheck() {
   add('voice.model', { active: 'ok', skipped: 'skip' }[state] || 'warn', `${state}: ${detail}`)
 }
 
+// Whisper settings left from before 3.0.0, which the server no longer honours.
+function retiredTranscriptionSettings() {
+  const engine = /^whisper$/i.test(value('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE'))
+  const ignored = ['AGENTIC_REMOTE_WHISPER_BIN', 'AGENTIC_REMOTE_WHISPER_MODEL', 'AGENTIC_REMOTE_WHISPER_THREADS']
+    .filter((key) => value(key))
+  if (!engine && ignored.length === 0) return
+  const effects = [
+    ...(engine ? ['AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper works as auto'] : []),
+    ...(ignored.length ? [`${ignored.join(', ')} ${ignored.length === 1 ? 'is' : 'are'} ignored`] : []),
+  ]
+  const them = engine && ignored.length === 0 ? 'it' : 'them'
+  add('transcription.settings', 'warn', `Whisper is no longer supported: ${effects.join(', and ')}; `
+    + `remove ${them} from ${environmentFile} (setup drops ${them})`)
+}
+
 function originCheck() {
   try {
     const entries = value('AGENTIC_REMOTE_ALLOWED_ORIGINS').split(',').map((item) => item.trim()).filter(Boolean)
@@ -802,6 +817,7 @@ async function main() {
   providerChecks()
   assetChecks()
   voiceModelCheck()
+  retiredTranscriptionSettings()
   originCheck()
   tunnelChecks()
   startupCheck(active)

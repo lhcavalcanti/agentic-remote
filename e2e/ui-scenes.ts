@@ -549,10 +549,9 @@ export function createUIScenes(
         await expect(speech.getByRole('group', { name: 'Transcribing computer' })).toContainText('Available')
         let shown = speech
         if (name === 'settings-speech-models-measuring') {
-          const whisper = speech.getByRole('listitem', { name: 'Whisper small', exact: true })
-          await whisper.getByRole('button', { name: 'Measure on Studio', exact: true }).click()
-          await expect(whisper).toContainText('Measuring clip 4 of 9 on Studio')
-          shown = whisper
+          await parakeet.getByRole('button', { name: 'Measure on Studio', exact: true }).click()
+          await expect(parakeet).toContainText('Measuring clip 4 of 9 on Studio')
+          shown = parakeet
         }
         // Scrolls only the settings pane, so the dialog stays where it opened.
         await shown.evaluate((element, margin) => {

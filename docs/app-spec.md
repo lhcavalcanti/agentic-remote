@@ -2135,10 +2135,12 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - The computer that transcribes MUST use Parakeet. `auto` (the default) MUST
   use the configured model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`) or
   the installed `parakeet-ultra` profile if present and not rejected by setup.
-  An explicit `parakeet` setting leaves model validation to the worker. A
-  retired `whisper` setting MUST warn and behave like `auto`. An unknown engine
-  MUST fail that computer's startup. A hub that delegates transcription MUST
-  NOT read or load an engine of its own.
+  An explicit `parakeet` setting leaves model validation to the worker.
+  Retired Whisper settings MUST NOT stop the service from starting: a
+  `whisper` engine setting MUST warn and behave like `auto`, and
+  `AGENTIC_REMOTE_WHISPER_*` settings MUST be ignored. An unknown engine MUST
+  fail that computer's startup. A hub that delegates transcription MUST NOT
+  read or load an engine of its own.
 - Parakeet MUST load the model once in a worker process isolated from the
   server, decode one recording at a time with at most one more waiting, and
   refuse further concurrent recordings with `429`. A hub that transcribes for
@@ -2163,7 +2165,8 @@ clear replacement IDs without losing, duplicating, or reordering content.
   `whisper` selection without setting a replacement; startup MUST NOT download
   the model.
 - `agentic-remote doctor` MUST report that model as active with its directory,
-  missing, skipped with the reason, or failed, without failing the diagnosis.
+  missing, skipped with the reason, or failed, without failing the diagnosis,
+  and MUST warn, without failing it, about retired Whisper settings.
 - Source and converted WAV artifacts MUST use private temporary storage and
   MUST be deleted after success or failure.
 - Only transcript text MAY be retained in the draft.
@@ -2240,13 +2243,13 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
-  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers)
-  and whisper.cpp's `ggml-small` while the Whisper engine exists. Each card
-  MUST show the model's name, a one-line description, download and disk size,
-  languages, licence, what it is used for, and its state there: **In use**,
-  **Installed** (every file its engine loads is present), or **Not
+  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers).
+  Each card MUST show the model's name, a one-line description, download and
+  disk size, languages, licence, what it is used for, and its state there:
+  **In use**, **Installed** (every file its engine loads is present), or **Not
   installed**. A computer that cannot report them leaves the state unknown and
-  says why.
+  says why. The engine MUST read as unavailable on a computer without a
+  working Parakeet model.
 - Each card MUST show **Speed** and **Quality** as five-step meters with the
   number and where and when it was measured beside them, never a bare score,
   and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
@@ -2266,20 +2269,21 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - **Measure on <computer>** MUST run every committed clip through the path a
   recording takes there (upload, probe, conversion, then the model), after an
   untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet and Whisper now), one measurement at a time per
-  transcribing computer, and MUST NOT run while a recording or live dictation
-  is being transcribed there: it waits for them, measures a clip again when
-  one started during it, however briefly, and gives up once waiting and
-  repeated clips have cost it 10 minutes. A measurement that ends early, or
-  that another engine answered, MUST keep the previous result and say why.
+  measure (Parakeet now), one measurement at a time per transcribing computer,
+  and MUST NOT run while a recording or live dictation is being transcribed
+  there: it waits for them, measures a clip again when one started during it,
+  however briefly, and gives up once waiting and repeated clips have cost it
+  10 minutes. A measurement that ends early MUST keep the previous result and
+  say why.
   Progress MUST show while it runs, including one already running when
   Settings opens, and the result MUST be announced.
 - The result MUST stay on the computer that measured it, in
   `<data directory>/transcription/model-measurements.json`: a small versioned
   file with the model's id and version, engine, threads, time, and each clip's
   timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version, an entry this release cannot
-  read, or a file of another format MUST be ignored, not fatal.
+  restarts; a result for another model version or for a model this release no
+  longer runs (such as Whisper small before 3.0.0), an entry this release
+  cannot read, or a file of another format MUST be ignored, not fatal.
 - The hub MUST serve `GET /api/transcription/models` and
   `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
   `400` otherwise) under its Host and Origin policy, routed to the

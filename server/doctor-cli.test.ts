@@ -578,6 +578,28 @@ describe('doctor voice model', () => {
   const failureRecord = (root: string) =>
     path.join(root, 'data/models/oracle-voice/setup-failures', PARAKEET_PROFILE_ID)
 
+  it('warns about Whisper settings an upgrade left behind, without failing the diagnosis', async () => {
+    const context = await fixture()
+    expect(check(await context.run(), 'transcription.settings')).toBeUndefined()
+
+    await context.configure({
+      AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: ' Whisper ',
+      AGENTIC_REMOTE_WHISPER_MODEL: path.join(context.root, 'data/models/ggml-small.bin'),
+      AGENTIC_REMOTE_WHISPER_THREADS: '3',
+    })
+    const result = await context.run()
+
+    expect(result.code).toBe(0)
+    expect(check(result, 'transcription.settings')).toEqual({
+      check: 'transcription.settings',
+      status: 'warn',
+      detail: 'Whisper is no longer supported: AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper works as auto, and '
+        + 'AGENTIC_REMOTE_WHISPER_MODEL, AGENTIC_REMOTE_WHISPER_THREADS are ignored; remove them from '
+        + `${context.environment} (setup drops them)`,
+    })
+    expect(check(result, 'voice.model')?.status).toBe('ok')
+  })
+
   it('reports the active default model and its directory', async () => {
     const context = await fixture()
 

@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
 import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
 import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
@@ -288,6 +289,42 @@ describe('transcription engine wiring', () => {
     try {
       await runtime.app.ready()
       expect(parakeet.children).toHaveLength(1)
+      expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
+        level: 40,
+        msg: expect.stringMatching(/whisper.*no longer supported/i),
+      }))
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
+  it('starts with every Whisper setting an upgrade left behind and no Parakeet model, and says voice is unavailable', async () => {
+    const root = await fixtureDirectory()
+    await fakeMediaTools(root)
+    await mkdir(path.join(root, 'data'))
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', 'https://hub.example.test')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', 'whisper')
+    vi.stubEnv('AGENTIC_REMOTE_WHISPER_BIN', path.join(root, 'gone', 'whisper-cli'))
+    vi.stubEnv('AGENTIC_REMOTE_WHISPER_MODEL', path.join(root, 'gone', 'ggml-small.bin'))
+    vi.stubEnv('AGENTIC_REMOTE_WHISPER_THREADS', 'many')
+    const { lines, logger } = logLines()
+    const runtime = await buildApp({ dataDirectory: path.join(root, 'data'), logger, managerAgent: false })
+    try {
+      expect((await runtime.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+      const listed = await runtime.app.inject({
+        method: 'GET',
+        url: '/api/transcription/models',
+        headers: { host: 'hub.example.test', origin: 'https://hub.example.test' },
+      })
+      expect(listed.statusCode, listed.body).toBe(200)
+      const models = listed.json() as TranscriptionModels
+      expect(models.engine).toEqual({ name: 'parakeet', available: false })
+      expect(models.models.map((model) => model.id)).toEqual(['parakeet-ultra', 'nemotron-streaming', 'zipformer-en'])
+      expect(models.models[0]).toMatchObject({ state: 'not-installed', measurable: false })
+
+      const recorded = await runtime.app.inject({ method: 'POST', url: '/api/transcriptions', ...recording() })
+      expect(recorded.statusCode, recorded.body).toBe(503)
+      expect(recorded.body).toContain('voice-install parakeet-ultra')
       expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
         level: 40,
         msg: expect.stringMatching(/whisper.*no longer supported/i),

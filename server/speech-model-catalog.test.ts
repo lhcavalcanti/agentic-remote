@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,7 +10,11 @@ import {
 } from './speech-model-catalog.js'
 import { SpeechModelMeasurements, type MeasurableModel } from './speech-model-measurement.js'
 import { ORACLE_VOICE_RECOGNIZER_FILES } from './oracle-voice-config.js'
-import { PARAKEET_MODEL_FILES, type TranscriptionEngineConfig } from './transcription-engine-config.js'
+import {
+  installedParakeetModelDirectory,
+  PARAKEET_MODEL_FILES,
+  type TranscriptionEngineConfig,
+} from './transcription-engine-config.js'
 
 const roots: string[] = []
 
@@ -24,24 +28,18 @@ async function dataDirectory(): Promise<string> {
   return root
 }
 
-async function touch(file: string, mode = 0o644): Promise<void> {
+async function touch(file: string): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, 'model')
-  await chmod(file, mode)
 }
 
-/** Installs Parakeet where setup puts it, Whisper where it is configured, and the Nemotron profile. */
-async function installModels(data: string): Promise<{ whisperBinary: string; whisperModel: string }> {
+/** Installs Parakeet where setup puts it, and the Nemotron profile. */
+async function installModels(data: string): Promise<void> {
   const parakeet = path.join(data, 'models/oracle-voice/active/parakeet-ultra/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8')
   for (const file of PARAKEET_MODEL_FILES) await touch(path.join(parakeet, file))
   const nemotron = path.join(data, 'models/oracle-voice/active/multilingual-quality',
     'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11')
   for (const file of ['tokens.txt', ...Object.values(ORACLE_VOICE_RECOGNIZER_FILES.nemotron)]) await touch(path.join(nemotron, file))
-  const whisperBinary = path.join(data, 'bin/whisper-cli')
-  const whisperModel = path.join(data, 'models/ggml-small.bin')
-  await touch(whisperBinary, 0o755)
-  await touch(whisperModel)
-  return { whisperBinary, whisperModel }
 }
 
 function measurement(modelVersion: string): SpeechModelMeasurement {
@@ -56,11 +54,7 @@ async function catalogue(data: string, engine: TranscriptionEngineConfig, option
   voiceSttProfile?: 'zipformer' | 'nemotron'
   measurable?: (id: string) => MeasurableModel | undefined
 } = {}) {
-  const env = {
-    AGENTIC_REMOTE_WHISPER_BIN: path.join(data, 'bin/whisper-cli'),
-    AGENTIC_REMOTE_WHISPER_MODEL: path.join(data, 'models/ggml-small.bin'),
-  }
-  const paths = speechModelPaths(data, env, engine)
+  const paths = speechModelPaths(data, {}, engine)
   const measurable = options.measurable ?? (() => undefined)
   const measurements = new SpeechModelMeasurements({
     dataDirectory: data,
@@ -71,7 +65,6 @@ async function catalogue(data: string, engine: TranscriptionEngineConfig, option
   return new LocalTranscriptionModels({
     computerName: () => 'development',
     engine,
-    threads: 4,
     voiceSttProfile: options.voiceSttProfile,
     paths,
     measurable: measurable as never,
@@ -84,6 +77,15 @@ const parakeetEngine = (data: string): TranscriptionEngineConfig => ({
   parakeet: {
     modelDirectory: path.join(data, 'models/oracle-voice/active/parakeet-ultra/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8'),
     threads: 4,
+  },
+})
+
+/** No working Parakeet model here: the last setup could not verify it, or it is not installed. */
+const unavailableEngine = (data: string, setupFailed = false): TranscriptionEngineConfig => ({
+  engine: 'unavailable',
+  automatic: {
+    modelDirectory: installedParakeetModelDirectory(data),
+    ...(setupFailed ? { setupFailed: true as const } : { missingFile: 'encoder.int8.onnx' }),
   },
 })
 
@@ -120,15 +122,14 @@ describe('speech model catalogue', () => {
     expect(parakeet.engine).toEqual({ name: 'parakeet', threads: 4 })
     expect(Object.fromEntries(parakeet.models.map((model) => [model.id, model.state]))).toEqual({
       'parakeet-ultra': 'in-use',
-      'whisper-small': 'installed',
       'nemotron-streaming': 'installed',
       'zipformer-en': 'not-installed',
     })
 
-    const whisper = await (await catalogue(data, { engine: 'whisper' }, { voiceSttProfile: 'zipformer' })).snapshot()
-    expect(Object.fromEntries(whisper.models.map((model) => [model.id, model.state]))).toEqual({
+    const unverified = await (await catalogue(data, unavailableEngine(data, true), { voiceSttProfile: 'zipformer' })).snapshot()
+    expect(unverified.engine).toEqual({ name: 'parakeet', available: false })
+    expect(Object.fromEntries(unverified.models.map((model) => [model.id, model.state]))).toEqual({
       'parakeet-ultra': 'installed',
-      'whisper-small': 'in-use',
       'nemotron-streaming': 'installed',
       // Oracle voice here is configured with it, wherever its files are.
       'zipformer-en': 'in-use',
@@ -139,7 +140,7 @@ describe('speech model catalogue', () => {
     const data = await dataDirectory()
     const zipformer = path.join(data, 'models/oracle-voice/active/fast-en/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17')
     await touch(path.join(zipformer, 'tokens.txt'))
-    const state = async () => (await (await catalogue(data, { engine: 'whisper' })).snapshot())
+    const state = async () => (await (await catalogue(data, unavailableEngine(data))).snapshot())
       .models.find((model) => model.id === 'zipformer-en')?.state
     expect(await state()).toBe('not-installed')
     for (const file of Object.values(ORACLE_VOICE_RECOGNIZER_FILES.zipformer)) await touch(path.join(zipformer, file))
@@ -153,7 +154,7 @@ describe('speech model catalogue', () => {
     await writeFile(file, JSON.stringify({
       schemaVersion: 1, measurements: { 'parakeet-ultra': measurement('sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8') },
     }))
-    const parakeet = (await (await catalogue(data, { engine: 'whisper' })).snapshot())
+    const parakeet = (await (await catalogue(data, unavailableEngine(data))).snapshot())
       .models.find((model) => model.id === 'parakeet-ultra')
     expect(parakeet?.state).toBe('not-installed')
     expect(parakeet).not.toHaveProperty('measurement')
@@ -196,7 +197,6 @@ describe('speech model catalogue', () => {
     expect(models.unavailable).toBe('Update development to see its speech-to-text models')
     expect(models.models.map((model) => [model.id, model.state, model.measurable])).toEqual([
       ['parakeet-ultra', 'unknown', false],
-      ['whisper-small', 'unknown', false],
       ['nemotron-streaming', 'unknown', false],
       ['zipformer-en', 'unknown', false],
     ])

@@ -17,10 +17,11 @@ that computer (itself, or the one named by
 `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`), which decodes it with the warm
 worker; audio and text stay in memory and are never logged.
 
-One live stream runs at a time per transcription computer. Without the
-Parakeet engine, with that computer offline or on an older release, with
-another stream running, or in a browser without AudioWorklet, the microphone
-records and uploads as before. See
+One live stream runs at a time per transcription computer. With that computer
+offline or on an older release, with another stream running, or in a browser
+without AudioWorklet, the microphone records and uploads as before. Without a
+working Parakeet model there, the reason is announced and a recording fails
+too, with recovery steps. See
 [Live dictation](design/live-dictation.md) for the method and limits.
 
 ## Parakeet engine
@@ -28,9 +29,7 @@ records and uploads as before. See
 Voice works out of the box: the computer that transcribes keeps Parakeet TDT
 0.6B (Moondream's Parakeet Ultra post-training of NVIDIA's v3) loaded in a warm
 worker process. On four CPU threads it turns a ten-second dictation into text
-in about 0.7 s, where Whisper small, which loads its model for every
-recording, took about 8 s on the same computer (see
-[Comparing models](#comparing-models)).
+in about 0.7 s (see [Comparing models](#comparing-models)).
 
 `setup`, and so `update` and every promotion, installs the model before it
 restarts the service, on any computer that may transcribe: a hub that
@@ -50,17 +49,17 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   setup keeps that setting for later setups and promotions; set it to `on` to
   install the model again. Opting out leaves an installed model in place,
   where `auto` still finds it.
-- A download or verification failure is a warning, not a failed setup or
-  promotion: `auto` transcribes with Whisper until a later setup succeeds, and
-  the next setup retries. `agentic-remote doctor` reports the model as active,
-  missing, skipped (and why), or failed at the last setup.
-- `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` is `auto` (default), `whisper` or
-  `parakeet`; any other value stops the service from starting. `auto` uses
-  Parakeet when its model directory holds the model, otherwise Whisper, and
-  logs which and why at startup. `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` points
-  either at another model directory instead of the installed one. Only the
-  computer that transcribes reads these: a hub that sends recordings to another
-  computer ignores its own and loads no model.
+- A download or verification failure does not block setup, promotion, or chat.
+  Voice is unavailable without a working model. The next setup retries, and
+  `agentic-remote doctor` reports the model as active, missing, skipped, or failed.
+- `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` overrides the installed model directory.
+  Repair that directory or clear the override if the custom model is broken.
+  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE` still accepts `auto` (default) or
+  `parakeet`; any other value stops the service from starting. The retired
+  `whisper` value warns and behaves like `auto`, and the old
+  `AGENTIC_REMOTE_WHISPER_*` settings are ignored; `agentic-remote doctor`
+  warns about both until setup drops them. A hub that sends recordings
+  elsewhere ignores these settings and loads no model.
 - A hub that transcribes for itself loads the model at startup. A node loads it
   on its first recording or live dictation and keeps it loaded, so a node that
   is sent no audio never spends the memory.
@@ -68,15 +67,11 @@ hand, run `agentic-remote voice-install parakeet-ultra` and restart.
   or fewer on a smaller CPU).
 - The worker holds about 1.4 GiB of memory. It decodes one recording at a time
   with one more waiting; a third concurrent recording gets a `429`.
-- Whisper stays the fallback, so keep `whisper-cli` and its model there too. A
-  missing model, a worker that exits or stops responding, or a decode past its
-  10-minute deadline sends the recording to Whisper, which gets 10 minutes of
-  its own; when both fail, the `503` names both causes. A crashing worker
-  restarts up to three times in ten minutes, and a missing model disables
-  Parakeet until the next restart. A hub waits for the assigned computer
-  longer than both deadlines together.
+- If the model or worker is unavailable, or a decode exceeds ten minutes,
+  recordings return `503` with recovery guidance. A crashing worker can restart
+  up to three times in ten minutes.
 - Parakeet covers 25 European languages, including English and Portuguese.
-  For other languages, set `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper`.
+  There is no separate engine for other languages.
 
 ## Comparing models
 
@@ -90,8 +85,8 @@ Portuguese speech, with noisy and interrupted clips scored apart.
 **Measure on <computer>** times the committed FLEURS clips through the same
 path a recording takes on that computer and keeps the result there. It runs
 one model at a time, waits while a recording or live dictation is being
-transcribed, and takes a few seconds for Parakeet and under two minutes for
-Whisper. A model it has not measured says so instead of showing a number.
+transcribed, and takes a few seconds for Parakeet. A model it has not
+measured says so instead of showing a number.
 Oracle voice's streaming recognizers are listed but not measured yet. To
 measure from a shell, run `node --import tsx scripts/measure-speech-models.ts`
 in a checkout with that computer's transcription settings; see
@@ -99,8 +94,7 @@ in a checkout with that computer's transcription settings; see
 
 ## Transcribing on another computer
 
-By default the hub transcribes audio itself, with the Parakeet model that setup
-installs and with `whisper-cli` and its model as the fallback. Set
+By default the hub transcribes audio with the Parakeet model that setup installs. Set
 `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` to the name or id of a paired computer
 to run transcription there instead:
 
@@ -112,7 +106,7 @@ The hub streams the recording to that computer's authenticated node API and
 keeps nothing on disk; only the transcript comes back. Sessions, uploads, and
 Knowledge are unaffected, and naming the hub's own computer matches the default.
 
-- The engines and their models belong on the named computer, not the hub: a
+- The engine and its model belong on the named computer, not the hub: a
   hub that names another computer downloads and loads no model.
 - `setup` reads the assignment back from the environment file it replaces, so it
   survives updates. Clear it by deleting the line and re-running setup.

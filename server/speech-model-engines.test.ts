@@ -38,7 +38,7 @@ function convertedWave(): Buffer {
   return Buffer.concat([header, Buffer.alloc(32_000)])
 }
 
-/** A data directory with stand-ins for ffprobe, ffmpeg, and whisper-cli, and the environment that names them. */
+/** A data directory with stand-ins for ffprobe and ffmpeg, and the environment that names them. */
 async function computer(): Promise<{ data: string; env: NodeJS.ProcessEnv; clip: string }> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'speech-model-engines-'))
   roots.push(root)
@@ -49,22 +49,13 @@ async function computer(): Promise<{ data: string; env: NodeJS.ProcessEnv; clip:
   const scripts = {
     ffprobe: '#!/bin/sh\necho 1.0\n',
     ffmpeg: `#!/bin/sh\nfor last; do :; done\ncp '${wave}' "$last"\n`,
-    'whisper-cli': [
-      '#!/bin/sh',
-      'while [ "$#" -gt 0 ]; do',
-      '  if [ "$1" = --output-file ]; then printf "Whisper transcript\\n" >"$2.txt"; fi',
-      '  shift',
-      'done',
-      '',
-    ].join('\n'),
   }
   for (const [name, script] of Object.entries(scripts)) {
     await writeFile(path.join(bin, name), script)
     await chmod(path.join(bin, name), 0o700)
   }
   const data = path.join(root, 'data')
-  await mkdir(path.join(data, 'models'), { recursive: true })
-  await writeFile(path.join(data, 'models', 'ggml-small.bin'), 'model')
+  await mkdir(data)
   const clip = path.join(root, 'clip.wav')
   await writeFile(clip, convertedWave())
   return {
@@ -74,8 +65,6 @@ async function computer(): Promise<{ data: string; env: NodeJS.ProcessEnv; clip:
       HOME: root,
       AGENTIC_REMOTE_FFPROBE_BIN: path.join(bin, 'ffprobe'),
       AGENTIC_REMOTE_FFMPEG_BIN: path.join(bin, 'ffmpeg'),
-      AGENTIC_REMOTE_WHISPER_BIN: path.join(bin, 'whisper-cli'),
-      AGENTIC_REMOTE_WHISPER_THREADS: '2',
     },
   }
 }
@@ -137,10 +126,18 @@ function models(data: string, env: NodeJS.ProcessEnv, engine: TranscriptionEngin
 
 const signal = new AbortController().signal
 
+/** An installed model the last setup could not verify, so this computer does not transcribe with it. */
+const unverified = (data: string): TranscriptionEngineConfig => ({
+  engine: 'unavailable',
+  automatic: { modelDirectory: installedParakeetModelDirectory(data), setupFailed: true },
+})
+
 describe('measurable speech models', () => {
-  it('measures Parakeet with the warm worker this computer transcribes with, and leaves it running', async () => {
+  it('measures Parakeet with the warm worker this computer transcribes with, apart from recordings in progress', async () => {
     const { data, env, clip } = await computer()
     const directory = await installParakeet(data)
+    const inProgress = path.join(data, 'tmp', 'transcriptions', 'job-recording')
+    await mkdir(inProgress, { recursive: true })
     const pool = workers()
     const engine: TranscriptionEngineConfig = { engine: 'parakeet', parakeet: { modelDirectory: directory, threads: 3 } }
     const worker = pool.create(engine.parakeet)
@@ -149,10 +146,11 @@ describe('measurable speech models', () => {
     const model = models(data, env, engine, { parakeetWorker: worker })('parakeet-ultra')
     expect(model).toMatchObject({ name: 'Parakeet Ultra', version: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8', engine: 'parakeet', threads: 3 })
     const opened = await model!.open(signal)
-    await expect(opened.transcribe(clip, signal)).resolves.toEqual({ transcript: 'Parakeet transcript', engine: 'parakeet' })
+    await expect(opened.transcribe(clip, signal)).resolves.toEqual({ transcript: 'Parakeet transcript' })
     await opened.close()
     expect(worker.state).toBe('ready')
     expect(pool.children).toHaveLength(1)
+    expect(await readdir(path.dirname(inProgress))).toEqual(['job-recording'])
     await worker.stop()
   })
 
@@ -160,7 +158,7 @@ describe('measurable speech models', () => {
     const { data, env, clip } = await computer()
     await installParakeet(data)
     const pool = workers()
-    const model = models(data, { ...env, AGENTIC_REMOTE_PARAKEET_THREADS: '2' }, { engine: 'whisper' }, {
+    const model = models(data, { ...env, AGENTIC_REMOTE_PARAKEET_THREADS: '2' }, unverified(data), {
       createParakeetWorker: pool.create,
     })('parakeet-ultra')
     expect(model).toMatchObject({ engine: 'parakeet', threads: 2 })
@@ -168,7 +166,7 @@ describe('measurable speech models', () => {
 
     const opened = await model!.open(signal)
     expect(pool.children).toHaveLength(1)
-    await expect(opened.transcribe(clip, signal)).resolves.toEqual({ transcript: 'Parakeet transcript', engine: 'parakeet' })
+    await expect(opened.transcribe(clip, signal)).resolves.toEqual({ transcript: 'Parakeet transcript' })
     await opened.close()
     expect(pool.children[0].killed).toBe(true)
   })
@@ -177,7 +175,7 @@ describe('measurable speech models', () => {
     const { data, env } = await computer()
     await installParakeet(data)
     const pool = workers()
-    const model = models(data, env, { engine: 'whisper' }, { createParakeetWorker: pool.create })('parakeet-ultra')
+    const model = models(data, env, unverified(data), { createParakeetWorker: pool.create })('parakeet-ultra')
     const stopping = new AbortController()
     const opening = model!.open(stopping.signal)
     stopping.abort(new Error('Agentic Remote is stopping'))
@@ -185,24 +183,13 @@ describe('measurable speech models', () => {
     expect(pool.children[0].killed).toBe(true)
   })
 
-  it('measures Whisper through whisper-cli, apart from recordings in progress', async () => {
-    const { data, env, clip } = await computer()
-    const inProgress = path.join(data, 'tmp', 'transcriptions', 'job-recording')
-    await mkdir(inProgress, { recursive: true })
-
-    const model = models(data, env, { engine: 'whisper' })('whisper-small')
-    expect(model).toMatchObject({ name: 'Whisper small', version: 'ggml-small.bin', engine: 'whisper', threads: 2 })
-    const opened = await model!.open(signal)
-    await expect(opened.transcribe(clip, signal)).resolves.toEqual({ transcript: 'Whisper transcript', engine: 'whisper' })
-    await opened.close()
-    expect(await readdir(path.dirname(inProgress))).toEqual(['job-recording'])
-  })
-
   it('offers nothing to measure for a model that is missing or that this release cannot measure', async () => {
     const { data, env } = await computer()
-    const measurable = models(data, { ...env, AGENTIC_REMOTE_WHISPER_BIN: path.join(data, 'missing') }, { engine: 'whisper' })
+    const measurable = models(data, env, {
+      engine: 'unavailable',
+      automatic: { modelDirectory: installedParakeetModelDirectory(data), missingFile: 'encoder.int8.onnx' },
+    })
     expect(measurable('parakeet-ultra')).toBeUndefined()
-    expect(measurable('whisper-small')).toBeUndefined()
     expect(measurable('nemotron-streaming')).toBeUndefined()
   })
 })

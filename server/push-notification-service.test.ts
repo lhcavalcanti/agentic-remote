@@ -583,6 +583,39 @@ describe('PushNotificationService', () => {
     ].sort())
   })
 
+  it('recovers a refresh and mute committed before the legacy write failed, with legacy edits intact', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const old = pushSubscriptionFor('old')
+    const refreshed = pushSubscriptionFor('refreshed')
+    const device = await service.enrollDevice(old)
+    const other = pushSubscriptionFor('removed-during-rollback')
+    await service.enrollDevice(other)
+    const stale = await legacySnapshot(directory)
+    const legacy = path.join(directory, 'push-notifications.json')
+    await rename(legacy, `${legacy}.before-interruption`)
+    await mkdir(legacy)
+    await expect(service.refreshDevice(device.managementId, device.grant, refreshed)).rejects.toThrow()
+    await expect(service.setSessionMuted('computer', 'committed', true)).rejects.toThrow()
+    await rmdir(legacy)
+    // The old release can run off the stale copy and retain its opaque
+    // checkpoint while changing only a different mute and subscription.
+    await writeFile(legacy, JSON.stringify({
+      ...stale,
+      subscriptions: [old],
+      mutedSessions: ['computer:added-on-rollback'],
+    }))
+
+    const restarted = new PushNotificationService(directory, sender)
+    await restarted.initialize()
+    expect(restarted.settings().mutedSessions).toEqual([
+      'computer:added-on-rollback', 'computer:committed',
+    ])
+    expect(restarted.devices().map(({ managementId }) => managementId)).toEqual([device.managementId])
+    await expect(restarted.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint)).toEqual([refreshed.endpoint])
+    expect((await legacySnapshot(directory)).subscriptions).toEqual([refreshed])
+  })
+
   it('retires both endpoints when a refresh is immediately followed by revocation', async () => {
     const { directory, sender, service } = await pushFixture()
     const old = pushSubscriptionFor('old')

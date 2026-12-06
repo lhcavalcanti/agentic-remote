@@ -77,6 +77,12 @@ interface LegacyPushState {
   privateKey: string
   subscriptions: PushSubscription[]
   mutedSessions: string[]
+  checkpoint?: LegacyPushCheckpoint
+}
+
+interface LegacyPushCheckpoint {
+  subscriptions: Record<string, string>
+  mutedSessions: string[]
 }
 
 interface PushDevice {
@@ -794,14 +800,16 @@ export class PushNotificationService {
   }
 
   private async persistLegacySnapshot(state: PushState): Promise<void> {
+    const subscriptions = legacySubscriptions(state)
     await writeDurableSnapshot(this.statePath, {
       version: 1,
       publicKey: state.publicKey,
       privateKey: state.privateKey,
-      subscriptions: state.devices.flatMap((device) =>
-        !device.revokedAt && !device.generic && device.subscription ? [device.subscription] : [],
-      ),
+      subscriptions,
       mutedSessions: state.mutedSessions,
+      // v1 retains unknown top-level fields on writes. Keeping the projection
+      // here lets the next v2 start distinguish v1 edits from a stale copy.
+      checkpoint: legacyCheckpoint(subscriptions, state.mutedSessions),
     })
   }
 }
@@ -875,16 +883,55 @@ function parseLegacyState(record: Record<string, unknown>): LegacyPushState {
     privateKey: record.privateKey,
     subscriptions: record.subscriptions.map(parseSubscription),
     mutedSessions: (record.mutedSessions as string[] | undefined) ?? [],
+    checkpoint: record.checkpoint === undefined ? undefined : parseLegacyCheckpoint(record.checkpoint),
+  }
+}
+
+function parseLegacyCheckpoint(value: unknown): LegacyPushCheckpoint {
+  const record = asRecord(value)
+  const subscriptions = Object.entries(asRecord(record.subscriptions))
+  const hash = /^[a-f0-9]{64}$/
+  if (
+    !Array.isArray(record.mutedSessions) ||
+    !record.mutedSessions.every((key) => typeof key === 'string') ||
+    !subscriptions.every(([endpoint, details]) =>
+      hash.test(endpoint) && typeof details === 'string' && hash.test(details))
+  ) {
+    throw new Error('Unsupported push notification state format')
+  }
+  return {
+    subscriptions: Object.fromEntries(subscriptions) as Record<string, string>,
+    mutedSessions: record.mutedSessions as string[],
   }
 }
 
 function migrateLegacyState(legacy: LegacyPushState): PushState {
-  const { subscriptions, ...state } = legacy
   return {
     version: 2,
-    ...state,
-    devices: subscriptions.map((subscription, index) =>
+    publicKey: legacy.publicKey,
+    privateKey: legacy.privateKey,
+    mutedSessions: legacy.mutedSessions,
+    devices: legacy.subscriptions.map((subscription, index) =>
       createDevice(subscription, `Legacy device ${index + 1}`, false)),
+  }
+}
+
+function legacySubscriptions(state: PushState): PushSubscription[] {
+  return state.devices.flatMap((device) =>
+    !device.revokedAt && !device.generic && device.subscription ? [device.subscription] : [])
+}
+
+function subscriptionFingerprint(subscription: PushSubscription): string {
+  return createHash('sha256').update(JSON.stringify([
+    subscription.keys.p256dh, subscription.keys.auth, subscription.expirationTime ?? null,
+  ])).digest('hex')
+}
+
+function legacyCheckpoint(subscriptions: PushSubscription[], mutedSessions: string[]): LegacyPushCheckpoint {
+  return {
+    subscriptions: Object.fromEntries(subscriptions.map((subscription) =>
+      [hashEndpoint(subscription.endpoint), subscriptionFingerprint(subscription)])),
+    mutedSessions,
   }
 }
 
@@ -892,28 +939,39 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   if (state.publicKey !== legacy.publicKey || state.privateKey !== legacy.privateKey) {
     throw new Error('Push notification state files use different VAPID keys')
   }
+  const checkpoint = legacy.checkpoint ?? legacyCheckpoint(legacySubscriptions(state), state.mutedSessions)
   const subscriptions = new Map(legacy.subscriptions.map((subscription) =>
     [hashEndpoint(subscription.endpoint), subscription]))
-  const mutes = [...new Set(legacy.mutedSessions)].sort()
+  const previousMutes = new Set(checkpoint.mutedSessions)
+  const legacyMutes = new Set(legacy.mutedSessions)
+  const mergedMutes = new Set(state.mutedSessions)
+  for (const key of previousMutes) {
+    if (!legacyMutes.has(key)) mergedMutes.delete(key)
+  }
+  for (const key of legacyMutes) {
+    if (!previousMutes.has(key)) mergedMutes.add(key)
+  }
+  const mutes = [...mergedMutes].sort()
   let changed = mutes.length !== state.mutedSessions.length ||
     mutes.some((key, index) => key !== state.mutedSessions[index])
   state.mutedSessions = mutes
   for (const device of state.devices) {
-    // A generic-only device is intentionally absent from the legacy view.
-    if (device.revokedAt || device.generic) continue
+    if (device.revokedAt) continue
     const subscription = subscriptions.get(device.endpointHash)
-    if (!subscription) {
+    const before = checkpoint.subscriptions[device.endpointHash]
+    if (!subscription && before !== undefined) {
       revoke(device)
       changed = true
-    } else if (!sameSubscription(device.subscription, subscription) ||
-        device.subscription?.expirationTime !== subscription.expirationTime) {
+    } else if (subscription && subscriptionFingerprint(subscription) !== before &&
+        (!sameSubscription(device.subscription, subscription) ||
+          device.subscription?.expirationTime !== subscription.expirationTime)) {
       device.subscription = subscription
       changed = true
     }
   }
   for (const [hash, subscription] of subscriptions) {
     // The old release cannot know about tombstones or the v2 privacy setting.
-    if (isRetiredEndpoint(state, hash)) continue
+    if (checkpoint.subscriptions[hash] !== undefined || isRetiredEndpoint(state, hash)) continue
     state.devices.push(createDevice(subscription, `Legacy device ${state.devices.length + 1}`, false))
     changed = true
   }

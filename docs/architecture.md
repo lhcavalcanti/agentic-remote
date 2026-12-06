@@ -75,10 +75,12 @@ The hub's `push-notifications-v2.json` state owns push subscriptions and device
 management metadata. `push-notifications.json` remains a version-1 compatibility
 snapshot so an application rollback can boot; it contains only active
 detailed-text subscriptions and mutes. Generic-only devices are paused while
-the old release runs because it cannot send their generic text. On re-upgrade,
-the hub reconciles legacy mutes and subscription changes without restoring
-revoked endpoints or dropping the omitted generic devices. The first upgrade
-has one explicit migration from version 1:
+the old release runs because it cannot send their generic text. The snapshot
+keeps a checkpoint of its projected mutes and subscription hashes; the old
+release preserves this field when it writes. On re-upgrade, the hub applies
+legacy edits relative to that checkpoint, so an interrupted projection cannot
+erase newer v2 state and rollback cannot restore revoked endpoints. The first
+upgrade has one explicit migration from version 1:
 each legacy subscription becomes a detailed, pending-grant device with a new
 management ID. The current-version browser claims the matching active record
 and stores its management ID and stable grant locally. Concurrent claims for

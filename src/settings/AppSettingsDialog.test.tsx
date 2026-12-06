@@ -2,9 +2,11 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { PushDeviceSummary } from '../../shared/contracts'
 import { getPushDevices } from '../api'
 import {
   activePushSubscription,
+  enablePushNotifications,
   pushDeviceManagementId,
   refreshPushDeviceSubscription,
   revokePushDeviceForBrowser,
@@ -22,6 +24,7 @@ vi.mock('../pwa', async (importOriginal) => ({
   ...await importOriginal<typeof import('../pwa')>(),
   pushNotificationsSupported: () => true,
   activePushSubscription: vi.fn(),
+  enablePushNotifications: vi.fn(),
   pushDeviceManagementId: vi.fn(),
   refreshPushDeviceSubscription: vi.fn(),
   revokePushDeviceForBrowser: vi.fn(),
@@ -70,19 +73,20 @@ const props: AppSettingsDialogProps = {
   updatingApp: false,
 }
 
+const subscription: PushSubscription = {
+  endpoint: 'https://push.example.test/device',
+  expirationTime: null,
+  getKey: () => null,
+  options: { applicationServerKey: null, userVisibleOnly: true },
+  toJSON: () => ({ endpoint: 'https://push.example.test/device' }),
+  unsubscribe: async () => true,
+}
+
 it.each(['other device', 'this device'] as const)(
   'does not show push enabled after revoking %s while holding a stale browser status',
   async (target) => {
     const currentId = 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489'
     const managementId = target === 'this device' ? currentId : '16f2f833-fdc5-4e8d-aeb7-1683dc4a119c'
-    const subscription: PushSubscription = {
-      endpoint: 'https://push.example.test/device',
-      expirationTime: null,
-      getKey: () => null,
-      options: { applicationServerKey: null, userVisibleOnly: true },
-      toJSON: () => ({ endpoint: 'https://push.example.test/device' }),
-      unsubscribe: async () => true,
-    }
     let finishRefresh!: (value: boolean) => void
     const refresh = new Promise<boolean>((resolve) => { finishRefresh = resolve })
     vi.mocked(activePushSubscription).mockResolvedValue(subscription)
@@ -113,3 +117,35 @@ it.each(['other device', 'this device'] as const)(
     }
   },
 )
+
+it('keeps a successful re-enrollment when an unrelated revoke returns an older inventory', async () => {
+  const other = { managementId: '16f2f833-fdc5-4e8d-aeb7-1683dc4a119c', label: 'Other browser', generic: false }
+  const current = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'This browser', generic: false }
+  let releaseInventory!: (devices: PushDeviceSummary[]) => void
+  const oldInventory = new Promise<PushDeviceSummary[]>((resolve) => { releaseInventory = resolve })
+  vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(pushDeviceManagementId).mockReturnValue('9eac2659-771d-4c40-a177-57db7d975bdf')
+  vi.mocked(getPushDevices)
+    .mockResolvedValueOnce([other])
+    .mockReturnValueOnce(oldInventory)
+    .mockResolvedValue([current])
+  vi.mocked(revokePushDeviceForBrowser).mockResolvedValue(undefined)
+  vi.mocked(enablePushNotifications).mockImplementation(async () => {
+    vi.mocked(pushDeviceManagementId).mockReturnValue(current.managementId)
+    return subscription
+  })
+
+  try {
+    render(<AppSettingsDialog {...props} />)
+    const enable = await screen.findByRole('button', { name: 'Enable notifications' })
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke notifications for Other browser' }))
+    await waitFor(() => expect(getPushDevices).toHaveBeenCalledTimes(2))
+    fireEvent.click(enable)
+    expect(await screen.findByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+    await act(async () => { releaseInventory([]) })
+    expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+    expect(screen.getByText('Current device')).toBeInTheDocument()
+  } finally {
+    releaseInventory([])
+  }
+})

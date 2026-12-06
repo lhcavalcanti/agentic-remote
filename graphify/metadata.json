@@ -814,7 +814,7 @@
     "docs/design/oracle-durable-ux.md": "a8c54d5090f2bd23cdae442d99d59cd269ab041ea627ff2e798b1a462cc50ea9",
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
     "docs/design/scheduler.md": "c7f86e4fa5bd3cd5d13a1b9d749a272e5051a63f7d2a7acec1f6053eaa2e9b3c",
-    "docs/design/sdk-first-sessions.md": "b8b1726a1dc4463ce037cbbfc9eb854969a47bb08a688d875b6ce147be0db00c",
+    "docs/design/sdk-first-sessions.md": "974410862759ac571db11af108966b07438b7b82349e79c7e361ecb831950a26",
     "docs/design/session-manager.md": "b6cfa5d101572a152ab4f96f6178027817dd3b07a6906916062260b2bf534c5e",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
@@ -2117,14 +2117,14 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "65a4191a190b5649138f3ad6a4838caace72886082eaa746b69de15262cab18b",
+    "GRAPH_REPORT.md": "a5da06e09a0215828cd851a33425abb53e5ae3652a98ebfb241e9925fb21bd20",
     "communities.json": "904c3e068ee7d50e18534ea3e154bc2325d9b3adc72af4e8a54e3c5b85bab5d3",
-    "graph.html": "660371e3168ee25082a205b19e16632f7d9883c8fd6c8416763df3edda5fe08e",
-    "graph.json": "9f031f1e23e0d76634d401d1f57cdea6a57cbb374fdc9c015eba163a22648b84"
+    "graph.html": "0f77c01ea76907c57a56b6e86b727fc6e301ed814978d09b4f4bb1cb267a4123",
+    "graph.json": "2f70bb602e38fb4684017cc3fae21cdb83cebbb23bcbca08ec1375240237d859"
   },
   "schema_version": 1,
-  "source_commit": "8c4b7092ca5470e4479704f18952f5a28739ccf2",
-  "source_fingerprint": "6dd6924ec7f840e833d2a0bc9dbde1abbbcea01cd570b180240406b44d4f43ff",
+  "source_commit": "11c9b89ba441fafc8939aebb25d11b514d1be1d4",
+  "source_fingerprint": "488cdde8f78bcee81c2450524aa1485457c921c834f5cedf2dce7292e49107d4",
   "working_tree_changes": [
     "docs/design/sdk-first-sessions.md"
   ]

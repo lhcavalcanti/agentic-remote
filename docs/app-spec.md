@@ -243,6 +243,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   state. Manual refresh, reconnect, and visibility return MUST preserve the
   last usable snapshots and every composer draft, show loading or stale-error
   state with retry, and MUST NOT send, queue, resume, replay, or confirm work.
+- The hub MUST read paired computers' session lists concurrently and wait up to
+  5 seconds for each. If a computer does not answer, the hub MUST return its
+  last known open sessions, if any, without marking that computer's list as
+  current (`answeredComputerIds`). A slow computer MUST NOT hold up the usable
+  snapshot until the browser's 15-second deadline.
 - Without a session in the address (a new tab, or an installed app launched
   afresh), the app MUST open the session last opened in any browser of the
   hub, else the one last opened in this browser, each only while it is listed,
@@ -2870,9 +2875,10 @@ fires falsely shows up without a user report:
 - A refusal is a 4xx response from a matched route, or a 501 a route raises
   because this computer cannot do what was asked; 404s for unknown routes
   are not counted. A 401 or 403 a route raises as an error, such as a path
-  outside the session folder or a refused memory change, is counted. The
-  pairing-token and Host/Origin checks reply directly without a reason, so
-  those are not counted.
+  outside the session folder or a refused memory change, is counted. The hub
+  counts matched-route allowlist failures as `host-not-allowed` or
+  `origin-not-allowed`, checking Host first. Unnamed 401 or 403 replies,
+  such as the node pairing-token check, are not counted.
 - Each refusal is keyed by route template (for example
   `/api/computers/:computerId/sessions/:sessionId/messages`), method, status,
   and a stable reason code: the error's `reasonCode` (such as

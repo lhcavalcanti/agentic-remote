@@ -10877,6 +10877,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       forgottenComputers.current.delete(computer.id)
       liftUnpairedTombstones(computer.id)
     }
+    if (replaced.size) {
+      // The concurrent roster could have come from either pairing. Read it
+      // again now that the new generation owns the browser's computer state.
+      queueMicrotask(() => { void authoritativeRefreshRef.current().catch(() => undefined) })
+    }
     return forgotten
   }
 

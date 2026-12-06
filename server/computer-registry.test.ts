@@ -1,10 +1,15 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ComputerRegistry } from './computer-registry.js'
 
 const directories: string[] = []
+
+vi.mock(import('node:fs/promises'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, rename: vi.fn(actual.rename) }
+})
 
 afterEach(async () => {
   await Promise.all(
@@ -98,5 +103,18 @@ describe('ComputerRegistry', () => {
     expect(JSON.parse(
       await readFile(path.join(directory, 'computers.json'), 'utf8'),
     )).toMatchObject({ version: 2 })
+  })
+
+  it('does not replace legacy pairings with an empty registry if the migration rename returns ENOENT', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-registry-test-'))
+    directories.push(directory)
+    const file = path.join(directory, 'computers.json')
+    const legacy = JSON.stringify({ version: 1, computers: [{
+      id: 'legacy-node', name: 'Legacy node', baseUrl: 'http://127.0.0.1:4001', token: 'synthetic-only',
+    }] })
+    await writeFile(file, legacy)
+    vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('Synthetic migration rename error'), { code: 'ENOENT' }))
+    await expect(new ComputerRegistry(directory).initialize()).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readFile(file, 'utf8')).toBe(legacy)
   })
 })

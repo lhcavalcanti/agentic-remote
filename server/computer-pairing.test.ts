@@ -29,14 +29,16 @@ describe('computer pairing lifecycle', () => {
       new URL(String(input)).pathname === '/node-api/info'
         ? Response.json({ id: nodeId, name: 'Synthetic peer', version: 'test' })
         : Response.json({ sessions: [] }))
-    const mismatch = vi.fn()
-    const client = new RemoteNodeClient({
+    const mismatch = vi.fn(() => client.stop())
+    const client: RemoteNodeClient = new RemoteNodeClient({
       id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
     }, mismatch)
-    await expect(client.listSessions()).rejects.toMatchObject({ statusCode: 503 })
-    expect(fetch).not.toHaveBeenCalled()
-    await client.getInfo()
-    await expect(client.listSessions()).resolves.toEqual([])
+    // No event socket has opened. HTTP should verify the peer before handing
+    // it any other request, including requests from the scheduler.
+    await expect(Promise.all([client.listSessions(), client.listSessions()])).resolves.toEqual([[], []])
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/node-api/info', '/node-api/sessions', '/node-api/sessions',
+    ])
     nodeId = 'other-peer'
     await expect(client.getInfo()).rejects.toMatchObject({ statusCode: 409 })
     fetch.mockClear()

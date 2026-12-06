@@ -136,6 +136,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private readonly stoppingLaunches = new Set<string>()
   private _online = false
   private identityVerified = false
+  private identityCheck?: Promise<NodeInfo>
   private _providers: NodeInfo['providers']
   private _voice: NodeInfo['voice']
 
@@ -273,7 +274,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
 
   /** Opens the node's live dictation socket; a node without it rejects with status 404. */
   async connectDictation(signal?: AbortSignal): Promise<WebSocket> {
-    this.requireVerifiedIdentity()
+    await this.verifyIdentity()
     return openNodeDictationSocket(this.computer, {
       signal,
       registrationSignal: this.resourceLifetime.signal,
@@ -1059,7 +1060,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       : 15_000,
     markOnline = true,
   ): Promise<TResult> {
-    if (path !== '/node-api/info') this.requireVerifiedIdentity()
+    if (this.stopped || (path !== '/node-api/info' && this.onIdentityMismatch && !this.identityVerified)) {
+      await this.verifyIdentity()
+    }
     const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
       // Stop intent remains authoritative even if the request/response was lost.
@@ -1129,7 +1132,13 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return response.json() as Promise<TResult>
   }
 
-  private requireVerifiedIdentity(): void {
+  private async verifyIdentity(): Promise<void> {
+    // HTTP can remain healthy when the events socket is blocked. Verify the
+    // saved binding directly before allowing requests to use it again.
+    if (!this.stopped && this.onIdentityMismatch && !this.identityVerified) {
+      this.identityCheck ??= this.getInfo().finally(() => { this.identityCheck = undefined })
+      await this.identityCheck
+    }
     if (this.stopped || (this.onIdentityMismatch && !this.identityVerified)) {
       throw new RemoteNodeRequestError('The paired computer identity has not been verified. Reconnect and retry.', 503, undefined, false)
     }

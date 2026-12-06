@@ -48,39 +48,32 @@ export class ComputerRegistry {
 
   async initialize(): Promise<void> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
+    let text: string
     try {
-      const parsed = JSON.parse(
-        await readFile(this.filePath, 'utf8'),
-      ) as RegistryState | LegacyRegistryState
-      if (
-        (parsed.version !== 1 && parsed.version !== 2) ||
-        !Array.isArray(parsed.computers)
-      ) {
-        throw new Error('Invalid Agentic Remote computer registry')
-      }
-      if (parsed.version === 1) {
-        const migrated: RegistryState = {
-          version: 2,
-          computers: parsed.computers.map((computer) => ({
-            ...computer,
-            lifecycleGeneration: this.nextUUID(),
-          })),
-        }
-        await this.write(migrated)
-        this.state = migrated
-      } else {
-        if (parsed.computers.some(({ lifecycleGeneration }) =>
-          !lifecycleGeneration?.trim()
-        )) {
-          throw new Error('Invalid Agentic Remote computer registry')
-        }
-        this.state = parsed
-      }
+      text = await readFile(this.filePath, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw error
       }
       await this.write(this.state)
+      return
+    }
+    const parsed = JSON.parse(text) as RegistryState | LegacyRegistryState
+    if ((parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.computers)) {
+      throw new Error('Invalid Agentic Remote computer registry')
+    }
+    if (parsed.version === 1) {
+      const migrated: RegistryState = {
+        version: 2,
+        computers: parsed.computers.map((computer) => ({ ...computer, lifecycleGeneration: this.nextUUID() })),
+      }
+      await this.write(migrated)
+      this.state = migrated
+    } else {
+      if (parsed.computers.some(({ lifecycleGeneration }) => !lifecycleGeneration?.trim())) {
+        throw new Error('Invalid Agentic Remote computer registry')
+      }
+      this.state = parsed
     }
   }
 

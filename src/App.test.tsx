@@ -20046,7 +20046,7 @@ describe('App', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
     if (change === 'replaced through this browser') {
       vi.mocked(replaceComputer).mockResolvedValueOnce(replacement)
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Replace', exact: true }))
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Replace$/ }))
       fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
       fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
       await within(dialog).findByText(replacement.name, { exact: true })

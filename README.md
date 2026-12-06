@@ -87,8 +87,10 @@ and a session never moves to another computer. See
 The hub has no login of its own. **Anyone who can reach it can control agent
 sessions, read or change files, and run tools and commands on connected
 computers.** It serves one trusted-administrator group, not separate tenants.
-Use separate OS accounts, state, and pairings for different trust groups. See
-the [deployment boundary](SECURITY.md#deployment-boundary).
+Use separate OS accounts, state, and pairings for different trust groups.
+Separate accounts do not isolate a loopback listener on a shared host: other
+local users can reach it unless access to the listener is separately
+restricted. See the [deployment boundary](SECURITY.md#deployment-boundary).
 
 For one operator on the hub computer, choose the local-only setup below. Before
 sharing a pilot with additional trusted administrators:

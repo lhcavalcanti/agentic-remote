@@ -2681,6 +2681,43 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('releases the SDK queue after the final agent finishes even if unrelated task progress fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review, {
+      type: 'shell', id: 'shell-progress', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+    })
+    try {
+      await service.listBackgroundTasks(created.id)
+      await service.sendMessage(created.id, 'Continue after the final review', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      review.status = 'completed'
+      const readProgress = client.session.rpc.tasks.getProgress
+      vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async (options) => {
+        if (options.id === 'shell-progress') throw new Error('Unrelated shell progress could not be read')
+        return readProgress(options)
+      })
+      await expect(service.listBackgroundTasks(created.id)).rejects.toThrow('Unrelated shell progress could not be read')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue after the final review']))
+      expect(service.store.get(created.id)?.queuedCount).toBe(0)
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
   it('waits for the final task resync even when the SDK foreground turn ends mid-sync', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
@@ -6768,6 +6805,9 @@ describe('AgentService deletion', () => {
     const sessionId = randomUUID()
     let events: SessionEvent[] = []
     let reads = 0
+    // Measure the fixture's declared cost, not how long CI takes to run a read.
+    let elapsed = 0
+    const monotonicClock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
     const store = new SessionStore(path.join(directory, 'state'))
     const service = new AgentService(
       store,
@@ -6776,7 +6816,7 @@ describe('AgentService deletion', () => {
       async () => undefined,
       async () => {
         reads += 1
-        if (cost) await new Promise((resolve) => setTimeout(resolve, cost))
+        elapsed += cost
         return events
       },
       async () => `events-${events.length}`,
@@ -6797,15 +6837,17 @@ describe('AgentService deletion', () => {
       for (let step = 1; step <= 45; step += 1) {
         append(step)
         await vi.advanceTimersByTimeAsync(50)
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        // Let real I/O finish before another fake tick can skip this wake.
+        await Promise.all([service['transcriptWake'], service['transcriptInFlight']])
       }
       expect(reads).toBeGreaterThanOrEqual(fewest)
       expect(reads).toBeLessThanOrEqual(most)
     } finally {
       await service.stop()
+      monotonicClock.mockRestore()
       vi.useRealTimers()
     }
-  })
+  }, 10_000)
 
   it('synchronizes external workspace metadata without transcript events', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))

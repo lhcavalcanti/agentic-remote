@@ -10754,7 +10754,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.wakeSdkQueue(sessionId)
         }
       }
-      return read.snapshot
+      if ('error' in read.panel) throw read.panel.error
+      return read.panel.snapshot
     })().finally(() => {
       if (this.backgroundTaskSyncs.get(sessionId) === sync) {
         this.backgroundTaskSyncs.delete(sessionId)
@@ -10771,9 +10772,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     owns: () => boolean,
   ) {
     const install = (tasks: BackgroundTask[], supported: boolean, runningAgent = false) => ({
-      snapshot: owns()
-        ? this.replaceBackgroundTasks(sessionId, tasks, supported)
-        : this.backgroundTaskTracker.get(sessionId),
+      panel: {
+        snapshot: owns()
+          ? this.replaceBackgroundTasks(sessionId, tasks, supported)
+          : this.backgroundTaskTracker.get(sessionId),
+      },
       runningAgent,
     })
     const tasks = sdkSession?.rpc.tasks
@@ -10819,7 +10822,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           right.startedAt.localeCompare(left.startedAt),
       )
       .slice(0, MAX_BACKGROUND_TASKS)
-    const normalized = await Promise.all(
+    return Promise.all(
       entries.map(async (task) => {
         let progress: CopilotTaskProgress | null | undefined
         if (tasks.getProgress) {
@@ -10838,8 +10841,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           typeof tasks.cancel === 'function',
         )
       }),
+    ).then(
+      (normalized) => install(normalized, true, runningAgent),
+      // The panel may fail to read progress, but the SDK roster did answer.
+      (error: unknown) => ({ runningAgent, panel: { error } }),
     )
-    return install(normalized, true, runningAgent)
   }
 
   /**

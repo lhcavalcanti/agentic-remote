@@ -21,7 +21,7 @@ GET  /api/transcription/models ─▶ local, or relay ─▶ /node-api/transcrip
 POST /api/transcription/models/measure ─────────▶ /node-api/transcription/models/measure
                                                    SpeechModelMeasurements (one at a time)
                                                    └─ the recording path: upload, ffprobe,
-                                                      ffmpeg, then Parakeet or Whisper
+                                                      ffmpeg, then Parakeet
                                                    <data>/transcription/model-measurements.json
 ```
 
@@ -32,10 +32,12 @@ POST /api/transcription/models/measure ─────────▶ /node-api/
    one is named, with the catalogue still listed and every state unknown.
 2. `LocalTranscriptionModels` (`server/speech-model-catalog.ts`) reports each
    catalogue model's state from the files it loads: Parakeet's model
-   directory, the configured Whisper model and `whisper-cli`, and each voice
-   profile's recognizer files where voice-install activates it. A model is
-   **In use** when this computer transcribes with it, or when Oracle voice here
-   runs it. A model that is no longer installed shows no earlier numbers.
+   directory, and each voice profile's recognizer files where voice-install
+   activates it. A model is **In use** when this computer transcribes with it,
+   or when Oracle voice here runs it. A model that is no longer installed
+   shows no earlier numbers. The engine is Parakeet, reported as unavailable,
+   with Parakeet not **In use**, when this computer has no model to load
+   (missing, or rejected by its last setup) or its worker has failed.
 3. **Measure on <computer>** starts `SpeechModelMeasurements`
    (`server/speech-model-measurement.ts`). It reads and verifies the committed
    clips (`fixtures/voice`, which releases carry), waits while a recording or
@@ -47,13 +49,15 @@ POST /api/transcription/models/measure ─────────▶ /node-api/
    up. On a node that has not loaded Parakeet yet, measuring loads it, as a
    first recording would. `server/speech-model-engines.ts` measures
    Parakeet with the warm worker that already transcribes, or loads one just
-   for the measurement, and Whisper through `whisper-cli`, each with a
-   transcription service of its own whose job files never meet a recording's.
+   for the measurement, with a transcription service of its own whose job
+   files never meet a recording's.
 4. The result replaces that model's previous one in a small versioned JSON
    file in the data directory. It names the model id and version, engine,
    threads, time, and each clip's timing and word errors; never audio or
    recognized text. A failure keeps the previous result and is shown on the
-   card.
+   card. An entry for a model this release no longer runs, such as Whisper
+   small from before 3.0.0, is ignored and left out when the file is next
+   written.
 
 `scripts/measure-speech-models.ts` runs the same module from a checkout, for
 the computer's installed models, and writes where the server reads.
@@ -70,8 +74,7 @@ the computer's installed models, and writes where the server reads.
 
 - **Speed** is processing time over audio time, pooled over every clip, and
   is also stated as how long 10 s of speech takes. It includes what a
-  recording pays on that computer: probing, conversion, and for Whisper
-  loading the model on every run.
+  recording pays on that computer: probing and conversion.
 - **Quality** is word edits over reference words on the four clean FLEURS
   clips, English and Portuguese together and each apart. The other clips
   (pink and white noise, a second voice, a false start and restart, silence)
@@ -91,13 +94,10 @@ shared the CPU:
 | Model | Threads | Speed | 10 s of speech | Quality: clean WER (en, pt) | Harder clips |
 | --- | ---: | --- | ---: | --- | ---: |
 | Parakeet Ultra | 4 | 5 of 5, 0.07× | 0.7 s | 4 of 5, 5.2% (8.8%, 2.3%) | 45.5% |
-| Whisper small | 3 | 1 of 5, 1.27× | 13 s | 4 of 5, 7.8% (11.8%, 4.7%) | 56.8% |
 
-Whisper spends about 7 s of every clip loading its model, which a recording
-pays too, so its factor is worst on short clips. Parakeet heard nothing in the
-noisy English clip and missed most of the false start, which is why the
-harder clips are kept out of the quality step: counted in, they would put
-Parakeet at 2 of 5 (19.8%) and Whisper at 1 of 5 (25.6%), and the English rate
+Parakeet heard nothing in the noisy English clip and missed most of the false
+start, which is why the harder clips are kept out of the quality step:
+counted in, they would put Parakeet at 2 of 5 (19.8%), and the English rate
 would mostly measure the corpus's three hard English clips. Nine clips are a
 rough comparison between models on one computer, not a benchmark: one word is
 1.3 points of the clean rate.

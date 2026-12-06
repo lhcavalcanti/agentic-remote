@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Memory-aware admission for callers sharing the Agentic Remote gate lock."""
+
+import argparse
+from contextlib import contextmanager, suppress
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import sys
+import tempfile
+import time
+
+
+CLASSES = ("promotion", "gate", "worker", "supervisor")
+QUEUE_VERSION = 1
+TEMPFAIL = 75
+PROC = Path("/proc")
+
+
+def process_start(pid):
+    try:
+        fields = (PROC / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+        return int(fields[19]) if fields[0] != "Z" else None
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def read_capacity(scratch, peak_mib, reserve_mib, *, proc_root=PROC):
+    try:
+        meminfo = (proc_root / "meminfo").read_text()
+        pressure = (proc_root / "pressure/memory").read_text()
+        available = re.search(r"^MemAvailable:\s+([0-9]+)\s+kB$", meminfo, re.M)
+        full = re.search(r"^full\s+avg10=[0-9.]+\s+avg60=([0-9]+(?:\.[0-9]+)?)\s", pressure, re.M)
+        disk = os.statvfs(scratch)
+        if not available or not full or disk.f_blocks <= 0 or disk.f_bavail < 0:
+            return "capacity-unavailable"
+        if int(available[1]) < (peak_mib + reserve_mib) * 1024:
+            return "memory-headroom"
+        if float(full[1]) >= 1:
+            return "memory-pressure"
+        if disk.f_bavail * 100 < disk.f_blocks * 15:
+            return "scratch-space"
+    except (OSError, UnicodeError, ValueError):
+        return "capacity-unavailable"
+    return None
+
+
+class Queue:
+    def __init__(self, lock):
+        self.lock = lock
+        self.state = lock.with_name(f"{lock.name}.queue.json")
+        self.mutex = lock.with_name(f"{lock.name}.queue.lock")
+        self.boot = (PROC / "sys/kernel/random/boot_id").read_text().strip()
+
+    @contextmanager
+    def guard(self):
+        self.lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(self.mutex, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def load(self):
+        try:
+            data = json.loads(self.state.read_text())
+        except FileNotFoundError:
+            return []
+        if (not isinstance(data, dict) or type(data.get("version")) is not int
+                or data["version"] != QUEUE_VERSION):
+            raise ValueError("unrecognized admission queue version")
+        boot = data.get("boot")
+        if not isinstance(boot, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", boot):
+            raise ValueError("invalid admission boot identity")
+        if boot != self.boot:
+            return []
+        tickets = data.get("tickets")
+        if not isinstance(tickets, list):
+            raise ValueError("invalid admission tickets")
+        live = []
+        for ticket in tickets:
+            if (not isinstance(ticket, dict) or ticket.get("class") not in CLASSES
+                    or any(type(ticket.get(key)) is not int or ticket[key] <= 0
+                           for key in ("pid", "start", "order", "peakMib"))
+                    or ticket.get("reason") not in (None, "lock-held", "capacity-unavailable",
+                                                    "memory-headroom", "memory-pressure", "scratch-space")):
+                raise ValueError("invalid admission ticket")
+            if process_start(ticket["pid"]) == ticket["start"]:
+                live.append(ticket)
+        return sorted(live, key=lambda ticket: (CLASSES.index(ticket["class"]), ticket["order"]))
+
+    def save(self, tickets):
+        descriptor, name = tempfile.mkstemp(prefix=".admission-", dir=self.state.parent)
+        try:
+            with os.fdopen(descriptor, "w") as stream:
+                json.dump({"version": QUEUE_VERSION, "boot": self.boot, "tickets": tickets}, stream)
+            os.replace(name, self.state)
+        finally:
+            with suppress(FileNotFoundError):
+                os.unlink(name)
+
+    def wait(self, fd, args, capacity, owner):
+        pid = os.getpid()
+        start = process_start(pid)
+        if start is None:
+            raise ValueError("could not identify admission process")
+        ticket = {"pid": pid, "start": start, "class": args.job_class,
+                  "peakMib": args.peak_mib, "order": 0, "reason": None}
+        deadline = None if args.timeout is None else time.monotonic() + args.timeout
+        registered = False
+        reason = "queued"
+        try:
+            while True:
+                if owner is not None and process_start(owner[0]) != owner[1]:
+                    return TEMPFAIL
+                with self.guard():
+                    tickets = self.load()
+                    if not registered:
+                        ticket["order"] = max(time.monotonic_ns(), *(t["order"] + 1 for t in tickets), 1)
+                        tickets.append(ticket)
+                        tickets.sort(key=lambda t: (CLASSES.index(t["class"]), t["order"]))
+                        self.save(tickets)
+                        registered = True
+                    if tickets and tickets[0]["pid"] == pid:
+                        reason = capacity(args.scratch, args.peak_mib, args.reserve_mib)
+                        if reason is None:
+                            try:
+                                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            except BlockingIOError:
+                                reason = "lock-held"
+                            else:
+                                self.save(tickets[1:])
+                                registered = False
+                                return 0
+                        if tickets[0].get("reason") != reason:
+                            tickets[0]["reason"] = reason
+                            self.save(tickets)
+                    else:
+                        reason = "queued"
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    print(f"admission deferred: {reason}", file=sys.stderr)
+                    return TEMPFAIL
+                time.sleep(0.25 if remaining is None else min(0.25, remaining))
+        finally:
+            if registered:
+                with self.guard():
+                    self.save([t for t in self.load() if t["pid"] != pid])
+
+    def status(self):
+        tickets = self.load()
+        return {
+            "version": QUEUE_VERSION,
+            "waiting": {job: sum(t["class"] == job for t in tickets) for job in CLASSES},
+            "head": ({"class": tickets[0]["class"], "reason": tickets[0].get("reason")} if tickets else None),
+        }
+
+
+def nonnegative(value):
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be nonnegative")
+    return number
+
+
+def default_lock():
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return state / "agentic-remote/gates/gate.lock"
+
+
+def interrupt(_signum, _frame):
+    raise KeyboardInterrupt
+
+
+def main(argv=None, *, capacity=read_capacity):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action in ("acquire", "run", "status"):
+        command = commands.add_parser(action)
+        command.add_argument("--lock", type=Path, default=default_lock())
+        if action == "status":
+            continue
+        command.add_argument("--class", dest="job_class", choices=CLASSES, required=True)
+        command.add_argument("--peak-mib", type=nonnegative, required=True)
+        command.add_argument("--reserve-mib", type=nonnegative, default=2048)
+        command.add_argument("--scratch", type=Path, required=True)
+        command.add_argument("--timeout", type=nonnegative, help="seconds to wait; zero makes one attempt")
+        if action == "acquire":
+            command.add_argument("--fd", type=nonnegative, required=True)
+            command.add_argument("--owner-pid", type=nonnegative, required=True)
+        else:
+            command.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    if args.action != "status" and args.peak_mib == 0:
+        parser.error("--peak-mib must be positive")
+    if args.action == "run":
+        if args.command[:1] == ["--"]:
+            args.command.pop(0)
+        if not args.command:
+            parser.error("run requires a command after --")
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        queue = Queue(args.lock.resolve())
+        if args.action == "status":
+            print(json.dumps(queue.status()))
+            return 0
+        if args.action == "acquire":
+            owner_start = process_start(args.owner_pid)
+            if owner_start is None:
+                return TEMPFAIL
+            descriptor = os.fstat(args.fd)
+            target = queue.lock.stat()
+            if (descriptor.st_dev, descriptor.st_ino) != (target.st_dev, target.st_ino):
+                raise ValueError("execution descriptor does not refer to the gate lock")
+            return queue.wait(args.fd, args, capacity, (args.owner_pid, owner_start))
+        queue.lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(queue.lock, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            status = queue.wait(fd, args, capacity, None)
+            if status:
+                return status
+            os.set_inheritable(fd, True)
+            os.execvp(args.command[0], args.command)
+        finally:
+            os.close(fd)
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError) as error:
+        print(f"admission failed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -386,6 +386,39 @@ The monitor is machine-local orchestration. It is intentionally not an
 Agentic Remote application command and must not be required by the hub or node
 runtime.
 
+### Shared heavy-work admission (opt-in)
+
+On Linux, use the same local gate lock for every enrolled caller. Set
+`AGENTIC_REMOTE_ADMISSION_ENABLED=1` for the gate and
+`AGENTIC_REMOTE_MONITOR_SHARED_ADMISSION=1` in the machine-local promotion
+profile after refreshing the installed monitor and admission helper. Leaving
+these unset preserves the original flock paths. If admission is enabled and
+its helper fails, the caller does not bypass the checks.
+
+The queue admits one job at a time: `promotion`, `gate`, `worker`, then
+`supervisor`, FIFO within each class. A running job is never preempted.
+`MemAvailable` must cover the declared job peak plus reserve, full memory PSI
+must be below 1% at avg60, and the job's scratch mount must have at least 15%
+unprivileged free space. High swap occupancy alone does not stop work. Gate
+and promotion default to 5120 MiB via `AGENTIC_REMOTE_GATE_PEAK_MIB` and
+`AGENTIC_REMOTE_MONITOR_ADMISSION_PEAK_MIB`; the reserve defaults to 2048 MiB
+via `AGENTIC_REMOTE_ADMISSION_RESERVE_MIB`. These budgets are estimates, not
+container limits.
+
+```bash
+# Example for a worker check whose TMPDIR is on disk:
+TMPDIR="$HOME/.local/state/agentic-remote/gate-tmp" \
+  bin/agentic-remote-admission run --class worker --peak-mib 2560 \
+    --scratch "$HOME/.local/state/agentic-remote/gate-tmp" --timeout 14400 -- pnpm lint
+bin/agentic-remote-admission status
+```
+
+Keep the `gate.lock` inode in place. Unenrolled `flock` callers still exclude
+all other jobs but do not participate in priority or capacity checks. The
+status command counts enrolled waiters; kernel waiters are separate.
+Supervisor containers are not enrolled automatically. A future adapter must
+hold the lease through container exit and cleanup, not just preflight.
+
 ## Merge gate
 
 The [advisory hosted check](#advisory-hosted-check) runs only a quick subset,

@@ -59,6 +59,9 @@ readonly READY_INTERVAL="$(profile_value AGENTIC_REMOTE_MONITOR_READY_INTERVAL 2
 # host-wide lock that bin/agentic-remote-gate holds, waiting at most this long.
 readonly TEST_LOCK="$(profile_value AGENTIC_REMOTE_MONITOR_TEST_LOCK "${XDG_STATE_HOME:-$USER_HOME/.local/state}/agentic-remote/gates/gate.lock")"
 readonly TEST_LOCK_WAIT="$(profile_value AGENTIC_REMOTE_MONITOR_TEST_LOCK_WAIT 5400)"
+readonly SHARED_ADMISSION="$(profile_value AGENTIC_REMOTE_MONITOR_SHARED_ADMISSION 0)"
+readonly ADMISSION_PEAK_MIB="$(profile_value AGENTIC_REMOTE_MONITOR_ADMISSION_PEAK_MIB 5120)"
+readonly ADMISSION_RESERVE_MIB="$(profile_value AGENTIC_REMOTE_ADMISSION_RESERVE_MIB 2048)"
 readonly PRODUCTION_HOST="$(profile_value AGENTIC_REMOTE_MONITOR_HOST '')"
 readonly PRODUCTION_PORT="$(profile_value AGENTIC_REMOTE_MONITOR_PORT '')"
 readonly PRODUCTION_ROLE="$(profile_value AGENTIC_REMOTE_MONITOR_ROLE '')"
@@ -1083,14 +1086,21 @@ run_pnpm() {
 # changed nothing, when the lock stays busy for the configured wait.
 acquire_test_lock() {
   local purpose="$1" held helper polls=0 status=0
+  local -a lock_command=(flock -E 75 -o -w "$TEST_LOCK_WAIT" "$TEST_LOCK")
   held="$STATE_DIR/test-lock.$$.held"
   # Only the run holding $LOCK_FILE gets here, so any other marker is a dead
   # run's.
   rm -f -- "$STATE_DIR"/test-lock.*.held
   mkdir -p -- "$(dirname -- "$TEST_LOCK")"
   log "waiting up to ${TEST_LOCK_WAIT}s for this host's test lock before $purpose"
+  if [[ "$SHARED_ADMISSION" == 1 ]]; then
+    lock_command=(python3 "$(dirname -- "${BASH_SOURCE[0]}")/agentic-remote-admission" run
+      --lock "$TEST_LOCK" --class promotion --peak-mib "$ADMISSION_PEAK_MIB"
+      --reserve-mib "$ADMISSION_RESERVE_MIB" --scratch "$STATE_DIR"
+      --timeout "$TEST_LOCK_WAIT" --)
+  fi
   # 75 (EX_TEMPFAIL) means only that the wait expired.
-  flock -E 75 -o -w "$TEST_LOCK_WAIT" "$TEST_LOCK" bash -c \
+  "${lock_command[@]}" bash -c \
     ': >"$1" || exit 1; while kill -0 "$2" 2>/dev/null; do sleep 0.2; done' \
     test-lock "$held" "$$" </dev/null 8>&- 9>&- &
   helper=$!
@@ -1099,7 +1109,11 @@ acquire_test_lock() {
       [[ -e "$held" ]] && break
       wait "$helper" || status=$?
       ((status == 75)) || die "could not take this host's test lock $TEST_LOCK (exit $status)"
-      log "this host's test lock stayed busy for ${TEST_LOCK_WAIT}s, most likely held by a full gate; deferring $purpose to the next run"
+      if [[ "$SHARED_ADMISSION" == 1 ]]; then
+        log "this host's admission wait expired after ${TEST_LOCK_WAIT}s; deferring $purpose to the next run"
+      else
+        log "this host's test lock stayed busy for ${TEST_LOCK_WAIT}s, most likely held by a full gate; deferring $purpose to the next run"
+      fi
       return 1
     fi
     # Prompt when the lock is free, without spinning through a long wait.

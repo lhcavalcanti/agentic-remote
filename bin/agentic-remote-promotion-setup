@@ -309,6 +309,9 @@ EOF
 
 install_monitor_binary() {
   local temporary
+  temporary="$(mktemp "$INSTALL_DIR/.agentic-remote-admission.XXXXXX")"
+  install -m 0755 "$REPO_ROOT/bin/agentic-remote-admission" "$temporary"
+  mv -f -- "$temporary" "$INSTALL_DIR/agentic-remote-admission"
   temporary="$(mktemp "$INSTALL_DIR/.promotion-monitor.XXXXXX")"
   install -m 0755 "$REPO_ROOT/bin/agentic-remote-promotion-monitor" "$temporary"
   mv -f -- "$temporary" "$MONITOR_DEST"

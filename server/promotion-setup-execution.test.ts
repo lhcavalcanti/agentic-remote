@@ -11,6 +11,8 @@ const SETUP = new URL('../bin/agentic-remote-promotion-setup', import.meta.url)
   .pathname
 const MONITOR = new URL('../bin/agentic-remote-promotion-monitor', import.meta.url)
   .pathname
+const ADMISSION = new URL('../bin/agentic-remote-admission', import.meta.url)
+  .pathname
 const fixtures: string[] = []
 
 afterEach(async () => {
@@ -187,6 +189,9 @@ describe('promotion setup refresh', () => {
     expect(await readFile(context.installedMonitor, 'utf8')).toBe(
       await readFile(MONITOR, 'utf8'),
     )
+    const installedAdmission = path.join(path.dirname(context.installedMonitor), 'agentic-remote-admission')
+    expect(await readFile(installedAdmission, 'utf8')).toBe(await readFile(ADMISSION, 'utf8'))
+    expect((await stat(installedAdmission)).mode & 0o111).not.toBe(0)
     expect(await readFile(context.service, 'utf8')).toContain(
       'TimeoutStartSec=180min',
     )

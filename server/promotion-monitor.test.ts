@@ -1825,8 +1825,21 @@ describe('promotion monitor test lock', () => {
     expect(await readFile(state(context, 'last-graduated-commit'), 'utf8')).toBe(`${candidate}\n`)
   })
 
-  it('holds the host test lock through validation and the canary, and no longer', async () => {
-    const context = await fixture()
+  it.each(['flock', 'admission'])('holds the host test lock through validation and the canary with %s, and no longer', async (mode) => {
+    const context = await fixture({ AGENTIC_REMOTE_MONITOR_SHARED_ADMISSION: mode === 'admission' ? '1' : '0' })
+    if (mode === 'admission') {
+      const { stdout } = await run('which', ['python3'])
+      await stub(path.join(context.root, 'bin'), 'python3', `
+        if [[ "$1" == */agentic-remote-admission ]]; then
+          exec ${JSON.stringify(stdout.trim())} -c '
+import runpy, sys
+program = runpy.run_path(sys.argv[1])
+sys.exit(program["main"](sys.argv[2:], capacity=lambda *_: None))
+' "$@"
+        fi
+        exec ${JSON.stringify(stdout.trim())} "$@"
+      `)
+    }
     await advanceMain(context)
     const orphanFile = path.join(context.root, 'orphan.pid')
 
@@ -1842,6 +1855,9 @@ describe('promotion monitor test lock', () => {
         'test-lock held during test',
         'test-lock held during canary',
       ])
+      if (mode === 'admission') {
+        expect((await calls(context)).join('\n')).toContain(`--class promotion --peak-mib 5120 --reserve-mib 2048 --scratch ${path.join(context.root, 'state')}`)
+      }
       // A process the suite left running must not keep later gates queued.
       expect(() => process.kill(orphan, 0)).not.toThrow()
       expect(await lockFree(context.testLock)).toBe(true)

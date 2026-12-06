@@ -824,7 +824,21 @@ trap finish EXIT
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 
-if ! flock -n 9; then
+if [[ "${AGENTIC_REMOTE_ADMISSION_ENABLED:-0}" == 1 ]]; then
+  GATE_LOCK_WAIT=(python3 "$SCRIPT_ROOT/bin/agentic-remote-admission" acquire
+    --lock "$LOCK_FILE" --fd 9 --owner-pid "$$" --class gate
+    --peak-mib "${AGENTIC_REMOTE_GATE_PEAK_MIB:-5120}" --reserve-mib "${AGENTIC_REMOTE_ADMISSION_RESERVE_MIB:-2048}"
+    --scratch "${TMPDIR:-/tmp}")
+  GATE_LOCK_TRY=("${GATE_LOCK_WAIT[@]}" --timeout 0)
+else
+  GATE_LOCK_WAIT=(flock 9)
+  GATE_LOCK_TRY=(flock -E 75 -n 9)
+fi
+
+lock_status=0
+"${GATE_LOCK_TRY[@]}" || lock_status=$?
+if ((lock_status)); then
+  ((lock_status == 75)) || die "could not acquire the gate lock (exit $lock_status)"
   ((NO_WAIT)) && die "another gate or a promotion validation is already running on this host; retry later or omit --no-wait"
   log "another gate or a promotion validation is running on this host; waiting for it to finish"
   PHASE="the queue"
@@ -832,7 +846,7 @@ if ! flock -n 9; then
     die "could not record the $CONTEXT status on $SHA"
   PENDING_POSTED=1
   # In the background so an interrupt is handled while still queued.
-  flock 9 </dev/null &
+  "${GATE_LOCK_WAIT[@]}" </dev/null &
   CHILD_PID=$!
   wait "$CHILD_PID" || die "could not acquire the gate lock"
   CHILD_PID=""

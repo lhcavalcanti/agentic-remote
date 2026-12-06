@@ -147,6 +147,7 @@ const slowTests = [
   'server/transcription-routes.test.ts',
   'server/transcription-service.test.ts',
   'server/voice-model-setup.test.ts',
+  'server/work-admission.test.ts',
   'src/App.test.tsx',
   'src/ActivityRow.test.tsx',
   'src/DocumentViewControls.test.tsx',

@@ -184,7 +184,7 @@ describe('workspace browser', () => {
 
   it('refuses preview and omits search content after a file identity swap', async () => {
     const { root } = await fixture()
-    const file = path.join(root, 'docs', 'notes.txt')
+    const file = path.join(await realpath(root), 'docs', 'notes.txt')
     const actual = await vi.importActual<typeof import('node:fs/promises')>(
       'node:fs/promises',
     )

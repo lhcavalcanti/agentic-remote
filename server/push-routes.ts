@@ -77,7 +77,7 @@ export async function registerPushRoutes(
   app.post('/api/push/devices', async (request, reply) => {
     const input = enrollDeviceSchema.parse(request.body)
     const device = await push.enrollDevice(input.subscription, input.label)
-    return reply.code(201).send(device)
+    return reply.code(device.created ? 201 : 200).send(device)
   })
 
   app.post('/api/push/devices/claim', async (request) => {

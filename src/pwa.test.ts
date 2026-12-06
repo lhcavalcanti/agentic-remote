@@ -485,7 +485,7 @@ describe('push subscriptions across a hub change', () => {
     return bytes.buffer
   }
 
-  function install(existingKey: string | undefined, serverKey: string) {
+  function install(existingKey: string | undefined, serverKey: string, created = true) {
     const unsubscribe = vi.fn(async () => true)
     const existing = existingKey
       ? ({
@@ -501,13 +501,14 @@ describe('push subscriptions across a hub change', () => {
       toJSON: () => ({ endpoint: 'https://push.example.test/new' }),
     } as unknown as PushSubscription
     const subscribe = vi.fn(async () => fresh)
+    const getSubscription = vi.fn(async () => existing)
 
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: {
         ready: Promise.resolve({
           pushManager: {
-            getSubscription: async () => existing,
+            getSubscription,
             subscribe,
           },
         }),
@@ -529,7 +530,7 @@ describe('push subscriptions across a hub change', () => {
         })
       }
       if (url.endsWith('/api/push/devices')) {
-        return new Response(JSON.stringify(enrollment), {
+        return new Response(JSON.stringify({ ...enrollment, created }), {
           headers: { 'content-type': 'application/json' },
         })
       }
@@ -545,7 +546,7 @@ describe('push subscriptions across a hub change', () => {
         headers: { 'content-type': 'application/json' },
       })
     }))
-    return { subscribe, unsubscribe, fresh, existing }
+    return { subscribe, unsubscribe, fresh, existing, getSubscription }
   }
 
   afterEach(() => {
@@ -608,7 +609,9 @@ describe('push subscriptions across a hub change', () => {
     const { existing } = install(NEW_KEY, NEW_KEY)
     await expect(enablePushNotifications()).resolves.toBe(existing)
     expect(pushDeviceManagementId()).toBe(enrollment.managementId)
-    expect(JSON.parse(localStorage.getItem('agentic-remote.push-device.v1')!)).toEqual(enrollment)
+    expect(JSON.parse(localStorage.getItem('agentic-remote.push-device.v1')!)).toEqual({
+      ...enrollment, endpoint: existing?.endpoint,
+    })
   })
 
   it('claims a migrated active subscription without making a new enrollment', async () => {
@@ -637,6 +640,41 @@ describe('push subscriptions across a hub change', () => {
     store.mockRestore()
   })
 
+  it('does not overwrite a newer enrollment with a delayed legacy claim', async () => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    let releaseClaim!: (response: Response) => void
+    const delayed = new Promise<Response>((resolve) => { releaseClaim = resolve })
+    const fetch = vi.mocked(globalThis.fetch)
+    fetch.mockReturnValueOnce(delayed)
+    const claim = claimPushDeviceSubscription(existing!)
+    try {
+      await vi.waitFor(() => expect(fetch.mock.calls[0]?.[0]).toBe('/api/push/devices/claim'))
+      await enablePushNotifications()
+      releaseClaim(Response.json({ enrollment: claimed }))
+      await claim
+      expect(pushDeviceManagementId()).toBe(enrollment.managementId)
+    } finally {
+      releaseClaim(Response.json({ enrollment: null }))
+      await claim.catch(() => undefined)
+    }
+  })
+
+  it.each([false, true])('compensates a storage failure only for a newly created device: %s', async (created) => {
+    install(NEW_KEY, NEW_KEY, created)
+    const store = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage is full', 'QuotaExceededError')
+    })
+    try {
+      await expect(enablePushNotifications()).rejects.toThrow('Storage is full')
+      const revokes = vi.mocked(globalThis.fetch).mock.calls.filter(([input, init]) =>
+        String(input).endsWith(`/api/push/devices/${enrollment.managementId}`) &&
+        init?.method === 'DELETE')
+      expect(revokes).toHaveLength(created ? 1 : 0)
+    } finally {
+      store.mockRestore()
+    }
+  })
+
   it('revokes the selected management ID without unsubscribing a newer local enrollment', async () => {
     const { unsubscribe } = install(NEW_KEY, NEW_KEY)
     const newerEnrollment = {
@@ -655,6 +693,34 @@ describe('push subscriptions across a hub change', () => {
     expect(unsubscribe).not.toHaveBeenCalled()
     expect(pushDeviceManagementId()).toBe(newerEnrollment.managementId)
   })
+
+  it.each([true, false])('does not unsubscribe a replacement that appears during lookup, with a saved grant: %s',
+    async (saveReplacement) => {
+      const { fresh, existing, getSubscription } = install(NEW_KEY, NEW_KEY)
+      const replacement = { ...fresh, unsubscribe: vi.fn(async () => true) }
+      let releaseLookup!: (value: PushSubscription) => void
+      getSubscription.mockReturnValueOnce(new Promise((resolve) => { releaseLookup = resolve }))
+      localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify({
+        ...enrollment, endpoint: existing?.endpoint,
+      }))
+      const revoking = revokePushDeviceForBrowser(enrollment.managementId)
+      try {
+        await vi.waitFor(() => expect(getSubscription).toHaveBeenCalledOnce())
+        if (saveReplacement) {
+          localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify({
+            ...claimed, endpoint: replacement.endpoint,
+          }))
+        }
+        releaseLookup(replacement)
+        await revoking
+        expect(replacement.unsubscribe).not.toHaveBeenCalled()
+        expect(pushDeviceManagementId()).toBe(saveReplacement ? claimed.managementId : undefined)
+      } finally {
+        releaseLookup(replacement)
+        await revoking.catch(() => undefined)
+      }
+    },
+  )
 
   it('does not turn a stale refresh into a new enrollment', async () => {
     const { existing } = install(NEW_KEY, NEW_KEY)

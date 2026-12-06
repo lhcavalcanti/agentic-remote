@@ -6,6 +6,8 @@ import * as webPush from 'web-push'
 import type {
   HubEvent,
   ManagedSession,
+  PushDeviceEnrollment,
+  PushDeviceEnrollmentResult,
   PushDeviceSummary,
 } from '../shared/contracts.js'
 import type { ManagerEvent } from '../shared/manager.js'
@@ -95,11 +97,6 @@ interface PushDevice {
   grantPending: boolean
   subscription?: PushSubscription
   revokedAt?: string
-}
-
-export interface PushDeviceGrant {
-  managementId: string
-  grant: string
 }
 
 interface DeviceAdmission {
@@ -260,10 +257,10 @@ export class PushNotificationService {
   async enrollDevice(
     subscription: PushSubscription,
     label = 'This device',
-  ): Promise<PushDeviceGrant> {
+  ): Promise<PushDeviceEnrollmentResult> {
     validateSubscription(subscription)
     const normalizedLabel = validateDeviceLabel(label)
-    return this.updateState<PushDeviceGrant>((state) => {
+    return this.updateState<PushDeviceEnrollmentResult>((state) => {
       const existing = state.devices.find((device) =>
         !device.revokedAt && device.subscription?.endpoint === subscription.endpoint,
       )
@@ -273,17 +270,14 @@ export class PushNotificationService {
         }
         const grant = deviceGrant(state, existing.managementId)
         const grantHash = hashGrant(grant)
-        const changed = existing.label !== normalizedLabel ||
-          existing.grantHash !== grantHash ||
-          existing.grantPending
-        existing.label = normalizedLabel
+        const changed = existing.grantHash !== grantHash || existing.grantPending
         existing.subscription = subscription
         existing.endpointHash = hashEndpoint(subscription.endpoint)
         existing.grantHash = grantHash
         existing.grantPending = false
         return {
           changed,
-          value: { managementId: existing.managementId, grant },
+          value: { managementId: existing.managementId, grant, created: false },
         }
       }
       const endpointHash = hashEndpoint(subscription.endpoint)
@@ -297,7 +291,7 @@ export class PushNotificationService {
       state.devices.push(device)
       return {
         changed: true,
-        value: { managementId: device.managementId, grant },
+        value: { managementId: device.managementId, grant, created: true },
       }
     })
   }
@@ -305,10 +299,10 @@ export class PushNotificationService {
   async claimDevice(
     subscription: PushSubscription,
     label = 'This device',
-  ): Promise<PushDeviceGrant | undefined> {
+  ): Promise<PushDeviceEnrollment | undefined> {
     validateSubscription(subscription)
     validateDeviceLabel(label)
-    return this.updateState<PushDeviceGrant | undefined>((state) => {
+    return this.updateState<PushDeviceEnrollment | undefined>((state) => {
       const device = state.devices.find((candidate) =>
         !candidate.revokedAt &&
         candidate.subscription?.endpoint === subscription.endpoint &&

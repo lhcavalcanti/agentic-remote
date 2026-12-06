@@ -7,6 +7,7 @@ import type {
 import {
   getProviderRuntimeOptions,
   getPushDevices,
+  revokePushDevice,
   sendTestPushNotification,
   updatePushDevice,
 } from '../api'
@@ -15,12 +16,12 @@ import {
   activePushSubscription,
   claimPushDeviceSubscription,
   checkForPwaUpdate,
+  cleanupRevokedPushDevice,
   disablePushNotifications,
   enablePushNotifications,
   installedAsApp,
   pushDeviceManagementId,
   pushNotificationsSupported,
-  revokePushDeviceForBrowser,
   refreshPushDeviceSubscription,
 } from '../pwa'
 import { providerName } from '../session-presentation'
@@ -436,18 +437,27 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     setPushDeviceError(undefined)
     setPushDeviceMessage(undefined)
     try {
-      await revokePushDeviceForBrowser(managementId)
-      const currentId = pushDeviceManagementId()
-      setCurrentPushDeviceId(currentId)
+      await revokePushDevice(managementId)
+      setPushDevices((devices) => devices.filter((device) => device.managementId !== managementId))
+      setPushDeviceMessage(`Push notifications revoked for ${label ?? 'this device'}.`)
+      let currentId: string | undefined
+      try {
+        currentId = pushDeviceManagementId()
+      } catch (error) {
+        setPushDeviceError(error instanceof Error ? error.message : String(error))
+      }
       const couldStillBeEnrolled = currentId && currentId !== managementId
+      setCurrentPushDeviceId(couldStillBeEnrolled ? currentId : undefined)
       if (!couldStillBeEnrolled) commitBrowserPushStatus(false)
       const requestId = pushBrowserStatusRequest.current
+      void cleanupRevokedPushDevice(managementId).catch((error: unknown) => {
+        setPushDeviceError(error instanceof Error ? error.message : String(error))
+      })
       const devices = await refreshPushDeviceInventory()
       if (couldStillBeEnrolled && requestId === pushBrowserStatusRequest.current &&
           !devices.some((device) => device.managementId === currentId)) {
         commitBrowserPushStatus(false)
       }
-      setPushDeviceMessage(`Push notifications revoked for ${label ?? 'this device'}.`)
     } catch (caught) {
       setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
     } finally {

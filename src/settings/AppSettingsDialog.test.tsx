@@ -3,13 +3,13 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PushDeviceSummary } from '../../shared/contracts'
-import { getPushDevices } from '../api'
+import { getPushDevices, revokePushDevice } from '../api'
 import {
   activePushSubscription,
+  cleanupRevokedPushDevice,
   enablePushNotifications,
   pushDeviceManagementId,
   refreshPushDeviceSubscription,
-  revokePushDeviceForBrowser,
 } from '../pwa'
 import { AppSettingsDialog } from './AppSettingsDialog'
 import type { AppSettingsDialogProps } from './types'
@@ -18,16 +18,17 @@ vi.mock('../api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../api')>(),
   getManager: vi.fn(async () => ({ available: false })),
   getPushDevices: vi.fn(),
+  revokePushDevice: vi.fn(async () => undefined),
 }))
 
 vi.mock('../pwa', async (importOriginal) => ({
   ...await importOriginal<typeof import('../pwa')>(),
   pushNotificationsSupported: () => true,
   activePushSubscription: vi.fn(),
+  cleanupRevokedPushDevice: vi.fn(async () => undefined),
   enablePushNotifications: vi.fn(),
   pushDeviceManagementId: vi.fn(),
   refreshPushDeviceSubscription: vi.fn(),
-  revokePushDeviceForBrowser: vi.fn(),
 }))
 
 afterEach(() => {
@@ -95,7 +96,7 @@ it.each(['other device', 'this device'] as const)(
       .mockResolvedValueOnce([{ managementId, label: 'Browser', generic: false }])
       .mockResolvedValue([])
     vi.mocked(refreshPushDeviceSubscription).mockReturnValue(refresh)
-    vi.mocked(revokePushDeviceForBrowser).mockImplementation(async (id) => {
+    vi.mocked(cleanupRevokedPushDevice).mockImplementation(async (id) => {
       if (id === currentId) vi.mocked(pushDeviceManagementId).mockReturnValue(undefined)
     })
 
@@ -109,7 +110,7 @@ it.each(['other device', 'this device'] as const)(
       }
       fireEvent.click(revoke)
       await screen.findByText('Push notifications revoked for Browser.')
-      expect(revokePushDeviceForBrowser).toHaveBeenCalledWith(managementId)
+      expect(revokePushDevice).toHaveBeenCalledWith(managementId)
       await act(async () => { finishRefresh(true) })
       expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
     } finally {
@@ -129,7 +130,6 @@ it('keeps a successful re-enrollment when an unrelated revoke returns an older i
     .mockResolvedValueOnce([other])
     .mockReturnValueOnce(oldInventory)
     .mockResolvedValue([current])
-  vi.mocked(revokePushDeviceForBrowser).mockResolvedValue(undefined)
   vi.mocked(enablePushNotifications).mockImplementation(async () => {
     vi.mocked(pushDeviceManagementId).mockReturnValue(current.managementId)
     return subscription
@@ -180,3 +180,35 @@ it('clears Checking when Enable completes after Settings reopened', async () => 
     releaseCheck(null)
   }
 })
+
+it.each(['blocked storage', 'pending cleanup'] as const)(
+  'removes a hub-revoked row despite %s',
+  async (failure) => {
+    const device = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'Browser', generic: false }
+    let releaseCleanup!: () => void
+    const cleanupPending = new Promise<void>((resolve) => { releaseCleanup = resolve })
+    vi.mocked(getPushDevices).mockResolvedValueOnce([device]).mockResolvedValue([])
+    vi.mocked(activePushSubscription).mockResolvedValue(null)
+    vi.mocked(cleanupRevokedPushDevice).mockReturnValue(
+      failure === 'pending cleanup' ? cleanupPending : Promise.resolve(),
+    )
+    try {
+      render(<AppSettingsDialog {...props} />)
+      const revoke = await screen.findByRole('button', { name: 'Revoke notifications for Browser' })
+      await screen.findByRole('button', { name: 'Enable notifications' })
+      if (failure === 'blocked storage') {
+        vi.mocked(pushDeviceManagementId).mockImplementation(() => {
+          throw new DOMException('Storage is blocked', 'SecurityError')
+        })
+      }
+
+      fireEvent.click(revoke)
+      await screen.findByText('Push notifications revoked for Browser.')
+      expect(screen.queryByRole('button', { name: 'Revoke notifications for Browser' })).not.toBeInTheDocument()
+      expect(revokePushDevice).toHaveBeenCalledWith(device.managementId)
+      expect(getPushDevices).toHaveBeenCalledTimes(2)
+    } finally {
+      releaseCleanup()
+    }
+  },
+)

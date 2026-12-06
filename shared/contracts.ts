@@ -594,6 +594,10 @@ export interface PushDeviceEnrollment {
   grant: string
 }
 
+export interface PushDeviceEnrollmentResult extends PushDeviceEnrollment {
+  created: boolean
+}
+
 export interface NodeInfo {
   id: string
   name: string

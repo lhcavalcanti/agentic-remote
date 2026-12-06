@@ -48,6 +48,17 @@ describe('push device routes', () => {
     let credentials = enrollment.json() as { managementId: string; grant: string }
     expect(credentials.managementId).toMatch(/^[a-f0-9-]{36}$/)
     expect(credentials.grant).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(enrollment.json()).toMatchObject({ created: true })
+
+    const reEnrollment = await app.inject({
+      method: 'POST',
+      url: '/api/push/devices',
+      payload: { subscription, label: 'Unchanged on re-enrollment' },
+    })
+    expect(reEnrollment.statusCode).toBe(200)
+    expect(reEnrollment.json()).toMatchObject({
+      managementId: credentials.managementId, grant: credentials.grant, created: false,
+    })
 
     const claim = await app.inject({
       method: 'POST',

@@ -386,7 +386,7 @@ vi.mock('./api', async (importOriginal) => ({
   getPushDevices: vi.fn(async () => []),
   getPushPublicKey: vi.fn(),
   claimPushDevice: vi.fn(async () => undefined),
-  enrollPushDevice: vi.fn(async () => ({ managementId: 'device-id', grant: 'a'.repeat(43) })),
+  enrollPushDevice: vi.fn(async () => ({ managementId: 'device-id', grant: 'a'.repeat(43), created: true })),
   refreshPushDevice: vi.fn(),
   deletePushSubscription: vi.fn(),
   updatePushDevice: vi.fn(),

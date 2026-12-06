@@ -83,8 +83,10 @@ erase newer v2 state and rollback cannot restore revoked endpoints. The first
 upgrade has one explicit migration from version 1:
 each legacy subscription becomes a detailed, pending-grant device with a new
 management ID. The current-version browser claims the matching active record
-and stores its management ID and stable grant locally. Concurrent claims for
-that device return the same grant. Inventory returns only the management ID,
+and binds its locally saved grant to its own subscription endpoint. Concurrent
+claims for that device return the same grant. Enrollment tells the browser
+whether it created a record, so a failed local save cannot revoke a record it
+only reused. Inventory returns only the management ID,
 label, and generic-text choice; endpoints, encryption keys, and grants never
 leave the hub except for the one enrollment response. A version-1 rollback can
 boot and will not send to devices already revoked in the synced snapshot, but
@@ -104,6 +106,9 @@ A browser claim only issues a grant for an already-active matching
 subscription; it cannot create or restore a device. Refresh requires the
 active management ID and matching grant, and rejects active or retired endpoint
 collisions.
+Settings reflects hub revocation without waiting for browser cleanup. The
+cleanup checks both the saved enrollment and the endpoint before unsubscribing,
+so it cannot remove another tab's replacement.
 
 Delivery snapshots eligible management IDs and endpoint hashes, then rechecks
 each active grant and endpoint immediately before calling the sender.

@@ -6,7 +6,7 @@ import {
   refreshPushDevice,
   revokePushDevice,
 } from './api'
-import type { PushDeviceEnrollment } from '../shared/contracts'
+import type { PushDeviceEnrollment, PushDeviceEnrollmentResult } from '../shared/contracts'
 import { parseAppVersion, type AppVersion } from '../shared/app-version'
 import { SubmissionError } from '../shared/submission-error'
 import { hubFetch } from './hub-sign-in'
@@ -112,7 +112,11 @@ export async function pushSubscription(): Promise<PushSubscription | null> {
   return (await navigator.serviceWorker.ready).pushManager.getSubscription()
 }
 
-function storedPushDevice(): PushDeviceEnrollment | undefined {
+interface StoredPushDevice extends PushDeviceEnrollment {
+  endpoint?: string
+}
+
+function storedPushDevice(): StoredPushDevice | undefined {
   const value = window.localStorage.getItem(PUSH_DEVICE_STORAGE_KEY)
   if (!value) return undefined
   let parsed: unknown
@@ -137,7 +141,17 @@ function storedPushDevice(): PushDeviceEnrollment | undefined {
   ) {
     throw new Error('This browser’s saved push-device grant is invalid. Disable and re-enable notifications.')
   }
-  return { managementId: record.managementId, grant: record.grant }
+  return {
+    managementId: record.managementId,
+    grant: record.grant,
+    endpoint: typeof record.endpoint === 'string' ? record.endpoint : undefined,
+  }
+}
+
+function stillStored(device: StoredPushDevice): boolean {
+  const current = storedPushDevice()
+  return current?.managementId === device.managementId &&
+    current.grant === device.grant && current.endpoint === device.endpoint
 }
 
 export function pushDeviceManagementId(): string | undefined {
@@ -150,6 +164,9 @@ export async function refreshPushDeviceSubscription(
   const device = storedPushDevice()
   if (!device) return false
   await refreshPushDevice(device.managementId, device.grant, subscription.toJSON())
+  if (device.endpoint !== subscription.endpoint && stillStored(device)) {
+    storePushDevice(device, subscription.endpoint)
+  }
   return true
 }
 
@@ -158,21 +175,23 @@ export async function claimPushDeviceSubscription(
 ): Promise<string | undefined> {
   if (storedPushDevice()) return undefined
   const enrollment = await claimPushDevice(subscription.toJSON())
-  if (!enrollment) return undefined
-  storePushDevice(enrollment)
+  if (!enrollment || storedPushDevice()) return undefined
+  storePushDevice(enrollment, subscription.endpoint)
   return enrollment.managementId
 }
 
-function storePushDevice(device: PushDeviceEnrollment): void {
-  window.localStorage.setItem(PUSH_DEVICE_STORAGE_KEY, JSON.stringify(device))
+function storePushDevice({ managementId, grant }: PushDeviceEnrollment, endpoint: string): void {
+  window.localStorage.setItem(PUSH_DEVICE_STORAGE_KEY, JSON.stringify({ managementId, grant, endpoint }))
 }
 
 async function storePushDeviceOrRevoke(
-  enrollment: PushDeviceEnrollment,
+  enrollment: PushDeviceEnrollmentResult,
+  endpoint: string,
 ): Promise<void> {
   try {
-    storePushDevice(enrollment)
+    storePushDevice(enrollment, endpoint)
   } catch (error) {
+    if (enrollment.created !== true) throw error
     try {
       await revokePushDevice(enrollment.managementId)
     } catch (revokeError) {
@@ -236,7 +255,7 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
   })
   const replacingExisting = subscription !== null
   subscription ??= await subscribe()
-  let enrollment: PushDeviceEnrollment
+  let enrollment: PushDeviceEnrollmentResult
   try {
     enrollment = await enrollPushDevice(subscription.toJSON())
   } catch (error) {
@@ -248,32 +267,39 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
     subscription = await subscribe()
     enrollment = await enrollPushDevice(subscription.toJSON())
   }
-  await storePushDeviceOrRevoke(enrollment)
+  await storePushDeviceOrRevoke(enrollment, subscription.endpoint)
   return subscription
 }
 
 export async function disablePushNotifications(): Promise<void> {
-  const subscription = await pushSubscription()
   const device = storedPushDevice()
   if (device) {
-    await revokePushDevice(device.managementId)
-  } else if (subscription) {
-    await deletePushSubscription(subscription.endpoint)
-  } else {
+    await revokePushDeviceForBrowser(device.managementId)
     return
   }
-  if (subscription) await subscription.unsubscribe()
-  forgetPushDevice(device?.managementId)
+  const subscription = await pushSubscription()
+  if (!subscription || storedPushDevice()) return
+  await deletePushSubscription(subscription.endpoint)
+  await subscription.unsubscribe()
 }
 
 export async function revokePushDeviceForBrowser(
   managementId: string,
 ): Promise<void> {
   await revokePushDevice(managementId)
+  await cleanupRevokedPushDevice(managementId)
+}
+
+export async function cleanupRevokedPushDevice(managementId: string): Promise<void> {
   const device = storedPushDevice()
   if (device?.managementId !== managementId) return
-  const subscription = await pushSubscription()
-  if (subscription) await subscription.unsubscribe()
+  if (device.endpoint) {
+    const subscription = await pushSubscription()
+    // Both the stored grant and the browser endpoint must still be the ones
+    // this cleanup owns; a replacement can appear before its grant is saved.
+    if (!stillStored(device)) return
+    if (subscription?.endpoint === device.endpoint) await subscription.unsubscribe()
+  }
   forgetPushDevice(managementId)
 }
 

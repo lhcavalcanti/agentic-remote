@@ -64,6 +64,7 @@ import type {
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
   PushDeviceEnrollment,
+  PushDeviceEnrollmentResult,
   PushDeviceSummary,
   PushSettings,
   SessionOrderSnapshot,
@@ -1458,8 +1459,8 @@ export async function getPushDevices(): Promise<PushDeviceSummary[]> {
 export async function enrollPushDevice(
   subscription: PushSubscriptionJSON,
   label = 'This device',
-): Promise<PushDeviceEnrollment> {
-  return request<PushDeviceEnrollment>('/api/push/devices', {
+): Promise<PushDeviceEnrollmentResult> {
+  return request<PushDeviceEnrollmentResult>('/api/push/devices', {
     method: 'POST',
     body: JSON.stringify({ subscription, label }),
   })

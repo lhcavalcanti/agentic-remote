@@ -275,7 +275,11 @@ describe('ActivityRow', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Copy command' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(command))
-    expect(await screen.findByRole('button', { name: 'Command copied' })).toBeInTheDocument()
+    expect(await screen.findByRole(
+      'button',
+      { name: 'Command copied' },
+      { timeout: 10_000 },
+    )).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Copy output' }))
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(output))
   })

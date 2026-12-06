@@ -23,6 +23,9 @@ export type TranscriptItem =
   | { kind: 'call'; node: ActivityNode; index: number }
   | { kind: 'run'; key: string; nodes: ActivityNode[]; index: number }
 
+export type ActivityFoldState = 'open' | 'closed' | 'closed-pinned'
+export type ActivityFoldStates = Readonly<Record<string, ActivityFoldState>>
+
 /** How many calls in a row are drawn as one line. */
 const RUN_MINIMUM = 2
 
@@ -43,12 +46,6 @@ export interface ActivityLayout {
    * row and every call made inside it, nested ones included.
    */
   members: ReadonlyMap<string, readonly string[]>
-  /**
-   * The runs keyed by a call after their first, which only their entry in
-   * `keys` keeps as the key: closing one has to keep that entry, or the run
-   * is keyed by its first call and drawn anew.
-   */
-  heldKeys: ReadonlySet<string>
 }
 
 /**
@@ -63,7 +60,7 @@ export interface ActivityLayout {
  */
 export function activityLayout(
   messages: readonly ChatMessage[],
-  { carried = [], keys }: { carried?: readonly ChatMessage[]; keys?: Readonly<Record<string, boolean>> } = {},
+  { carried = [], keys }: { carried?: readonly ChatMessage[]; keys?: ActivityFoldStates } = {},
 ): ActivityLayout {
   const all = carried.length ? [...carried, ...messages] : messages
   const indexes = new Map<string, number>()
@@ -109,12 +106,10 @@ export function activityLayout(
   settle()
   const runKeys = new Map<string, string>()
   const members = new Map<string, string[]>()
-  const heldKeys = new Set<string>()
   for (const calls of runs) {
     const key = calls.find((id) => keys !== undefined && Object.hasOwn(keys, id)) ?? calls[0]!
     for (const id of calls) runKeys.set(id, key)
     members.set(key, calls)
-    if (key !== calls[0]) heldKeys.add(key)
   }
   const inside = (id: string, path: ReadonlySet<string>, into: string[]) => {
     for (const child of children.get(id) ?? []) {
@@ -130,7 +125,7 @@ export function activityLayout(
       ...inside(parentId, new Set([parentId]), []),
     ])
   }
-  return { children, parents, runKeys, members, heldKeys }
+  return { children, parents, runKeys, members }
 }
 
 /**
@@ -421,9 +416,9 @@ export function activitySummaryLabel(summary: ActivitySummary, prefix: string): 
 export function activityFoldOpen(
   key: string,
   ids: readonly string[],
-  folds?: Readonly<Record<string, boolean>>,
+  folds?: ActivityFoldStates,
   rows?: Readonly<Record<string, boolean>>,
 ): boolean {
-  if (folds && Object.hasOwn(folds, key)) return folds[key] === true
+  if (folds && Object.hasOwn(folds, key)) return folds[key] === 'open'
   return rows !== undefined && ids.some((id) => rows[id] === true)
 }

@@ -86,9 +86,11 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   against the owning computer's timestamps, so skew cannot shift it and
   correcting the wall clock cannot move it; how far that clock has got never
   goes back, nor below what was logged, so earlier calls joining the fold
-  lengthen its time rather than start it over. A page opened during a long
-  call starts from the time logged so far and counts on from there, so it
-  can trail the real time until the next timestamp arrives. A page whose
+  lengthen its time rather than start it over. A timestamp that trails the
+  time already shown leaves the timer counting from its existing baseline.
+  A page opened during a long call starts from the time logged so far and
+  counts on from there, so it can trail the real time until the next
+  timestamp arrives. A page whose
   wall clock stands still, as a test fixture's does, shows no time passing.
 
 ## Opening
@@ -109,9 +111,10 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   so a run keeps it as it grows. Until the reader chooses, a fold opens around
   a call whose row they have open, so a call they are reading does not vanish
   when the next call folds it into a run; closing that call then keeps the
-  fold open, as if the reader had opened it. A closed fold is recorded only
-  where that changes what shows (past the cut, or around an open call), and
-  moving to another session lets those go, as it does closed rows.
+  fold open, as if the reader had opened it. An explicit close stays
+  recorded, even around an open call. Closing a fold past the cut can keep
+  it in place temporarily; switching sessions releases that pin, not the
+  choice to close the fold.
 - Keyboard focus on a row that an update draws anew, as when the next call
   folds it into a run or it becomes an agent's row with calls under it, moves
   to what stands for it now: the same row, or the fold's line.

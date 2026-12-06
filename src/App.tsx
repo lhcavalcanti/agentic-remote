@@ -172,6 +172,8 @@ import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
 import {
   activityFoldOpen,
+  type ActivityFoldState,
+  type ActivityFoldStates,
   activityLayout,
   itemCovering,
   summarizeActivity,
@@ -1906,16 +1908,6 @@ const RENDERED_HISTORY = 250
  */
 type ActivityRowStates = Readonly<Record<string, boolean>>
 
-/**
- * The runs of calls, and the calls inside agents and skills, the reader has
- * opened (true) or closed where that has to be kept (false), by the run's
- * first call or the agent's or skill's own row, so a run keeps its state as
- * it grows. Kept while the page is open; one with no entry is folded, unless
- * it holds a call the reader has open. Like a row's, a closed one kept past
- * the rendered history is let go when the reader moves to another session.
- */
-type ActivityFoldStates = Readonly<Record<string, boolean>>
-
 /** The rows without the closed ones kept in place, in one session or all. */
 function releaseClosedActivityRows(
   sessions: Record<string, ActivityRowStates>,
@@ -1934,6 +1926,21 @@ function releaseClosedActivityRows(
     }
     released[key] = Object.fromEntries(
       Object.entries(rows).filter(([, open]) => open),
+    )
+  }
+  return released
+}
+
+/** Release the pin, not the choice to close a fold around an open call. */
+function releasePinnedActivityFolds(
+  sessions: Record<string, ActivityFoldStates>,
+): Record<string, ActivityFoldStates> {
+  let released = sessions
+  for (const [key, folds] of Object.entries(sessions)) {
+    if (!Object.values(folds).includes('closed-pinned')) continue
+    if (released === sessions) released = { ...sessions }
+    released[key] = Object.fromEntries(
+      Object.entries(folds).map(([id, state]) => [id, state === 'closed-pinned' ? 'closed' : state]),
     )
   }
   return released
@@ -1985,9 +1992,7 @@ const ConversationMessages = memo(function ConversationMessages({
   // The folds the reader has opened or closed, held by the conversation for
   // the same reason as `showAll`.
   activityFolds?: ActivityFoldStates
-  // Whether a fold closed has to stay recorded as closed, rather than go back
-  // to what an untouched one does.
-  onToggleActivityFold: (key: string, open: boolean, keep: boolean) => void
+  onToggleActivityFold: (key: string, state: ActivityFoldState) => void
 }) {
   const cut = showAll
     ? 0
@@ -2039,7 +2044,8 @@ const ConversationMessages = memo(function ConversationMessages({
       }
       for (const [key, ids] of layout.members) {
         if (!ids.some((id) => earlier.has(id))) continue
-        const kept = activityFolds !== undefined && Object.hasOwn(activityFolds, key)
+        const state = activityFolds?.[key]
+        const kept = state === 'open' || state === 'closed-pinned'
         if (!kept && !ids.some((id) => drawn.has(id))) continue
         for (const id of ids) {
           if (drawn.has(id)) continue
@@ -2064,20 +2070,17 @@ const ConversationMessages = memo(function ConversationMessages({
   // one of those calls keeps all of them open, so closing the call does not
   // fold it from under the reader.
   const heldOpenRef = useRef(new Map<string, string[]>())
-  // Folds whose closing has to be kept, as last drawn: one wholly past the
-  // cut, which would otherwise vanish; one around a call the reader has
-  // open, which would otherwise open again around it; and a run keyed by a
-  // later call than its first, which would otherwise be drawn anew.
-  const closeKeptRef = useRef(new Set<string>())
+  // A fold closed past the cut stays pinned until the reader leaves.
+  const pastWindowFoldsRef = useRef(pastWindowFolds)
   const toggleFold = useCallback(
     (key: string, open: boolean) =>
-      onToggleActivityFold(key, open, !open && closeKeptRef.current.has(key)),
+      onToggleActivityFold(key, open ? 'open' : pastWindowFoldsRef.current.has(key) ? 'closed-pinned' : 'closed'),
     [onToggleActivityFold],
   )
   const toggleActivity = useCallback(
     (messageId: string) => {
       for (const fold of heldOpenRef.current.get(messageId) ?? []) {
-        onToggleActivityFold(fold, true, false)
+        onToggleActivityFold(fold, 'open')
       }
       onToggleActivity(
         messageId,
@@ -2139,7 +2142,7 @@ const ConversationMessages = memo(function ConversationMessages({
     }
     const run = anchorRunRef.current
     if (run && !(activityFolds && Object.hasOwn(activityFolds, run.key))) {
-      onToggleActivityFold(run.key, run.open, true)
+      onToggleActivityFold(run.key, run.open ? 'open' : 'closed')
     }
     onLoadEarlier?.()
   }
@@ -2152,7 +2155,6 @@ const ConversationMessages = memo(function ConversationMessages({
   // a row carried from before the cut folds only with the calls it ran beside.
   const items = transcriptItems(messages, layout)
   const heldOpen = new Map<string, string[]>()
-  const closeKept = new Set<string>()
   const foldsOpen = new Map<string, boolean>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
@@ -2176,13 +2178,6 @@ const ConversationMessages = memo(function ConversationMessages({
     foldsOpen.set(key, open)
     if (open && !(activityFolds && Object.hasOwn(activityFolds, key))) {
       for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
-    }
-    if (
-      pastWindowFolds.has(key) ||
-      layout.heldKeys.has(key) ||
-      summary.ids.some((id) => activityRows?.[id] === true)
-    ) {
-      closeKept.add(key)
     }
     return (
       <ActivityFold
@@ -2285,7 +2280,7 @@ const ConversationMessages = memo(function ConversationMessages({
     anchorIdRef.current = anchorId
     drawnAtRef.current = drawnAt
     heldOpenRef.current = heldOpen
-    closeKeptRef.current = closeKept
+    pastWindowFoldsRef.current = pastWindowFolds
   })
   // Once earlier rows are in, the row the reader was at goes back to where it
   // stood on screen, or what stands for it now if it was drawn anew, as a
@@ -4223,14 +4218,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [activityFolds, setActivityFolds] = useState<
     Record<string, ActivityFoldStates>
   >({})
-  // Another session opens at its end, so moving to one lets go of every
-  // closed row and fold kept in place. Done while rendering, before anything
-  // is drawn with them.
+  // Another session opens at its end, so moving to one releases the pins
+  // that kept older closed rows and folds visible. An explicit fold choice
+  // still wins over an open call inside it.
   const [activityRowsSession, setActivityRowsSession] = useState(selectedKey)
   if (activityRowsSession !== selectedKey) {
     setActivityRowsSession(selectedKey)
     setActivityRows((current) => releaseClosedActivityRows(current))
-    setActivityFolds((current) => releaseClosedActivityRows(current))
+    setActivityFolds(releasePinnedActivityFolds)
   }
   // Stable per session. A fresh closure on every render defeats the memo the
   // transcript relies on, so every keystroke in the composer would rebuild
@@ -4267,26 +4262,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     [selectedKey],
   )
-  // Opening a fold records it open. Closing forgets it, unless that would
-  // change what shows: wholly past the cut it would vanish, around a call the
-  // reader has open it would open again, and a run keyed by a later call
-  // than its first would be drawn anew under its first call's key.
   const toggleSelectedActivityFold = useCallback(
-    (key: string, open: boolean, keep: boolean) => {
+    (key: string, state: ActivityFoldState) => {
       if (!selectedKey) {
         return
       }
-      setActivityFolds((current) => {
-        const folds: Record<string, boolean> = { ...current[selectedKey] }
-        if (open) {
-          folds[key] = true
-        } else if (keep) {
-          folds[key] = false
-        } else {
-          delete folds[key]
-        }
-        return { ...current, [selectedKey]: folds }
-      })
+      setActivityFolds((current) => ({
+        ...current,
+        [selectedKey]: { ...current[selectedKey], [key]: state },
+      }))
     },
     [selectedKey],
   )

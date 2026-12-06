@@ -1411,7 +1411,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   start from what the owning computer logged and move on only by the page's
   monotonic clock, never by a clock's reading, so neither skew, a corrected
   wall clock, nor earlier calls joining the fold can make it negative or move
-  it backwards.
+  it backwards. A new log timestamp behind the displayed time MUST NOT
+  interrupt the timer.
 - A fold MUST start closed and be a disclosure button (`aria-expanded`,
   `aria-controls`, Enter/Space, a visible focus ring, at least 40px tall on
   touch) that opens onto the calls as rows, each opening as below; its text
@@ -1421,6 +1422,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   open, by the run's first held call or by the agent's or skill's row, so a
   run keeps it as it grows. A fold the reader has not touched MUST open around
   a call whose row they have open, and stay open when they close that call.
+  Switching sessions MUST NOT reopen an explicitly closed fold around an
+  open call.
   Opening and closing a fold MUST behave as a tool row's does, and keyboard
   focus on a row an update folds away MUST move to the line standing for it.
 - Rows MUST nest and fold as they do in everything held, the rows the hub

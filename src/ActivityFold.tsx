@@ -24,19 +24,33 @@ import { PauseFollowingContext } from './sent-message'
  */
 function useRunningTime(startedAt: number | undefined, loggedUntil: number | undefined): number | undefined {
   const [reached, setReached] = useState<number>()
+  const estimate = useRef<{ reached: number; offset?: number }>(undefined)
+  const running = loggedUntil !== undefined
+  useLayoutEffect(() => {
+    const previous = estimate.current
+    if (loggedUntil === undefined) {
+      if (previous) previous.offset = undefined
+      return
+    }
+    const baseline = Math.max(loggedUntil, previous?.reached ?? loggedUntil)
+    const offset = baseline - performance.now()
+    // A log update can advance the estimate, but cannot move its baseline back.
+    estimate.current = { reached: baseline, offset: Math.max(previous?.offset ?? offset, offset) }
+    setReached(baseline)
+  }, [loggedUntil])
   useEffect(() => {
-    if (loggedUntil === undefined) return
-    const since = performance.now()
+    if (!running) return
     const wallSince = Date.now()
     let moving = false
     const timer = window.setInterval(() => {
       moving ||= Date.now() !== wallSince
-      if (!moving) return
-      const now = loggedUntil + performance.now() - since
-      setReached((previous) => (previous === undefined ? now : Math.max(previous, now)))
+      const current = estimate.current
+      if (!moving || current?.offset === undefined) return
+      current.reached = Math.max(current.reached, current.offset + performance.now())
+      setReached(current.reached)
     }, 1_000)
     return () => window.clearInterval(timer)
-  }, [loggedUntil])
+  }, [running])
   if (startedAt === undefined || loggedUntil === undefined) return undefined
   return Math.max(loggedUntil, reached ?? loggedUntil) - startedAt
 }

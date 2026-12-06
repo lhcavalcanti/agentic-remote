@@ -5149,6 +5149,27 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).not.toBeInTheDocument()
   })
 
+  it('keeps an explicitly closed run closed after switching sessions, even around an open call', async () => {
+    sessionWithToolRows({ run: true })
+    render(<App />)
+    await openToolRun()
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: Bash/ }))
+    expect(await screen.findByText('Built in 4.2s')).toBeInTheDocument()
+    const runName = /^Activity: ran 1 command and read 1 file/
+    fireEvent.click(screen.getByRole('button', { name: runName }))
+
+    for (const title of [secondSession.title, session.title]) {
+      fireEvent.click(screen.getAllByText(title).find((element) => element.closest('.session-item'))!.closest('button')!)
+      await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(title))
+    }
+
+    const run = await screen.findByRole('button', { name: runName })
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    fireEvent.click(run)
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
   /** A tool row at `index` of a long transcript, done. */
   const pagedCall = (index: number, change: Partial<ChatMessage> = {}): ChatMessage => ({
     id: `tool:paged-${index}`, role: 'activity', content: `Bash\n$ step ${index}`,

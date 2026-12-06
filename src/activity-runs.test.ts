@@ -121,15 +121,12 @@ describe('activityLayout', () => {
 
   it('keeps the key the reader turned a run by as earlier calls of it are read', () => {
     const later = [call('c', 'Bash\n$ ls'), call('d', 'Bash\n$ pwd')]
-    const keys = { c: true }
+    const keys = { c: 'closed' } as const
     expect(activityLayout(later, { keys }).runKeys.get('d')).toBe('c')
-    expect(activityLayout(later, { keys }).heldKeys.size).toBe(0)
     const earlier = [call('a', 'View\nREADME.md'), call('b', 'Bash\n$ pnpm test')]
-    const { runKeys, members, heldKeys } = activityLayout([...earlier, ...later], { keys })
+    const { runKeys, members } = activityLayout([...earlier, ...later], { keys })
     expect([...runKeys.values()]).toEqual(['c', 'c', 'c', 'c'])
     expect(members.get('c')).toEqual(['a', 'b', 'c', 'd'])
-    // Only its entry keeps the key now, so closing the run has to keep it.
-    expect([...heldKeys]).toEqual(['c'])
   })
 
   it('nests held calls under a row carried from before them, which never joins a run', () => {
@@ -322,8 +319,8 @@ describe('activityFoldOpen', () => {
   const ids = ['a', 'b']
   it('is folded until opened, and the reader’s choice wins', () => {
     expect(activityFoldOpen('a', ids, undefined, undefined)).toBe(false)
-    expect(activityFoldOpen('a', ids, { a: true }, undefined)).toBe(true)
-    expect(activityFoldOpen('a', ids, { a: false }, { b: true })).toBe(false)
+    expect(activityFoldOpen('a', ids, { a: 'open' }, undefined)).toBe(true)
+    expect(activityFoldOpen('a', ids, { a: 'closed' }, { b: true })).toBe(false)
   })
 
   it('opens by itself around a call the reader has open, so a run forming under it does not hide it', () => {

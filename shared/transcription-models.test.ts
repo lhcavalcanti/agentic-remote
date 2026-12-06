@@ -98,7 +98,7 @@ describe('schemas', () => {
     const own = measurement([clip('en-a.wav', 'en', 4, 400, 10, 1)])
     const parse = (value: unknown) => transcriptionModelsSchema.parse({ computerName: 'development', models: [value] }).models[0]
     expect(parse({ ...card, measurement: own }).measurement).toEqual(own)
-    expect(parse({ ...card, measurement: { ...own, modelId: 'whisper-small' } })).not.toHaveProperty('measurement')
+    expect(parse({ ...card, measurement: { ...own, modelId: 'zipformer-en' } })).not.toHaveProperty('measurement')
     expect(parse({ ...card, measurement: { ...own, modelVersion: 'an-older-export' } })).not.toHaveProperty('measurement')
   })
 
@@ -122,6 +122,26 @@ describe('schemas', () => {
         },
       ],
     })
+    expect(parsed.models.map((model) => model.id)).toEqual(['parakeet-ultra'])
+  })
+
+  it('drops the Whisper model and engine an older computer still reports', () => {
+    const parsed = transcriptionModelsSchema.parse({
+      computerName: 'Old box',
+      engine: { name: 'whisper', threads: 3 },
+      models: [
+        {
+          id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'v1',
+          use: 'transcription', languages: '25 European languages', licence: 'CC-BY-4.0',
+          state: 'installed', measurable: true,
+        },
+        {
+          id: 'whisper-small', name: 'Whisper small', description: 'Recordings', version: 'ggml-small.bin',
+          use: 'transcription', languages: '99 languages', licence: 'MIT', state: 'in-use', measurable: true,
+        },
+      ],
+    })
+    expect(parsed.engine).toBeUndefined()
     expect(parsed.models.map((model) => model.id)).toEqual(['parakeet-ultra'])
   })
 })

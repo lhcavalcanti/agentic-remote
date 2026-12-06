@@ -201,8 +201,9 @@ before it restarts the service, unless that host is a hub sending its
 recordings to another computer or is opted out with
 `AGENTIC_REMOTE_VOICE_MODEL=off`. The first install downloads 487 MB; later
 setups reuse the verified model offline. A failed download or verification only
-warns, so it never fails a promotion or triggers a rollback: transcription falls
-back to Whisper, the next setup retries, and `agentic-remote doctor` reports it.
+warns, so it never fails a promotion or triggers a rollback. Without a working
+model, dictation is unavailable; the next setup retries, and
+`agentic-remote doctor` reports it.
 
 Graduate only what `origin/main` already contains. A clean local `main` can sit
 ahead of its upstream, so comparing `HEAD` against `refs/remotes/origin/main`
@@ -422,8 +423,12 @@ bin/agentic-remote-gate <PR-number|full-sha> [--repo owner/name] [--no-status] [
    ones, and the browser specs pass with none failed. Any failure,
    including install failure, a `HEAD` mismatch, a dirty tree, a missing or
    unparseable test summary, an unusable sandbox, a missing Playwright browser,
-   a focused (`.only`) spec, or an interrupt, posts `failure`; so does the exit
-   path when the final status cannot be posted.
+   a focused (`.only`) spec, or an interrupt before an outcome is known, posts
+   `failure`. Status publication waits for GitHub's rate-limit reset within a
+   65-minute budget and retries server or network failures up to three times.
+   If the final post still fails, the gate exits nonzero, but `summary` keeps
+   the real `result` and records `status_post=failed`. It does not send a
+   contradictory failure status for a passing run.
    Descriptions carry counts and durations only, never paths, output, or
    secrets. `--no-status` posts nothing.
 5. Logs and a `summary` stay in

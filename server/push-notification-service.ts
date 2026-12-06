@@ -487,7 +487,9 @@ export class PushNotificationService {
   private readonly deliverEvent = (event: HubEvent, persisted?: Promise<void>) => {
     if (event.type === 'schedule.run.notification') {
       const record = event.notification
-      const key = record.sessionId ? this.sessionKey(record.computerId, record.sessionId) : undefined
+      const key = record.computerId && record.sessionId
+        ? this.sessionKey(record.computerId, record.sessionId)
+        : undefined
       if (record.muted || (key && this.isSessionMuted(key))) return
       void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted, key).catch((error: unknown) => {
         console.warn('Unable to send schedule outcome notification:', error)

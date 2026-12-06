@@ -149,3 +149,34 @@ it('keeps a successful re-enrollment when an unrelated revoke returns an older i
     releaseInventory([])
   }
 })
+
+it('clears Checking when Enable completes after Settings reopened', async () => {
+  const current = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'This browser', generic: false }
+  let releaseEnable!: (value: PushSubscription) => void
+  let releaseCheck!: (value: PushSubscription | null) => void
+  const pendingEnable = new Promise<PushSubscription>((resolve) => { releaseEnable = resolve })
+  const reopenedCheck = new Promise<PushSubscription | null>((resolve) => { releaseCheck = resolve })
+  vi.mocked(getPushDevices).mockResolvedValue([])
+  vi.mocked(activePushSubscription).mockResolvedValueOnce(null).mockReturnValueOnce(reopenedCheck)
+  vi.mocked(enablePushNotifications).mockReturnValue(pendingEnable)
+
+  try {
+    const { rerender } = render(<AppSettingsDialog {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable notifications' }))
+    expect(enablePushNotifications).toHaveBeenCalledOnce()
+    rerender(<AppSettingsDialog {...props} open={false} />)
+    rerender(<AppSettingsDialog {...props} />)
+    await waitFor(() => expect(activePushSubscription).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: /Checking/ })).toBeDisabled()
+
+    vi.mocked(getPushDevices).mockResolvedValue([current])
+    vi.mocked(pushDeviceManagementId).mockReturnValue(current.managementId)
+    await act(async () => { releaseEnable(subscription) })
+    expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+    await act(async () => { releaseCheck(null) })
+    expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+  } finally {
+    releaseEnable(subscription)
+    releaseCheck(null)
+  }
+})

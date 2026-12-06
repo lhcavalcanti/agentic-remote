@@ -101,9 +101,9 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     return devices
   }
 
-  function markBrowserPushDisabled() {
+  function commitBrowserPushStatus(active: boolean) {
     pushBrowserStatusRequest.current += 1
-    setEnabled(false)
+    setEnabled(active)
     setLoading(false)
   }
 
@@ -356,8 +356,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       } else {
         await enablePushNotifications()
       }
-      pushBrowserStatusRequest.current += 1
-      setEnabled(!enabled)
+      commitBrowserPushStatus(!enabled)
       await refreshPushDeviceInventory()
       setCurrentPushDeviceId(pushDeviceManagementId())
     } catch (caught) {
@@ -441,12 +440,12 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       const currentId = pushDeviceManagementId()
       setCurrentPushDeviceId(currentId)
       const couldStillBeEnrolled = currentId && currentId !== managementId
-      if (!couldStillBeEnrolled) markBrowserPushDisabled()
+      if (!couldStillBeEnrolled) commitBrowserPushStatus(false)
       const requestId = pushBrowserStatusRequest.current
       const devices = await refreshPushDeviceInventory()
       if (couldStillBeEnrolled && requestId === pushBrowserStatusRequest.current &&
           !devices.some((device) => device.managementId === currentId)) {
-        markBrowserPushDisabled()
+        commitBrowserPushStatus(false)
       }
       setPushDeviceMessage(`Push notifications revoked for ${label ?? 'this device'}.`)
     } catch (caught) {

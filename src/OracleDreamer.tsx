@@ -109,9 +109,12 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     current.current += 1
     acceptSnapshot(next)
   }, [acceptSnapshot])
-  const failMutation = useCallback((caught: unknown) => {
+  const failMutation = useCallback((caught: unknown, keepAvailable = false) => {
     current.current += 1
-    if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
+    setRefreshing(false)
+    if (!keepAvailable && (!(caught instanceof DreamerApiError) || caught.status >= 500)) {
+      setUnavailable(true)
+    }
   }, [])
   const refresh = useCallback(async (rejectOnError = false) => {
     const request = ++current.current
@@ -329,6 +332,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const [saved, setSaved] = useState(false)
   const [confirmingCompletion, setConfirmingCompletion] = useState<string>()
   const [activeTask, setActiveTask] = useState<string>()
+  const pendingInvestigations = useRef(new Map<string, DreamerPlanEdit>())
   const onRefreshed = useCallback(() => setError(undefined), [])
   const {
     snapshot,
@@ -343,23 +347,27 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const plan = snapshot?.plan
   const readOnly = saving || unavailable || !snapshot?.available
 
-  async function edit(
-    change: Pick<
-      DreamerPlanEdit,
-      'order' | 'item' | 'completion' | 'investigate' | 'taskCompletion'
-    >,
-    keepAvailableOnFailure = false,
-  ) {
-    if (!snapshot || !plan || readOnly) return
+  useEffect(() => {
+    if (!plan) return
+    for (const [itemId, request] of pendingInvestigations.current) {
+      if (request.planId !== plan.id || !plan.items.some((item) =>
+        item.id === itemId && item.status === 'pending' && !item.taskId,
+      )) pendingInvestigations.current.delete(itemId)
+    }
+  }, [plan])
+
+  // An unanswered request keeps its identity; a definitive reply settles it.
+  async function savePlan(request: DreamerPlanEdit, keepAvailableOnFailure = false): Promise<boolean> {
     setSaving(true)
     setError(undefined)
     setSaved(false)
     try {
-      setSnapshot(await updateDreamerPlan({ revision: snapshot.revision, planId: plan.id, ...change }))
+      setSnapshot(await updateDreamerPlan(request))
       setConfirmingCompletion(undefined)
       setSaved(true)
+      return true
     } catch (caught) {
-      if (!keepAvailableOnFailure) failMutation(caught)
+      failMutation(caught, keepAvailableOnFailure)
       if (caught instanceof DreamerApiError && caught.status === 409) {
         if (await refresh()) {
           setError('The morning plan changed elsewhere. Review the refreshed plan before trying again.')
@@ -367,7 +375,12 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
           setError('Could not refresh the morning plan. Refresh before trying again.')
         }
       } else setError(reason(caught))
+      return caught instanceof DreamerApiError && caught.status >= 400 && caught.status < 500 && caught.status !== 408
     } finally { setSaving(false) }
+  }
+  function edit(change: Pick<DreamerPlanEdit, 'order' | 'item' | 'completion' | 'taskCompletion'>) {
+    if (!snapshot || !plan || readOnly) return
+    return savePlan({ revision: snapshot.revision, planId: plan.id, ...change })
   }
   function move(index: number, direction: number) {
     if (!plan) return
@@ -397,18 +410,21 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     })
   }
   async function investigate(item: DreamerPlanItem) {
-    if (!snapshot || !plan || readOnly) return
+    if (!snapshot || !plan || readOnly || activeTask) return
     setActiveTask(item.id)
     setError(undefined)
     setSaved(false)
     try {
-      await edit({
-        investigate: {
-          itemId: item.id,
-          requestId: createBrowserUuid(),
-        },
-      }, true)
+      const previous = pendingInvestigations.current.get(item.id)
+      const request = previous?.planId === plan.id ? previous : {
+        revision: snapshot.revision,
+        planId: plan.id,
+        investigate: { itemId: item.id, requestId: createBrowserUuid() },
+      }
+      pendingInvestigations.current.set(item.id, request)
+      if (await savePlan(request, true)) pendingInvestigations.current.delete(item.id)
     } catch (caught) {
+      failMutation(caught, true)
       setError(reason(caught))
     } finally {
       setActiveTask(undefined)
@@ -426,6 +442,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
         requestId,
       }))
     } catch (caught) {
+      failMutation(caught, true)
       if (caught instanceof DreamerApiError && caught.status === 409) {
         if (await refresh()) {
           setError('This follow-up changed elsewhere. Review its current status before trying again.')
@@ -730,8 +747,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
                       onClick={() => {
                         setSaved(false)
                         void requestCoordinatedAuthoritativeRefresh()
-                          .then(() => setError(undefined))
-                          .catch((caught) => setError(reason(caught)))
+                          .catch((caught) => setError((current) => current ?? reason(caught)))
                       }}
                       type="button"
                     >
@@ -824,7 +840,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
         ) : snapshot ? <p>No morning plan yet. When enabled, Dreamer runs at 02:00 in its saved timezone; same-day catch-up ends at 08:00.</p> : !loadError ? <p>Loading Dreamer...</p> : null}
         <button className="secondary-button" disabled={saving} onClick={() => {
           setSaved(false)
-          void refresh().then((next) => { if (next) setError(undefined) })
+          void refresh()
         }} type="button">Refresh morning plan</button>
         {saved ? <p className="dialog-message" role="status">Plan saved.</p> : null}
       </div>

@@ -1,7 +1,7 @@
 {
   "name": "agentic-remote",
   "private": true,
-  "version": "2.14.1",
+  "version": "3.0.3",
   "packageManager": "pnpm@10.34.5",
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -28,16 +28,17 @@
     "test:e2e": "playwright test",
     "test:ui-locks": "playwright test e2e/ui-locks.pw.ts --project chromium",
     "screens": "TSX_DISABLE_CACHE=1 node --import tsx e2e/capture-screens.ts",
-    "check": "pnpm lint && pnpm test && pnpm build"
+    "check": "pnpm lint && pnpm test && pnpm build",
+    "check:production": "pnpm test:fast && pnpm build"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.334",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^11.0.0",
-    "@fastify/websocket": "^11.3.7",
+    "@fastify/websocket": "^11.3.8",
     "@github/copilot-sdk": "^1.0.34",
     "@ricky0123/vad-web": "0.0.31",
     "fastify": "^5.12.8",
@@ -46,7 +47,7 @@
     "hast-util-to-jsx-runtime": "^2.3.7",
     "html-url-attributes": "^3.0.1",
     "lucide-react": "^1.76.0",
-    "mermaid": "^12.4.0",
+    "mermaid": "^12.4.1",
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

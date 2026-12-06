@@ -34,10 +34,10 @@ async function publicationFixture() {
   directories.push(directory)
   const repository = path.join(directory, 'source')
   const config = path.join(directory, 'config')
-  for (const name of ['dist', 'server', 'shared', 'node_modules']) {
+  for (const name of ['dist', 'server', 'shared', 'node_modules', 'fixtures/voice']) {
     await mkdir(path.join(repository, name), { recursive: true })
   }
-  for (const name of ['package.json', 'tsconfig.json', 'tsconfig.server.json']) {
+  for (const name of ['package.json', 'tsconfig.json', 'tsconfig.server.json', 'fixtures/voice/manifest.json']) {
     await writeFile(path.join(repository, name), '{}')
   }
   await writeFile(path.join(repository, 'dist', 'sw.js'), '// unchanged worker')
@@ -475,6 +475,8 @@ fs.fsyncSync = (fd) => {
     expect(paths).toEqual(expect.arrayContaining([
       'dist/build-info.json', 'dist/index.html', 'dist/sw.js', 'dist',
       'server/entry.ts', 'server', 'shared', 'package.json', 'tsconfig.json',
+      // The clips Settings measures speech-to-text models with.
+      'fixtures/voice/manifest.json', 'fixtures/voice', 'fixtures',
       'tsconfig.server.json', 'node_modules/.pnpm/fixture/node_modules/fixture/index.js',
       'node_modules/.pnpm/fixture/node_modules/fixture', 'node_modules/.pnpm/fixture/node_modules',
       'node_modules/.pnpm/fixture', 'node_modules/.pnpm', 'node_modules', '',

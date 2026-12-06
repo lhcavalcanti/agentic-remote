@@ -380,6 +380,74 @@ describe('Dreamer settings and morning review', () => {
     expect(dispatchDreamerTask).toHaveBeenCalledTimes(1)
   })
 
+  it('replays the original investigation after losing its response from the stale plan', async () => {
+    const firstRequest = '123e4567-e89b-42d3-a456-426614174000'
+    const nextRequest = '123e4567-e89b-42d3-a456-426614174001'
+    vi.stubGlobal('crypto', {
+      randomUUID: vi.fn().mockReturnValueOnce(firstRequest).mockReturnValue(nextRequest),
+    })
+    vi.mocked(getDreamer).mockResolvedValue(ready)
+    vi.mocked(updateDreamerPlan)
+      .mockRejectedValueOnce(new Error('Investigation response lost.'))
+      .mockResolvedValueOnce({
+        ...ready,
+        revision: 4,
+        plan: {
+          ...plan,
+          items: [{ ...plan.items[0], status: 'skipped', taskId: dispatchableTask.id }, plan.items[1]],
+        },
+        tasks: [{ ...dispatchableTask, status: 'failed' }],
+      })
+      .mockResolvedValueOnce({ ...ready, revision: 5 })
+      .mockResolvedValueOnce({ ...ready, revision: 6 })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Investigation response lost.')
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
+    await screen.findByText('Follow-up work')
+
+    const original = {
+      revision: 3, planId: plan.id, investigate: { itemId: 'a', requestId: firstRequest },
+    }
+    expect(updateDreamerPlan).toHaveBeenNthCalledWith(1, original)
+    expect(updateDreamerPlan).toHaveBeenNthCalledWith(2, original)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Review failed session' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask Oracle to investigate' }))
+    await waitFor(() => expect(updateDreamerPlan).toHaveBeenNthCalledWith(4, {
+      revision: 5, planId: plan.id, investigate: { itemId: 'a', requestId: nextRequest },
+    }))
+  })
+
+  it.each([
+    ['investigation', 'Ask Oracle to investigate'],
+    ['dispatch', 'Start work'],
+  ])('does not let a refresh started before a failed %s erase its error', async (action, button) => {
+    const loaded = { ...ready, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(loaded)
+    const failure = new Error(`${action} failed. Try again.`)
+    vi.mocked(updateDreamerPlan).mockRejectedValue(failure)
+    vi.mocked(dispatchDreamerTask).mockRejectedValue(failure)
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    let finish!: (value: typeof loaded) => void
+    vi.mocked(getDreamer).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(failure.message)
+
+    await act(async () => { finish(loaded) })
+    expect(screen.getByRole('alert')).toHaveTextContent(failure.message)
+    expect(screen.getByRole('button', { name: button })).toBeEnabled()
+    expect(screen.queryByRole('status', { name: 'Dreamer data freshness' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
   it('saves explicit enablement and the edited timezone at the loaded revision', async () => {
     vi.mocked(saveDreamerSettings).mockResolvedValue({ ...ready, revision: 4 })
     render(<DreamerSettings />)

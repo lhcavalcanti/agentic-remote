@@ -766,7 +766,7 @@
   "inputs": {
     ".github/CODEOWNERS": "334716e0471a01eadddb55757e7794ef5d9a4a11f8ea1d68487604c64a0cb421",
     ".github/copilot-instructions.md": "03d9664de9489495b64bdda845ea7419e677bfa6b14145e03cd9fcc6cca79a30",
-    ".github/dependabot.yml": "6bab948c6ff71c1dae91074fb89d1ba7ac130835af876f18f61a80010204b8f3",
+    ".github/dependabot.yml": "84782f88c6a3c18a280b43a313bea7eb54396b9130ce244090b3d06e8c473246",
     ".github/skills/agentic-remote-navigation/SKILL.md": "5f86d4b5ebdb9102e1618f481a5587faf5211d774fcbcfdf49f1d025e0e73b97",
     ".github/skills/frontend-design/LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     ".github/skills/frontend-design/SKILL.md": "dc239b9eb5e8fc8632af8c4ac87c5544482b584b638c2d12098db07959228eab",
@@ -2127,19 +2127,13 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "14a4303382930062315af16a315b0e657de2b07c38cbfbaf3c827b06bedbbcfe",
+    "GRAPH_REPORT.md": "e0e0d1384bf7405fa002f4746232e19256e7f1db43194ec0c2dbe046f83f86b4",
     "communities.json": "38deba354238de7954e88cc8074a9968b39952ebec11692d3e32c9a81c2b860e",
-    "graph.html": "ed9b4c0cadf3a314627cd74f699788fdbff62c4c6d3c683a9ace9d05c946b461",
-    "graph.json": "02e9a321d7385ecee027e11b098af7c0160c395cd546ce9be0fe5c9672ef4bb2"
+    "graph.html": "2b356a6d51ce72fbc8b2a0df5ce8803df9073926e6282b8da8623d106325bfe4",
+    "graph.json": "9c5f7808c4c46e5cd2020094cc5706db2aed059ffd64c71fa78c9148109449c5"
   },
   "schema_version": 1,
-  "source_commit": "b6e36a62bbeb648dd4f44c720da0fb56fa77e258",
-  "source_fingerprint": "c01e2cc602c7f80f84320519c6d17028d93f2b02b24e57ab616701df027ea943",
-  "working_tree_changes": [
-    "package.json",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
-  ]
+  "source_commit": "c48c460b2ef7e4efaa8224b62cbb65f2681d0d6e",
+  "source_fingerprint": "4b00e0a2ed78a235097d38c6eafe405b67a94baae850b7ad17f6361387522a18",
+  "working_tree_changes": []
 }

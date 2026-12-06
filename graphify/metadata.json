@@ -1310,7 +1310,7 @@
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
     "server/promotion-setup-execution.test.ts": "1ad58247e5311d1e4f3621361dbd93f73f8dc2fc230cdc93c57a548381affdaf",
-    "server/promotion-setup.test.ts": "1471e5639aafb1bc014c1165b965c1593eb165ce48ab40cdcf3bf64ae3e46656",
+    "server/promotion-setup.test.ts": "25f34d3d8b4200c26d37b186a9615b970a5365814c5dd19497042c57a5eead31",
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
     "server/provider-session-service.test.ts": "9858522f1fc384034c2c737dca572e34037f0cd8be8887a5db94329ffdb0d29a",
     "server/provider-session-service.ts": "9427cb986fd7b4d276fced43fd5731336b6a2712e5073e07c3fe19865ba41879",
@@ -2117,20 +2117,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8e164bcb03c41a5507480673bc6f36e6da6f0177ff6d34e550a0309beeb90498",
+    "GRAPH_REPORT.md": "f6a604bba3d5af08aa2aea3f7b2c67589d7571fec8667598ae91234e36714b9c",
     "communities.json": "8d2fc4077afbd0ffae0044b2cad58e022ba7d65e3fb41b57f90a0ffe1901c353",
-    "graph.html": "d56eb6ff96e7c7b66ff097a555e57be78d78579127cfb5e92197dd1963634c30",
-    "graph.json": "a4bf7161ef631c389721dc70b8e9e8a8124083ea002b50351ea69fadb3e556de"
+    "graph.html": "087401f55f08441ffb975056ab8d5953a76b28759e8681deb4f070fec8c32f97",
+    "graph.json": "0b2360fd3b6f34f9ef7b805e55def5097d8a18c959a3819318173648ffed5e14"
   },
   "schema_version": 1,
-  "source_commit": "513db3530e58d892c69c0a74f7fc41be430174b9",
-  "source_fingerprint": "ee58edfb709888b593787673b6841b1924d7d418aad45ef4558267daed0aa9b5",
+  "source_commit": "1c88907757aead1cadb3d8cbdeb7429ec43f5d1e",
+  "source_fingerprint": "f600f8cf5a9c0483a69be2afeaf3ad1b52bea7986689946647e097d4dcaece2a",
   "working_tree_changes": [
-    "bin/agentic-remote",
-    "bin/agentic-remote-promotion-monitor",
-    "docs/deployment-promotion.md",
-    "docs/operations.md",
-    "server/promotion-monitor.test.ts",
-    "server/release-publication.test.ts"
+    "server/promotion-setup.test.ts"
   ]
 }

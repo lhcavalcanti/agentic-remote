@@ -36,11 +36,13 @@ agentic-remote uninstall
 ```
 
 `setup` and `update` build an immutable release, install the default
-dictation model where it is used, and restart the service. `rollback` activates
-the newest healthy release other than the one serving. Each publication keeps
-only the new release and one stable rollback target (the release that was
-serving before it), so there is one rollback target per publication: running
-`rollback` again switches back to the rollout unless it was marked rejected.
+dictation model where it is used, and restart the service. After restart,
+setup keeps only the new release and one stable rollback target. It remembers
+the release still serving across failed setups, even if `current` already
+points to an unstarted rollout. `rollback` prefers that recorded target during
+an interrupted setup; otherwise it selects the newest healthy release other
+than `current`. Running `rollback` again switches back to the rollout unless
+it was marked rejected.
 Publication and rollback wait for each other, so a rollback never races a
 publication's cleanup. Application data is preserved under `~/.agentic-remote/`.
 

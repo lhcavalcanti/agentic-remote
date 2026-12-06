@@ -46,8 +46,8 @@ async function publicationFixture() {
     'config_value', 'validate_host', 'validate_port', 'validate_role', 'validate_name', 'validate_release_id',
     'refresh_promotion_lifecycle_if_installed', 'derived_origins', 'sync_release_paths',
     'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'promotion_profile_value',
-    'pending_promotion_recovery_target',
-    'publish_release',
+    'pending_promotion_recovery_target', 'healthy_release_directory', 'clear_pending_stable_release',
+    'publish_release', 'finish_release_publication',
     'append_preserved_voice_configuration',
     'setup_service', 'rollback_service',
   ].map((name) => {
@@ -70,7 +70,13 @@ async function publicationFixture() {
       write_service() { :; }
       enable_linger() { :; }
       install_default_voice_model() { :; }
-      systemctl() { printf '%s\\n' "$*" > "$CONFIG_DIR/service-call"; }
+      systemctl() {
+        if [[ "$*" == "--user restart $SERVICE_NAME" && -n "\${CHECK_SERVING_RELEASE:-}" ]]; then
+          [[ -r "$CHECK_SERVING_RELEASE/dist/index.html" ]] ||
+            die "serving release disappeared before restart"
+        fi
+        printf '%s\\n' "$*" > "$CONFIG_DIR/service-call"
+      }
       mv() {
         if [[ "\${FAIL_ACTIVATION:-0}" == 1 ]]; then return 9; fi
         command mv "$@"
@@ -81,6 +87,7 @@ async function publicationFixture() {
       }
       ${functions}
       ${command}${command === 'setup_service' ? ' --name fixture' : ''} "$@"
+      ${command === 'publish_release' ? 'finish_release_publication' : ''}
     `, 'fixture', ...arguments_],
     {
       cwd: directory,
@@ -254,6 +261,50 @@ describe('immutable build publication', () => {
     expect(await readFile(path.join(config, 'service-call'), 'utf8'))
       .toBe('--user enable fixture.service\n')
   })
+
+  it.each(['replacement starts', 'manual rollback', 'monitor publication'] as const)(
+    'keeps the serving release through repeated setup failures until %s', async (recovery) => {
+      const { repository, config, run, build } = await publicationFixture()
+      const releases = path.join(config, 'releases')
+      const current = path.join(releases, 'current')
+      await build('still-serving')
+      await run('setup_service')
+      const serving = await realpath(current)
+      await installPromotionLifecycleFixture(repository, config, 9)
+
+      for (const candidate of ['first-interrupted-setup', 'interrupted-retry']) {
+        await build(candidate)
+        await expect(run('setup_service')).rejects.toThrow(
+          'the installed promotion lifecycle could not be refreshed',
+        )
+        expect(await readFile(path.join(config, 'service-call'), 'utf8'))
+          .toBe('--user enable fixture.service\n')
+        expect(await readFile(path.join(serving, 'dist', 'index.html'), 'utf8')).toBe('still-serving')
+      }
+
+      if (recovery === 'manual rollback') {
+        await run('rollback_service', { CHECK_SERVING_RELEASE: serving })
+        expect(await realpath(current)).toBe(serving)
+        return
+      }
+
+      await installPromotionLifecycleFixture(repository, config)
+      await build('replacement')
+      const journaled = recovery === 'monitor publication' ? await realpath(current) : undefined
+      await run('setup_service', {
+        CHECK_SERVING_RELEASE: serving,
+        ...(journaled ? { AGENTIC_REMOTE_EXPECTED_CURRENT: journaled } : {}),
+      })
+      const replacement = await realpath(current)
+      expect(await readFile(path.join(replacement, 'dist', 'index.html'), 'utf8')).toBe('replacement')
+      const retained = journaled ? [serving, replacement, journaled] : [serving, replacement]
+      expect((await readdir(releases)).filter((entry) => entry !== 'current').sort())
+        .toEqual(retained.map((entry) => path.basename(entry)).sort())
+      if (journaled) return
+      await run('rollback_service')
+      expect(await realpath(current)).toBe(serving)
+    },
+  )
 
   it('treats a preserved profile without units or monitor as uninstalled', async () => {
     const { config, run, build } = await publicationFixture()
@@ -815,6 +866,42 @@ fs.fsyncSync = (fd) => {
       const next = await realpath(current)
       expect((await readdir(releases)).filter((entry) => entry !== 'current').sort())
         .toEqual([candidate, next].map((entry) => path.basename(entry)).sort())
+    },
+  )
+
+  it.each(['missing', 'rejected'] as const)(
+    'counts the newest journal-protected healthy release as the fallback when current is %s',
+    async (prior) => {
+      const { config, run, build } = await publicationFixture()
+      const releases = path.join(config, 'releases')
+      const current = path.join(releases, 'current')
+      await build('older')
+      await run('setup_service')
+      const older = await realpath(current)
+      await utimes(older, 1, 1)
+      await build('journal-target')
+      await run('setup_service')
+      const target = await realpath(current)
+      await utimes(target, 2, 2)
+
+      await unlink(current)
+      if (prior === 'rejected') {
+        const rejected = path.join(releases, 'rejected')
+        await mkdir(rejected)
+        await writeFile(path.join(rejected, '.promotion-failed'), '')
+        await symlink(rejected, current)
+      }
+      const state = path.join(path.dirname(config), '.local', 'state', 'agentic-remote-monitor')
+      await mkdir(state, { recursive: true })
+      await writeFile(path.join(state, 'pending-promotion'), JSON.stringify({
+        version: 1, phase: 'prepared', previous_release: target, release_root: await realpath(releases),
+      }))
+      await build('rollout')
+      await run('setup_service')
+      const rollout = await realpath(current)
+      expect((await readdir(releases)).filter((entry) => entry !== 'current').sort())
+        .toEqual([target, rollout].map((entry) => path.basename(entry)).sort())
+      expect(existsSync(older)).toBe(false)
     },
   )
 

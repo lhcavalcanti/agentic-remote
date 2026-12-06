@@ -125,18 +125,23 @@ recorded successful commit, refuse a fresh promotion rather than adopting that
 unrecorded runtime as known-good. An operator must reconcile that legacy state.
 
 The release pointer and the managed service are replaced before the health and
-external checks run, and the release directory keeps only the rollout (the
-new current release) and one stable rollback: the release that was current
-before it. The monitor passes the release it journaled as its recovery target
+external checks run. Setup waits for restart before pruning to the rollout
+(the new current release) and one stable rollback target. It records that
+target before switching `current`, so a retry after a pre-restart failure
+does not mistake an unstarted rollout for the release still serving.
+Interrupted attempts can temporarily leave more releases on disk.
+The monitor passes the release it journaled as its recovery target
 in `AGENTIC_REMOTE_EXPECTED_CURRENT`; publication re-checks it under the release
 lock and refuses, publishing and pruning nothing, if a rollback moved `current`
 in between. A monitor too old to pass it (the one running the first promotion
 to this release) is covered by its journal instead: while a pending promotion
 records a recovery target in this inventory (found through the same
 environment and `promotion.env` settings the monitor reads), publication never
-prunes it. A failure that simply exits would therefore leave the failed
-candidate serving traffic, and repeated retries would evict the last known-good
-release. On any failure after the switch, restore the previous release pointer,
+prunes it. Either monitor can temporarily protect an extra release if its
+recovery target differs from the stable rollback target. A failure after
+restart would otherwise leave the failed candidate serving traffic, and
+repeated retries could evict the last known-good release. On any failure after
+the switch, restore the previous release pointer,
 restart the service, and leave the success marker unchanged so the next run
 retries from a known state. Restore the previous source commit only after the
 pointer is back and the failed candidate is out of the rollback inventory.

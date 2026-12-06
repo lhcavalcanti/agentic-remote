@@ -247,16 +247,60 @@ describe('refusal counting', () => {
     ])
   })
 
-  it('does not count auth failures, origin refusals, unknown routes, or successes', async () => {
+  it('counts allowlist refusals once without exposing request data', async () => {
+    const lines: string[] = []
+    const runtime = await start({
+      logger: { level: 'info', stream: { write: (line: string) => lines.push(line) } },
+    })
+    const computerId = runtime.identity.info.id
+    for (const headers of [
+      { host: 'rejected-host.example.test', origin: trusted.origin },
+      { host: '', origin: trusted.origin },
+      { host: 'rejected-host.example.test', origin: 'https://rejected-origin.example.test' },
+      { host: trusted.host, origin: 'https://rejected-origin.example.test' },
+      { host: trusted.host, origin: 'malformed-origin' },
+    ]) {
+      const response = await runtime.app.inject({
+        method: 'POST',
+        url: `/api/computers/${computerId}/sessions/${sessionId}/messages?private-query=1`,
+        headers,
+        payload: { content: prompt },
+      })
+      expect(response.statusCode).toBe(403)
+      expect(response.json()).toEqual({ error: 'Origin is not allowed' })
+    }
+
+    const snapshot = await refusals(runtime)
+    const key = { route: sendRoute, method: 'POST', status: 403 }
+    const timestamps = { firstAt: expect.any(String), lastAt: expect.any(String) }
+    expect(snapshot.refusals).toEqual([
+      { ...key, ...timestamps, reason: 'host-not-allowed', count: 3 },
+      { ...key, ...timestamps, reason: 'origin-not-allowed', count: 2 },
+    ])
+    const logged = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === 'request.refused')
+    expect(logged).toHaveLength(5)
+    for (const [index, entry] of logged.entries()) {
+      expect(entry).toMatchObject({
+        ...key, reason: index < 3 ? 'host-not-allowed' : 'origin-not-allowed',
+      })
+      expect(Object.keys(entry).sort()).toEqual(
+        ['event', 'hostname', 'level', 'method', 'pid', 'reason', 'route', 'status', 'time'],
+      )
+    }
+    const serialized = JSON.stringify({ snapshot, logged })
+    for (const content of [
+      'rejected-host.example.test', 'rejected-origin.example.test', 'malformed-origin',
+      'private-query', prompt, sessionId, computerId,
+    ]) {
+      expect(serialized).not.toContain(content)
+    }
+  })
+
+  it('does not count unnamed auth failures, unknown routes, or successes', async () => {
     const runtime = await start()
 
-    expect((await runtime.app.inject({
-      url: '/api/computers', headers: { host: 'attacker.example.test' },
-    })).statusCode).toBe(403)
-    expect((await runtime.app.inject({
-      url: '/api/computers',
-      headers: { host: trusted.host, origin: 'https://attacker.example.test' },
-    })).statusCode).toBe(403)
     expect((await runtime.app.inject({ url: '/node-api/info' })).statusCode).toBe(401)
     expect((await runtime.app.inject({ url: '/api/wp-login.php', headers: trusted })).statusCode).toBe(404)
     expect((await runtime.app.inject({ url: '/.env' })).statusCode).toBe(404)
@@ -350,7 +394,13 @@ describe('refusal diagnostics endpoint', () => {
     const allowed = await runtime.app.inject({ url: '/api/diagnostics/refusals', headers: trusted })
     expect(allowed.statusCode).toBe(200)
     expect(allowed.headers['cache-control']).toBe('no-store')
-    expect(allowed.json()).toEqual({ since: expect.any(String), refusals: [] })
+    expect(allowed.json()).toEqual({
+      since: expect.any(String),
+      refusals: [
+        expect.objectContaining({ reason: 'host-not-allowed', count: 3 }),
+        expect.objectContaining({ reason: 'origin-not-allowed', count: 1 }),
+      ],
+    })
   })
 
   it('is not served by a node', async () => {

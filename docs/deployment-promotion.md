@@ -129,6 +129,9 @@ external checks run. Setup waits for restart before pruning to the rollout
 (the new current release) and one stable rollback target. It records that
 target before switching `current`, so a retry after a pre-restart failure
 does not mistake an unstarted rollout for the release still serving.
+If a restart or reboot started that rollout in the meantime, setup uses the
+service's actual release directory. Each new immutable release records its
+stable target for rollback rather than relying on directory timestamps.
 Interrupted attempts can temporarily leave more releases on disk.
 The monitor passes the release it journaled as its recovery target
 in `AGENTIC_REMOTE_EXPECTED_CURRENT`; publication re-checks it under the release
@@ -145,6 +148,8 @@ the switch, restore the previous release pointer,
 restart the service, and leave the success marker unchanged so the next run
 retries from a known state. Restore the previous source commit only after the
 pointer is back and the failed candidate is out of the rollback inventory.
+Failure recovery holds the same release lock as setup and manual rollback
+until pointer restoration, quarantine, and journal cleanup finish.
 
 The failed candidate is marked `.promotion-failed` before restoration, so
 `agentic-remote rollback` will never select it. Remove only that new candidate
@@ -161,8 +166,9 @@ deleted when pointer restoration fails. Retained marked directories do not
 take the stable rollback slot.
 
 The application CLI also retries quarantine: before publication or another
-rollback when `current` names an unmarked release, after a successful rollback
-restart, and after setup starts a replacement. This moves inactive marked
+rollback when `current` names an unmarked release and no setup restart is
+pending, after a successful rollback restart, and after setup starts a
+replacement. This moves inactive marked
 directories to the sibling `release_root.rejected` inventory rather than
 retaining them forever. An active marked directory is never moved. If the
 quarantine root is a symlink, the destination is occupied, or the move fails,

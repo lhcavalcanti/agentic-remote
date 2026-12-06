@@ -2068,7 +2068,38 @@ pending_promotion_recovery_target() {
 healthy_release_directory() {
   local release="$1" releases_dir="$2"
   [[ -n "$release" && "$(dirname -- "$release")" == "$releases_dir" &&
-    -d "$release" && ! -L "$release" && ! -e "$release/.promotion-failed" ]]
+    -d "$release" && ! -L "$release" && ! -e "$release/.promotion-failed" &&
+    "$(readlink -f -- "$release")" == "$release" ]]
+}
+
+running_release_directory() {
+  local pid
+  pid="$(systemctl --user show --property=MainPID --value "$SERVICE_NAME" 2>/dev/null)" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  readlink -f -- "/proc/$pid/cwd" 2>/dev/null
+}
+
+newest_healthy_release() {
+  local releases_dir="$1" excluded="$2" entry release
+  find "$releases_dir" -mindepth 1 -maxdepth 1 -type d \
+    ! -exec test -e '{}/.promotion-failed' \; -printf '%T@ %p\0' |
+    sort -z -nr |
+    while IFS= read -r -d '' entry; do
+      release="${entry#* }"
+      if [[ "$release" != "$excluded" ]]; then
+        printf '%s\n' "$release"
+        break
+      fi
+    done
+}
+
+recorded_rollback_release() {
+  local rollout="$1" releases_dir="$2" target
+  healthy_release_directory "$rollout" "$releases_dir" || return 1
+  [[ -f "$rollout/.stable-release" && ! -L "$rollout/.stable-release" ]] || return 1
+  target="$releases_dir/$(cat -- "$rollout/.stable-release")"
+  [[ "$target" != "$rollout" ]] && healthy_release_directory "$target" "$releases_dir" || return 1
+  printf '%s\n' "$target"
 }
 
 clear_pending_stable_release() {
@@ -2080,7 +2111,8 @@ clear_pending_stable_release() {
 }
 
 publish_release() {
-  local releases_dir release_id release_dir temporary_link staging_dir staging_parent current_release pending_stable
+  local releases_dir release_id release_dir temporary_link staging_dir staging_parent current_release
+  local stable_release pending_stable temporary_stable
   release_id="${1:-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}}"
   validate_release_id "$release_id"
   [[ -s "$REPO_ROOT/dist/build-info.json" ]] ||
@@ -2089,8 +2121,11 @@ publish_release() {
   releases_dir="$CONFIG_DIR/releases"
   mkdir -p "$releases_dir"
   releases_dir="$(readlink -f -- "$releases_dir")"
-  quarantine_inactive_rejected_releases ||
-    die "could not quarantine inactive rejected releases before publication"
+  # A pending activation can leave current pointing at an unstarted release.
+  if [[ ! -L "$CONFIG_DIR/.pending-stable-release" ]]; then
+    quarantine_inactive_rejected_releases ||
+      die "could not quarantine inactive rejected releases before publication"
+  fi
   current_release=""
   if [[ -e "$releases_dir/current" || -L "$releases_dir/current" ]]; then
     current_release="$(readlink -f -- "$releases_dir/current" 2>/dev/null || true)"
@@ -2107,6 +2142,20 @@ publish_release() {
   validate_release_id "$release_id" "$releases_dir"
   staging_parent="$(readlink -f -- "$CONFIG_DIR")"
   pending_stable="$staging_parent/.pending-stable-release"
+  temporary_stable="$pending_stable-$release_id"
+  # A systemd restart outside setup, including after boot, can have started the
+  # pending rollout. Use its physical working directory when available.
+  stable_release="$(running_release_directory || true)"
+  if ! healthy_release_directory "$stable_release" "$releases_dir"; then
+    if [[ -L "$pending_stable" ]]; then
+      stable_release="$(readlink -- "$pending_stable")"
+    else
+      stable_release="$current_release"
+    fi
+  fi
+  if ! healthy_release_directory "$stable_release" "$releases_dir"; then
+    stable_release="$(newest_healthy_release "$releases_dir" "$release_dir")"
+  fi
   staging_dir="$(mktemp -d "$staging_parent/.release-stage.XXXXXX")"
   (
     published=0
@@ -2124,7 +2173,7 @@ publish_release() {
         fi
       fi
       rm -rf -- "$staging_dir"
-      rm -f -- "$temporary_link"
+      rm -f -- "$temporary_link" "$temporary_stable"
       exit "$result"
     }
     trap cleanup_publication EXIT
@@ -2144,6 +2193,9 @@ publish_release() {
       mkdir -p "$staging_dir/fixtures"
       cp -a "$REPO_ROOT/fixtures/voice" "$staging_dir/fixtures/"
     fi
+    if [[ -n "$stable_release" ]]; then
+      printf '%s\n' "$(basename -- "$stable_release")" >"$staging_dir/.stable-release"
+    fi
     sync_release_paths tree "$staging_dir"
     node -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' \
       "$staging_dir" "$release_dir"
@@ -2151,9 +2203,11 @@ publish_release() {
     sync_release_paths directories "$releases_dir" "$staging_parent"
     # current can move before the service restarts. Keep the original stable
     # target through setup retries rather than trusting an unstarted rollout.
-    if [[ ! -L "$pending_stable" ]]; then
-      healthy_release_directory "$current_release" "$releases_dir" || current_release=""
-      ln -sT -- "${current_release:-none}" "$pending_stable"
+    if [[ "$(readlink -- "$pending_stable" 2>/dev/null || true)" != "${stable_release:-none}" ]]; then
+      [[ ! -e "$pending_stable" || -L "$pending_stable" ]] ||
+        die "the pending stable release marker is not a symlink"
+      ln -sT -- "${stable_release:-none}" "$temporary_stable"
+      mv -Tf -- "$temporary_stable" "$pending_stable"
     fi
     sync_release_paths directories "$staging_parent"
     ln -s "$release_dir" "$temporary_link"
@@ -2170,22 +2224,19 @@ finish_release_publication() {
   local release_dir="$PUBLISHED_RELEASE" releases_dir stable_release protected_release="${AGENTIC_REMOTE_EXPECTED_CURRENT-}"
   local entry old_release
   releases_dir="$(dirname -- "$release_dir")"
+  # Capture the target before checking current: an older monitor can
+  # restore it and clear its journal without taking the inventory lock.
+  if [[ -z "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" ]]; then
+    protected_release="$(pending_promotion_recovery_target "$releases_dir")" || protected_release=""
+  fi
   [[ "$(readlink -f -- "$releases_dir/current")" == "$release_dir" ]] ||
     die "the current release changed before cleanup; no releases were removed"
 
   # Prune only after starting the rollout. A failed setup may leave the old
   # process serving assets after current has already been moved.
-  stable_release="$(readlink -- "$CONFIG_DIR/.pending-stable-release" 2>/dev/null || true)"
-  if [[ "$stable_release" == "$release_dir" ]] ||
-    ! healthy_release_directory "$stable_release" "$releases_dir"; then
-    stable_release=""
-  fi
+  stable_release="$(recorded_rollback_release "$release_dir" "$releases_dir" ||
+    newest_healthy_release "$releases_dir" "$release_dir")"
   clear_pending_stable_release
-  # A monitor's recovery target can differ from the stable release after an
-  # interrupted setup. Older monitors expose their target only in the journal.
-  if [[ -z "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" ]]; then
-    protected_release="$(pending_promotion_recovery_target "$releases_dir")" || protected_release=""
-  fi
   find "$releases_dir" -mindepth 1 -maxdepth 1 -type d \
     ! -exec test -e '{}/.promotion-failed' \; -printf '%T@ %p\0' |
     sort -z -nr |
@@ -2193,9 +2244,6 @@ finish_release_publication() {
       while IFS= read -r -d '' entry; do
         old_release="${entry#* }"
         [[ "$old_release" != "$release_dir" ]] || continue
-        if [[ -z "$stable_release" ]]; then
-          stable_release="$old_release"
-        fi
         [[ "$old_release" != "$stable_release" && "$old_release" != "$protected_release" ]] || continue
         rm -rf -- "$old_release"
       done
@@ -2413,25 +2461,16 @@ rollback_service() {
   [[ -d "$releases_dir" ]] || die "no previous release is available"
   acquire_release_lock
   releases_dir="$(readlink -f -- "$releases_dir")"
-  quarantine_inactive_rejected_releases ||
-    die "could not quarantine inactive rejected releases; the current release was not changed"
+  if [[ ! -L "$CONFIG_DIR/.pending-stable-release" ]]; then
+    quarantine_inactive_rejected_releases ||
+      die "could not quarantine inactive rejected releases; the current release was not changed"
+  fi
   current_release="$(readlink -f "$releases_dir/current" 2>/dev/null || true)"
   previous_release="$(readlink -- "$CONFIG_DIR/.pending-stable-release" 2>/dev/null || true)"
   if [[ "$previous_release" == "$current_release" ]] ||
     ! healthy_release_directory "$previous_release" "$releases_dir"; then
-    previous_release="$(
-      find "$releases_dir" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\0' |
-        sort -z -nr |
-        while IFS= read -r -d '' entry; do
-          release="${entry#* }"
-          release="$(readlink -f "$release")"
-          if [[ "$release" != "$current_release" &&
-            ! -e "$release/.promotion-failed" ]]; then
-            printf '%s\n' "$release"
-            break
-          fi
-        done
-    )"
+    previous_release="$(recorded_rollback_release "$current_release" "$releases_dir" ||
+      newest_healthy_release "$releases_dir" "$current_release")"
   fi
   [[ -n "$previous_release" ]] || die "no previous release is available"
   temporary_link="$releases_dir/.current-$$"

@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import {
   chmod,
@@ -46,7 +47,8 @@ async function publicationFixture() {
     'config_value', 'validate_host', 'validate_port', 'validate_role', 'validate_name', 'validate_release_id',
     'refresh_promotion_lifecycle_if_installed', 'derived_origins', 'sync_release_paths',
     'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'promotion_profile_value',
-    'pending_promotion_recovery_target', 'healthy_release_directory', 'clear_pending_stable_release',
+    'pending_promotion_recovery_target', 'healthy_release_directory', 'running_release_directory',
+    'newest_healthy_release', 'recorded_rollback_release', 'clear_pending_stable_release',
     'publish_release', 'finish_release_publication',
     'append_preserved_voice_configuration',
     'setup_service', 'rollback_service',
@@ -71,6 +73,10 @@ async function publicationFixture() {
       enable_linger() { :; }
       install_default_voice_model() { :; }
       systemctl() {
+        if [[ "$*" == "--user show --property=MainPID --value $SERVICE_NAME" ]]; then
+          printf '%s\\n' "\${SERVING_PID:-0}"
+          return
+        fi
         if [[ "$*" == "--user restart $SERVICE_NAME" && -n "\${CHECK_SERVING_RELEASE:-}" ]]; then
           [[ -r "$CHECK_SERVING_RELEASE/dist/index.html" ]] ||
             die "serving release disappeared before restart"
@@ -78,7 +84,7 @@ async function publicationFixture() {
         printf '%s\\n' "$*" > "$CONFIG_DIR/service-call"
       }
       mv() {
-        if [[ "\${FAIL_ACTIVATION:-0}" == 1 ]]; then return 9; fi
+        if [[ "\${FAIL_ACTIVATION:-0}" == 1 && "\${@: -1}" == "$CONFIG_DIR/releases/current" ]]; then return 9; fi
         command mv "$@"
       }
       node() {
@@ -270,6 +276,7 @@ describe('immutable build publication', () => {
       await build('still-serving')
       await run('setup_service')
       const serving = await realpath(current)
+      await utimes(serving, 1, 1)
       await installPromotionLifecycleFixture(repository, config, 9)
 
       for (const candidate of ['first-interrupted-setup', 'interrupted-retry']) {
@@ -291,6 +298,7 @@ describe('immutable build publication', () => {
       await installPromotionLifecycleFixture(repository, config)
       await build('replacement')
       const journaled = recovery === 'monitor publication' ? await realpath(current) : undefined
+      if (journaled) await utimes(journaled, 2, 2)
       await run('setup_service', {
         CHECK_SERVING_RELEASE: serving,
         ...(journaled ? { AGENTIC_REMOTE_EXPECTED_CURRENT: journaled } : {}),
@@ -300,11 +308,43 @@ describe('immutable build publication', () => {
       const retained = journaled ? [serving, replacement, journaled] : [serving, replacement]
       expect((await readdir(releases)).filter((entry) => entry !== 'current').sort())
         .toEqual(retained.map((entry) => path.basename(entry)).sort())
-      if (journaled) return
       await run('rollback_service')
       expect(await realpath(current)).toBe(serving)
     },
   )
+
+  it('uses the rollout now serving after an interrupted setup as the next stable release', async () => {
+    const { repository, config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('initial')
+    await run('setup_service')
+    const initial = await realpath(current)
+    await installPromotionLifecycleFixture(repository, config, 9)
+    await build('interrupted')
+    await expect(run('setup_service')).rejects.toThrow('could not be refreshed')
+    const started = await realpath(current)
+    expect(started).not.toBe(initial)
+
+    // A restart independent of setup has now started current from its real cwd.
+    const serving = spawn('sleep', ['60'], { cwd: started })
+    await once(serving, 'spawn')
+    const stopped = once(serving, 'exit')
+    try {
+      await installPromotionLifecycleFixture(repository, config)
+      await build('replacement')
+      await run('setup_service', {
+        SERVING_PID: String(serving.pid), CHECK_SERVING_RELEASE: started,
+      })
+      expect(existsSync(initial)).toBe(false)
+      expect(await readFile(path.join(started, 'dist', 'index.html'), 'utf8')).toBe('interrupted')
+      await run('rollback_service')
+      expect(await realpath(current)).toBe(started)
+    } finally {
+      serving.kill('SIGTERM')
+      await stopped
+    }
+  })
 
   it('treats a preserved profile without units or monitor as uninstalled', async () => {
     const { config, run, build } = await publicationFixture()

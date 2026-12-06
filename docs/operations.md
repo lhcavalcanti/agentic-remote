@@ -39,10 +39,11 @@ agentic-remote uninstall
 dictation model where it is used, and restart the service. After restart,
 setup keeps only the new release and one stable rollback target. It remembers
 the release still serving across failed setups, even if `current` already
-points to an unstarted rollout. `rollback` prefers that recorded target during
-an interrupted setup; otherwise it selects the newest healthy release other
-than `current`. Running `rollback` again switches back to the rollout unless
-it was marked rejected.
+points to an unstarted rollout. If an independent restart started that rollout,
+setup uses the running service's release instead. `rollback` prefers the
+recorded stable target; when it is unavailable, it selects the newest healthy
+release other than `current`. Running `rollback` again switches back to the
+rollout unless it was marked rejected.
 Publication and rollback wait for each other, so a rollback never races a
 publication's cleanup. Application data is preserved under `~/.agentic-remote/`.
 

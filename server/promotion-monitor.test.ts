@@ -414,7 +414,8 @@ async function healthyReleaseFixture(withLegacyCli = false): Promise<{
     const cliSource = await readFile(AGENTIC_REMOTE, 'utf8')
     const current = [
       'require_command', 'sync_release_paths', 'quarantine_inactive_rejected_releases',
-      'acquire_release_lock', 'healthy_release_directory', 'clear_pending_stable_release', 'rollback_service',
+      'acquire_release_lock', 'healthy_release_directory', 'newest_healthy_release',
+      'recorded_rollback_release', 'clear_pending_stable_release', 'rollback_service',
     ].map((name) => {
       const body = cliSource.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0]
       if (!body) throw new Error(`Missing ${name} function`)
@@ -1369,6 +1370,26 @@ describe('promotion monitor', () => {
     expect(existsSync(path.join(`${context.releases}.rejected`, path.basename(failed), '.promotion-failed'))).toBe(true)
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
+  })
+
+  it('leaves the pointer and journal alone when release cleanup holds the inventory lock', async () => {
+    const { context, previous } = await healthyReleaseFixture(true)
+    expect((await monitor(context, { SETUP_KILL_AFTER_ACTIVATION: '1' })).code).not.toBe(0)
+    const current = path.join(context.releases, 'current')
+    const failed = await realpath(current)
+    const journal = path.join(context.root, 'state', 'pending-promotion')
+    const before = await readFile(journal, 'utf8')
+    const lock = path.join(path.dirname(context.releases), '.releases.lock')
+
+    await expect(run('flock', ['-x', lock, MONITOR, 'run'], {
+      env: { ...context.env, AGENTIC_REMOTE_RELEASE_LOCK_TIMEOUT: '0' },
+    })).rejects.toMatchObject({ stdout: expect.stringContaining('timed out waiting for the release inventory lock') })
+    expect(await realpath(current)).toBe(failed)
+    expect(await readFile(journal, 'utf8')).toBe(before)
+
+    expect((await monitor(context)).code).not.toBe(0)
+    expect(await realpath(current)).toBe(previous)
+    expect(existsSync(journal)).toBe(false)
   })
 
   it.each(['truncated', 'foreign-runtime', 'self-baseline'] as const)(

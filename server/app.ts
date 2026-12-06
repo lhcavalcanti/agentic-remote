@@ -486,6 +486,7 @@ export async function buildApp(
   const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({
     computerName: () => identity.info.name,
     engine: transcriptionEngine,
+    worker: parakeetWorker,
     voiceSttProfile: localVoiceConfig?.stt.profile,
     paths: speechPaths,
     measurable: measurableModels,

@@ -40,7 +40,9 @@ it in `<data dir>/models/oracle-voice/active/parakeet-ultra/` (671 MB; the data
 directory is `~/.agentic-remote` unless `AGENTIC_REMOTE_DATA_DIR` names
 another). A later setup reuses the verified model without network access, and
 setup adds nothing to the environment file. To install or reactivate it by
-hand, run `agentic-remote voice-install parakeet-ultra` and restart.
+hand, run `agentic-remote voice-install parakeet-ultra` and restart. It will not
+replace an installed copy that fails its integrity check: move
+`<data dir>/models/oracle-voice/profiles/parakeet-ultra` aside first.
 
 - A hub whose `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names another computer
   downloads nothing. Only Linux x86-64 has a pinned model; on other platforms

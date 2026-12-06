@@ -202,8 +202,8 @@ describe('setup installs the default voice model', () => {
     expect(result.stdout).toContain('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE defaults to auto')
   })
 
-  it('replaces a retired Whisper engine setting without skipping Parakeet installation', async () => {
-    const computer = await freshComputer(['AGENTIC_REMOTE_TRANSCRIPTION_ENGINE= Whisper '])
+  it.each([' Whisper ', '"whisper"', "'Whisper'", '" whisper "'])('replaces a retired Whisper engine setting of %j without skipping Parakeet installation', async (value) => {
+    const computer = await freshComputer([`AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=${value}`])
 
     const result = await computer.run()
 

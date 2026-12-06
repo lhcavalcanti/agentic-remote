@@ -413,9 +413,12 @@ describe('transcription engine wiring', () => {
   })
 
   it.each([
-    ['default', undefined, 'voice-install parakeet-ultra'],
-    ['configured', 'models/override', 'unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR'],
-  ])('keeps the hub healthy and gives recovery steps for a missing %s model', async (_label, override, action) => {
+    ['default', undefined, [
+      'voice-install parakeet-ultra',
+      'moving a damaged models/oracle-voice/profiles/parakeet-ultra in its data directory aside first',
+    ]],
+    ['configured', 'models/override', ['unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR']],
+  ])('keeps the hub healthy, gives recovery steps, and shows the engine unavailable for a missing %s model', async (_label, override, steps) => {
     const root = await fixtureDirectory()
     await fakeMediaTools(root)
     await mkdir(path.join(root, 'data'))
@@ -438,7 +441,13 @@ describe('transcription engine wiring', () => {
       })
 
       expect(response.statusCode, response.body).toBe(503)
-      expect(response.body).toContain(action)
+      for (const step of steps) expect(response.body).toContain(step)
+      const listed = await runtime.app.inject({
+        method: 'GET',
+        url: '/api/transcription/models',
+        headers: { host: 'hub.example.test', origin: 'https://hub.example.test' },
+      })
+      expect(listed.json()).toMatchObject({ engine: { name: 'parakeet', available: false } })
     } finally {
       await runtime.app.close()
     }

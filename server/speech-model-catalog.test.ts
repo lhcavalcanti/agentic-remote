@@ -53,6 +53,7 @@ function measurement(modelVersion: string): SpeechModelMeasurement {
 async function catalogue(data: string, engine: TranscriptionEngineConfig, options: {
   voiceSttProfile?: 'zipformer' | 'nemotron'
   measurable?: (id: string) => MeasurableModel | undefined
+  worker?: { readonly state: 'stopped' | 'starting' | 'ready' | 'failed' }
 } = {}) {
   const paths = speechModelPaths(data, {}, engine)
   const measurable = options.measurable ?? (() => undefined)
@@ -65,6 +66,7 @@ async function catalogue(data: string, engine: TranscriptionEngineConfig, option
   return new LocalTranscriptionModels({
     computerName: () => 'development',
     engine,
+    worker: options.worker,
     voiceSttProfile: options.voiceSttProfile,
     paths,
     measurable: measurable as never,
@@ -134,6 +136,23 @@ describe('speech model catalogue', () => {
       // Oracle voice here is configured with it, wherever its files are.
       'zipformer-en': 'in-use',
     })
+  })
+
+  it('reads the engine as unavailable while its model is missing or its worker has failed', async () => {
+    const data = await dataDirectory()
+    // Named explicitly, the engine leaves checking the model's files to its worker.
+    const missing = await (await catalogue(data, parakeetEngine(data))).snapshot()
+    expect(missing.engine).toEqual({ name: 'parakeet', available: false })
+    expect(missing.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('not-installed')
+
+    await installModels(data)
+    const failed = await (await catalogue(data, parakeetEngine(data), { worker: { state: 'failed' } })).snapshot()
+    expect(failed.engine).toEqual({ name: 'parakeet', available: false })
+    expect(failed.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('installed')
+
+    const ready = await (await catalogue(data, parakeetEngine(data), { worker: { state: 'ready' } })).snapshot()
+    expect(ready.engine).toEqual({ name: 'parakeet', threads: 4 })
+    expect(ready.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('in-use')
   })
 
   it('counts a streaming recognizer installed only with every file Oracle voice loads', async () => {

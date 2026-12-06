@@ -386,9 +386,11 @@ export class LocalTranscriptionService implements TranscriptionService {
   }
 
   private parakeetUnavailable(reason: string): TranscriptionError {
+    // voice-install refuses to replace an installed version that fails its integrity check.
     const action = this.modelOverride
       ? 'repair the configured model or unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR'
-      : 'check agentic-remote doctor or reinstall with agentic-remote voice-install parakeet-ultra'
+      : 'check agentic-remote doctor and reinstall with agentic-remote voice-install parakeet-ultra, '
+        + 'moving a damaged models/oracle-voice/profiles/parakeet-ultra in its data directory aside first'
     return new TranscriptionError(
       `Parakeet is unavailable (${reason}). On the computer that transcribes, ${action}, then restart Agentic Remote.`,
       503,

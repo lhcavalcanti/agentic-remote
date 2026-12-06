@@ -147,7 +147,7 @@ export const transcriptionModelsSchema = z.object({
   engine: tolerant(z.object({
     name: z.enum(['parakeet']),
     threads: z.number().int().positive().max(1_024).optional(),
-    /** False when that computer has no Parakeet model to load, so recordings and dictation fail there. */
+    /** False when that computer has no Parakeet model to load or its worker failed, so recordings and dictation fail there. */
     available: z.boolean().optional(),
   })).optional(),
   models: z.array(z.unknown()).max(50).transform((models) => models.flatMap((model) => {

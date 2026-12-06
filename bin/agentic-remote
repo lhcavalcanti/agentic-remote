@@ -1802,7 +1802,9 @@ append_preserved_voice_configuration() {
     esac
   done < <(compgen -e)
   local engine="${voice_configuration[AGENTIC_REMOTE_TRANSCRIPTION_ENGINE]:-}"
-  if [[ "${engine,,}" =~ ^[[:space:]]*whisper[[:space:]]*$ ]]; then
+  # Quoted or not, as systemd and the server read it.
+  local retired_engine=$'^[[:space:]]*["\']?[[:space:]]*whisper[[:space:]]*["\']?[[:space:]]*$'
+  if [[ "${engine,,}" =~ $retired_engine ]]; then
     printf 'Warning: Whisper is no longer supported; dropping AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper.\n' >&2
     unset 'voice_configuration[AGENTIC_REMOTE_TRANSCRIPTION_ENGINE]'
   fi

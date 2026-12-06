@@ -10,6 +10,7 @@ import {
   type TranscriptionModels,
 } from '../shared/transcription-models.js'
 import { ORACLE_VOICE_RECOGNIZER_FILES, type OracleVoiceSttProfile } from './oracle-voice-config.js'
+import type { ParakeetWorkerState } from './parakeet-worker.js'
 import { MeasurementRefusal, type MeasurableModel, type SpeechModelMeasurements } from './speech-model-measurement.js'
 import {
   holdsParakeetModel,
@@ -64,6 +65,8 @@ export interface LocalTranscriptionModelsOptions {
   computerName: () => string
   /** What this computer transcribes with. */
   engine: TranscriptionEngineConfig
+  /** The worker recordings use; one that has failed leaves Parakeet unavailable here. */
+  worker?: { readonly state: ParakeetWorkerState }
   /** The recognizer Oracle voice runs here, when it runs here. */
   voiceSttProfile?: OracleVoiceSttProfile
   paths: SpeechModelPaths
@@ -85,7 +88,7 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
     const results = await measurements.results()
     const measuring = measurements.progress()
     const lastFailure = measurements.lastFailure()
-    const reported = engineReport(engine)
+    const reported = engineReport(engine, this.#transcribing(installed))
     return {
       computerName: computerName(),
       ...(reported ? { engine: reported } : {}),
@@ -118,19 +121,26 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
   }
 
   #state(id: SpeechModelId, installed: Set<SpeechModelId>): SpeechModelState {
-    const { engine, voiceSttProfile } = this.#options
+    const { voiceSttProfile } = this.#options
     // Oracle voice checked its recognizer's files when it started, wherever they are.
     if (VOICE_PROFILES[id] && VOICE_PROFILES[id].recognizer === voiceSttProfile) return 'in-use'
     if (!installed.has(id)) return 'not-installed'
-    return id === 'parakeet-ultra' && engine.engine === 'parakeet' ? 'in-use' : 'installed'
+    return id === 'parakeet-ultra' && this.#transcribing(installed) ? 'in-use' : 'installed'
+  }
+
+  /** Whether Parakeet can transcribe here: chosen, its model files present, and its worker not failed. */
+  #transcribing(installed: Set<SpeechModelId>): boolean {
+    const { engine, worker } = this.#options
+    return engine.engine === 'parakeet' && installed.has('parakeet-ultra') && worker?.state !== 'failed'
   }
 }
 
 /** Parakeet, and whether it can transcribe here; a hub that sends recordings elsewhere has none. */
-function engineReport(engine: TranscriptionEngineConfig): TranscriptionModels['engine'] {
-  if (engine.engine === 'parakeet') return { name: 'parakeet', threads: engine.parakeet.threads }
-  if (engine.engine === 'unavailable') return { name: 'parakeet', available: false }
-  return undefined
+function engineReport(engine: TranscriptionEngineConfig, transcribing: boolean): TranscriptionModels['engine'] {
+  if (engine.engine === 'delegated') return undefined
+  return engine.engine === 'parakeet' && transcribing
+    ? { name: 'parakeet', threads: engine.parakeet.threads }
+    : { name: 'parakeet', available: false }
 }
 
 /** The catalogue alone, for a transcribing computer that cannot say what it holds. */

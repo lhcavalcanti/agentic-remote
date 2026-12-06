@@ -751,9 +751,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 292,
+  "communities": 274,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30102,
+  "edges": 30117,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -787,7 +787,7 @@
     "README.md": "6bc4e29e642efc7beccaff0d7c50624266e807825ab47ebf568d9d1ce721a514",
     "SECURITY.md": "9ab540cc7b4028f8aea1643ebf09ec2223f3f76a1558b9cc2e90a4b6e59a7326",
     "bin/agentic-remote": "fbe3b6cd12b445912a6f0f857417f26ffbbac820d264ad3e6d9ea3bc601a84fa",
-    "bin/agentic-remote-gate": "a6e8d2b46bf441c15a4b698a68e9ccfef0c359a346e63d8d5e18e511e1a040bf",
+    "bin/agentic-remote-gate": "203987cb51c3b31db66063f2d509b4309f1b2f3432d26a1148d92ced7b6c27d6",
     "bin/agentic-remote-promotion-monitor": "e3b0ccc2e8c99b5e725cc5e85f3b422aac901ce386f8f8ca21023d867497d881",
     "bin/agentic-remote-promotion-setup": "a98d649946727ac53fe1df94ceea5a8dfe3bae83a0ea1f30da343e0699e220aa",
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
@@ -799,7 +799,7 @@
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
     "docs/background-tasks.md": "3b4b2c505895a3608bd02a3b2d183dcd2b193e8923c195ed1e36e12f0dea5f34",
-    "docs/deployment-promotion.md": "1537f3dfaf642a5007fbd3a13ee12b51f5cb2a0ebe3df9d2903bfe0f107d3162",
+    "docs/deployment-promotion.md": "83b9ebcae65a93d353dcd96abea6e1589e40f5dcd27dcae1860f8486c3f9507f",
     "docs/design/agent-workspace.md": "1734ba1bed315d82b426587cdf244e2488f5dee21f555b9eb63ff88a1239dbe3",
     "docs/design/client-features.md": "a0fb9fb501d9ed60c032620cc073f8a33e4015639992ee3ba89178085d771f3e",
     "docs/design/composer-input.md": "5c653a004d232d762da7c04e66df0cafd9aa92ea4e5e914ddec0ee9aaa44a7c1",
@@ -1182,7 +1182,7 @@
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
-    "server/full-gate.test.ts": "57bfc5c0a645a0afca682e149729bb44483f7d00f919c256902ac5f5e5cd5b75",
+    "server/full-gate.test.ts": "5d135964701aaa2d30ef5bde6451c8585a81211c5ce15582096785cec7a14cd7",
     "server/history-projection.test.ts": "21dafd80c118238e83ae63320993d68fcb62b3a5179b56d0bc114501ba79550f",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
@@ -1809,7 +1809,7 @@
     "vite.config.ts": "17768f7d83e39d3a0cd2a3048776940c5372325692c4ceed7a25df780128cce0"
   },
   "mode": "local-ast-only",
-  "nodes": 10504,
+  "nodes": 10510,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2113,14 +2113,14 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "eedfee80dd414e093080fc57bb57ad6ee8e3d670846375d89efcf711c31a41cc",
-    "communities.json": "e2899b044c52600a241176a861dde2ed011ecc8d357134ffcd950b0d0f3e7e5c",
-    "graph.html": "01d3ac70b5e67e46531385651690a7dedbd20de897d80a5fbc7cf9bc614303f2",
-    "graph.json": "48f7f00ed9a075cc60142933908f5204743d401bde2b7cb7c0ab312aee1f3c83"
+    "GRAPH_REPORT.md": "5cef58b04f2dc802bfb868ae36626b0d4d0244f318691665dd38a3bb8d404402",
+    "communities.json": "12739244e76f69e43ca0a9fa6ec57941d6d09105331c01d03ef98ba870c6f7c9",
+    "graph.html": "05dcafda4cebac8333d441909e26c25cd081109dc1fab590b4cdfa7d8494615f",
+    "graph.json": "93b785ad29f672a60a00385efd8b2f1bd90c3c1185d4fc07a13676fd742a053c"
   },
   "schema_version": 1,
-  "source_commit": "d3712b60c6e95d97c71843447cc234172d4effb6",
-  "source_fingerprint": "f5f5e72e713e468d5b72a2a9a5ed3c0011d4a061f1f0e1b98edd8b80063a6fa0",
+  "source_commit": "2cbf2eefc939e853cba73c6fbb5555fcc1bb18fe",
+  "source_fingerprint": "ba7ea5fdbbee01c56b59689ef98da5fe39f71115ee427c0213c3150d6916b453",
   "working_tree_changes": [
     "bin/agentic-remote",
     "docs/app-spec.md",
@@ -2141,9 +2141,11 @@
     "package.json",
     "scripts/measure-speech-models.ts",
     "scripts/transcription-benchmark.ts",
+    "server/agent-service.test.ts",
     "server/app.ts",
     "server/delegated-transcription-service.ts",
     "server/doctor-cli.test.ts",
+    "server/multi-node.test.ts",
     "server/remote-node-client.ts",
     "server/speech-model-catalog.test.ts",
     "server/speech-model-catalog.ts",
@@ -2168,6 +2170,7 @@
     "shell/package.json",
     "shell/src-tauri/Cargo.toml",
     "shell/src-tauri/tauri.conf.json",
+    "src/App.test.tsx",
     "src/settings/TranscriptionSettings.test.tsx",
     "src/settings/TranscriptionSettings.tsx"
   ]

@@ -2002,12 +2002,33 @@ acquire_release_lock() {
   RELEASE_LOCK_FD="$lock_fd"
 }
 
+# A promotion monitor setting, resolved the way the monitor resolves it: its
+# environment, then the last line for KEY in its profile, then DEFAULT.
+promotion_profile_value() {
+  local key="$1" default="$2" profile value
+  value="${!key-}"
+  if [[ -n "$value" ]]; then
+    printf '%s' "$value"
+    return
+  fi
+  profile="${AGENTIC_REMOTE_MONITOR_PROFILE:-${AGENTIC_REMOTE_MONITOR_HOME:-${HOME:-}}/.config/agentic-remote/promotion.env}"
+  if [[ -f "$profile" ]]; then
+    value="$(sed -n "s/^${key}=//p" "$profile" | tail -n 1)"
+    if [[ -n "$value" ]]; then
+      printf '%s' "$value"
+      return
+    fi
+  fi
+  printf '%s' "$default"
+}
+
 # Prints the previous_release a pending promotion journal records for this
-# release inventory, if any. The journal is the monitor's own state, at its
-# default location unless AGENTIC_REMOTE_MONITOR_STATE_DIR names another.
+# release inventory, if any. The journal is the monitor's own state, found
+# through the same environment and profile settings the monitor reads.
 pending_promotion_recovery_target() {
-  local journal
-  journal="${AGENTIC_REMOTE_MONITOR_STATE_DIR:-$HOME/.local/state/agentic-remote-monitor}/pending-promotion"
+  local journal monitor_home
+  monitor_home="$(promotion_profile_value AGENTIC_REMOTE_MONITOR_HOME "${AGENTIC_REMOTE_MONITOR_HOME:-${HOME:-}}")"
+  journal="$(promotion_profile_value AGENTIC_REMOTE_MONITOR_STATE_DIR "$monitor_home/.local/state/agentic-remote-monitor")/pending-promotion"
   [[ -f "$journal" && ! -L "$journal" ]] || return 0
   node -e '
     const fs = require("node:fs");

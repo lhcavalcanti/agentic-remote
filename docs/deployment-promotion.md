@@ -132,7 +132,9 @@ in `AGENTIC_REMOTE_EXPECTED_CURRENT`; publication re-checks it under the release
 lock and refuses, publishing and pruning nothing, if a rollback moved `current`
 in between. A monitor too old to pass it (the one running the first promotion
 to this release) is covered by its journal instead: while a pending promotion
-records a recovery target in this inventory, publication never prunes it. A failure that simply exits would therefore leave the failed
+records a recovery target in this inventory (found through the same
+environment and `promotion.env` settings the monitor reads), publication never
+prunes it. A failure that simply exits would therefore leave the failed
 candidate serving traffic, and repeated retries would evict the last known-good
 release. On any failure after the switch, restore the previous release pointer,
 restart the service, and leave the success marker unchanged so the next run

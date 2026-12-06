@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, within } from '@testing-library/react'
 import { useCallback, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActivityDetail, ActivityStatus, ChatMessage } from '../shared/contracts'

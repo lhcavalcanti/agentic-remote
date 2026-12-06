@@ -147,7 +147,7 @@ repeat is fatal `protocol`. Control messages are version 1 JSON
 
 | Situation | Result |
 |---|---|
-| The transcription computer has no Parakeet engine (no model installed, setup opted out, or `whisper` selected), or it failed | Records and uploads; the reason is announced |
+| The transcription computer has no working Parakeet model | The reason is announced; a recording sent to the same computer also fails with recovery guidance |
 | That computer is unpaired or offline | Records and uploads ("… is offline") |
 | That computer runs a release without live dictation | Records and uploads ("Update … to use live dictation") |
 | Another live stream is running there | Records and uploads ("… already in use") |

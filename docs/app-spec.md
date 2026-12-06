@@ -53,7 +53,7 @@ Any public hostname MUST route to the hub. Paired-node listeners MUST remain
 headless and MUST NOT serve the UI.
 
 Transcription is the one hub responsibility a deployment MAY reassign to a
-paired computer, because it needs Whisper rather than hub-owned state.
+paired computer, because it needs a speech model rather than hub-owned state.
 
 Every session MUST execute on its owning computer. The hub MUST route operations
 to that computer without copying its repository, provider authentication,
@@ -2132,25 +2132,23 @@ clear replacement IDs without losing, duplicating, or reordering content.
   forward the recording over the authenticated node API and MUST NOT retain it.
 - An assignment naming an unpaired or offline computer MUST fail the recording
   with an actionable error instead of silently transcribing elsewhere.
-- The computer that transcribes selects its engine with
-  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE`: `auto` (the default) MUST select
-  Parakeet when its model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else
-  the installed `parakeet-ultra` profile) holds the model files, unless the last
-  setup could not install or verify that installed profile, and Whisper
-  otherwise; startup MUST log which it chose and why. `whisper` and
-  `parakeet` MUST select that engine. An unknown engine MUST fail that
-  computer's startup; a hub that assigns transcription to another computer
-  MUST NOT read or load an engine of its own.
+- The computer that transcribes MUST use Parakeet. `auto` (the default) MUST
+  use the configured model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`) or
+  the installed `parakeet-ultra` profile if present and not rejected by setup.
+  An explicit `parakeet` setting leaves model validation to the worker.
+  Retired Whisper settings MUST NOT stop the service from starting: a
+  `whisper` engine setting MUST warn and behave like `auto`, and
+  `AGENTIC_REMOTE_WHISPER_*` settings MUST be ignored. An unknown engine MUST
+  fail that computer's startup. A hub that delegates transcription MUST NOT
+  read or load an engine of its own.
 - Parakeet MUST load the model once in a worker process isolated from the
   server, decode one recording at a time with at most one more waiting, and
   refuse further concurrent recordings with `429`. A hub that transcribes for
   itself MUST load the model at startup; a node MUST load it on its first
   recording or live-dictation stream and keep it loaded.
-- When the Parakeet model is missing, or its worker exits, stops responding, or
-  exceeds the 10-minute decode deadline, transcription MUST fall back to
-  Whisper. When Whisper is unavailable or fails too, the error MUST name both
-  causes. A hub MUST wait for the assigned computer longer than a Parakeet
-  deadline and a Whisper fallback together.
+- A missing model, failed worker, or expired decode deadline MUST return an
+  actionable `503` without disrupting chat. A hub MUST continue to accept
+  transcripts and allow the previous timeout budget for older paired computers.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
   without recognized speech MUST fail with `422`.
 - Setup, and so update and promotion, MUST install the `parakeet-ultra`
@@ -2163,12 +2161,14 @@ clear replacement IDs without losing, duplicating, or reordering content.
   without a pinned model, and when opted out with `setup --no-voice-model` or
   `AGENTIC_REMOTE_VOICE_MODEL=off`, an opt-out it MUST keep for later setups.
   A failed download or verification MUST only warn: setup and promotion MUST
-  still succeed, and the next setup MUST retry. Setup MUST NOT write engine
-  settings, and startup MUST NOT download the model.
+  still succeed, and the next setup MUST retry. Setup MUST discard the retired
+  `whisper` selection without setting a replacement; startup MUST NOT download
+  the model.
 - `agentic-remote doctor` MUST report that model as active with its directory,
-  missing, skipped with the reason, or failed, without failing the diagnosis.
-- Source, converted WAV, and transcript artifacts MUST use private temporary
-  storage and MUST be deleted after success or failure.
+  missing, skipped with the reason, or failed, without failing the diagnosis,
+  and MUST warn, without failing it, about retired Whisper settings.
+- Source and converted WAV artifacts MUST use private temporary storage and
+  MUST be deleted after success or failure.
 - Only transcript text MAY be retained in the draft.
 - The original iPhone Voice Memo or Files item remains user-owned and MUST NOT
   be deleted by the web app.
@@ -2243,13 +2243,14 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
-  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers)
-  and whisper.cpp's `ggml-small` while the Whisper engine exists. Each card
-  MUST show the model's name, a one-line description, download and disk size,
-  languages, licence, what it is used for, and its state there: **In use**,
-  **Installed** (every file its engine loads is present), or **Not
+  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers).
+  Each card MUST show the model's name, a one-line description, download and
+  disk size, languages, licence, what it is used for, and its state there:
+  **In use**, **Installed** (every file its engine loads is present), or **Not
   installed**. A computer that cannot report them leaves the state unknown and
-  says why.
+  says why. The engine MUST read as unavailable, and no model as **In use**
+  for transcription, on a computer with no Parakeet model to load (missing, or
+  rejected by its last setup) or whose Parakeet worker has failed.
 - Each card MUST show **Speed** and **Quality** as five-step meters with the
   number and where and when it was measured beside them, never a bare score,
   and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
@@ -2269,20 +2270,21 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - **Measure on <computer>** MUST run every committed clip through the path a
   recording takes there (upload, probe, conversion, then the model), after an
   untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet and Whisper now), one measurement at a time per
-  transcribing computer, and MUST NOT run while a recording or live dictation
-  is being transcribed there: it waits for them, measures a clip again when
-  one started during it, however briefly, and gives up once waiting and
-  repeated clips have cost it 10 minutes. A measurement that ends early, or
-  that another engine answered, MUST keep the previous result and say why.
+  measure (Parakeet now), one measurement at a time per transcribing computer,
+  and MUST NOT run while a recording or live dictation is being transcribed
+  there: it waits for them, measures a clip again when one started during it,
+  however briefly, and gives up once waiting and repeated clips have cost it
+  10 minutes. A measurement that ends early MUST keep the previous result and
+  say why.
   Progress MUST show while it runs, including one already running when
   Settings opens, and the result MUST be announced.
 - The result MUST stay on the computer that measured it, in
   `<data directory>/transcription/model-measurements.json`: a small versioned
   file with the model's id and version, engine, threads, time, and each clip's
   timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version, an entry this release cannot
-  read, or a file of another format MUST be ignored, not fatal.
+  restarts; a result for another model version or for a model this release no
+  longer runs (such as Whisper small before 3.0.0), an entry this release
+  cannot read, or a file of another format MUST be ignored, not fatal.
 - The hub MUST serve `GET /api/transcription/models` and
   `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
   `400` otherwise) under its Host and Origin policy, routed to the
@@ -2614,8 +2616,7 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   - **Remote machines**: computer pairing, removal, version, and connection status.
   - **Oracle**: Oracle's model and effort, response style, and which activity
     notifies you.
-  - **Notifications**: this device's notification permission and subscription,
-    plus the hub's push-device inventory.
+  - **Notifications**: this device's notification permission and subscription.
   - **Scheduler**: Oracle's scheduling permission defaults, only while the Scheduler view preview is effective.
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
@@ -2640,9 +2641,6 @@ people sharing a hub share its profile. See
 | **This device** | Keyboard shortcuts, panel placement and widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription |
 | **Never in the profile** | Drafts, queues, transcripts, credentials, push subscriptions |
 
-- The browser's notification permission and its management ID/grant stay
-  local. The hub owns the redacted inventory and durable revocation records;
-  neither subscriptions nor grants enter the settings profile.
 - A change MUST apply at once, persist on the hub before it is reported, and
   reach other open devices live.
 - The hub MUST keep a newer value another device committed after the change
@@ -2693,21 +2691,6 @@ people sharing a hub share its profile. See
 - A test notification you ask for MUST be sent whatever the scope.
 - **This device** (its browser permission and push subscription) stays per
   device. A blocked permission MUST NOT block choosing the scope.
-- Notifications settings MUST list enrolled push devices by management ID and
-  editable label, show whether each uses detailed or generic text, and mark the
-  device open in that browser. The inventory MUST NOT expose push endpoints,
-  encryption keys, or grants. Labels MUST be trimmed, non-empty, and at most
-  64 characters.
-- Detailed notification text MUST remain the default. Generic text MUST be an
-  opt-in for one push device only; the hub's notification scope, per-session
-  mutes, and urgency MUST still apply to that device.
-- Revoking a push device MUST be durable and idempotent. A stale browser grant
-  MUST NOT re-enroll it. A send admitted before the durable revocation commit
-  may finish; sends checked after that commit MUST skip it.
-- Browser unsubscribe and cleanup after push-service `404`/`410` responses
-  MUST remain supported. Push revocation MUST be clearly described as separate
-  from gateway access; it MUST NOT change which computers or sessions the
-  browser can access.
 - Each Oracle event MUST notify at most once.
 - While any open app shows Oracle's panel on a visible screen, the hub MUST
   NOT push Oracle notifications. The app MUST report this over its event

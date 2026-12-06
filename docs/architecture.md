@@ -69,45 +69,6 @@ Closing a session routes deletion to its owning node. That node disconnects any
 active SDK session, deletes the session from provider storage, removes its local
 rendered-history cache, and emits a removal event.
 
-## Push enrollment grants
-
-The hub's `push-notifications-v2.json` state owns push subscriptions and device
-management metadata. `push-notifications.json` remains a version-1 compatibility
-snapshot so an application rollback can boot; it contains only active
-subscriptions and mutes. Startup has one explicit migration from version 1:
-each legacy subscription becomes a detailed, pending-grant device with a new
-management ID. The current-version browser claims the matching active record
-and stores its management ID and stable grant locally. Concurrent claims for
-that device return the same grant. Inventory returns only the management ID,
-label, and generic-text choice; endpoints, encryption keys, and grants never
-leave the hub except for the one enrollment response. A version-1 rollback can
-boot and will not send to devices already revoked, but cannot preserve v2
-labels, privacy choices, grant checks, or tombstones.
-Delivery failures are reduced to status-only errors before logging so provider
-details cannot expose endpoints, keys, or grants.
-
-State mutations are serialized. Each v2 mutation is written to a private
-staging file, synced, atomically renamed, and followed by a parent-directory
-sync before success; the v1 compatibility snapshot is then synced as well.
-Revoking a device removes its active subscription and grant hash at the v2
-commit while retaining endpoint hashes as tombstones. Legacy subscription
-refreshes and stale enrollment requests cannot recreate a tombstoned endpoint.
-A browser claim only issues a grant for an already-active matching
-subscription; it cannot create or restore a device. Refresh requires the
-active management ID and matching grant, and rejects active or retired endpoint
-collisions.
-
-Delivery snapshots eligible management IDs and endpoint hashes, then rechecks
-each active grant and endpoint immediately before calling the sender.
-Revocation therefore linearizes at its durable v2 commit: a sender call
-admitted before the commit may finish, while a call checked after it is
-skipped. Expired `404`/`410` responses retire only the endpoint used by that
-send. A replacement session's mute is applied in memory as soon as its
-serialized transfer is queued, so intervening events cannot notify it.
-Generic text is rendered per device at send time, leaving the detailed
-default, category scope, session mutes, and urgency unchanged. Push revocation
-does not alter gateway access.
-
 ## Oracle (session manager agent)
 
 The hub runs a manager agent, shown to you as Oracle: one Copilot SDK conversation in a runtime process

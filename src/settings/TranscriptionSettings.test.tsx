@@ -23,24 +23,20 @@ const day = new Date(measuredAt).toLocaleDateString(undefined, { month: 'short',
 const clip = (fixture: string, language: string, audioSeconds: number, elapsedMs: number, referenceWords: number, edits: number, tags = ['clean']): ClipMeasurement =>
   ({ fixture, language, audioSeconds, elapsedMs, referenceWords, edits, outcome: 'transcribed', tags })
 
-function measurement(modelId: SpeechModel['id'], engine: 'parakeet' | 'whisper', fixtures: ClipMeasurement[], at = measuredAt): SpeechModelMeasurement {
-  return { schemaVersion: 1, modelId, modelVersion: `${modelId}-v1`, engine, threads: engine === 'parakeet' ? 4 : 3, measuredAt: at, computerName: 'development', fixtures }
+function measurement(modelId: SpeechModel['id'], fixtures: ClipMeasurement[], at = measuredAt): SpeechModelMeasurement {
+  return { schemaVersion: 1, modelId, modelVersion: `${modelId}-v1`, engine: 'parakeet', threads: 4, measuredAt: at, computerName: 'development', fixtures }
 }
 
-const parakeetMeasured = measurement('parakeet-ultra', 'parakeet', [
+const parakeetMeasured = measurement('parakeet-ultra', [
   clip('en-a.wav', 'en', 10, 700, 20, 1),
   clip('pt-a.wav', 'pt-BR', 10, 700, 20, 0),
   clip('en-noisy.wav', 'en', 5, 350, 10, 5, ['noisy']),
 ])
-const whisperMeasured = measurement('whisper-small', 'whisper', [
-  clip('en-a.wav', 'en', 10, 9_000, 20, 2),
-  clip('pt-a.wav', 'pt-BR', 10, 9_000, 20, 2),
-])
+const remeasured = measurement('parakeet-ultra', [clip('en-a.wav', 'en', 10, 5_000, 20, 0)], '2026-12-05T19:00:00.000Z')
 
 function model(id: SpeechModel['id'], state: SpeechModel['state'], extra: Partial<SpeechModel> = {}): SpeechModel {
   const facts = {
     'parakeet-ultra': { name: 'Parakeet Ultra', use: 'transcription', downloadBytes: 487_134_290, diskBytes: 671_342_366, languages: '25 European languages', licence: 'CC-BY-4.0', licenceUrl: 'https://huggingface.co/moondream/parakeet-ultra' },
-    'whisper-small': { name: 'Whisper small', use: 'transcription', downloadBytes: 487_601_967, diskBytes: 487_601_967, languages: '99 languages', licence: 'MIT' },
     'nemotron-streaming': { name: 'Nemotron 3.5 streaming', use: 'conversation', downloadBytes: 475_273_363, diskBytes: 684_574_987, languages: '40 language-locales', licence: 'OpenMDW-1.1' },
     'zipformer-en': { name: 'Zipformer English', use: 'conversation', languages: 'English', licence: 'Apache-2.0' },
   } as const
@@ -53,7 +49,6 @@ function listing(change: Partial<TranscriptionModels> = {}): TranscriptionModels
     engine: { name: 'parakeet', threads: 4 },
     models: [
       model('parakeet-ultra', 'in-use', { measurement: parakeetMeasured }),
-      model('whisper-small', 'installed', { measurement: whisperMeasured }),
       model('nemotron-streaming', 'not-installed'),
       model('zipformer-en', 'not-installed'),
     ],
@@ -100,18 +95,6 @@ describe('Speech to text models', () => {
     expect(parakeet).toHaveTextContent('487 MB download, 671 MB on disk')
     expect(parakeet).toHaveTextContent('25 European languages')
     expect(within(parakeet).getByRole('link', { name: 'CC-BY-4.0' })).toHaveAttribute('href', 'https://huggingface.co/moondream/parakeet-ultra')
-
-    const whisper = card('Whisper small')
-    expect(within(whisper).getByText('Installed')).toBeVisible()
-    expect(within(whisper).getByRole('img', {
-      name: `Speed 1 of 5: 0.90× real time, 10 s of speech in 9.0 s, measured on development, ${day}`,
-    })).toBeVisible()
-    expect(within(whisper).getByRole('img', {
-      name: `Quality 4 of 5: 10% word errors on clean speech, English 10%, Portuguese 10%, measured on development, ${day}`,
-    })).toBeVisible()
-    expect(whisper).not.toHaveTextContent('noisy')
-    expect(whisper).toHaveTextContent('488 MB')
-    expect(whisper).not.toHaveTextContent('on disk')
   })
 
   it('says a model that is not installed is not measured, without numbers or a way to measure it', async () => {
@@ -133,42 +116,60 @@ describe('Speech to text models', () => {
     expect(await within(facts).findByText('Available')).toBeVisible()
   })
 
+  it('says when Parakeet has no working model on the transcribing computer', async () => {
+    setup({
+      models: [listing({
+        engine: { name: 'parakeet', available: false },
+        models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, state: 'not-installed', measurable: false, measurement: undefined } : entry),
+      })],
+      fetchCapabilities: async () => ({ live: false, reason: 'Live dictation needs the Parakeet engine on development', computerName: 'development' }),
+    })
+    const facts = await screen.findByRole('group', { name: 'Transcribing computer' })
+    expect(await within(facts).findByText('Parakeet, unavailable')).toBeVisible()
+    expect(await within(facts).findByText('Live dictation needs the Parakeet engine on development')).toBeVisible()
+    expect(within(card('Parakeet Ultra')).getByText('Not installed')).toBeVisible()
+  })
+
   it('measures a model on the transcribing computer, shows its progress, and announces the result', async () => {
-    const waiting: MeasurementProgress = { modelId: 'whisper-small', phase: 'waiting', completed: 0, total: 9, startedAt: measuredAt }
-    const remeasured = measurement('whisper-small', 'whisper', [clip('en-a.wav', 'en', 10, 5_000, 20, 0)], '2026-12-05T19:00:00.000Z')
+    const waiting: MeasurementProgress = { modelId: 'parakeet-ultra', phase: 'waiting', completed: 0, total: 9, startedAt: measuredAt }
+    // A computer on a later release may measure another model too; only one is measured at a time.
+    const twoMeasurable = (change: Partial<TranscriptionModels> = {}) => {
+      const listed = listing(change)
+      return { ...listed, models: listed.models.map((entry) => entry.id === 'zipformer-en' ? model('zipformer-en', 'installed') : entry) }
+    }
     const startMeasurement = vi.fn(async () => waiting)
     const { fetchModels } = setup({
       startMeasurement,
       models: [
-        listing(),
-        listing({ measuring: waiting }),
-        listing({ measuring: { ...waiting, phase: 'measuring', completed: 3 } }),
-        listing({ models: listing().models.map((entry) => entry.id === 'whisper-small' ? { ...entry, measurement: remeasured } : entry) }),
+        twoMeasurable(),
+        twoMeasurable({ measuring: waiting }),
+        twoMeasurable({ measuring: { ...waiting, phase: 'measuring', completed: 3 } }),
+        twoMeasurable({ models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, measurement: remeasured } : entry) }),
       ],
       pollMs: 60_000,
     })
-    const whisper = await screen.findByRole('listitem', { name: 'Whisper small' })
-    const button = within(whisper).getByRole('button', { name: 'Measure on development' })
+    const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
+    const button = within(parakeet).getByRole('button', { name: 'Measure on development' })
     vi.useFakeTimers()
     button.focus()
     fireEvent.click(button)
     await act(async () => { await Promise.resolve() })
-    expect(startMeasurement).toHaveBeenCalledWith('whisper-small')
+    expect(startMeasurement).toHaveBeenCalledWith('parakeet-ultra')
     // Still focusable, so the keyboard does not lose its place.
     expect(button).toHaveFocus()
     expect(button).not.toBeDisabled()
     expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(whisper).toHaveTextContent('Waiting for development to finish transcribing')
-    expect(within(card('Parakeet Ultra')).getByRole('button', { name: 'Measure on development' })).toBeDisabled()
+    expect(parakeet).toHaveTextContent('Waiting for development to finish transcribing')
+    expect(within(card('Zipformer English')).getByRole('button', { name: 'Measure on development' })).toBeDisabled()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(within(whisper).getByRole('progressbar', { name: 'Measuring Whisper small' })).toHaveAttribute('value', '3')
-    expect(whisper).toHaveTextContent('Measuring clip 4 of 9 on development')
+    expect(within(parakeet).getByRole('progressbar', { name: 'Measuring Parakeet Ultra' })).toHaveAttribute('value', '3')
+    expect(parakeet).toHaveTextContent('Measuring clip 4 of 9 on development')
 
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(screen.getByText('Measured Whisper small on development')).toHaveAttribute('role', 'status')
-    expect(within(whisper).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
+    expect(screen.getByText('Measured Parakeet Ultra on development')).toHaveAttribute('role', 'status')
+    expect(within(parakeet).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
     expect(button).not.toHaveAttribute('aria-disabled')
     const calls = vi.mocked(fetchModels).mock.calls.length
     await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
@@ -176,18 +177,17 @@ describe('Speech to text models', () => {
   })
 
   it('follows a measurement that was already running when Settings opened, and announces its result', async () => {
-    const running: MeasurementProgress = { modelId: 'whisper-small', phase: 'measuring', completed: 5, total: 9, startedAt: measuredAt }
-    const remeasured = measurement('whisper-small', 'whisper', [clip('en-a.wav', 'en', 10, 5_000, 20, 0)], '2026-12-05T19:00:00.000Z')
+    const running: MeasurementProgress = { modelId: 'parakeet-ultra', phase: 'measuring', completed: 5, total: 9, startedAt: measuredAt }
     setup({
       models: [
         listing({ measuring: running }),
-        listing({ models: listing().models.map((entry) => entry.id === 'whisper-small' ? { ...entry, measurement: remeasured } : entry) }),
+        listing({ models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, measurement: remeasured } : entry) }),
       ],
     })
-    const whisper = await screen.findByRole('listitem', { name: 'Whisper small' })
-    expect(whisper).toHaveTextContent('Measuring clip 6 of 9 on development')
-    expect(await screen.findByText('Measured Whisper small on development')).toHaveAttribute('role', 'status')
-    expect(within(whisper).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
+    const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
+    expect(parakeet).toHaveTextContent('Measuring clip 6 of 9 on development')
+    expect(await screen.findByText('Measured Parakeet Ultra on development')).toHaveAttribute('role', 'status')
+    expect(within(parakeet).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
   })
 
   it('says why a measurement could not start or stopped', async () => {
@@ -199,10 +199,9 @@ describe('Speech to text models', () => {
     const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
     expect(within(parakeet).getByRole('alert')).toHaveTextContent('The last measurement stopped: development kept transcribing; measure again when it is idle')
 
-    const whisper = card('Whisper small')
-    fireEvent.click(within(whisper).getByRole('button', { name: 'Measure on development' }))
-    expect(await within(whisper).findByRole('alert')).toHaveTextContent('Update development to measure its speech-to-text models')
-    expect(within(whisper).getByRole('button', { name: 'Measure on development' })).toBeEnabled()
+    fireEvent.click(within(parakeet).getByRole('button', { name: 'Measure on development' }))
+    expect(await within(parakeet).findByText('Update development to measure its speech-to-text models')).toHaveAttribute('role', 'alert')
+    expect(within(parakeet).getByRole('button', { name: 'Measure on development' })).toBeEnabled()
   })
 
   it('lists the models without states or measuring when the transcribing computer cannot say', async () => {

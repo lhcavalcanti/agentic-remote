@@ -5,7 +5,7 @@
  *
  *   AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=parakeet \
  *   AGENTIC_REMOTE_PARAKEET_MODEL_DIR=<model directory> \
- *     node --import tsx scripts/measure-speech-models.ts [--models parakeet-ultra,whisper-small] [--data-dir <dir>] [--dry-run]
+ *     node --import tsx scripts/measure-speech-models.ts [--models parakeet-ultra] [--data-dir <dir>] [--dry-run]
  *
  * Give it the transcription settings of the computer's service. It cannot see
  * that service's recordings or live dictation, so run it while the computer

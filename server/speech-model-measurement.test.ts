@@ -55,7 +55,6 @@ class FakeModel implements MeasurableModel {
   closed = 0
   /** Holds loading the model until it resolves. */
   loading?: Promise<void>
-  answeredBy: 'parakeet' | 'whisper' = 'parakeet'
   /** Runs inside a clip, before it is answered. */
   during?: (fixture: string) => Promise<void> | void
   readonly transcripts: Record<string, string | null> = {
@@ -78,7 +77,7 @@ class FakeModel implements MeasurableModel {
         this.clock.now += this.milliseconds[fixture]
         const transcript = this.transcripts[fixture]
         if (transcript === null) throw new TranscriptionError('No speech was detected in the recording', 422)
-        return { transcript, engine: this.answeredBy }
+        return { transcript }
       },
       close: async () => { this.closed += 1 },
     }
@@ -231,22 +230,11 @@ describe('speech model measurement', () => {
     expect(await service.results()).toEqual(before)
   })
 
-  it('fails without caching when another engine answered', async () => {
-    const root = await temporaryRoot()
-    const { service, model } = measurements(root)
-    model.answeredBy = 'whisper'
-    await service.start('parakeet-ultra')
-    await service.settled()
-    expect(service.lastFailure()?.message).toBe('Parakeet Ultra could not transcribe en-short.wav; Whisper answered instead')
-    expect(model.closed).toBe(1)
-    expect(await service.results()).toEqual({})
-  })
-
   it('refuses a model that is not installed here', async () => {
     const root = await temporaryRoot()
     const { service } = measurements(root)
-    await expect(service.start('whisper-small')).rejects.toEqual(new MeasurementRefusal(
-      'whisper-small is not installed on development', 409,
+    await expect(service.start('zipformer-en')).rejects.toEqual(new MeasurementRefusal(
+      'zipformer-en is not installed on development', 409,
     ))
     expect(service.progress()).toBeUndefined()
   })
@@ -277,6 +265,28 @@ describe('speech model measurement', () => {
     expect(await service.results()).toEqual({})
   })
 
+  it('ignores a cached result for a model this release no longer runs, and leaves it out when it saves', async () => {
+    const root = await temporaryRoot()
+    const file = path.join(root, 'transcription', 'model-measurements.json')
+    await mkdir(path.dirname(file), { recursive: true })
+    const clips = [{ fixture: 'a.wav', language: 'en', audioSeconds: 4, elapsedMs: 300, referenceWords: 9, edits: 1, outcome: 'transcribed', tags: ['clean'] }]
+    const parakeet = {
+      schemaVersion: 1, modelId: 'parakeet-ultra', modelVersion: 'parakeet-v1', engine: 'parakeet', threads: 4,
+      measuredAt: '2026-12-01T10:00:00.000Z', computerName: 'development', fixtures: clips,
+    }
+    // As a release with the Whisper engine left it.
+    const whisper = { ...parakeet, modelId: 'whisper-small', modelVersion: 'ggml-small.bin', engine: 'whisper', threads: 3 }
+    await writeFile(file, JSON.stringify({ schemaVersion: 1, measurements: { 'parakeet-ultra': parakeet, 'whisper-small': whisper } }))
+
+    const { service } = measurements(root)
+    expect(await service.results()).toEqual({ 'parakeet-ultra': parakeet })
+    await service.start('parakeet-ultra')
+    await service.settled()
+    expect(service.lastFailure()).toBeUndefined()
+    const saved = JSON.parse(await readFile(file, 'utf8')) as { measurements: Record<string, unknown> }
+    expect(Object.keys(saved.measurements)).toEqual(['parakeet-ultra'])
+  })
+
   it('ignores a cache it cannot read and entries it does not understand', async () => {
     const root = await temporaryRoot()
     const file = path.join(root, 'transcription', 'model-measurements.json')
@@ -296,7 +306,7 @@ describe('speech model measurement', () => {
       schemaVersion: 1,
       measurements: {
         'parakeet-ultra': { ...valid, addedLater: true },
-        'whisper-small': { ...valid, modelId: 'whisper-small', threads: -1 },
+        'zipformer-en': { ...valid, modelId: 'zipformer-en', threads: -1 },
         'future-model': { ...valid, modelId: 'future-model' },
       },
     }))).toEqual({ 'parakeet-ultra': valid })

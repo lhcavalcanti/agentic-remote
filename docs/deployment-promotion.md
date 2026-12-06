@@ -125,8 +125,16 @@ recorded successful commit, refuse a fresh promotion rather than adopting that
 unrecorded runtime as known-good. An operator must reconcile that legacy state.
 
 The release pointer and the managed service are replaced before the health and
-external checks run, and the release directory keeps only the current release
-plus two rollbacks. A failure that simply exits would therefore leave the failed
+external checks run, and the release directory keeps only the rollout (the
+new current release) and one stable rollback: the release that was current
+before it. The monitor passes the release it journaled as its recovery target
+in `AGENTIC_REMOTE_EXPECTED_CURRENT`; publication re-checks it under the release
+lock and refuses, publishing and pruning nothing, if a rollback moved `current`
+in between. A monitor too old to pass it (the one running the first promotion
+to this release) is covered by its journal instead: while a pending promotion
+records a recovery target in this inventory (found through the same
+environment and `promotion.env` settings the monitor reads), publication never
+prunes it. A failure that simply exits would therefore leave the failed
 candidate serving traffic, and repeated retries would evict the last known-good
 release. On any failure after the switch, restore the previous release pointer,
 restart the service, and leave the success marker unchanged so the next run
@@ -145,7 +153,7 @@ Inactive rejected directories are quarantined outside the release inventory if
 restored health cannot be established, so older rollback commands cannot select
 them merely because they are newest. An active candidate is never moved or
 deleted when pointer restoration fails. Retained marked directories do not
-consume the two healthy rollback slots.
+take the stable rollback slot.
 
 The application CLI also retries quarantine: before publication or another
 rollback when `current` names an unmarked release, after a successful rollback

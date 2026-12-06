@@ -76,7 +76,7 @@ export async function listWorkspace(
   const entries: WorkspaceEntry[] = []
   for (const entry of await readdir(resolved, { withFileTypes: true })) {
     if (
-      !hasOnlyVisibleRequestedComponents(entry.name) ||
+      !isVisibleComponent(entry.name) ||
       entries.length >= MAX_DIRECTORY_ENTRIES
     ) {
       continue
@@ -264,7 +264,7 @@ export async function searchWorkspace(
     }
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (
-        !hasOnlyVisibleRequestedComponents(entry.name) ||
+        !isVisibleComponent(entry.name) ||
         (entry.isDirectory() && skippedSearchDirectories.has(entry.name))
       ) {
         continue
@@ -363,17 +363,20 @@ async function resolveWorkspacePath(
   return resolved
 }
 
+function isVisibleComponent(component: string): boolean {
+  return component === '.' || !component.startsWith('.')
+}
+
 function hasOnlyVisibleRequestedComponents(requestedPath: string): boolean {
-  return requestedPath
-    .split(/[\\/]+/)
-    .every((segment) => !segment.startsWith('.') || segment === '.')
+  // Windows accepts either separator; POSIX treats a backslash as a name byte.
+  return requestedPath.split(path.sep === '\\' ? /[\\/]+/ : '/').every(isVisibleComponent)
 }
 
 function hasOnlyVisibleCanonicalComponents(
   root: string,
   candidate: string,
 ): boolean {
-  return hasOnlyVisibleRequestedComponents(relativePath(root, candidate))
+  return path.relative(root, candidate).split(path.sep).every(isVisibleComponent)
 }
 
 async function assertOpenedFilePath(

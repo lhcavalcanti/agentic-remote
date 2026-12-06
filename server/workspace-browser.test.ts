@@ -79,6 +79,32 @@ async function fixture() {
 }
 
 describe('workspace browser', () => {
+  it.skipIf(path.sep !== '/')('preserves visible POSIX names with literal backslashes before dots', async () => {
+    const { root } = await fixture()
+    const name = 'visible\\.notes.md'
+    const folder = 'field\\.notes'
+    const content = 'Synthetic backslash fixture\n'
+    await mkdir(path.join(root, folder))
+    await writeFile(path.join(root, name), content)
+    await writeFile(path.join(root, folder, 'note.md'), content)
+    await writeFile(path.join(root, folder, '.hidden.md'), 'Hidden backslash fixture\n')
+    await symlink(path.join(root, name), path.join(root, 'visible-alias.md'))
+
+    await expect(listWorkspace(root)).resolves.toMatchObject({ entries: expect.arrayContaining([
+      expect.objectContaining({ name, path: name }),
+      expect.objectContaining({ name: folder, path: folder }),
+      expect.objectContaining({ name: 'visible-alias.md', path: name }),
+    ]) })
+    await expect(readWorkspaceFile(root, name)).resolves.toMatchObject({ path: name, content })
+    await expect(readWorkspaceFile(root, 'visible-alias.md')).resolves.toMatchObject({ path: name, content })
+    await expect(readWorkspaceFile(root, `${folder}/.hidden.md`)).rejects.toMatchObject({ statusCode: 400 })
+    const search = await searchWorkspace(root, 'backslash fixture')
+    expect(search.results.map(({ name, path }) => [name, path])).toEqual(expect.arrayContaining([
+      [name, name], ['visible-alias.md', name], ['note.md', `${folder}/note.md`],
+    ]))
+    expect(search.results).toHaveLength(3)
+  })
+
   it('lists safe visible entries while omitting hidden canonical targets', async () => {
     const { root } = await fixture()
     await expect(listWorkspace(root)).resolves.toEqual({

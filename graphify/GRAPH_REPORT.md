@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `affac586a07aaf2f79ceceb28f549efe68972f875a4f0345523fe6ff634f6d6d`
+Snapshot: `6dd6924ec7f840e833d2a0bc9dbde1abbbcea01cd570b180240406b44d4f43ff`
 
-Source checkout: `16601b705007ed81f5e7b57d1c9442ecf036d5fb`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `8c4b7092ca5470e4479704f18952f5a28739ccf2`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -1384,6 +1384,7 @@ _Questions this graph is uniquely positioned to answer:_
 - `docs/design/oracle-durable-ux.md`
 - `docs/design/oracle-proactive-inbox.md`
 - `docs/design/scheduler.md`
+- `docs/design/sdk-first-sessions.md`
 - `docs/design/session-manager.md`
 - `docs/design/session-provenance.md`
 - `docs/design/settings-profile.md`

@@ -12,9 +12,16 @@ import type { MeasurementProgress, SpeechModelId, TranscriptionModels } from '..
 import { buildApp } from './app.js'
 import type { LiveDictationEngine, LiveDictationEngineState } from './live-dictation-host.js'
 import type { LiveDecodeOptions, LiveDecodeResult } from './live-dictation-session.js'
+import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
+import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
 import type { SessionService } from './session-service.js'
 import type { TranscriptionModelsSource } from './speech-model-catalog.js'
 import { MeasurementRefusal } from './speech-model-measurement.js'
+import {
+  installedParakeetModelDirectory,
+  PARAKEET_MODEL_FILES,
+  type ParakeetConfig,
+} from './transcription-engine-config.js'
 
 const trusted = { host: 'hub.test', origin: 'https://hub.test' }
 const roots: string[] = []
@@ -86,6 +93,7 @@ async function runtime(options: {
   models?: TranscriptionModelsSource
   root?: string
   liveDecoder?: LiveDictationEngine
+  parakeetWorkerFactory?: (config: ParakeetConfig) => ParakeetWorker
 }): Promise<Runtime> {
   const root = options.root ?? await testRoot(`transcription-models-${options.role}`)
   const built = await buildApp({
@@ -96,6 +104,7 @@ async function runtime(options: {
     managerAgent: false,
     ...(options.models ? { transcriptionModels: options.models } : {}),
     ...(options.liveDecoder ? { liveDecoder: options.liveDecoder } : {}),
+    ...(options.parakeetWorkerFactory ? { parakeetWorkerFactory: options.parakeetWorkerFactory } : {}),
   })
   apps.push(built.app)
   await built.app.listen({ host: '127.0.0.1', port: 0 })
@@ -236,13 +245,13 @@ describe('speech model routes', () => {
     await vi.waitFor(async () => {
       expect(await models(hub)).toEqual({ statusCode: 200, body: { ...await remote.snapshot(), computerName: 'Speech node' } })
     })
-    expect((await measure(hub, { modelId: 'whisper-small' })).statusCode).toBe(202)
-    expect(remote.measured).toEqual(['whisper-small'])
+    expect((await measure(hub, { modelId: 'parakeet-ultra' })).statusCode).toBe(202)
+    expect(remote.measured).toEqual(['parakeet-ultra'])
     expect(local.measured).toEqual([])
 
-    remote.refusal = new MeasurementRefusal('Whisper small is not installed on Speech node', 409)
-    expect(await measure(hub, { modelId: 'whisper-small' })).toEqual({
-      statusCode: 409, body: { error: 'Whisper small is not installed on Speech node' },
+    remote.refusal = new MeasurementRefusal('Parakeet Ultra is not installed on Speech node', 409)
+    expect(await measure(hub, { modelId: 'parakeet-ultra' })).toEqual({
+      statusCode: 409, body: { error: 'Parakeet Ultra is not installed on Speech node' },
     })
 
     const authorized = { authorization: `Bearer ${node.token}` }
@@ -250,7 +259,7 @@ describe('speech model routes', () => {
     expect((await requestJson(node.baseUrl, 'POST', '/node-api/transcription/models/measure', {}, { modelId: 'parakeet-ultra' })).statusCode).toBe(401)
     expect((await requestJson(node.baseUrl, 'POST', '/node-api/transcription/models/measure',
       { ...authorized, origin: 'https://hub.test' }, { modelId: 'parakeet-ultra' })).statusCode).toBe(403)
-    expect(remote.measured).toEqual(['whisper-small'])
+    expect(remote.measured).toEqual(['parakeet-ultra'])
   })
 
   it('lists the catalogue and says why when the transcribing computer cannot answer', async () => {
@@ -266,7 +275,7 @@ describe('speech model routes', () => {
     })
     const listed = (await models(hub)).body as TranscriptionModels
     expect(listed.computerName).toBe('Old box')
-    expect(listed.models.map((model) => model.state)).toEqual(['unknown', 'unknown', 'unknown', 'unknown'])
+    expect(listed.models.map((model) => model.state)).toEqual(['unknown', 'unknown', 'unknown'])
     expect(await measure(hub, { modelId: 'parakeet-ultra' })).toEqual({
       statusCode: 409, body: { error: 'Update Old box to measure its speech-to-text models' },
     })
@@ -315,8 +324,39 @@ function convertedWave(): Buffer {
   return Buffer.concat([header, Buffer.alloc(32_000)])
 }
 
-/** Whisper through stand-ins for ffprobe, ffmpeg, and whisper-cli, as the only engine. */
-async function whisperComputer(root: string): Promise<void> {
+/** A Parakeet worker child that loads and hears the same words in every window. */
+class FakeParakeetChild extends EventEmitter implements ParakeetChildProcess {
+  readonly pid = 4_242
+
+  constructor() {
+    super()
+    this.#post({ type: 'ready' })
+  }
+
+  send(message: ParakeetParentMessage, callback?: (error: Error | null) => void): boolean {
+    callback?.(null)
+    this.#post({
+      type: 'result',
+      id: message.id,
+      result: { text: 'Then Lakkha Singh took the lead', tokens: [], timestamps: [], durations: [] },
+    })
+    return true
+  }
+
+  kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    setImmediate(() => this.emit('exit', null, signal))
+    return true
+  }
+
+  #post(message: ParakeetChildMessage): void {
+    setImmediate(() => this.emit('message', message))
+  }
+}
+
+const fakeParakeetWorker = (config: ParakeetConfig) => new ParakeetWorker(config, {}, { fork: () => new FakeParakeetChild() })
+
+/** Parakeet installed where setup puts it, through stand-ins for ffprobe and ffmpeg. */
+async function parakeetComputer(root: string): Promise<void> {
   const bin = path.join(root, 'bin')
   await mkdir(bin)
   const wave = path.join(root, 'converted.wav')
@@ -324,19 +364,18 @@ async function whisperComputer(root: string): Promise<void> {
   const scripts = {
     ffprobe: '#!/bin/sh\necho 1.0\n',
     ffmpeg: `#!/bin/sh\nfor last; do :; done\ncp '${wave}' "$last"\n`,
-    'whisper-cli': '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = --output-file ]; then printf "Then Lakkha Singh took the lead\\n" >"$2.txt"; fi\n  shift\ndone\n',
   }
   for (const [name, script] of Object.entries(scripts)) {
     await writeFile(path.join(bin, name), script)
     await chmod(path.join(bin, name), 0o700)
   }
-  await mkdir(path.join(root, 'models'), { recursive: true })
-  await writeFile(path.join(root, 'models', 'ggml-small.bin'), 'model')
-  vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', 'whisper')
+  const model = installedParakeetModelDirectory(root)
+  await mkdir(model, { recursive: true })
+  await Promise.all(PARAKEET_MODEL_FILES.map((file) => writeFile(path.join(model, file), 'model')))
+  vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', 'auto')
+  vi.stubEnv('AGENTIC_REMOTE_PARAKEET_THREADS', '2')
   vi.stubEnv('AGENTIC_REMOTE_FFPROBE_BIN', path.join(bin, 'ffprobe'))
   vi.stubEnv('AGENTIC_REMOTE_FFMPEG_BIN', path.join(bin, 'ffmpeg'))
-  vi.stubEnv('AGENTIC_REMOTE_WHISPER_BIN', path.join(bin, 'whisper-cli'))
-  vi.stubEnv('AGENTIC_REMOTE_WHISPER_THREADS', '2')
 }
 
 async function openDictation(hub: Runtime): Promise<WebSocket> {
@@ -352,20 +391,19 @@ async function openDictation(hub: Runtime): Promise<WebSocket> {
 describe('speech model measurement on this computer', () => {
   it('waits for live dictation to end, measures the installed engine, and keeps the result after a restart', async () => {
     const root = await testRoot('transcription-models-measure')
-    await whisperComputer(root)
-    const hub = await runtime({ role: 'hub', root, liveDecoder: new FakeEngine() })
+    await parakeetComputer(root)
+    const hub = await runtime({ role: 'hub', root, liveDecoder: new FakeEngine(), parakeetWorkerFactory: fakeParakeetWorker })
     const before = (await models(hub)).body as TranscriptionModels
-    expect(before.engine).toEqual({ name: 'whisper', threads: 2 })
-    expect(before.models.find((model) => model.id === 'whisper-small')).toMatchObject({ state: 'in-use', measurable: true })
-    expect(before.models.find((model) => model.id === 'parakeet-ultra')).toMatchObject({ state: 'not-installed', measurable: false })
+    expect(before.engine).toEqual({ name: 'parakeet', threads: 2 })
+    expect(before.models.find((model) => model.id === 'parakeet-ultra')).toMatchObject({ state: 'in-use', measurable: true })
 
     const dictation = await openDictation(hub)
     dictation.send(JSON.stringify({ protocol: 1, type: 'start', streamId: 'stream-1' }))
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect((await measure(hub, { modelId: 'whisper-small' })).statusCode).toBe(202)
+    expect((await measure(hub, { modelId: 'parakeet-ultra' })).statusCode).toBe(202)
     await new Promise((resolve) => setTimeout(resolve, 600))
     expect(((await models(hub)).body as TranscriptionModels).measuring).toMatchObject({
-      modelId: 'whisper-small', phase: 'waiting', completed: 0,
+      modelId: 'parakeet-ultra', phase: 'waiting', completed: 0,
     })
 
     dictation.send(JSON.stringify({ protocol: 1, type: 'cancel' }))
@@ -373,15 +411,15 @@ describe('speech model measurement on this computer', () => {
       const after = (await models(hub)).body as TranscriptionModels
       expect(after.measuring).toBeUndefined()
       expect(after.lastFailure).toBeUndefined()
-      expect(after.models.find((model) => model.id === 'whisper-small')?.measurement).toMatchObject({
-        modelId: 'whisper-small', engine: 'whisper', threads: 2, computerName: hub.name,
+      expect(after.models.find((model) => model.id === 'parakeet-ultra')?.measurement).toMatchObject({
+        modelId: 'parakeet-ultra', engine: 'parakeet', threads: 2, computerName: hub.name,
       })
     }, { timeout: 15_000, interval: 100 })
-    const measured = ((await models(hub)).body as TranscriptionModels).models.find((model) => model.id === 'whisper-small')?.measurement
+    const measured = ((await models(hub)).body as TranscriptionModels).models.find((model) => model.id === 'parakeet-ultra')?.measurement
 
     await hub.close()
-    const restarted = await runtime({ role: 'hub', root })
-    expect(((await models(restarted)).body as TranscriptionModels).models.find((model) => model.id === 'whisper-small')?.measurement)
+    const restarted = await runtime({ role: 'hub', root, parakeetWorkerFactory: fakeParakeetWorker })
+    expect(((await models(restarted)).body as TranscriptionModels).models.find((model) => model.id === 'parakeet-ultra')?.measurement)
       .toEqual(measured)
   })
 })

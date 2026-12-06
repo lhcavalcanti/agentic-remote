@@ -302,9 +302,9 @@ describe('workspace browser', () => {
     const root = path.join(parent, 'project')
     const nested = path.join(root, 'nested')
     await mkdir(nested, { recursive: true })
-    const filler = path.join(nested, 'filler.txt')
+    const filler = path.join(root, 'filler.txt')
     const refused = path.join(nested, 'refused.txt')
-    const afterBudget = path.join(nested, 'boundary-hit.txt')
+    const afterBudget = path.join(root, 'boundary-hit.txt')
     await writeFile(filler, 'ordinary text')
     await writeFile(refused, 'original')
     await writeFile(afterBudget, 'boundary-hit in file content')
@@ -312,7 +312,7 @@ describe('workspace browser', () => {
     const actual = await vi.importActual<typeof import('node:fs/promises')>(
       'node:fs/promises',
     )
-    const entries = await actual.readdir(nested, { withFileTypes: true })
+    const entries = await actual.readdir(root, { withFileTypes: true })
     const entryFor = (name: string) => {
       const entry = entries.find((candidate) => candidate.name === name)
       if (!entry) {
@@ -321,10 +321,10 @@ describe('workspace browser', () => {
       return entry
     }
     vi.mocked(readdir).mockImplementation(async (directory) => {
-      if (String(directory) === nested) {
+      if (String(directory) === root) {
         return [
           ...Array.from({ length: 4_999 }, () => entryFor('filler.txt')),
-          entryFor('refused.txt'),
+          entryFor('nested'),
           entryFor('boundary-hit.txt'),
         ]
       }
@@ -349,6 +349,9 @@ describe('workspace browser', () => {
     expect(replaced).toBe(true)
     expect(
       vi.mocked(stat).mock.calls.some(([target]) => String(target) === afterBudget),
+    ).toBe(false)
+    expect(
+      vi.mocked(realpath).mock.calls.some(([target]) => String(target) === afterBudget),
     ).toBe(false)
   })
 

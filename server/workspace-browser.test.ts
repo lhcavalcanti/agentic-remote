@@ -2,6 +2,7 @@ import {
   mkdtemp,
   mkdir,
   open,
+  readdir,
   rename,
   realpath,
   rm,
@@ -23,6 +24,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     open: vi.fn(actual.open),
+    readdir: vi.fn(actual.readdir),
     realpath: vi.fn(actual.realpath),
     stat: vi.fn(actual.stat),
   }
@@ -40,6 +42,7 @@ afterEach(async () => {
     'node:fs/promises',
   )
   vi.mocked(open).mockImplementation(actual.open)
+  vi.mocked(readdir).mockImplementation((...args) => actual.readdir(...args))
   vi.mocked(stat).mockImplementation(async (target) => actual.stat(target))
   vi.mocked(realpath).mockImplementation(async (target) =>
     actual.realpath(target),
@@ -291,6 +294,62 @@ describe('workspace browser', () => {
       results: [],
       truncated: false,
     })
+  })
+
+  it('stops at the file budget after a refused read in a nested directory', async () => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'workspace-search-budget-'))
+    directories.push(parent)
+    const root = path.join(parent, 'project')
+    const nested = path.join(root, 'nested')
+    await mkdir(nested, { recursive: true })
+    const filler = path.join(nested, 'filler.txt')
+    const refused = path.join(nested, 'refused.txt')
+    const afterBudget = path.join(nested, 'boundary-hit.txt')
+    await writeFile(filler, 'ordinary text')
+    await writeFile(refused, 'original')
+    await writeFile(afterBudget, 'boundary-hit in file content')
+
+    const actual = await vi.importActual<typeof import('node:fs/promises')>(
+      'node:fs/promises',
+    )
+    const entries = await actual.readdir(nested, { withFileTypes: true })
+    const entryFor = (name: string) => {
+      const entry = entries.find((candidate) => candidate.name === name)
+      if (!entry) {
+        throw new Error(`Missing fixture entry: ${name}`)
+      }
+      return entry
+    }
+    vi.mocked(readdir).mockImplementation(async (directory) => {
+      if (String(directory) === nested) {
+        return [
+          ...Array.from({ length: 4_999 }, () => entryFor('filler.txt')),
+          entryFor('refused.txt'),
+          entryFor('boundary-hit.txt'),
+        ]
+      }
+      return actual.readdir(String(directory), { withFileTypes: true })
+    })
+
+    let replaced = false
+    vi.mocked(stat).mockImplementation(async (target) => {
+      const metadata = await actual.stat(target)
+      if (!replaced && String(target) === refused) {
+        replaced = true
+        await rename(refused, `${refused}-original`)
+        await writeFile(refused, 'private replacement')
+      }
+      return metadata
+    })
+
+    await expect(searchWorkspace(root, 'boundary-hit')).resolves.toEqual({
+      results: [],
+      truncated: true,
+    })
+    expect(replaced).toBe(true)
+    expect(
+      vi.mocked(stat).mock.calls.some(([target]) => String(target) === afterBudget),
+    ).toBe(false)
   })
 
   it('searches an allowed text alias without broadening refused alias types', async () => {

@@ -228,6 +228,9 @@ export async function searchWorkspace(
       return
     }
     for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (truncated) {
+        return
+      }
       if (
         entry.name.startsWith('.') ||
         (entry.isDirectory() && skippedSearchDirectories.has(entry.name))
@@ -269,7 +272,7 @@ export async function searchWorkspace(
           return
         }
         searchedTextBytes += metadata.size
-        let content: string
+        let content: string | undefined
         try {
           const openedFile = await readVerifiedWorkspaceFile(
             root,
@@ -280,21 +283,22 @@ export async function searchWorkspace(
           )
           content = openedFile.data.toString('utf8')
         } catch (error) {
-          if (error instanceof WorkspaceBrowserError) {
-            continue
+          if (!(error instanceof WorkspaceBrowserError)) {
+            throw error
           }
-          throw error
         }
-        const lines = content.split(/\r?\n/)
-        const lineIndex = lines.findIndex((line) =>
-          line.toLocaleLowerCase().includes(normalizedQuery),
-        )
-        if (lineIndex >= 0) {
-          results.push({
-            ...result,
-            line: lineIndex + 1,
-            snippet: lines[lineIndex].trim().slice(0, 240),
-          })
+        if (content !== undefined) {
+          const lines = content.split(/\r?\n/)
+          const lineIndex = lines.findIndex((line) =>
+            line.toLocaleLowerCase().includes(normalizedQuery),
+          )
+          if (lineIndex >= 0) {
+            results.push({
+              ...result,
+              line: lineIndex + 1,
+              snippet: lines[lineIndex].trim().slice(0, 240),
+            })
+          }
         }
       }
       if (

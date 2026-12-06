@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ManagerAttachment } from '../shared/manager'
 import { managerFileValidationError } from '../shared/manager-files'
 import { removeManagerFile, uploadManagerFile } from './api'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
+
+export function oracleFileValidationError(file: File): string | undefined {
+  return devTunnelsUploadError(file) ?? managerFileValidationError(file)
+}
 
 interface DraftAttachment {
   key: number
@@ -69,7 +74,7 @@ export function useOracleAttachments(
     const items: DraftAttachment[] = selected.map((file, index) => {
       const error = current.current.length + index >= 20
         ? 'Attach at most 20 files'
-        : managerFileValidationError(file)
+        : oracleFileValidationError(file)
       return { key: nextKey.current++, name: file.name, size: file.size, file, state: error ? 'failed' : 'uploading', error }
     })
     update((files) => [...files, ...items])
@@ -81,7 +86,7 @@ export function useOracleAttachments(
     const item = current.current.find((file) => file.key === key)
     if (!item?.file || item.state !== 'failed') return
     if (current.current.length > 20) return
-    const error = managerFileValidationError(item.file)
+    const error = oracleFileValidationError(item.file)
     if (error) return
     update((files) => files.map((file) => file.key === key ? { ...file, state: 'uploading', error: undefined } : file))
     pending.current.push(item)

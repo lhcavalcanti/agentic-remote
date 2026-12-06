@@ -2,11 +2,11 @@ import { constants } from 'node:fs'
 import {
   lstat,
   open,
-  readFile,
   readdir,
   realpath,
   stat,
 } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import path from 'node:path'
 import type {
   WorkspaceEntry,
@@ -52,6 +52,40 @@ const skippedSearchDirectories = new Set([
   'dist',
   'node_modules',
 ])
+
+interface VerifiedReadPolicy {
+  isAllowed: (
+    extension: string,
+    kind: Exclude<WorkspaceEntryKind, 'directory'>,
+  ) => boolean
+  byteLimit: (
+    extension: string,
+    kind: Exclude<WorkspaceEntryKind, 'directory'>,
+  ) => number
+  tooLargeMessage: (limit: number) => string
+  unsupportedMessage: string
+}
+
+const previewReadPolicy: VerifiedReadPolicy = {
+  isAllowed: (extension, kind) =>
+    kind !== 'file' || searchableExtensions.has(extension),
+  byteLimit: (_extension, kind) =>
+    kind === 'pdf'
+      ? MAX_PDF_BYTES
+      : kind === 'image'
+        ? MAX_IMAGE_BYTES
+        : MAX_TEXT_BYTES,
+  tooLargeMessage: (limit) =>
+    `File is too large to preview (maximum ${Math.floor(limit / 1024 / 1024)} MiB)`,
+  unsupportedMessage: 'This file type cannot be previewed',
+}
+
+const searchReadPolicy: VerifiedReadPolicy = {
+  isAllowed: (extension) => searchableExtensions.has(extension),
+  byteLimit: () => MAX_TEXT_BYTES,
+  tooLargeMessage: () => 'Workspace search file is too large',
+  unsupportedMessage: 'This file type cannot be searched',
+}
 
 export class WorkspaceBrowserError extends Error {
   constructor(
@@ -129,77 +163,14 @@ export async function readWorkspaceFile(
   const root = await validateKnowledgeRoot(rootPath, confinementPath)
   const resolved = await resolveWorkspacePath(root, requestedPath)
   const metadata = await stat(resolved)
-  if (!metadata.isFile()) {
-    throw new WorkspaceBrowserError('Workspace path must be a file', 400)
-  }
   const extension = path.extname(resolved).toLowerCase()
   const kind = fileKind(resolved)
-  const limit =
-    kind === 'pdf'
-      ? MAX_PDF_BYTES
-      : kind === 'image'
-        ? MAX_IMAGE_BYTES
-        : MAX_TEXT_BYTES
-  if (metadata.size > limit) {
-    throw new WorkspaceBrowserError(
-      `File is too large to preview (maximum ${Math.floor(limit / 1024 / 1024)} MiB)`,
-      413,
-    )
-  }
-  if (kind === 'file' && !searchableExtensions.has(extension)) {
-    throw new WorkspaceBrowserError('This file type cannot be previewed', 415)
-  }
-  const linked = await lstat(resolved)
-  if (
-    !linked.isFile() ||
-    linked.dev !== metadata.dev ||
-    linked.ino !== metadata.ino
-  ) {
-    throw new WorkspaceBrowserError(
-      'Workspace file changed while opening',
-      403,
-    )
-  }
-  const handle = await open(
+  const openedFile = await readVerifiedWorkspaceFile(
+    root,
     resolved,
-    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-  ).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ELOOP') {
-      throw new WorkspaceBrowserError(
-        'Workspace file changed while opening',
-        403,
-      )
-    }
-    throw error
-  })
-  const openedFile = await (async () => {
-    try {
-      const opened = await handle.stat()
-      if (
-        !opened.isFile() ||
-        opened.dev !== linked.dev ||
-        opened.ino !== linked.ino
-      ) {
-        throw new WorkspaceBrowserError(
-          'Workspace file changed while opening',
-          403,
-        )
-      }
-      await assertOpenedFilePath(root, resolved, handle.fd)
-      if (opened.size > limit) {
-        throw new WorkspaceBrowserError(
-          `File is too large to preview (maximum ${Math.floor(limit / 1024 / 1024)} MiB)`,
-          413,
-        )
-      }
-      return {
-        data: await handle.readFile(),
-        size: opened.size,
-      }
-    } finally {
-      await handle.close()
-    }
-  })()
+    metadata,
+    previewReadPolicy,
+  )
   const binary = kind === 'pdf' || kind === 'image'
   return {
     name: path.basename(resolved),
@@ -257,6 +228,9 @@ export async function searchWorkspace(
       return
     }
     for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (truncated) {
+        return
+      }
       if (
         entry.name.startsWith('.') ||
         (entry.isDirectory() && skippedSearchDirectories.has(entry.name))
@@ -298,17 +272,33 @@ export async function searchWorkspace(
           return
         }
         searchedTextBytes += metadata.size
-        const content = await readFile(candidate, 'utf8')
-        const lines = content.split(/\r?\n/)
-        const lineIndex = lines.findIndex((line) =>
-          line.toLocaleLowerCase().includes(normalizedQuery),
-        )
-        if (lineIndex >= 0) {
-          results.push({
-            ...result,
-            line: lineIndex + 1,
-            snippet: lines[lineIndex].trim().slice(0, 240),
-          })
+        let content: string | undefined
+        try {
+          const openedFile = await readVerifiedWorkspaceFile(
+            root,
+            candidate,
+            metadata,
+            searchReadPolicy,
+            entry.name,
+          )
+          content = openedFile.data.toString('utf8')
+        } catch (error) {
+          if (!(error instanceof WorkspaceBrowserError)) {
+            throw error
+          }
+        }
+        if (content !== undefined) {
+          const lines = content.split(/\r?\n/)
+          const lineIndex = lines.findIndex((line) =>
+            line.toLocaleLowerCase().includes(normalizedQuery),
+          )
+          if (lineIndex >= 0) {
+            results.push({
+              ...result,
+              line: lineIndex + 1,
+              snippet: lines[lineIndex].trim().slice(0, 240),
+            })
+          }
         }
       }
       if (
@@ -323,6 +313,73 @@ export async function searchWorkspace(
 
   await visit(searchRoot)
   return { results, truncated }
+}
+
+async function readVerifiedWorkspaceFile(
+  root: string,
+  resolved: string,
+  metadata: Stats,
+  policy: VerifiedReadPolicy,
+  typePath = resolved,
+): Promise<{ data: Buffer; size: number }> {
+  if (!metadata.isFile()) {
+    throw new WorkspaceBrowserError('Workspace path must be a file', 400)
+  }
+  const extension = path.extname(typePath).toLowerCase()
+  const kind = fileKind(typePath)
+  const limit = policy.byteLimit(extension, kind)
+  if (metadata.size > limit) {
+    throw new WorkspaceBrowserError(policy.tooLargeMessage(limit), 413)
+  }
+  if (!policy.isAllowed(extension, kind)) {
+    throw new WorkspaceBrowserError(policy.unsupportedMessage, 415)
+  }
+  const linked = await lstat(resolved)
+  if (
+    !linked.isFile() ||
+    linked.dev !== metadata.dev ||
+    linked.ino !== metadata.ino
+  ) {
+    throw new WorkspaceBrowserError(
+      'Workspace file changed while opening',
+      403,
+    )
+  }
+  const handle = await open(
+    resolved,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+  ).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ELOOP') {
+      throw new WorkspaceBrowserError(
+        'Workspace file changed while opening',
+        403,
+      )
+    }
+    throw error
+  })
+  try {
+    const opened = await handle.stat()
+    if (
+      !opened.isFile() ||
+      opened.dev !== linked.dev ||
+      opened.ino !== linked.ino
+    ) {
+      throw new WorkspaceBrowserError(
+        'Workspace file changed while opening',
+        403,
+      )
+    }
+    await assertOpenedFilePath(root, resolved, handle.fd)
+    if (opened.size > limit) {
+      throw new WorkspaceBrowserError(policy.tooLargeMessage(limit), 413)
+    }
+    return {
+      data: await handle.readFile(),
+      size: opened.size,
+    }
+  } finally {
+    await handle.close()
+  }
 }
 
 async function resolveWorkspacePath(

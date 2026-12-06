@@ -272,6 +272,10 @@ post_status() {
     ((budget > 0)) || return 1
     attempt_timeout=$((budget < STATUS_POST_TIMEOUT ? budget : STATUS_POST_TIMEOUT))
     STATUS_RESPONSE_FILE="$(mktemp -- "$STATE_ROOT/status-response.XXXXXX")" || return 1
+    if ((retry && SIGNAL_EXIT)); then
+      clear_status_response
+      return 1
+    fi
     NO_COLOR=1 GH_FORCE_TTY= GH_DEBUG= GH_NO_UPDATE_NOTIFIER=1 \
       setsid timeout --foreground -k 2 "$attempt_timeout" \
       gh api --include --silent --method POST "repos/$REPO/statuses/$SHA" \

@@ -446,10 +446,16 @@ async function statusSleeps(f: Fixture): Promise<number[]> {
     .map((line) => Number(line.slice('status sleep '.length)))
 }
 
-async function failCloneAllocation(f: Fixture): Promise<void> {
+async function failCloneAllocation(f: Fixture, allocatingResponse?: string): Promise<void> {
   const mktemp = (await run('sh', ['-c', 'command -v mktemp'])).stdout.trim()
   await stub(f.bin, 'mktemp', [
     '[[ "$*" != "-d" ]] || exit 23',
+    ...(allocatingResponse ? [
+      'if [[ "$*" == *status-response.* && -s "$STATUS_LOG" ]]; then',
+      `  printf "allocating\\n" >${JSON.stringify(allocatingResponse)}`,
+      '  /usr/bin/sleep 1',
+      'fi',
+    ] : []),
     `exec ${JSON.stringify(mktemp)} "$@"`,
   ].join('\n'))
 }
@@ -1272,6 +1278,22 @@ describe('agentic-remote-gate', () => {
     const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
     expect(summary).toContain('result=failure')
     expect(summary).toContain('status_post=posted')
+  })
+
+  it('does not start an exit-trap post when cancelled during response-file allocation', async () => {
+    const f = await fixture()
+    const allocating = path.join(f.root, 'allocating-response')
+    await failCloneAllocation(f, allocating)
+    const running = start(f, [f.mainSha, '--repo', REPO])
+    await waitFor(allocating)
+    process.kill(running.pid, 'SIGTERM')
+    const result = await running.done
+    expect(result.code, result.output).toBe(143)
+    expect((await statuses(f)).map((s) => s.state)).toEqual(['pending'])
+    const summary = await readFile(path.join(f.gates, f.mainSha, 'summary'), 'utf8')
+    expect(summary).toContain('result=failure')
+    expect(summary).toContain('status_post=interrupted')
+    expect((await readdir(f.gates)).some((name) => name.startsWith('status-response.'))).toBe(false)
   })
 
   it('detects untracked output even when status.showUntrackedFiles is no', async () => {

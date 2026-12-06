@@ -36,6 +36,7 @@
     "e2e/session-follow.pw.ts",
     "e2e/session-hide.pw.ts",
     "e2e/session-list-deadline.pw.ts",
+    "e2e/session-navigation-history.pw.ts",
     "e2e/session-patch-browser.ts",
     "e2e/session-prefetch.pw.ts",
     "e2e/session-reorder.pw.ts",
@@ -757,15 +758,15 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 291,
+  "communities": 290,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30285,
+  "edges": 30289,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
     ".github/CODEOWNERS": "334716e0471a01eadddb55757e7794ef5d9a4a11f8ea1d68487604c64a0cb421",
     ".github/copilot-instructions.md": "03d9664de9489495b64bdda845ea7419e677bfa6b14145e03cd9fcc6cca79a30",
-    ".github/dependabot.yml": "6bab948c6ff71c1dae91074fb89d1ba7ac130835af876f18f61a80010204b8f3",
+    ".github/dependabot.yml": "84782f88c6a3c18a280b43a313bea7eb54396b9130ce244090b3d06e8c473246",
     ".github/skills/agentic-remote-navigation/SKILL.md": "5f86d4b5ebdb9102e1618f481a5587faf5211d774fcbcfdf49f1d025e0e73b97",
     ".github/skills/frontend-design/LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     ".github/skills/frontend-design/SKILL.md": "dc239b9eb5e8fc8632af8c4ac87c5544482b584b638c2d12098db07959228eab",
@@ -799,7 +800,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "0287895ae25bd8771f681e3f25c9eb73112753cbccc899c5f5a2fafba6ff864d",
+    "docs/app-spec.md": "baf68d4c39c8706502f358c28e33f35ac8b5da6cb59454ade3b69b083c016c05",
     "docs/architecture.md": "dd4596f2bba669b936094a6ed0e16cd5fe22b82acde3a2a8d5d08ac4753eea7a",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -894,6 +895,7 @@
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
+    "e2e/session-navigation-history.pw.ts": "0a08dc24560264eb73821f7e9cfa90aa215cb2034afc5344b3aa4f98a66f193d",
     "e2e/session-patch-browser.ts": "c311e0dabbcd4d4e14e75ae707d9098ad7403889fe5ed6e1f22d4b6b96ea7985",
     "e2e/session-prefetch.pw.ts": "64ab01f213bf58bf76ea15689ab46d54fe32c910930cba6ff2ee0c7a24e90be1",
     "e2e/session-reorder.pw.ts": "b19350081e7069e0473ac4f67e7794cf344a141334c251fb1732a642a474c274",
@@ -1137,8 +1139,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "319830dd32cba477f9f366119fa3c61a9f51097fba00b6406e0bfaa010602438",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
-    "server/agent-service.test.ts": "00da4f092d7c9f427ba670a679c86fcbeb472d6a76251c4b6176548b7e7cde0a",
-    "server/agent-service.ts": "db236248d4650233a16cfc880afd3d340351cddaf4b12c875c069dcd8dcf4ad3",
+    "server/agent-service.test.ts": "d7ef80573953a8dc49742d9a645b232eb3db6609184842ed8badaf0a2bc73222",
+    "server/agent-service.ts": "cef29ce30fb68092de0c4e925ac720cbfbaf7b5fc0ede47375bfe5f16812a286",
     "server/api-origin.test.ts": "1e5012e1e6f5bc98d0558c8d156c6b2c62a90ec93595eb32581706651cb53701",
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1554,8 +1556,8 @@
     "src/ActivityFold.tsx": "019daf0c88bec0070394211d6b69ccbd6cb4e99b082aee7a6bf5938f26a67622",
     "src/ActivityRow.test.tsx": "38cb7d6a358255bf885b03bb8f5c0b8fb74b8b51e9528bf80ee21f21c7d9c23c",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "ce6111e65d45f2c7878d31f440ffdc28cb4f0e4827e966894db264a89b2938c7",
-    "src/App.tsx": "89c32a54cc6525390def7633b875633442e620f9dd1e77c41c3379cfd3b88c6d",
+    "src/App.test.tsx": "f8cc6b951548e7787dce9c356f0ff5735a2a21b293cae084e6c385e595ba8a9c",
+    "src/App.tsx": "7cedab3e5ceaeb97dbf041fe56e20a72bed96a489217b258f0a7c62293100642",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1828,7 +1830,7 @@
     "vite.config.ts": "eae22b61f82fd1a8b86a4d95a3d898a71d067dfdbde86a59f97be27a92bdfdbb"
   },
   "mode": "local-ast-only",
-  "nodes": 10565,
+  "nodes": 10566,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2139,21 +2141,19 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "46f93176db65b10e961688e5728ef7b4ff0abb69c0b03a0b8f5b0f809f10f757",
-    "communities.json": "fae74fd1b7e337dadcc7825572ddd380e50e13e3e3065391c45e0450eae5e010",
-    "graph.html": "011246f1dfeac8dd2c7e6426b8c25153f51369a13efcc94ffd5a68235cd7331f",
-    "graph.json": "d25e7524af12b42c1db8526e408cd0a9259881e5ca7e9411f80e8b11e9c14321"
+    "GRAPH_REPORT.md": "f07e268b22c50002077016c5399a2121c0f5db8688c04c32da8e5e09bfe12bcd",
+    "communities.json": "768df18fb71ae05000d16b767f9128ad0a8eb4e619ac258b4f595cf1f7eeda9c",
+    "graph.html": "7fce3e4efdc9c608697a4000d909a6e2b18794485dfe545775872710ca571282",
+    "graph.json": "ed4a1b17061c0fcc57a58ff0c79c335e368dbf675de7d578e07a42935dc4ecd6"
   },
   "schema_version": 1,
-  "source_commit": "b5a3752b6aa54d7a29d3eeb45cd0ccc89d24cf18",
-  "source_fingerprint": "294ac68f89e2eea9a2a44106bacaab529c971dad049a876a3b1ec83abc18b0e5",
+  "source_commit": "e7cdf0012d03235904c44287e8ad329a0c4afbbf",
+  "source_fingerprint": "437c227d3e5e11d2004543ce021686070111f95bfb41ac1a0a08a61abfad4db8",
   "working_tree_changes": [
-    ".github/skills/agentic-remote-navigation/SKILL.md",
-    "bin/agentic-remote-gate",
-    "docs/deployment-promotion.md",
-    "docs/development.md",
     "package.json",
-    "server/full-gate.test.ts",
-    "vite.config.ts"
+    "shell/README.md",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json"
   ]
 }

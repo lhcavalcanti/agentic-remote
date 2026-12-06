@@ -11,6 +11,21 @@ export type HostTelemetryEndReason = typeof HOST_TELEMETRY_INVALID_CODE
 const nonnegative = z.number().nonnegative()
 const timestamp = z.iso.datetime({ offset: true })
 
+const CapacitySpaceSchema = z.object({
+  totalBytes: nonnegative.int(),
+  availableBytes: nonnegative.int(),
+})
+export type CapacitySpace = z.infer<typeof CapacitySpaceSchema>
+
+export const HostCapacitySchema = z.object({
+  sampledAt: timestamp,
+  memory: CapacitySpaceSchema.nullable(),
+  swap: CapacitySpaceSchema.nullable(),
+  disk: CapacitySpaceSchema.nullable(),
+  gateLock: z.object({ held: z.boolean(), waiting: nonnegative.int() }).nullable(),
+})
+export type HostCapacity = z.infer<typeof HostCapacitySchema>
+
 export const HostInfoSchema = z.object({
   hostname: z.string(),
   os: z.string(),

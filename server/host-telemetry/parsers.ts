@@ -47,7 +47,7 @@ export interface MemoryReading {
   swapUsedBytes: number | null
 }
 
-export function parseMeminfo(text: string): MemoryReading {
+export function parseMeminfoFields(text: string): Map<string, number> {
   const values = new Map<string, number>()
   for (const line of text.split('\n')) {
     const match = /^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)\s+kB\s*$/.exec(line)
@@ -55,6 +55,11 @@ export function parseMeminfo(text: string): MemoryReading {
     const value = Number(match[2]) * 1024
     if (Number.isFinite(value)) values.set(match[1], value)
   }
+  return values
+}
+
+export function parseMeminfo(text: string): MemoryReading {
+  const values = parseMeminfoFields(text)
   const total = values.get('MemTotal') ?? null
   const available = values.get('MemAvailable') ?? null
   const swapTotal = values.get('SwapTotal')

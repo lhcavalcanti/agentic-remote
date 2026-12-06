@@ -53,6 +53,8 @@ Hub features default off: `notificationCenter` (`AGENTIC_REMOTE_FEATURE_NOTIFICA
 
 App settings → Interface → **Preview features** holds the Desktop rail, Notification panel, Host monitor, and Scheduler client opt-ins, all off by default and synced across devices on this hub. A preview cannot enable a server feature: while its hub flag is off, a dependent toggle shows **Turned off on this hub** and names the variable to set to `on` before restarting the hub. The refreshed composer, category-based settings navigation, Health card, and Skills settings are standard behavior and need no opt-in.
 
+On a hub with `AGENTIC_REMOTE_FEATURE_HOST_MONITOR=on`, `GET /api/host/capacity` returns a fresh, read-only snapshot for operators. `memory`, `swap`, and `disk` report `totalBytes` and `availableBytes`; disk describes the filesystem containing Agentic Remote's data directory. `gateLock` reports whether the local gate lock is held and how many kernel flock waiters it has. An unreadable metric is `null`, not zero. The response follows normal hub access rules and needs no browser preview opt-in. It does not expose process identities, predict queue order, or reserve resources.
+
 The scheduler flag enables the hub-only durable schedule/run store, dispatcher, `/api/schedules` API, and the runner that starts scheduled sessions on the target computer. Oracle's schedule tools only propose changes; each one runs after you approve that exact proposal. Scheduled sessions ask for permissions and folder trust by default, and Allow-all needs explicit confirmation. The Scheduler view is the separate `schedulerView` preview. See [Scheduler](design/scheduler.md) for the runner, recovery/stop guarantees, notifications, and API contract.
 
 ## Development and production

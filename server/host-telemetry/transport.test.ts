@@ -244,12 +244,64 @@ describe('gated hub and authenticated node host transport', () => {
     return { socket, sample }
   }
 
+  it('reports hub capacity and only the waiters on the exact gate lock, without caching or identifiers', async () => {
+    const runtime = await make('hub', {
+      hostCapacity: {
+        readText: async (file: string) => file === '/proc/meminfo' ? [
+          'MemTotal: 8000 kB', 'MemAvailable: 6000 kB', 'SwapTotal: 2000 kB', 'SwapFree: 1500 kB',
+        ].join('\n') : [
+          '1: FLOCK ADVISORY WRITE 4321 fc:00:123456 0 EOF',
+          '1: -> FLOCK ADVISORY WRITE 4322 fc:00:123456 0 EOF',
+          '1: -> FLOCK ADVISORY WRITE 4323 fc:00:123456 0 EOF',
+          '2: -> FLOCK ADVISORY WRITE 4324 fc:01:123456 0 EOF',
+          '3: -> POSIX ADVISORY WRITE 4325 fc:00:123456 0 EOF',
+          '4: -> FLOCK ADVISORY WRITE 4326 fc:00:123457 0 EOF',
+        ].join('\n'),
+        lockIdentity: async () => ({ dev: 0xfc00n, ino: 123456n }),
+        readSpace: async () => ({ bsize: 4096, blocks: 8000, bavail: 5000 }),
+      },
+    })
+    const url = '/api/host/capacity'
+    expect((await runtime.app.inject({ url, headers: { origin: 'https://untrusted.invalid' } })).statusCode).toBe(403)
+    const response = await runtime.app.inject({ url })
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.json()).toEqual({
+      sampledAt: expect.any(String),
+      memory: { totalBytes: 8192000, availableBytes: 6144000 },
+      swap: { totalBytes: 2048000, availableBytes: 1536000 },
+      disk: { totalBytes: 32768000, availableBytes: 20480000 },
+      gateLock: { held: true, waiting: 2 },
+    })
+  })
+
+  it('distinguishes no swap from unreadable capacity and a node does not expose the hub endpoint', async () => {
+    const hub = await make('hub', {
+      hostCapacity: {
+        readText: async (file: string) => {
+          if (file === '/proc/meminfo') return 'SwapTotal: 0 kB\nSwapFree: 0 kB'
+          throw new Error('inaccessible')
+        },
+        lockIdentity: async () => ({ dev: 0n, ino: 1n }),
+        readSpace: async () => { throw new Error('inaccessible') },
+      },
+    })
+    const url = '/api/host/capacity'
+    expect((await hub.app.inject({ url })).json()).toEqual({
+      sampledAt: expect.any(String),
+      memory: null, disk: null, gateLock: null, swap: { totalBytes: 0, availableBytes: 0 },
+    })
+    const node = await make('node', { role: 'node' })
+    expect((await node.app.inject({ url })).statusCode).toBe(404)
+  })
+
   it.each(['hub', 'node'] as const)('constructs nothing and exposes no host routes with the flag off on a %s', async (role) => {
     vi.stubEnv('AGENTIC_REMOTE_FEATURE_HOST_MONITOR', 'off')
     const runtime = await make('unused', { role })
     await runtime.app.ready()
     expect(runtime.hostTelemetry).toBeUndefined()
     expect(runtime.factory).not.toHaveBeenCalled()
+    expect((await runtime.app.inject({ url: '/api/host/capacity' })).statusCode).toBe(404)
     const prefix = role === 'hub' ? `/api/computers/${runtime.identity.info.id}/host` : '/node-api/host'
     for (const suffix of ['', '/history?range=24h', '/processes', '/live']) {
       expect((await runtime.app.inject({

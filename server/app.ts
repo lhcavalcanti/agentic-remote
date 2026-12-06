@@ -117,6 +117,7 @@ import { registerDreamerRoutes } from './dreamer-routes.js'
 import { DreamerService } from './dreamer-service.js'
 import { HostTelemetrySampler } from './host-telemetry/sampler.js'
 import { HostTelemetryService } from './host-telemetry/service.js'
+import { createHostCapacityReader, type HostCapacityOptions } from './host-telemetry/capacity.js'
 import { HostAlertMonitor } from './host-telemetry/alerts.js'
 import type { ProcessScanContext } from './host-telemetry/processes.js'
 import { registerHostTelemetryRoutes } from './host-telemetry/routes.js'
@@ -177,6 +178,7 @@ export interface BuildAppOptions {
   startupPhases?: StartupPhases
   skillSettings?: SkillSettingsService
   hostTelemetryFactory?: (dataDirectory: string, processContext: ProcessScanContext) => HostTelemetryService
+  hostCapacity?: HostCapacityOptions
   /** Runner integration seam; ignored without the hub scheduler flag. */
   scheduleLauncher?: ScheduleLauncher
 }
@@ -980,6 +982,11 @@ export async function buildApp(
     if (hostTelemetry) {
       const localTelemetry = hostTelemetry
       const computers = manager
+      const readCapacity = createHostCapacityReader(dataDirectory, options.hostCapacity)
+      app.get('/api/host/capacity', async (_request, reply) => {
+        reply.header('cache-control', 'no-store')
+        return readCapacity()
+      })
       registerHostTelemetryRoutes(app, '/api/computers/:computerId/host', (id) =>
         computers.hostTelemetryTarget(id!, localTelemetry), hostTelemetryLifetime?.signal)
     }

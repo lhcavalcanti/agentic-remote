@@ -4252,6 +4252,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the next selection change is the user navigating (a new history
   // entry) or the app resolving one for them (the same entry, corrected).
   const historyIntentRef = useRef<'push' | 'replace'>('replace')
+  const readerHistory = useRef<{ revision: number; steps: Array<{ computer: string; session: string }> }>({
+    revision: 0,
+    steps: [],
+  })
+  const [readerHistoryRevision, setReaderHistoryRevision] = useState(0)
   const appShortcutRef = useRef<(event: globalThis.KeyboardEvent) => void>(
     () => {},
   )
@@ -6354,6 +6359,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      const history = readerHistory.current
+      // An older render may synchronize before the click and shortcut commit.
+      // Wait for that selection before appending each of their entries.
+      if (history.steps.length && history.revision !== readerHistoryRevision) return
       const selectedSession = sessions.find(
         (session) => sessionKey(session) === selectedKey,
       )
@@ -6395,6 +6404,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      for (const step of history.steps.splice(0)) {
+        const address = `${window.location.pathname}?${new URLSearchParams(step)}`
+        if (address !== `${window.location.pathname}${window.location.search}`) {
+          window.history.pushState({}, '', address)
+        }
+      }
       const intent = historyIntentRef.current
       historyIntentRef.current = 'replace'
       if (next === `${window.location.pathname}${window.location.search}`) {
@@ -6417,6 +6432,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeMode,
     loading,
     locationKnowledgeTarget,
+    readerHistoryRevision,
     selectedKey,
     sessions,
   ])
@@ -6424,6 +6440,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const followHistory = () => {
       const target = readSelectionFromLocation()
+      readerHistory.current.steps.length = 0
       historyIntentRef.current = 'replace'
       if (!target.selection) {
         setLocationKnowledgeTarget(undefined)
@@ -10312,7 +10329,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function stepSession(direction: -1 | 1) {
-    const next = stepVisibleSession(navigationView.visible, selectedKey, direction)
+    const next = stepVisibleSession(navigationView.visible, selectedKeyStateRef.current, direction)
     if (next) {
       selectSession(next)
     }
@@ -10927,16 +10944,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
-    historyIntentRef.current = 'push'
-    setLocationKnowledgeTarget(undefined)
-    if (sessionKey(session) === selectedKey) {
-      // Opening the open session again reads it, even one you marked unread.
-      unreadHoldRef.current = undefined
-      requestReadRef.current(selectedKey)
+    const key = sessionKey(session)
+    const alreadyChosen = key === selectedKeyStateRef.current
+    historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
+    if (opened && !alreadyChosen) {
+      const history = readerHistory.current
+      history.steps.push({ computer: session.computerId, session: session.id })
+      setReaderHistoryRevision(++history.revision)
     }
-    setSelectedKey(sessionKey(session))
+    setLocationKnowledgeTarget(undefined)
+    if (key === selectedKey) {
+      // Reopening the rendered session reads it even if another choice has not painted yet.
+      unreadHoldRef.current = undefined
+      requestReadRef.current(key)
+    }
+    selectedKeyStateRef.current = key
+    setSelectedKey(key)
     if (opened) {
-      rememberOpenedSession(sessionKey(session))
+      rememberOpenedSession(key)
     }
     setSidebarOpen(false)
     setError(undefined)

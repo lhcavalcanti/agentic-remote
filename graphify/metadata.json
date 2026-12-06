@@ -753,9 +753,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 295,
+  "communities": 303,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30165,
+  "edges": 30166,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1467,8 +1467,8 @@
     "server/word-error-rate.test.ts": "1155d1b95c7c4ef1d8206b84a47a73519ac725feb2a91b48b83d8ffb8d8ccca0",
     "server/word-error-rate.ts": "b71df5dfc180222db6b1259958e564e2144ecd5522f33289f5d6e64148c9df9e",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
-    "server/workspace-browser.test.ts": "10023fffdd408e2926832f16db2b27e860148283b071cf795adae9e4e99324de",
-    "server/workspace-browser.ts": "0a480d68d4853189a583ef17cf595cc51fe4ee24fb70acb2bb36b9d0a7c90818",
+    "server/workspace-browser.test.ts": "ad92a076b28dd0f34eb76a7dd7d582bb25350a556100594c597fff75ce0c2ffd",
+    "server/workspace-browser.ts": "82cb68af0e0e2a951acec938537072640f22ffa281cdad0713c3cb05b6f52a56",
     "shared/activity-details.ts": "0ae04ed9ff7326e454fa8672283a2494aaecdf8b6ad820c8aeb630b565beda55",
     "shared/app-version.ts": "5ba68ef40e41824d0f07d2fb249c10b03c1d43eb725eb72013905915040426c4",
     "shared/background-tasks.test.ts": "f2db2ae1c48e4977cd39de7c1ec35985cb404ceeee25c0e9f9f9bac827e4c21c",
@@ -1813,7 +1813,7 @@
     "vite.config.ts": "eae22b61f82fd1a8b86a4d95a3d898a71d067dfdbde86a59f97be27a92bdfdbb"
   },
   "mode": "local-ast-only",
-  "nodes": 10527,
+  "nodes": 10528,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2117,24 +2117,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f84f5da2a22753ff7df79838442e503b95347d8241fa5a093781d6d9fc030e1b",
-    "communities.json": "46550a68764f589b3d6b092e435c41483c4ed9869e0f80a96173e72e52e72b57",
-    "graph.html": "f34810e479dc5159e2d1debbfa0857da674e94808522183dac3ed0d700cd4fa3",
-    "graph.json": "2c896f7cf60f0c898dcaa3bc88c511ca79d451c6477883f3defeccee1e6e3d8f"
+    "GRAPH_REPORT.md": "38492f24fbb55a1b329f76f41f161d5764a013697cc8282275f4b692a025508f",
+    "communities.json": "7b3524b912e831a11cadb4545ded0f91d4b4fb04135b319d35d18e4ff3e60a9e",
+    "graph.html": "744e4dc82fea2b8a2faabc5443a1cf020e7daa25da7d4f7c0bd5b0ec590491a4",
+    "graph.json": "16345f4185baaeff4b279ec065b23100d9dd64b66a4fd79994e0a20157fefcec"
   },
   "schema_version": 1,
-  "source_commit": "ddd7a0b31dd8834d9ebc8e2d5118aa173d51bb62",
-  "source_fingerprint": "8cb39d2bf49850aa72a03b1c8920f936300a91907bd404f00b71b57f69a37ee1",
+  "source_commit": "7ba2ab30f98d6708a554691a0c59faa7a55238a6",
+  "source_fingerprint": "43bad5c473e86c5dbb836fe164d54cb9872ea00bb426f635ccddbdc805ef1e77",
   "working_tree_changes": [
-    ".github/skills/agentic-remote-navigation/SKILL.md",
-    "bin/agentic-remote-gate",
-    "docs/app-spec.md",
-    "docs/deployment-promotion.md",
-    "docs/development.md",
-    "package.json",
-    "server/full-gate.test.ts",
     "server/workspace-browser.test.ts",
-    "server/workspace-browser.ts",
-    "vite.config.ts"
+    "server/workspace-browser.ts"
   ]
 }

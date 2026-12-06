@@ -11,6 +11,7 @@ import {
   truncate,
   writeFile,
 } from 'node:fs/promises'
+import type { FileHandle } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -33,6 +34,14 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 })
 
 const directories: string[] = []
+const readdirWithFileTypes = vi.mocked(readdir) as unknown as {
+  mockImplementation: (
+    implementation: (
+      directory: string,
+      options: { encoding?: 'utf8'; withFileTypes: true },
+    ) => Promise<Dirent[]>,
+  ) => void
+}
 
 afterEach(async () => {
   await Promise.all(
@@ -70,8 +79,11 @@ async function fixture() {
 
 async function afterDescriptorStat(change: (filename: string) => Promise<void>) {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  const handles: FileHandle[] = []
   vi.mocked(open).mockImplementation(async (filename, flags, mode) => {
     const handle = await actual.open(filename, flags, mode)
+    handles.push(handle)
+    vi.spyOn(handle, 'read')
     const readStat = handle.stat.bind(handle)
     vi.spyOn(handle, 'stat').mockImplementationOnce(async () => {
       const metadata = await readStat()
@@ -80,6 +92,12 @@ async function afterDescriptorStat(change: (filename: string) => Promise<void>) 
     })
     return handle
   })
+  return async () => {
+    const reads = await Promise.all(handles.flatMap((handle) =>
+      vi.mocked(handle.read).mock.results.map(({ value }) => value),
+    ))
+    return reads.reduce((total, { bytesRead }) => total + bytesRead, 0)
+  }
 }
 
 async function searchBatch(root: string, count: number, size: number) {
@@ -347,14 +365,6 @@ describe('workspace browser', () => {
       }
       return entry
     }
-    const readdirWithFileTypes = vi.mocked(readdir) as unknown as {
-      mockImplementation: (
-        implementation: (
-          directory: string,
-          options: { encoding?: 'utf8'; withFileTypes: true },
-        ) => Promise<Dirent[]>,
-      ) => void
-    }
     readdirWithFileTypes.mockImplementation(async (directory) => {
       if (String(directory) === root) {
         return [
@@ -392,13 +402,14 @@ describe('workspace browser', () => {
 
   it('refuses a preview that grows past its limit after descriptor validation', async () => {
     const { root } = await fixture()
-    await afterDescriptorStat((filename) => truncate(filename, 2 * 1024 * 1024 + 8_192))
+    const bytesRead = await afterDescriptorStat((filename) => truncate(filename, 2 * 1024 * 1024 + 8_192))
 
     const error = await readWorkspaceFile(root, 'README.md').then(
       () => undefined,
       (caught: unknown) => caught,
     )
     expect(error).toMatchObject({ statusCode: 413 })
+    expect(await bytesRead()).toBe(2 * 1024 * 1024 + 1)
   })
 
   it('charges the search budget for bytes read rather than stale sizes of shrinking files', async () => {
@@ -418,7 +429,7 @@ describe('workspace browser', () => {
   it('counts reads of growing files against the search budget even when they are refused', async () => {
     const { root } = await fixture()
     await searchBatch(root, 11, 1)
-    await afterDescriptorStat(async (filename) => {
+    const bytesRead = await afterDescriptorStat(async (filename) => {
       if (path.basename(filename).startsWith('batch-')) await truncate(filename, 2 * 1024 * 1024 + 1)
     })
 
@@ -426,6 +437,36 @@ describe('workspace browser', () => {
       results: [],
       truncated: true,
     })
+    expect(await bytesRead()).toBe(20 * 1024 * 1024)
+  })
+
+  it('keeps earlier matches when an unreadable candidate is larger than the remaining search budget', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'workspace-search-budget-'))
+    directories.push(directory)
+    const root = await realpath(directory)
+    const hit = 'Budget marker in file content'
+    await writeFile(path.join(root, 'a-match.txt'), hit)
+    await searchBatch(root, 10, 2 * 1024 * 1024)
+    await truncate(path.join(root, 'batch-9.txt'), 2 * 1024 * 1024 - Buffer.byteLength(hit) - 1)
+    const unreadable = path.join(root, 'z-unreadable.txt')
+    await writeFile(unreadable, 'Cannot read this file.')
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    readdirWithFileTypes.mockImplementation(async (directory) =>
+      (await actual.readdir(directory, { withFileTypes: true }))
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    )
+    vi.mocked(open).mockImplementation(async (filename, flags, mode) => {
+      if (filename === unreadable) {
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' })
+      }
+      return actual.open(filename, flags, mode)
+    })
+
+    await expect(searchWorkspace(root, 'budget marker')).resolves.toEqual({
+      results: [{ name: 'a-match.txt', path: 'a-match.txt', kind: 'file', line: 1, snippet: hit }],
+      truncated: true,
+    })
+    expect(vi.mocked(open).mock.calls.some(([filename]) => filename === unreadable)).toBe(false)
   })
 
   it('searches an allowed text alias without broadening refused alias types', async () => {

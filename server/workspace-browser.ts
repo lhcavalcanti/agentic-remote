@@ -269,6 +269,10 @@ export async function searchWorkspace(
         searchableExtensions.has(path.extname(entry.name).toLowerCase()) &&
         metadata.size <= MAX_TEXT_BYTES
       ) {
+        if (metadata.size > textBudget.remaining) {
+          truncated = true
+          return
+        }
         let content: string | undefined
         try {
           const data = await readVerifiedWorkspaceFile(

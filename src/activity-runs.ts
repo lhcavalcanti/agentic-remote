@@ -26,18 +26,11 @@ export type TranscriptItem =
 /** How many calls in a row are drawn as one line. */
 const RUN_MINIMUM = 2
 
-/**
- * The transcript's rows as drawn. A call made inside an agent or a skill goes
- * under it when it follows it directly, nested calls in between included;
- * otherwise it stays where it happened. Calls in a row with nothing else
- * between them fold into a run. An agent or a skill keeps a line of its own,
- * as does a row before `foldFrom`: those are carried from before the drawn
- * history, so they were not next to what they are drawn beside.
- */
-export function transcriptItems(
-  messages: readonly ChatMessage[],
-  { foldFrom = 0 }: { foldFrom?: number } = {},
-): TranscriptItem[] {
+/** Which activity rows go under an agent's or a skill's row. */
+function groupActivity(messages: readonly ChatMessage[]): {
+  children: Map<string, ChatMessage[]>
+  grouped: Set<string>
+} {
   const indexes = new Map<string, number>()
   messages.forEach((message, index) => {
     if (message.role === 'activity') indexes.set(message.id, index)
@@ -62,6 +55,48 @@ export function transcriptItems(
       grouped.add(message.id)
     }
   }
+  return { children, grouped }
+}
+
+/**
+ * Each call of a run, by the run's key, its first call. A run is two or more
+ * calls in a row with nothing else between them, outside any agent or skill;
+ * an agent's or a skill's own row keeps a line of its own.
+ */
+function adjacentRunKeys(messages: readonly ChatMessage[], grouped: ReadonlySet<string>): Map<string, string> {
+  const keys = new Map<string, string>()
+  let run: string[] = []
+  const settle = () => {
+    if (run.length >= RUN_MINIMUM) for (const id of run) keys.set(id, run[0]!)
+    run = []
+  }
+  for (const message of messages) {
+    if (message.role !== 'activity') {
+      settle()
+    } else if (!grouped.has(message.id)) {
+      if (activityKindFromMessage(message) === 'tool') run.push(message.id)
+      else settle()
+    }
+  }
+  settle()
+  return keys
+}
+
+/**
+ * The transcript's rows as drawn. A call made inside an agent or a skill goes
+ * under it when it follows it directly, nested calls in between included;
+ * otherwise it stays where it happened. Calls of one run fold into one line.
+ * Runs are found among the rows given unless `runKeys` says which run each
+ * call belongs to, as found over the whole held transcript: then only calls
+ * of the same run fold together, and a run keeps its key however the drawn
+ * history cuts it.
+ */
+export function transcriptItems(
+  messages: readonly ChatMessage[],
+  { runKeys }: { runKeys?: ReadonlyMap<string, string> } = {},
+): TranscriptItem[] {
+  const { children, grouped } = groupActivity(messages)
+  const keys = runKeys ?? adjacentRunKeys(messages, grouped)
   // A repeated id must not nest a row inside itself.
   const ancestors = new Set<string>()
   const node = (message: ChatMessage): ActivityNode => {
@@ -76,13 +111,15 @@ export function transcriptItems(
 
   const items: TranscriptItem[] = []
   let run: Array<{ node: ActivityNode; index: number }> = []
+  let runKey: string | undefined
   const settle = () => {
-    if (run.length >= RUN_MINIMUM) {
-      items.push({ kind: 'run', key: run[0]!.node.message.id, nodes: run.map((entry) => entry.node), index: run[0]!.index })
+    if (run.length >= RUN_MINIMUM && runKey !== undefined) {
+      items.push({ kind: 'run', key: runKey, nodes: run.map((entry) => entry.node), index: run[0]!.index })
     } else {
       for (const entry of run) items.push({ kind: 'call', ...entry })
     }
     run = []
+    runKey = undefined
   }
   messages.forEach((message, index) => {
     if (message.role !== 'activity') {
@@ -92,15 +129,53 @@ export function transcriptItems(
     }
     if (grouped.has(message.id)) return
     const entry = { node: node(message), index }
-    if (index < foldFrom || activityKindFromMessage(message) !== 'tool') {
+    const key = keys.get(message.id)
+    if (key === undefined) {
       settle()
       items.push({ kind: 'call', ...entry })
       return
     }
+    if (key !== runKey) settle()
+    runKey = key
     run.push(entry)
   })
   settle()
   return items
+}
+
+/**
+ * The folds of a stretch of the transcript held in order, with every row each
+ * covers: a run, by its key, with its calls; an agent or a skill, by its own
+ * row, with that row and every call made inside it, nested ones included.
+ * `runKeys` names each call's run for `transcriptItems`.
+ */
+export function activityFoldMembers(messages: readonly ChatMessage[]): {
+  runKeys: Map<string, string>
+  members: Map<string, string[]>
+} {
+  const { children, grouped } = groupActivity(messages)
+  const runKeys = adjacentRunKeys(messages, grouped)
+  const members = new Map<string, string[]>()
+  for (const [id, key] of runKeys) {
+    const calls = members.get(key)
+    if (calls) calls.push(id)
+    else members.set(key, [id])
+  }
+  const inside = (id: string, path: ReadonlySet<string>, into: string[]) => {
+    for (const child of children.get(id) ?? []) {
+      if (path.has(child.id)) continue
+      into.push(child.id)
+      inside(child.id, new Set(path).add(child.id), into)
+    }
+    return into
+  }
+  for (const parentId of children.keys()) {
+    members.set(parentId, [
+      ...(members.get(parentId) ?? [parentId]),
+      ...inside(parentId, new Set([parentId]), []),
+    ])
+  }
+  return { runKeys, members }
 }
 
 type Category =
@@ -180,6 +255,12 @@ export interface ActivitySummary {
   startedAt?: number
   /** When the last call finished; unset while one runs, or when one finished unrecorded. */
   finishedAt?: number
+  /**
+   * The newest time the owning computer logged for these calls, a start or a
+   * finish: how far the calls are known to have gone, whatever any other
+   * clock says.
+   */
+  loggedUntil?: number
 }
 
 /**
@@ -194,6 +275,7 @@ export function summarizeActivity(nodes: readonly ActivityNode[]): ActivitySumma
   let running: ChatMessage | undefined
   let startedAt: number | undefined
   let finishedAt: number | undefined
+  let loggedUntil: number | undefined
   // A call an abort or a recovery ended has no recorded finish, and the run
   // may have gone on past every finish that was.
   let unknownFinish = false
@@ -216,9 +298,11 @@ export function summarizeActivity(nodes: readonly ActivityNode[]): ActivitySumma
     const began = Date.parse(message.createdAt)
     if (Number.isFinite(began)) {
       startedAt = startedAt === undefined ? began : Math.min(startedAt, began)
+      loggedUntil = Math.max(loggedUntil ?? began, began)
       const duration = message.activityDurationMs
       if (duration !== undefined && Number.isFinite(duration) && duration >= 0) {
         finishedAt = Math.max(finishedAt ?? began, began + duration)
+        loggedUntil = Math.max(loggedUntil, began + duration)
       } else if (status === 'completed' || status === 'failed') {
         unknownFinish = true
       }
@@ -243,6 +327,7 @@ export function summarizeActivity(nodes: readonly ActivityNode[]): ActivitySumma
     running,
     startedAt,
     finishedAt: running || unknownFinish ? undefined : finishedAt,
+    loggedUntil,
   }
 }
 
@@ -266,13 +351,14 @@ export function spokenActivityDuration(durationMs: number): string {
 
 /**
  * How long the calls took, first start to last finish, as rows show it, or
- * unknown as a row's is; while one runs, the whole seconds since the first
- * started.
+ * unknown as a row's is. While one runs, `runningMs` is the time so far, shown
+ * in whole seconds; without it, the time the owning computer has logged.
  */
-export function activityDurationText(summary: ActivitySummary, now: number): string {
+export function activityDurationText(summary: ActivitySummary, runningMs?: number): string {
   if (summary.startedAt === undefined) return formatActivityDuration(undefined)
   if (summary.running) {
-    const seconds = Math.max(0, Math.floor((now - summary.startedAt) / 1_000))
+    const known = (summary.loggedUntil ?? summary.startedAt) - summary.startedAt
+    const seconds = Math.max(0, Math.floor((runningMs ?? known) / 1_000))
     return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
   }
   return formatActivityDuration(

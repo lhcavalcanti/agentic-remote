@@ -10,21 +10,29 @@ import {
 } from './activity-runs'
 import { PauseFollowingContext } from './sent-message'
 
-/** The time, moving once a second while a call in the fold runs. */
-function useNow(ticking: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
+/**
+ * A running fold's time so far: what the owning computer has logged for it,
+ * moving on once a second by as much as this page's clock has moved since
+ * that was learned. Only the page clock's progress counts, never its reading
+ * against the owning computer's timestamps, so a skewed clock cannot shift
+ * it; it never goes back, nor below what was logged.
+ */
+function useRunningTime(startedAt: number | undefined, logged: number | undefined): number | undefined {
+  const [shown, setShown] = useState<{ startedAt: number; ms: number }>()
   useEffect(() => {
-    if (!ticking) return
-    const tick = () => setNow(Date.now())
-    // At once as well, for a fold that was finished before this call started.
-    const first = window.setTimeout(tick, 0)
-    const timer = window.setInterval(tick, 1_000)
-    return () => {
-      window.clearTimeout(first)
-      window.clearInterval(timer)
-    }
-  }, [ticking])
-  return now
+    if (startedAt === undefined || logged === undefined) return
+    const since = Date.now()
+    const timer = window.setInterval(() => {
+      const ms = logged + Math.max(0, Date.now() - since)
+      setShown((previous) => ({
+        startedAt,
+        ms: previous?.startedAt === startedAt ? Math.max(previous.ms, ms) : ms,
+      }))
+    }, 1_000)
+    return () => window.clearInterval(timer)
+  }, [startedAt, logged])
+  if (startedAt === undefined || logged === undefined) return undefined
+  return Math.max(logged, shown?.startedAt === startedAt ? shown.ms : 0)
 }
 
 /**
@@ -65,7 +73,12 @@ export function ActivityFold({
   const collapsedByReader = useRef(false)
   const idsRef = useRef(summary.ids)
   const { running } = summary
-  const now = useNow(running !== undefined)
+  const runningMs = useRunningTime(
+    summary.startedAt,
+    running && summary.startedAt !== undefined
+      ? (summary.loggedUntil ?? summary.startedAt) - summary.startedAt
+      : undefined,
+  )
 
   // A call whose own row had keyboard focus before this update and is not
   // drawn now, folded in here, hands it to this line. Rows inside take it
@@ -128,7 +141,7 @@ export function ActivityFold({
             <span className="activity-fold__text">{summary.text}</span>
             {failed ? <span className="activity-fold__failed">{failed}</span> : null}
           </span>
-          <span className="activity-message__duration">{activityDurationText(summary, now)}</span>
+          <span className="activity-message__duration">{activityDurationText(summary, runningMs)}</span>
           <ChevronRight aria-hidden="true" className="activity-message__chevron" size={12} />
           {runningLine ? <span className="activity-fold__running">{runningLine}</span> : null}
         </button>

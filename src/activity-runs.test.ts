@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '../shared/contracts'
 import {
   activityDurationText,
+  activityFoldMembers,
   activityFoldOpen,
   activitySummaryLabel,
   runningActivityTitle,
@@ -81,12 +82,34 @@ describe('transcriptItems', () => {
     expect(shape(items)).toEqual(['call:skill', 'run:read,child'])
   })
 
-  it('never folds rows carried from before the drawn history, nor across them', () => {
+  it('folds only calls of one run, under that run’s key, when the runs are given', () => {
+    // A call carried from elsewhere, then the end of a run the cut went
+    // through and the call that follows it in the same run.
+    const runKeys = new Map([['b', 'a'], ['c', 'a'], ['x', 'w'], ['y', 'w']])
     const items = transcriptItems([
-      call('kept', 'Bash\n$ ls'), call('also-kept', 'View\nREADME.md'),
-      call('a', 'Bash\n$ pwd'), call('b', 'Bash\n$ pnpm test'),
-    ], { foldFrom: 2 })
-    expect(shape(items)).toEqual(['call:kept', 'call:also-kept', 'run:a,b'])
+      call('lone', 'Bash\n$ ls'), call('x', 'View\nREADME.md'), call('b', 'Bash\n$ pwd'), call('c', 'Bash\n$ pnpm test'),
+    ], { runKeys })
+    expect(shape(items)).toEqual(['call:lone', 'call:x', 'run:b,c'])
+    expect(items[2]).toMatchObject({ kind: 'run', key: 'a' })
+  })
+})
+
+describe('activityFoldMembers', () => {
+  it('lists each run by its first call, and each agent or skill with every call inside it', () => {
+    const { runKeys, members } = activityFoldMembers([
+      call('a', 'Bash\n$ ls'), call('b', 'View\nREADME.md'), said('reply'),
+      call('agent', 'Agent (explore) · Find the links', { activityKind: 'agent' }),
+      call('skill', 'Skill (field-guide)', { activityKind: 'skill', activityGroupId: 'agent' }),
+      call('view', 'View\ndocs/guide.md', { activityGroupId: 'skill' }),
+      call('grep', 'Grep\nlinks', { activityGroupId: 'agent' }),
+      call('c', 'Bash\n$ pnpm test'),
+    ])
+    expect(Object.fromEntries(runKeys)).toEqual({ a: 'a', b: 'a' })
+    expect(Object.fromEntries(members)).toEqual({
+      a: ['a', 'b'],
+      agent: ['agent', 'skill', 'view', 'grep'],
+      skill: ['skill', 'view'],
+    })
   })
 })
 
@@ -180,6 +203,7 @@ describe('summarizeActivity', () => {
     ))
     expect(summary.startedAt).toBe(Date.parse('2026-09-04T16:00:00.000Z'))
     expect(summary.finishedAt).toBe(Date.parse('2026-09-04T16:01:12.000Z'))
+    expect(summary.loggedUntil).toBe(Date.parse('2026-09-04T16:01:12.000Z'))
     expect(summary.running).toBeUndefined()
   })
 
@@ -227,10 +251,14 @@ describe('summary text around the counts', () => {
   })
 
   it('shows a finished duration as rows do, and whole seconds while running', () => {
-    expect(activityDurationText(finished, Date.parse('2026-09-04T17:00:00.000Z'))).toBe('1m 12s')
-    expect(activityDurationText(running, Date.parse('2026-09-04T16:00:34.600Z'))).toBe('34s')
-    expect(activityDurationText(running, Date.parse('2026-09-04T16:01:05.000Z'))).toBe('1m 05s')
-    expect(activityDurationText(running, Date.parse('2026-09-04T15:59:00.000Z'))).toBe('0s')
+    expect(activityDurationText(finished)).toBe('1m 12s')
+    expect(activityDurationText(running, 34_600)).toBe('34s')
+    expect(activityDurationText(running, 65_000)).toBe('1m 05s')
+  })
+
+  it('counts a running time from what the owning computer logged, never another clock', () => {
+    // The newest call started five seconds after the first.
+    expect(activityDurationText(running)).toBe('5s')
   })
 
   it('says durations in words a screen reader reads as time', () => {

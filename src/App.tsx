@@ -170,7 +170,13 @@ import { ActivityFold } from './ActivityFold'
 import { ActivityFocusHandoff } from './activity-focus'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
-import { activityFoldOpen, summarizeActivity, transcriptItems, type ActivityNode } from './activity-runs'
+import {
+  activityFoldMembers,
+  activityFoldOpen,
+  summarizeActivity,
+  transcriptItems,
+  type ActivityNode,
+} from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
 import { SessionRetentionSettings } from './SessionRetentionSettings'
@@ -1900,9 +1906,11 @@ type ActivityRowStates = Readonly<Record<string, boolean>>
 
 /**
  * The runs of calls, and the calls inside agents and skills, the reader has
- * opened (true) or closed (false), by the run's first call or the agent's or
- * skill's own row, so a run keeps its state as it grows. Kept while the page
- * is open; one never touched is folded.
+ * opened (true) or closed where that has to be kept (false), by the run's
+ * first call or the agent's or skill's own row, so a run keeps its state as
+ * it grows. Kept while the page is open; one with no entry is folded, unless
+ * it holds a call the reader has open. Like a row's, a closed one kept past
+ * the rendered history is let go when the reader moves to another session.
  */
 type ActivityFoldStates = Readonly<Record<string, boolean>>
 
@@ -1975,7 +1983,9 @@ const ConversationMessages = memo(function ConversationMessages({
   // The folds the reader has opened or closed, held by the conversation for
   // the same reason as `showAll`.
   activityFolds?: ActivityFoldStates
-  onToggleActivityFold: (key: string, open: boolean) => void
+  // Whether a fold closed has to stay recorded as closed, rather than go back
+  // to what an untouched one does.
+  onToggleActivityFold: (key: string, open: boolean, keep: boolean) => void
 }) {
   const cut = showAll
     ? 0
@@ -1989,10 +1999,26 @@ const ConversationMessages = memo(function ConversationMessages({
   // it can be brought back into view. The parent of a visible child is a
   // third, or the child is lifted out of the group it belongs to and read as
   // work of its own. Rows from before the held ones are looked for too, among
-  // those the hub carried with them.
+  // those the hub carried with them. A fold comes along whole: one the cut
+  // goes through, so it is never drawn in part, and one wholly before it that
+  // the reader opened, or closed there, as a row is.
   const before = carriedMessages?.length
     ? [...carriedMessages, ...allMessages.slice(0, cut)]
     : cut ? allMessages.slice(0, cut) : []
+  const folds = activityFoldMembers(allMessages)
+  const foldCarried = new Set<string>()
+  const pastWindowFolds = new Set<string>()
+  if (cut > 0) {
+    const earlier = new Set(allMessages.slice(0, cut).map((message) => message.id))
+    for (const [key, ids] of folds.members) {
+      const cutOff = ids.filter((id) => earlier.has(id))
+      if (cutOff.length === 0) continue
+      const whole = cutOff.length === ids.length
+      const kept = activityFolds !== undefined && Object.hasOwn(activityFolds, key)
+      if (!whole || kept) for (const id of cutOff) foldCarried.add(id)
+      if (whole && kept) pastWindowFolds.add(key)
+    }
+  }
   const carried: ChatMessage[] = []
   if (before.length > 0) {
     const wanted = new Set<string>()
@@ -2009,7 +2035,8 @@ const ConversationMessages = memo(function ConversationMessages({
       if (
         message.activityStatus === 'running' ||
         (activityRows !== undefined && Object.hasOwn(activityRows, message.id)) ||
-        wanted.has(message.id)
+        wanted.has(message.id) ||
+        foldCarried.has(message.id)
       ) {
         carried.unshift(message)
         // Groups nest, so the parent's own parent is needed as well.
@@ -2030,10 +2057,19 @@ const ConversationMessages = memo(function ConversationMessages({
   // one of those calls keeps all of them open, so closing the call does not
   // fold it from under the reader.
   const heldOpenRef = useRef(new Map<string, string[]>())
+  // Folds whose closing has to be kept, as last drawn: one wholly past the
+  // cut, which would otherwise vanish, and one around a call the reader has
+  // open, which would otherwise open again around it.
+  const closeKeptRef = useRef(new Set<string>())
+  const toggleFold = useCallback(
+    (key: string, open: boolean) =>
+      onToggleActivityFold(key, open, !open && closeKeptRef.current.has(key)),
+    [onToggleActivityFold],
+  )
   const toggleActivity = useCallback(
     (messageId: string) => {
       for (const fold of heldOpenRef.current.get(messageId) ?? []) {
-        onToggleActivityFold(fold, true)
+        onToggleActivityFold(fold, true, false)
       }
       onToggleActivity(
         messageId,
@@ -2110,10 +2146,11 @@ const ConversationMessages = memo(function ConversationMessages({
   const hidden = messagesStart + cut - carried.length
   const messages = carried.length ? [...carried, ...tail] : tail
   // Calls in a row fold into one line, and so do the calls inside an agent or
-  // a skill, under its row. Rows carried from before the cut were not next to
-  // what they are drawn beside, so they never join a run.
-  const items = transcriptItems(messages, { foldFrom: carried.length })
+  // a skill, under its row. Runs are found over the whole held transcript, so
+  // a row carried from before the cut folds only with the calls it ran beside.
+  const items = transcriptItems(messages, { runKeys: folds.runKeys })
   const heldOpen = new Map<string, string[]>()
+  const closeKept = new Set<string>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2136,6 +2173,9 @@ const ConversationMessages = memo(function ConversationMessages({
     if (open && !(activityFolds && Object.hasOwn(activityFolds, key))) {
       for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
     }
+    if (pastWindowFolds.has(key) || summary.ids.some((id) => activityRows?.[id] === true)) {
+      closeKept.add(key)
+    }
     return (
       <ActivityFold
         current={!open && currentToolId !== undefined && summary.ids.includes(currentToolId)}
@@ -2143,7 +2183,7 @@ const ConversationMessages = memo(function ConversationMessages({
         key={key}
         label={label}
         nested={nested}
-        onToggle={onToggleActivityFold}
+        onToggle={toggleFold}
         open={open}
         summary={summary}
       >
@@ -2217,6 +2257,7 @@ const ConversationMessages = memo(function ConversationMessages({
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
     heldOpenRef.current = heldOpen
+    closeKeptRef.current = closeKept
   })
   return (
     <ActivityFocusHandoff.Provider value={focusHandoffRef}>
@@ -4129,12 +4170,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, ActivityFoldStates>
   >({})
   // Another session opens at its end, so moving to one lets go of every
-  // closed row kept in place. Done while rendering, before anything is drawn
-  // with them.
+  // closed row and fold kept in place. Done while rendering, before anything
+  // is drawn with them.
   const [activityRowsSession, setActivityRowsSession] = useState(selectedKey)
   if (activityRowsSession !== selectedKey) {
     setActivityRowsSession(selectedKey)
     setActivityRows((current) => releaseClosedActivityRows(current))
+    setActivityFolds((current) => releaseClosedActivityRows(current))
   }
   // Stable per session. A fresh closure on every render defeats the memo the
   // transcript relies on, so every keystroke in the composer would rebuild
@@ -4171,16 +4213,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     [selectedKey],
   )
-  // A fold keeps whichever way the reader last turned it, open or closed.
+  // Opening a fold records it open. Closing forgets it, unless that would
+  // change what shows: wholly past the cut it would vanish, and around a call
+  // the reader has open it would open again.
   const toggleSelectedActivityFold = useCallback(
-    (key: string, open: boolean) => {
+    (key: string, open: boolean, keep: boolean) => {
       if (!selectedKey) {
         return
       }
-      setActivityFolds((current) => ({
-        ...current,
-        [selectedKey]: { ...current[selectedKey], [key]: open },
-      }))
+      setActivityFolds((current) => {
+        const folds: Record<string, boolean> = { ...current[selectedKey] }
+        if (open) {
+          folds[key] = true
+        } else if (keep) {
+          folds[key] = false
+        } else {
+          delete folds[key]
+        }
+        return { ...current, [selectedKey]: folds }
+      })
     },
     [selectedKey],
   )

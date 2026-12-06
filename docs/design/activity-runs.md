@@ -1,7 +1,7 @@
 # Folding tool calls into runs
 
-Design draft for review, December 5, 2026 (UTC). Refs
-[#764](https://github.com/lhcavalcanti/agentic-remote/issues/764).
+Design drafted December 5, 2026 and approved as drafted December 6, 2026
+(UTC). Refs [#764](https://github.com/lhcavalcanti/agentic-remote/issues/764).
 
 ## Why
 
@@ -20,10 +20,15 @@ calls into one line (**● Ran 2 commands · 1 failed**) that opens on request.
   session. The calls made inside one fold into a line of the same kind under
   it, closed by default (they were always open before). An agent or a skill
   therefore also ends a run.
-- **Carried rows**, drawn from before the rendered history because they run,
-  are open, or own visible calls, never join a run: they were not next to
-  what they are drawn beside. Calls inside an agent still fold under it,
-  carried or not; a running one is named on the fold's line.
+- **Across the rendered history's cut** (its latest 250 rows), a fold comes
+  along whole. Runs are found over the whole held transcript, so a run the
+  cut goes through keeps its first call as its key and is drawn with every
+  call, and an agent's or a skill's calls before the cut come with its row.
+  A fold wholly before the cut stays drawn while the reader has it open, as
+  an open row does; closed there, it stays in place until it is back inside
+  the history or the reader moves to another session. Any other row carried
+  from before the cut, because it runs or is open, folds only with calls it
+  ran beside.
 
 Grouping, wording, and state rules live in `src/activity-runs.ts`, a pure
 module with unit tests; `src/ActivityFold.tsx` draws the line.
@@ -57,11 +62,18 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   so the time is then unknown (**—**), as that call's row shows it. An
   agent's line counts every call inside it, nested agents' and skills'
   included.
-- While any call inside runs, the glyph is the app's spinner, the time counts
-  whole seconds since the first start, and a second line names the newest
-  running call: **Running: Bash · Check the field guide links**, or the tool
-  and what it works on when the call has no description. A folded line holding
-  the current call carries its highlight (undimmed).
+- While any call inside runs, the glyph is the app's spinner and a second line
+  names the newest running call: **Running: Bash · Check the field guide
+  links**, or the tool and what it works on when the call has no description.
+  A folded line holding the current call carries its highlight (undimmed).
+- The running time, in whole seconds, starts from the newest time the owning
+  computer logged for the calls (a start or a finish) and moves on once a
+  second by however far this page's clock has moved since. Only the page
+  clock's progress counts, never its reading against the owning computer's
+  timestamps, so skew cannot make it negative or move it backwards; it never
+  drops below what was logged. A page opened during a long call starts from
+  the time logged so far and counts on from there, so it can trail the real
+  time until the next timestamp arrives.
 
 ## Opening
 
@@ -77,35 +89,27 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
 - Opening stops following the end and closing brings the line back into view,
   as a row does.
 - The reader's choice is kept per session while the page is open, beside the
-  open rows, keyed by the run's first call or the agent's or skill's row, so a
-  run keeps it as it grows. Until the reader chooses, a fold opens around a
-  call whose row they have open, so a call they are reading does not vanish
+  open rows, keyed by the run's first held call or the agent's or skill's row,
+  so a run keeps it as it grows. Until the reader chooses, a fold opens around
+  a call whose row they have open, so a call they are reading does not vanish
   when the next call folds it into a run; closing that call then keeps the
-  fold open, as if the reader had opened it.
+  fold open, as if the reader had opened it. A closed fold is recorded only
+  where that changes what shows (past the cut, or around an open call), and
+  moving to another session lets those go, as it does closed rows.
 - Keyboard focus on a row that an update draws anew, as when the next call
   folds it into a run or it becomes an agent's row with calls under it, moves
   to what stands for it now: the same row, or the fold's line.
 
-## Not in this draft
+## Decisions
 
-- An open fold pushed past the rendered history (250 rows) is not carried the
-  way an open row is; its calls leave with the window.
-- The running time compares the browser's clock with the owning computer's
-  timestamps; skew shows as a wrong elapsed time (never below zero).
+The owner approved the draft's choices as they stand: folding from two calls,
+as Copilot CLI does; keeping a running run folded with its newest call named
+under it; folding a sub-agent's calls by default; and the wording above.
+
+## Known limits
+
+- An agent's line, and a run's, counts the calls the browser holds: the
+  transcript window it reads (the latest 500 rows) and any earlier pages
+  loaded. Calls from before that are not counted until they are read.
 - Claude Agent rows carry only the tool name, so their reads and edits count
   calls rather than files.
-- An agent's line counts the calls held in the transcript window; calls from
-  before the window are not counted until they are read.
-- UI locks (`conversation-tool-rows`, `tool-call-details`, the touch-target
-  lock that opens a tool row, and the new `activity-runs` scenes), the
-  Playwright suite, and the version bump wait for the design to be approved.
-
-## Open questions
-
-1. Fold from two calls, as Copilot CLI does, or from three?
-2. Keep a running run folded with its newest call named under it, or show the
-   newest call as a row below the folded line?
-3. Fold sub-agent calls by default (the specification already says sub-agent
-   internals SHOULD stay hidden), or keep them open as today?
-4. Wording: "checked N agents" and "messaged N agents", "searched once",
-   "fetched N pages" for a web search, and "and N more" counting calls.

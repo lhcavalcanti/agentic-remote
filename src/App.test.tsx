@@ -5062,16 +5062,18 @@ describe('App', () => {
   })
 
   /**
-   * The first session with a Bash and a View row, next to a second session.
-   * The returned step adds 260 newer messages, which leaves both rows behind
-   * the rendered window.
+   * The first session with a Bash and a View row, next to a second session;
+   * an answer between them keeps them rows of their own, and without it they
+   * are one run. The returned step adds 260 newer messages, which leaves both
+   * rows behind the rendered window.
    */
-  function sessionWithToolRows() {
+  function sessionWithToolRows({ run = false } = {}) {
     let current: ManagedSession = {
       ...session,
       messages: [
         session.messages[0]!,
         { id: 'tool:call_window', role: 'activity', content: 'Bash\n$ pnpm build', createdAt: '2026-07-22T00:00:00.500Z', activityStatus: 'completed' },
+        ...(run ? [] : [{ id: 'between-rows', role: 'assistant' as const, content: 'Built it.', createdAt: '2026-07-22T00:00:00.550Z' }]),
         { id: 'tool:call_readme', role: 'activity', content: 'View\nREADME.md', createdAt: '2026-07-22T00:00:00.600Z', activityStatus: 'completed' },
       ],
     }
@@ -5095,7 +5097,7 @@ describe('App', () => {
     }
   }
 
-  /** The Bash and View rows follow each other, so they fold into one line first. */
+  /** The Bash and View rows of a run fold into one line, opened here. */
   async function openToolRun() {
     fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
   }
@@ -5103,7 +5105,6 @@ describe('App', () => {
   it('keeps a tool row the reader opened in place once newer messages push it past the rendered window, open or closed again', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
-    await openToolRun()
     fireEvent.click(await screen.findByRole('button', { name: /^Completed: Bash/ }))
     expect(await screen.findByText('Built in 4.2s')).toBeInTheDocument()
 
@@ -5124,10 +5125,56 @@ describe('App', () => {
     expect(scrollIntoView.mock.contexts).toContain(closed.closest('article'))
   })
 
+  it('keeps a run the reader opened in place once newer messages push it past the rendered window, open or closed there', async () => {
+    const pushPastWindow = sessionWithToolRows({ run: true })
+    render(<App />)
+    await openToolRun()
+    await pushPastWindow()
+    const run = screen.getByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })
+    expect(run).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toBeInTheDocument()
+
+    // Closed there, it stays in place until the reader moves to another session.
+    fireEvent.click(run)
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    const openSession = (title: string) => fireEvent.click(
+      screen.getAllByText(title).find((element) => element.closest('.session-item'))!.closest('button')!,
+    )
+    openSession(secondSession.title)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    openSession(session.title)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(session.title))
+    expect(await screen.findByText('Step 259')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).not.toBeInTheDocument()
+  })
+
+  it('draws a run the rendered window cuts through whole, under one key', async () => {
+    const filler = (from: number, count: number) => Array.from({ length: count }, (_, index): ChatMessage => ({
+      id: `filler-${from + index}`, role: 'assistant', content: `Line ${from + index}`, createdAt: '2026-07-22T00:00:01.000Z',
+    }))
+    // Three hundred rows: the window starts with the run's second call.
+    const cutSession: ManagedSession = {
+      ...session,
+      messages: [
+        ...filler(0, 49),
+        { id: 'tool:cut-1', role: 'activity', content: 'Bash\n$ ls', createdAt: '2026-07-22T00:00:00.500Z', activityStatus: 'completed' },
+        { id: 'tool:cut-2', role: 'activity', content: 'Bash\n$ pwd', createdAt: '2026-07-22T00:00:00.600Z', activityStatus: 'completed' },
+        { id: 'tool:cut-3', role: 'activity', content: 'Bash\n$ pnpm test', createdAt: '2026-07-22T00:00:00.700Z', activityStatus: 'completed' },
+        ...filler(49, 248),
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([cutSession])
+    vi.mocked(getSession).mockResolvedValue(cutSession)
+    render(<App />)
+    expect(await screen.findByText('Line 296')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Activity: ran 3 commands/ })).toBeInTheDocument()
+    expect(screen.queryByText('Line 48')).not.toBeInTheDocument()
+  })
+
   it('lets a closed tool row it kept past the rendered window go once the reader moves to another session', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
-    await openToolRun()
     fireEvent.click(await screen.findByRole('button', { name: /^Completed: Bash/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Completed: View/ }))
     expect(await screen.findByText('# Project notes')).toBeInTheDocument()
@@ -5152,7 +5199,6 @@ describe('App', () => {
   it('does not keep a tool row closed inside the rendered window once newer messages push it past', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
-    await openToolRun()
     const toggle = await screen.findByRole('button', { name: /^Completed: Bash/ })
     fireEvent.click(toggle)
     expect(await screen.findByText('Built in 4.2s')).toBeInTheDocument()
@@ -5166,7 +5212,6 @@ describe('App', () => {
   it('redraws only the tool row the reader opens and closes', async () => {
     sessionWithToolRows()
     render(<App />)
-    await openToolRun()
     const bash = await screen.findByRole('button', { name: /^Completed: Bash/ })
     const draws = (id: string) =>
       vi.mocked(activityPresentation).mock.calls.filter(([message]) => message.id === id).length
@@ -5456,7 +5501,7 @@ describe('App', () => {
       messages: [
         session.messages[0]!,
         toolRow('grow-bash', 'Bash\n$ pnpm build'),
-        toolRow('grow-view', 'View\nREADME.md', { activityStatus: 'running' }),
+        toolRow('grow-view', 'View\nREADME.md', { activityStatus: 'running', createdAt: '2026-07-22T00:00:07.500Z' }),
       ],
     }
     vi.mocked(listSessions).mockResolvedValue([started])
@@ -5467,6 +5512,9 @@ describe('App', () => {
       name: 'Activity: ran 1 command and read 1 file; running: View · README.md',
     })
     expect(summary).toHaveTextContent('Running: View · README.md')
+    // As far as the owning computer has logged, whatever this page's clock
+    // reads against those timestamps.
+    expect(summary.querySelector('.activity-message__duration')).toHaveTextContent(/^7s$/)
     // The call running now is inside, so the folded line stands for it.
     expect(summary.closest('article')).toHaveClass('tool-activity-slot')
 

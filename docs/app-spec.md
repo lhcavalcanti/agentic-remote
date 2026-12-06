@@ -1403,23 +1403,30 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   first came, at most three, then how many calls are left (**Ran 6 commands,
   read 3 files, and edited 2 files · 1 failed**), with the time from the first
   start to the last finish, unknown as a row's is when a call's finish was not
-  recorded. A single call MUST stay a row of its own. An
-  agent's or a skill's row MUST keep its own line and title, with the same
-  kind of line for the calls made inside it under it. While a call inside one
-  runs, the line MUST show the running indicator and the time so far, name the
-  newest running call on a second line, and stand for the current call.
+  recorded. A single call MUST stay a row of its own. An agent's or a skill's
+  row MUST keep its own line and title, with the same kind of line for the
+  calls made inside it under it. While a call inside one runs, the line MUST
+  show the running indicator and the time so far, name the newest running
+  call on a second line, and stand for the current call. The time so far MUST
+  start from what the owning computer logged and move on only by the page
+  clock's progress, never by its reading, so a skewed clock can neither make
+  it negative nor move it backwards.
 - A fold MUST start closed and be a disclosure button (`aria-expanded`,
   `aria-controls`, Enter/Space, a visible focus ring, at least 40px tall on
   touch) that opens onto the calls as rows, each opening as below; its text
   MUST truncate rather than wrap. Its accessible name MUST say what the calls
   did, the failures, and the time (**Activity: ran 6 commands …; 1 failed; 1
   min 12 s**). The reader's choice MUST be kept per session while the page is
-  open, by the run's first call or by the agent's or skill's row, so a run
-  keeps it as it grows. A fold the reader has not touched MUST open around a
-  call whose row they have open, and stay open when they close that call.
-  Rows carried from before the rendered history MUST NOT join a run. Opening
-  and closing a fold MUST behave as a tool row's does, and keyboard focus on
-  a row an update folds away MUST move to the line standing for it.
+  open, by the run's first held call or by the agent's or skill's row, so a
+  run keeps it as it grows. A fold the reader has not touched MUST open around
+  a call whose row they have open, and stay open when they close that call.
+  Opening and closing a fold MUST behave as a tool row's does, and keyboard
+  focus on a row an update folds away MUST move to the line standing for it.
+- A fold the rendered history's cut goes through MUST be drawn whole. One
+  wholly before the cut that the reader opened MUST stay rendered, as an open
+  row does; closed there, it MUST stay in place until it is back inside the
+  rendered history or the reader moves to another session. Other rows carried
+  from before the cut MUST fold only with calls they ran beside.
 - A tool row for a call its session logged MUST be a disclosure button
   (`aria-expanded`, `aria-controls`, Enter/Space, a visible focus ring) that
   opens in place onto the complete call: the command as a shell line or the

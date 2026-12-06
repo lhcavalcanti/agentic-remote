@@ -552,6 +552,7 @@ const fixtureMcpArguments = { query: 'recovery checklist', perPage: 5 }
 /**
  * Synthetic tool rows, each for a call its computer logged. Tests and the
  * tool-row scene add them to a session, so the shared scenes are unchanged.
+ * Following each other, they fold into one run, named by FIXTURE_ACTIVITY_RUN.
  */
 export const fixtureActivityMessages: ChatMessage[] = [
   {
@@ -605,6 +606,9 @@ export const fixtureActivityMessages: ChatMessage[] = [
     activityDurationMs: 260,
   },
 ]
+
+/** The accessible name of the run `fixtureActivityMessages` fold into. */
+export const FIXTURE_ACTIVITY_RUN = /^Activity: read 2 files, ran 1 command, searched once, and 1 more; 1 failed; /
 
 function fixtureText(text: string) {
   return { text, truncated: false, originalBytes: new TextEncoder().encode(text).length }

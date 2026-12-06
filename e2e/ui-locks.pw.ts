@@ -11,6 +11,7 @@ import {
 } from './ui-scenes'
 import {
   BACKGROUND_SESSION_ID,
+  FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
   IDLE_SESSION_ID,
   KNOWLEDGE_DOCUMENT_TITLE,
@@ -520,6 +521,7 @@ async function openToolCallFixture(page: Page, baseURL: string) {
   return fixture
 }
 
+const toolRun = (page: Page) => page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
 const bashRow = (page: Page) => page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
 const searchRow = (page: Page) => page.getByRole('button', { name: /^Completed: MCP · GitHub · Search Code/ })
 const panelOf = async (page: Page, row: ReturnType<Page['getByRole']>) =>
@@ -531,10 +533,20 @@ for (const viewport of uiViewports) {
     test('opens a bash row and an MCP row onto their complete calls', async ({ page, baseURL }) => {
       const fixture = await openToolCallFixture(page, baseURL!)
       try {
+        const run = toolRun(page)
         const bash = bashRow(page)
         const search = searchRow(page)
+        const open = (row: typeof bash) => viewport.hasTouch ? row.tap() : row.click()
+        // The five calls fold into one line, a full touch target, folded at first.
+        await expect(run).toHaveAttribute('aria-expanded', 'false')
+        await expect(bash).toHaveCount(0)
+        const runHeight = (await run.boundingBox())!.height
+        expect(runHeight).toBeGreaterThanOrEqual(viewport.hasTouch ? 40 : 20)
+        expect(runHeight).toBeLessThanOrEqual(viewport.hasTouch ? 41 : 24)
+        await open(run)
+        await expect(run).toHaveAttribute('aria-expanded', 'true')
         // Compact on touch too: the whole full-width row is the target.
-        const rowHeights = await page.locator('.activity-message--toggle')
+        const rowHeights = await page.locator('.activity-message--toggle:not(.activity-message--fold)')
           .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))
         expect(rowHeights).toHaveLength(fixtureActivityMessages.length)
         for (const height of rowHeights) {
@@ -542,7 +554,6 @@ for (const viewport of uiViewports) {
           expect(height).toBeLessThanOrEqual(viewport.hasTouch ? 29 : 24)
         }
         for (const row of [bash, search]) await expect(row).toHaveAttribute('aria-expanded', 'false')
-        const open = (row: typeof bash) => viewport.hasTouch ? row.tap() : row.click()
 
         await open(bash)
         await expect(bash).toHaveAttribute('aria-expanded', 'true')
@@ -588,6 +599,12 @@ test.describe('tool call details from the keyboard', () => {
   test('opens and closes a tool row with Enter and Space behind a visible focus ring', async ({ page, baseURL }) => {
     const fixture = await openToolCallFixture(page, baseURL!)
     try {
+      // The run the call is folded into opens from the keyboard too.
+      const run = toolRun(page)
+      await run.focus()
+      await page.keyboard.press('Enter')
+      await expect(run).toHaveAttribute('aria-expanded', 'true')
+      await expect(run).toHaveCSS('outline-style', 'solid')
       const bash = bashRow(page)
       await bash.focus()
       await page.keyboard.press('Enter')

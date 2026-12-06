@@ -5,6 +5,7 @@ import { oracleHostStatusFixture } from './oracle-host-status-fixture'
 import { fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules } from './shell-fixtures'
 import {
   ACTIVITY_RUNS_REPLY,
+  FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
   KNOWLEDGE_DOCUMENT_TITLE,
   SELECTED_SESSION_ID,
@@ -222,7 +223,8 @@ export function createUIScenes(
       const originTasks = name === 'session-origin-tasks' || name === 'session-origin-tasks-short'
       const origins = name === 'session-origins' || originTasks || name === 'session-origin-run' || name === 'session-subagents'
       // Tool rows are the most numerous rows in a real transcript; this scene
-      // keeps their collapsed density locked on every viewport.
+      // opens the run they fold into and keeps their collapsed density locked
+      // on every viewport.
       const toolRows = name === 'conversation-tool-rows'
       if (toolRows) {
         state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
@@ -448,21 +450,31 @@ export function createUIScenes(
       } else if (activityRuns) {
         await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()
         if (name === 'activity-runs-open') {
+          // Clicked in the page, which scrolls nothing: Playwright's clicks
+          // scroll fixed-height ancestors too, and rows painted while those
+          // moved leave stray pixels in the capture.
           const run = page.getByRole('button', { name: /^Activity: ran 4 commands, read 3 files, and edited 2 files/ })
-          await run.click()
+          await run.evaluate((element: HTMLElement) => element.click())
           const links = page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
-          await links.click()
+          await links.evaluate((element: HTMLElement) => element.click())
           await expect(page.locator(`[id="${await links.getAttribute('aria-controls')}"]`))
             .toContainText('Checked 18 links: 17 ok, 1 redirected')
-          // Scroll the timeline alone: clicking can scroll its fixed-height
-          // ancestors too, which would hide the conversation header.
+          // The run at the top of the timeline, to a whole pixel, once the fonts are in.
+          await page.evaluate(() => document.fonts.ready)
           await run.evaluate((element) => {
             const timeline = element.closest('.timeline')!
-            for (let node = timeline.parentElement; node; node = node.parentElement) node.scrollTop = 0
-            timeline.scrollTop += element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12
+            timeline.scrollTop = Math.round(
+              timeline.scrollTop + element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12,
+            )
           })
         }
       } else if (toolRows) {
+        const run = page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
+        await expect(run).toHaveAttribute('aria-expanded', 'false')
+        // Opening stops following the end, as a row's opening does, so Scroll
+        // to latest shows; clicked in the page, so nothing scrolls under it.
+        await run.evaluate((element: HTMLElement) => element.click())
+        await expect(run).toHaveAttribute('aria-expanded', 'true')
         const rows = page.getByRole('button', { name: /^(Completed|Failed): / })
         await expect(rows).toHaveCount(fixtureActivityMessages.length)
         for (const row of await rows.all()) await expect(row).toHaveAttribute('aria-expanded', 'false')

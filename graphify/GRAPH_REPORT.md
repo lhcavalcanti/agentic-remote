@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `d54ec60c0b107f121ffa6d59bedf60316282f18bd15e44d05270ff453b2206ec`
+Snapshot: `2749b6a59125caebe511d34faa2715a9e478e26dbf697cd4699139376be82e9f`
 
-Source checkout: `a434d427c6511471b2f3356020002e9c634ba4c0`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `179fce7a594b002ddfea770cdd930c06a5a62ba0`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 755 files · ~1,313,127 words
+- 755 files · ~1,313,378 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -1428,6 +1428,8 @@ _Questions this graph is uniquely positioned to answer:_
 - `docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md`
 - `docs/usage.md`
 - `docs/voice.md`
+- `e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-background-tasks-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-background-tasks-expanded-chromium-linux.png`
@@ -1485,6 +1487,8 @@ _Questions this graph is uniquely positioned to answer:_
 - `e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-measuring-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-workspace-overview-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/foldable-activity-runs-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/foldable-activity-runs-open-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-app-settings-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-background-tasks-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-background-tasks-expanded-chromium-linux.png`
@@ -1540,6 +1544,8 @@ _Questions this graph is uniquely positioned to answer:_
 - `e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-measuring-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-workspace-overview-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/phone-activity-runs-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/phone-activity-runs-open-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-app-settings-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-background-tasks-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-background-tasks-expanded-chromium-linux.png`

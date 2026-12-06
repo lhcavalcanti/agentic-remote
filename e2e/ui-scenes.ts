@@ -467,6 +467,14 @@ export function createUIScenes(
               timeline.scrollTop + element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12,
             )
           })
+          // Rows painted while the timeline moved can leave a stray pixel behind;
+          // painting everything afresh where it settled leaves none.
+          await page.evaluate(async () => {
+            document.documentElement.style.visibility = 'hidden'
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            document.documentElement.style.visibility = ''
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          })
         }
       } else if (toolRows) {
         const run = page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })

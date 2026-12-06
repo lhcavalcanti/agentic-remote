@@ -2061,8 +2061,9 @@ const ConversationMessages = memo(function ConversationMessages({
   // fold it from under the reader.
   const heldOpenRef = useRef(new Map<string, string[]>())
   // Folds whose closing has to be kept, as last drawn: one wholly past the
-  // cut, which would otherwise vanish, and one around a call the reader has
-  // open, which would otherwise open again around it.
+  // cut, which would otherwise vanish; one around a call the reader has
+  // open, which would otherwise open again around it; and a run keyed by a
+  // later call than its first, which would otherwise be drawn anew.
   const closeKeptRef = useRef(new Set<string>())
   const toggleFold = useCallback(
     (key: string, open: boolean) =>
@@ -2186,7 +2187,11 @@ const ConversationMessages = memo(function ConversationMessages({
     if (open && !(activityFolds && Object.hasOwn(activityFolds, key))) {
       for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
     }
-    if (pastWindowFolds.has(key) || summary.ids.some((id) => activityRows?.[id] === true)) {
+    if (
+      pastWindowFolds.has(key) ||
+      layout.heldKeys.has(key) ||
+      summary.ids.some((id) => activityRows?.[id] === true)
+    ) {
       closeKept.add(key)
     }
     return (
@@ -4236,8 +4241,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [selectedKey],
   )
   // Opening a fold records it open. Closing forgets it, unless that would
-  // change what shows: wholly past the cut it would vanish, and around a call
-  // the reader has open it would open again.
+  // change what shows: wholly past the cut it would vanish, around a call the
+  // reader has open it would open again, and a run keyed by a later call
+  // than its first would be drawn anew under its first call's key.
   const toggleSelectedActivityFold = useCallback(
     (key: string, open: boolean, keep: boolean) => {
       if (!selectedKey) {

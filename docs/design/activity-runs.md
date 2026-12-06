@@ -34,10 +34,11 @@ calls into one line (**● Ran 2 commands · 1 failed**) that opens on request.
   rows it stood beside.
 - **Reading earlier messages.** A run that starts where the held messages do
   can grow as earlier ones are read. It keeps the key the reader turned it
-  by, and with it its open state; the run the reader is at when they ask for
-  earlier messages keeps its key too, so the line they were reading stays
-  where it was. **Show earlier** anchors on whatever holds the first row
-  drawn in order, a fold that started before it included.
+  by, and with it its open state, closed again there included; the run the
+  reader is at when they ask for earlier messages keeps its key too, so the
+  line they were reading stays where it was. **Show earlier** anchors on
+  whatever holds the first row drawn in order, a fold that started before it
+  included.
 
 Grouping, wording, and state rules live in `src/activity-runs.ts`, a pure
 module with unit tests; `src/ActivityFold.tsx` draws the line.

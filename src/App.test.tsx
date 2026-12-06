@@ -5189,6 +5189,24 @@ describe('App', () => {
     expect(screen.getAllByRole('button', { name: /^Completed: Bash/ })).toHaveLength(7)
   })
 
+  it('closes a run in place once earlier calls of it are read', async () => {
+    sessionWithRunAtHeldStart()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 3 commands/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    const run = screen.getByRole('button', { name: /^Activity: ran 7 commands/ })
+    fireEvent.click(run)
+    // The same line, closed and brought back to where the reader is.
+    expect(run).toBeInTheDocument()
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollIntoView.mock.contexts).toContain(run.closest('article'))
+  })
+
   it('keeps the run the reader is at in place as earlier calls of it are read', async () => {
     sessionWithRunAtHeldStart()
     render(<App />)

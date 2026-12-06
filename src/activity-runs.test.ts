@@ -123,10 +123,13 @@ describe('activityLayout', () => {
     const later = [call('c', 'Bash\n$ ls'), call('d', 'Bash\n$ pwd')]
     const keys = { c: true }
     expect(activityLayout(later, { keys }).runKeys.get('d')).toBe('c')
+    expect(activityLayout(later, { keys }).heldKeys.size).toBe(0)
     const earlier = [call('a', 'View\nREADME.md'), call('b', 'Bash\n$ pnpm test')]
-    const { runKeys, members } = activityLayout([...earlier, ...later], { keys })
+    const { runKeys, members, heldKeys } = activityLayout([...earlier, ...later], { keys })
     expect([...runKeys.values()]).toEqual(['c', 'c', 'c', 'c'])
     expect(members.get('c')).toEqual(['a', 'b', 'c', 'd'])
+    // Only its entry keeps the key now, so closing the run has to keep it.
+    expect([...heldKeys]).toEqual(['c'])
   })
 
   it('nests held calls under a row carried from before them, which never joins a run', () => {

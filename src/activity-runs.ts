@@ -43,6 +43,12 @@ export interface ActivityLayout {
    * row and every call made inside it, nested ones included.
    */
   members: ReadonlyMap<string, readonly string[]>
+  /**
+   * The runs keyed by a call after their first, which only their entry in
+   * `keys` keeps as the key: closing one has to keep that entry, or the run
+   * is keyed by its first call and drawn anew.
+   */
+  heldKeys: ReadonlySet<string>
 }
 
 /**
@@ -103,10 +109,12 @@ export function activityLayout(
   settle()
   const runKeys = new Map<string, string>()
   const members = new Map<string, string[]>()
+  const heldKeys = new Set<string>()
   for (const calls of runs) {
     const key = calls.find((id) => keys !== undefined && Object.hasOwn(keys, id)) ?? calls[0]!
     for (const id of calls) runKeys.set(id, key)
     members.set(key, calls)
+    if (key !== calls[0]) heldKeys.add(key)
   }
   const inside = (id: string, path: ReadonlySet<string>, into: string[]) => {
     for (const child of children.get(id) ?? []) {
@@ -122,7 +130,7 @@ export function activityLayout(
       ...inside(parentId, new Set([parentId]), []),
     ])
   }
-  return { children, parents, runKeys, members }
+  return { children, parents, runKeys, members, heldKeys }
 }
 
 /**

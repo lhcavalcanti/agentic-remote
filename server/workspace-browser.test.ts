@@ -298,8 +298,11 @@ describe('workspace browser', () => {
   })
 
   it('stops at the file budget after a refused read in a nested directory', async () => {
-    const parent = await mkdtemp(path.join(tmpdir(), 'workspace-search-budget-'))
-    directories.push(parent)
+    const temporaryParent = await mkdtemp(
+      path.join(tmpdir(), 'workspace-search-budget-'),
+    )
+    directories.push(temporaryParent)
+    const parent = await realpath(temporaryParent)
     const root = path.join(parent, 'project')
     const nested = path.join(root, 'nested')
     await mkdir(nested, { recursive: true })

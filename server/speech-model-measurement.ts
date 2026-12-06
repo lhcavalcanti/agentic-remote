@@ -43,7 +43,7 @@ export async function readVoiceFixtures(directory: string = VOICE_FIXTURE_DIRECT
 
 export interface ClipTranscriber {
   /** Transcribes one clip through the computer's real transcription path. */
-  transcribe(file: string, signal: AbortSignal): Promise<{ transcript: string; engine?: string }>
+  transcribe(file: string, signal: AbortSignal): Promise<{ transcript: string }>
 }
 
 export interface OpenedModel extends ClipTranscriber {
@@ -55,7 +55,7 @@ export interface MeasurableModel {
   readonly id: SpeechModelId
   readonly name: string
   readonly version: string
-  readonly engine: 'parakeet' | 'whisper'
+  readonly engine: 'parakeet'
   readonly threads: number
   /** Readies the engine, such as a worker that loads the model, for one measurement. */
   open(signal: AbortSignal): Promise<OpenedModel>
@@ -113,7 +113,6 @@ interface Run {
   done: Promise<void>
 }
 
-const engineNames = { parakeet: 'Parakeet', whisper: 'Whisper' } as const
 const DEFAULT_MAX_WAIT_MS = 10 * 60_000
 
 class BusyError extends Error {}
@@ -221,7 +220,7 @@ export class SpeechModelMeasurements {
       const warmup = [...spoken].sort((left, right) => left.durationSeconds - right.durationSeconds)[0]
       if (warmup) {
         await this.#waitForIdle(run, 'preparing')
-        await this.#clip(opened, model, warmup, signal)
+        await this.#clip(opened, warmup, signal)
       }
       const clips: ClipMeasurement[] = []
       for (const fixture of fixtures) {
@@ -264,7 +263,7 @@ export class SpeechModelMeasurements {
       await this.#waitForIdle(run, 'measuring')
       const before = activity()
       const started = clock()
-      const clip = await this.#clip(opened, run.model, fixture, run.controller.signal)
+      const clip = await this.#clip(opened, fixture, run.controller.signal)
       const after = activity()
       if (!before.busy && !after.busy && after.started === before.started) return clip
       run.heldUpMs += clock() - started
@@ -273,7 +272,7 @@ export class SpeechModelMeasurements {
   }
 
   /** Transcribes and scores one clip; a clip without speech counts as an empty transcript. */
-  async #clip(opened: OpenedModel, model: MeasurableModel, fixture: VoiceFixture, signal: AbortSignal): Promise<ClipMeasurement> {
+  async #clip(opened: OpenedModel, fixture: VoiceFixture, signal: AbortSignal): Promise<ClipMeasurement> {
     const clock = this.#options.clock ?? (() => performance.now())
     const reference = fixture.normalizedTranscript ?? fixture.expectedTranscript
     const started = clock()
@@ -281,10 +280,6 @@ export class SpeechModelMeasurements {
     let outcome: ClipMeasurement['outcome'] = 'transcribed'
     try {
       const result = await abortable(opened.transcribe(path.join(this.#fixtureDirectory, fixture.fixture), signal), signal)
-      if (result.engine && result.engine !== model.engine) {
-        const answered = engineNames[result.engine as keyof typeof engineNames] ?? result.engine
-        throw new Error(`${model.name} could not transcribe ${fixture.fixture}; ${answered} answered instead`)
-      }
       transcript = result.transcript
     } catch (error) {
       if (signal.aborted || statusCodeOf(error) !== 422) throw error

@@ -793,7 +793,7 @@
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-12-report.md": "2304e949b2a567547acea0bce1391c2ef9cc1e28031cec4d9b1febfb2155f49a",
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-9-report.md": "ac55441561d6ec7420901aa98bf892c545ebb5b8c9919db34eabdca53cde729f",
     "LICENSE": "e4ab62476ac56875016485266f64f70fd18fbb0fa0a0df295d8ffe69b5d85e91",
-    "README.md": "4847c60d512d8473196437f0cacb8d21af97dddfc52995b4001bbcee268e4211",
+    "README.md": "7d482b71db1218836754024fb56580bdf0dcd37a2b3a7643150bd2235533ca5b",
     "SECURITY.md": "9ab540cc7b4028f8aea1643ebf09ec2223f3f76a1558b9cc2e90a4b6e59a7326",
     "bin/agentic-remote": "fbe3b6cd12b445912a6f0f857417f26ffbbac820d264ad3e6d9ea3bc601a84fa",
     "bin/agentic-remote-gate": "7e70b9ee2259c7d9de3d5a9d184122756cf8f4603693478c1cc8c3b45d86bd06",
@@ -2131,19 +2131,13 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "084faf430965e82f690659b1d659c6bc39c5a985718fde8696503f56b4e7d374",
+    "GRAPH_REPORT.md": "683fdb871fb2f34b8b05e0795c0062cf49a6ea75b875cf43731e492ea106c574",
     "communities.json": "5eccbcbe2c112d4e2cda81b997bc070850478e62dcc898fe520d39f9ba03ab61",
-    "graph.html": "1e820d843b60dfd0892cae9aba2913cecc36a1f8ba821d2426e929adc696f0ca",
-    "graph.json": "cb99206896967a0d00f5db809fd8cdda58e560106fe72ba41c0f61e99011f3f1"
+    "graph.html": "121726cb18ea97ab464568bc351ecf9b6580d5e4f00b600ac7b509f04d1e529d",
+    "graph.json": "39fd850249cb2657f97a89b38207d7d1818d287c80f8b1a789c782bafedc32e2"
   },
   "schema_version": 1,
-  "source_commit": "3fb1b513d61d566cf51c85efdace7c3f4bb4e81d",
-  "source_fingerprint": "adece34bf3f22c63a860cfcb8c49f5c7f8d563fa200add7e7798889b34cd3e03",
-  "working_tree_changes": [
-    "package.json",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
-  ]
+  "source_commit": "36629af1e52e8c900c949420bdb2ebae147bce9c",
+  "source_fingerprint": "d07ec4e2344c728e3ccfd72152a21c360f82363c4ff6cc48fbc0d3b5edcef516",
+  "working_tree_changes": []
 }

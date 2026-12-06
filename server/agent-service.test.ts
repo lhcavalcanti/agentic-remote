@@ -6696,6 +6696,9 @@ describe('AgentService deletion', () => {
     const sessionId = randomUUID()
     let events: SessionEvent[] = []
     let reads = 0
+    // Measure the fixture's declared cost, not how long CI takes to run a read.
+    let elapsed = 0
+    const monotonicClock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
     const store = new SessionStore(path.join(directory, 'state'))
     const service = new AgentService(
       store,
@@ -6704,7 +6707,7 @@ describe('AgentService deletion', () => {
       async () => undefined,
       async () => {
         reads += 1
-        if (cost) await new Promise((resolve) => setTimeout(resolve, cost))
+        elapsed += cost
         return events
       },
       async () => `events-${events.length}`,
@@ -6725,15 +6728,17 @@ describe('AgentService deletion', () => {
       for (let step = 1; step <= 45; step += 1) {
         append(step)
         await vi.advanceTimersByTimeAsync(50)
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        // Let real I/O finish before another fake tick can skip this wake.
+        await Promise.all([service['transcriptWake'], service['transcriptInFlight']])
       }
       expect(reads).toBeGreaterThanOrEqual(fewest)
       expect(reads).toBeLessThanOrEqual(most)
     } finally {
       await service.stop()
+      monotonicClock.mockRestore()
       vi.useRealTimers()
     }
-  })
+  }, 10_000)
 
   it('synchronizes external workspace metadata without transcript events', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))

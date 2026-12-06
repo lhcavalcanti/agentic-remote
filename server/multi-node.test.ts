@@ -3126,19 +3126,18 @@ describe('multi-node hub', () => {
           event.session.id === 'remote-session',
         10_000,
       )
-      const [sent, received] = await Promise.all([
-        hub.app.inject({
-          method: 'POST',
-          url: `/api/computers/${remoteComputerId}/sessions/remote-session/messages`,
-          payload: { content: '\nhello remote\n' },
-        }),
-        upserted,
-      ])
-      expect(sent.statusCode, sent.body).toBe(202)
-      expect(sent.json().session.messages.at(-1)).toMatchObject({
-        role: 'user',
-        content: '\nhello remote\n',
+      const sending = hub.app.inject({
+        method: 'POST',
+        url: `/api/computers/${remoteComputerId}/sessions/remote-session/messages`,
+        payload: { content: '\nhello remote\n' },
+      }).then((sent) => {
+        expect(sent.statusCode, sent.body).toBe(202)
+        expect(sent.json().session.messages.at(-1)).toMatchObject({
+          role: 'user',
+          content: '\nhello remote\n',
+        })
       })
+      const [received] = await Promise.all([upserted, sending])
       expect(received).toMatchObject({
         type: 'session.upserted',
         session: { computerName: 'worker-node' },
@@ -3166,8 +3165,11 @@ describe('multi-node hub', () => {
       expect(patchFrames.some((frame) => frame.includes(remoteComputerId))).toBe(true)
       expect(resyncs).toBe(0)
     } finally {
-      hubSocket?.close()
-      patchSocket?.close()
+      for (const socket of [hubSocket, patchSocket]) {
+        // Closing an incomplete upgrade emits an error after its open wait ends.
+        if (socket?.readyState === WebSocket.CONNECTING) socket.once('error', () => {})
+        socket?.close()
+      }
       await hub.app.close()
       await remote.app.close()
     }

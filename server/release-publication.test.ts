@@ -752,7 +752,7 @@ fs.fsyncSync = (fd) => {
       await run('publish_release')
       const rollout = await realpath(current)
 
-      const holder = spawn('flock', [path.join(config, '.releases.lock'), 'sleep', '30'], { stdio: 'ignore' })
+      const holder = spawn('flock', ['--no-fork', path.join(config, '.releases.lock'), 'sleep', '30'], { stdio: 'ignore' })
       try {
         for (let attempt = 0; attempt < 100; attempt += 1) {
           const probe = await exec('flock', ['-n', path.join(config, '.releases.lock'), 'true']).then(

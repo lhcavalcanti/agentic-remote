@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
   chmod,
@@ -45,7 +45,7 @@ async function publicationFixture() {
   const functions = [
     'config_value', 'validate_host', 'validate_port', 'validate_role', 'validate_name', 'validate_release_id',
     'refresh_promotion_lifecycle_if_installed', 'derived_origins', 'sync_release_paths',
-    'quarantine_inactive_rejected_releases', 'publish_release',
+    'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'publish_release',
     'append_preserved_voice_configuration',
     'setup_service', 'rollback_service',
   ].map((name) => {
@@ -707,6 +707,72 @@ fs.fsyncSync = (fd) => {
     expect(await realpath(current)).toBe(stable)
     expect(rollout).not.toBe(stable)
   })
+
+  it('publishes and keeps the newest healthy release when current points to a missing directory', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('older')
+    await run('publish_release')
+    const older = await realpath(current)
+    await utimes(older, 1, 1)
+    await build('newer')
+    await run('publish_release')
+    const newer = await realpath(current)
+    await utimes(newer, 2, 2)
+    await build('rejected')
+    await run('publish_release')
+    const rejected = await realpath(current)
+    await writeFile(path.join(rejected, '.promotion-failed'), '')
+    await utimes(rejected, 3, 3)
+    await rm(path.join(releases, 'gone'), { recursive: true, force: true })
+    await rm(current)
+    await symlink(path.join(releases, 'gone'), current)
+
+    await build('rollout')
+    await run('publish_release')
+    const rollout = await realpath(current)
+    expect(await readFile(path.join(rollout, 'dist', 'index.html'), 'utf8')).toBe('rollout')
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([newer, rejected, rollout].map((entry) => path.basename(entry)).sort())
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(newer)
+  })
+
+  it.each(['publish_release', 'rollback_service'] as const)(
+    '%s waits for the release lock instead of racing another publication or rollback',
+    async (command) => {
+      const { config, run, build } = await publicationFixture()
+      const current = path.join(config, 'releases', 'current')
+      await build('stable')
+      await run('publish_release')
+      const stable = await realpath(current)
+      await utimes(stable, 1, 1)
+      await build('rollout')
+      await run('publish_release')
+      const rollout = await realpath(current)
+
+      const holder = spawn('flock', [path.join(config, '.releases.lock'), 'sleep', '30'], { stdio: 'ignore' })
+      try {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const probe = await exec('flock', ['-n', path.join(config, '.releases.lock'), 'true']).then(
+            () => true,
+            () => false,
+          )
+          if (!probe) break
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        await build('blocked')
+        await expect(run(command, { AGENTIC_REMOTE_RELEASE_LOCK_TIMEOUT: '1' })).rejects.toThrow(
+          'timed out waiting for another release publication or rollback',
+        )
+        expect(await realpath(current)).toBe(rollout)
+        expect(existsSync(stable)).toBe(true)
+      } finally {
+        holder.kill('SIGKILL')
+      }
+    },
+  )
 
   it('quarantines a formerly active rejection after manual rollback and keeps healthy artifacts', async () => {
     const { config, run, build } = await publicationFixture()

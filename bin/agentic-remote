@@ -1949,7 +1949,10 @@ quarantine_inactive_rejected_releases() {
   [[ -d "$releases_dir" ]] || return 0
   releases_dir="$(readlink -f -- "$releases_dir")" || return 1
   [[ -r "$releases_dir" && -x "$releases_dir" ]] || return 1
-  if [[ ! -e "$releases_dir/current" && ! -L "$releases_dir/current" ]]; then
+  # With no current release, or a pointer left at a directory that is gone,
+  # nothing is known to be active: rejected releases stay where they are (they
+  # never take a rollback slot) and publication or rollback can still proceed.
+  if [[ ! -e "$releases_dir/current" ]]; then
     return 0
   fi
   current_release="$(readlink -f -- "$releases_dir/current")" || return 1
@@ -1984,12 +1987,28 @@ quarantine_inactive_rejected_releases() {
   fi
 }
 
+# Publication and rollback both move `current` and read the release inventory,
+# so they take one lock: a rollback can never activate a directory that a
+# publication's pruning is about to delete. The lock lives beside, not inside,
+# the releases directory, so it is never part of the inventory. Prints the
+# held file descriptor; the lock is released when the process exits.
+acquire_release_lock() {
+  local lock_fd
+  require_command flock
+  mkdir -p "$CONFIG_DIR"
+  exec {lock_fd}>"$CONFIG_DIR/.releases.lock"
+  flock -w "${AGENTIC_REMOTE_RELEASE_LOCK_TIMEOUT:-900}" "$lock_fd" ||
+    die "timed out waiting for another release publication or rollback"
+  RELEASE_LOCK_FD="$lock_fd"
+}
+
 publish_release() {
   local releases_dir release_id release_dir temporary_link staging_dir staging_parent stable_release
   release_id="${1:-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}}"
   validate_release_id "$release_id"
   [[ -s "$REPO_ROOT/dist/build-info.json" ]] ||
     die "production build identity is missing; rebuild the app"
+  acquire_release_lock
   releases_dir="$CONFIG_DIR/releases"
   mkdir -p "$releases_dir"
   releases_dir="$(readlink -f -- "$releases_dir")"
@@ -2081,6 +2100,7 @@ publish_release() {
       done
     }
   sync_release_paths directories "$releases_dir"
+  exec {RELEASE_LOCK_FD}>&-
 }
 
 enable_linger() {
@@ -2289,6 +2309,7 @@ rollback_service() {
   local releases_dir current_release previous_release temporary_link
   releases_dir="$CONFIG_DIR/releases"
   [[ -d "$releases_dir" ]] || die "no previous release is available"
+  acquire_release_lock
   quarantine_inactive_rejected_releases ||
     die "could not quarantine inactive rejected releases; the current release was not changed"
   current_release="$(readlink -f "$releases_dir/current" 2>/dev/null || true)"

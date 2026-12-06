@@ -37,8 +37,12 @@ agentic-remote uninstall
 
 `setup` and `update` build an immutable release, install the default
 dictation model where it is used, and restart the service. `rollback` activates
-the previous release. Each publication keeps only the new release and the one
-that was serving before it, so a single `rollback` is available. Application data is preserved under `~/.agentic-remote/`.
+the newest healthy release other than the one serving. Each publication keeps
+only the new release and one stable rollback target (the release that was
+serving before it), so there is one rollback target per publication: running
+`rollback` again switches back to the rollout unless it was marked rejected.
+Publication and rollback wait for each other, so a rollback never races a
+publication's cleanup. Application data is preserved under `~/.agentic-remote/`.
 
 Release 2.0 removes suspended sessions; Close and Reopen cover them. When each
 computer first starts on it, every session an older release suspended becomes

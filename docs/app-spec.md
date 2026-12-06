@@ -2879,7 +2879,10 @@ fires falsely shows up without a user report:
 - Releases MUST be immutable and activated atomically.
 - The active service MUST serve assets from the release directory, not the
   development `dist/`.
-- The current release plus two rollback candidates SHOULD be retained.
+- Each publication SHOULD retain exactly the rollout and one stable rollback
+  candidate: the healthy release serving before it, or the newest healthy older
+  release when that one is missing or rejected. Publication and rollback MUST
+  be serialized so neither activates nor prunes a release the other is using.
 - Hub and node MUST run as systemd user services and start after reboot.
 - Application changes MUST be committed and pushed before deployment.
 - Unrelated dirty worktree changes MUST be preserved and excluded from scoped

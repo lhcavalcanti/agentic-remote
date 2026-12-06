@@ -918,7 +918,7 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-composer-session-panel-chromium-linux.png": "4ebb170d58d24ceabe3378ad8e3f61d1ebbd604707b2bb08f4e853a5db621d19",
     "e2e/ui-locks.pw.ts-snapshots/desktop-composer-session-setup-chromium-linux.png": "a2991dcbc4d77c87b54ca8a65b0db144bbfb6b783624f594471c69345ba37013",
     "e2e/ui-locks.pw.ts-snapshots/desktop-composer-status-busy-chromium-linux.png": "705683e9bd8c03e4b46a4996cdb8f203ce3fd417965b1b6681cad9f34f8e2637",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-computers-dialog-chromium-linux.png": "897014b9ec5a657545d5908b8fed8e68aa58cf1a3dfd8b7542276930a0c4e776",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-computers-dialog-chromium-linux.png": "88f30acd5d093385690af073ab3d4de301fd27fe892ae2f469390e077059794d",
     "e2e/ui-locks.pw.ts-snapshots/desktop-conversation-chromium-linux.png": "474a1b65bb82c2b658b77825998b87044d26b6113d807405ea1ac5b8e81fb631",
     "e2e/ui-locks.pw.ts-snapshots/desktop-conversation-tool-rows-chromium-linux.png": "ffa4d19caee816711ec76e1e7de2fa0152024bc9238cb62769118af2e085aaea",
     "e2e/ui-locks.pw.ts-snapshots/desktop-desktop-rail-chromium-linux.png": "6dc594d3908c57cf09cf638dffa7bc0e25818bfeb29973d767d82459799b9d44",
@@ -949,7 +949,7 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-health-search-chromium-linux.png": "ecc96fa2453c588fb9cbdf61d6836467b41af0c566a01b85c8ff71c997927563",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-invalid-skill-chromium-linux.png": "181ef5125d290e0455d3094a7f628bb0ebb47fa359348127364a027f1dd5b4a8",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-navigation-chromium-linux.png": "21bab57887534f103a88f6824dc6122b7526221a75f94b5a3a97894dbced7649",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-remote-machines-chromium-linux.png": "399ccda2ebc162b52ceadadbc3dc4f99aac00ad7c401c0cf5c907562b63dfb49",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-remote-machines-chromium-linux.png": "2697a6cc5c4a6883d251f713b1eb26b4319e98f791f87a92c33a3e458030280d",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-search-chromium-linux.png": "48f637264360835b7a5252072653b0a0d0005455a42d071ca540745dd3bbb806",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-skill-confirmation-chromium-linux.png": "b727d2dc05913e0f7506ad0703206ba1f31df82322eb3fbeeb5e290876d70b66",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-skills-chromium-linux.png": "4bf69d210efb2fa812c08984ff60fe43fbf93b0ade8acc354002c8374208ab6b",
@@ -973,7 +973,7 @@
     "e2e/ui-locks.pw.ts-snapshots/foldable-composer-session-panel-chromium-linux.png": "dbf81293e1ec6bf9e764c57a7a4cf2d346fe6c7b41c46bfcd47b02ced10b8adf",
     "e2e/ui-locks.pw.ts-snapshots/foldable-composer-session-setup-chromium-linux.png": "70ac5151e4ae97d6b12248298990a225d225c84c4ac050cc20faed4129ab1332",
     "e2e/ui-locks.pw.ts-snapshots/foldable-composer-status-busy-chromium-linux.png": "4ba2fd8b6c1f6b6c1ffbce539427078347893ead83bfb84daa8f991f9f11ca9f",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-computers-dialog-chromium-linux.png": "e8b157ed3f7be65c8af09dd293b52ec6f341d46caa248cc40157026626b2dff2",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-computers-dialog-chromium-linux.png": "c5563895a9a77dda9f23b0cefa3c030694f16e1c817c21b3af47b46ffc89671f",
     "e2e/ui-locks.pw.ts-snapshots/foldable-conversation-chromium-linux.png": "8fb08625027906be02d93db66593be1bedc7edd561d4609f62a3f4bee55cc8b6",
     "e2e/ui-locks.pw.ts-snapshots/foldable-conversation-tool-rows-chromium-linux.png": "30b32b00ecf77da06d1b66173d039a1fd9bff4d4146124e4d518103dcdd6b714",
     "e2e/ui-locks.pw.ts-snapshots/foldable-desktop-rail-chromium-linux.png": "4b36e4dcaa3fd0b75bdf1d087a24a261288c8e3625595b53af56b6480287efa1",
@@ -1004,7 +1004,7 @@
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-health-search-chromium-linux.png": "0deeb8a96315a258dae403d52673b565c5259d43a9c197544130e6e9678d6d56",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-invalid-skill-chromium-linux.png": "9baf0aeafd9639d2d70340aaa34f640daf754f8a9632f69e273ec9644cfe3af3",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-navigation-chromium-linux.png": "ebd0b94bf984e2410a92e9d6e48e06c3af945e77f37e334e8bcafb2d499c6dbc",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-remote-machines-chromium-linux.png": "d2bde778969eee17f7a29529330c622281fb11fe6b65a6fd2a717e8c1952302e",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-remote-machines-chromium-linux.png": "b9c6e682d288592e572c03ea12156d490acd135625ba021aa80078ba5e3f4782",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-search-chromium-linux.png": "96c9de2a1a3eeaf3a9aebcb3d5c6a75be41f07cf2f65f4faaf5e98ade75189b2",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-skill-confirmation-chromium-linux.png": "cf2105661ee9b2f64ca783cea37ec92411e7b7ffe01995538dc7e55b0c1a1473",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-skills-chromium-linux.png": "28e0ffd0740ee2ebbeb6d32536259767978f56120da0c1b1bcd284e01db931d7",
@@ -2119,20 +2119,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c65e35d072abb4c79ee7455fadd936efef4a337116035b0b8f74be0aedd23bce",
+    "GRAPH_REPORT.md": "873fbc0112f8ecb10f6f9199b6a21e6e028b7451e8b8283eac3b2f734b6774b1",
     "communities.json": "9428ccd36e1fa40d3eb7a408ee048b610efac198305ffd13517013cfafdc736d",
-    "graph.html": "cdb9e5d740241f5c4bcc44f6623c7cbfdbc49f95641e4c457d52d0e5fa07dd7d",
-    "graph.json": "f0855a04651aff276e976f04056a89c11d1d004a27f3d83549f2727f69c68bd0"
+    "graph.html": "12c5b9a8d7b1007d390ad54a69a7747cea706688ae9398ae1ff7b31fbb379e10",
+    "graph.json": "91a98cae3b58dcfc9a3ec54bf07b8a55a6c37f7e8eae6ca1e63e59ebd8577f21"
   },
   "schema_version": 1,
-  "source_commit": "80f9ecc1d7ed5b46340daeccc3ad901e3e76f3f8",
-  "source_fingerprint": "9a4ed0d56eb1ee4853b7cea7ab0f6379af2a29d883f5fd4ec2fa7050381321ed",
+  "source_commit": "9699fc0ae6a134f67460422328793deb864a72a5",
+  "source_fingerprint": "75fc7b4b9de6683a8b61923351d35721cd10949037bfb361af97b8ffdfa9d88e",
   "working_tree_changes": [
-    "server/computer-pairing.test.ts",
-    "server/computer-registry.test.ts",
-    "server/computer-registry.ts",
-    "server/remote-node-client.ts",
-    "src/App.test.tsx",
-    "src/App.tsx"
+    "e2e/ui-locks.pw.ts-snapshots/desktop-computers-dialog-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-remote-machines-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-computers-dialog-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-remote-machines-chromium-linux.png"
   ]
 }

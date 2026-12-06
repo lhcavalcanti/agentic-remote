@@ -751,9 +751,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 278,
+  "communities": 292,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30095,
+  "edges": 30102,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1434,10 +1434,10 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-queue-delivery.test.ts": "a300a1d649476393150ead2f240cf1338625aac6dc1bc1053cc32a4f26b9fac1",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
-    "server/terminal-session.test.ts": "622027c5f33d761a4d18b21bb6b6b400c2ad2e99c72eaea0f267e4192c13780c",
+    "server/terminal-session.test.ts": "4a3efa6166f6d475be66f09b1b4fe45e81acaff81b4b467b81f0de91b410f401",
     "server/terminal-session.ts": "b219305b0e309c2021140f2bc7cfec642abce6bfa0f6d44c70a598c0410bb416",
     "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
-    "server/terminal-startup-queue.test.ts": "f9d529c007f2b3885bf48e0bb07cbf7335d16495176cc27bd18a8642f5e5155a",
+    "server/terminal-startup-queue.test.ts": "48699e49b091f0a936b72d1a483ea2bef7811a2412bd7ee227412c9073480048",
     "server/terminal-test-fixtures.ts": "9b32cf80c6f916442694e182376f033ad5ad46c94dc4c44fe34f6c67eab574a3",
     "server/tmux-errors.integration.test.ts": "5742b71150c809a8f3cf89b9cf72b91a8c8f4a9601eff7635c41e506576eb302",
     "server/tmux-errors.test.ts": "66b36e80ccd48434c00d7cb27c6b8016a7745ba12bc5d01fe65d070ebf12d6a1",
@@ -1445,7 +1445,7 @@
     "server/tmux-fixture-watchdog.ts": "00bcea2ca89856f982a737113b57e0c0d874d854485956d7034f948ac1cdd774",
     "server/tmux-test-helpers.integration.test.ts": "dc7045ba5bd2b5a312fae9eff73b24a31e391e022d5fa19a448afad0e3d2d078",
     "server/tmux-test-helpers.test.ts": "145d392259dafb2b35f7525b35ed88256e8637b84e3bbc6dde57aa8bfd78eb5e",
-    "server/tmux-test-helpers.ts": "5d9b2331b786b6c1dcd8641767affd536641eddb93c13d2b874af076ad1804b0",
+    "server/tmux-test-helpers.ts": "3d64715f5194272749cb821d919558156b94a335df3ebf278437970291a7494b",
     "server/transcript-test-helpers.ts": "4ce718e633ba153c02b01cf80c3674fb1e3bbc1dec793829669a248910f1cb75",
     "server/transcript-window-query.ts": "48d1c3060920f58dc4edaf9799d78bcabd4fbba613ed2ed8d854dd25cec90e8b",
     "server/transcription-app.test.ts": "c7dbe467a6e71953c2c9369c4b0f39bec7d062335ddb473b49791ca13706860b",
@@ -1809,7 +1809,7 @@
     "vite.config.ts": "17768f7d83e39d3a0cd2a3048776940c5372325692c4ceed7a25df780128cce0"
   },
   "mode": "local-ast-only",
-  "nodes": 10502,
+  "nodes": 10504,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2113,25 +2113,17 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "149454fbc382b52b03e81fb7f8f04386804341aaeb579dd71e6540a0c57965e8",
-    "communities.json": "cb43a43c3496f09b71ac73bc07cdebb90bc36dade992628fd886877332f7d82d",
-    "graph.html": "541fd5c19239035dea370a76382a2abf4db8fcfaabc1c7fbd98fcfe9f55ce26d",
-    "graph.json": "c822aec2849c66f0bddfe211b6b8b2b65aaa22662467efffc55241ef717d8c63"
+    "GRAPH_REPORT.md": "6f59df097968493328217f965bb5d1ad218860a1db6429ce928ab60e0eb968d0",
+    "communities.json": "e2899b044c52600a241176a861dde2ed011ecc8d357134ffcd950b0d0f3e7e5c",
+    "graph.html": "1cff70bcfddb4ae510969084fde405d4a5ba304e61a7b0cfc9348682481d6e38",
+    "graph.json": "8bccf0f4056302ed80f901feec9561b069e65e7ae1ad666fc782c9fe10bb115d"
   },
   "schema_version": 1,
-  "source_commit": "eccce45719cbe35cd6f77fb10c8b757988e07fa1",
-  "source_fingerprint": "b5b275b4e575d7fd5b69c682bbaa70595adeee7f96c15bbfa0a41a384f777af7",
+  "source_commit": "46f38a0f75e808c337452452eba0ba4c2e1427d8",
+  "source_fingerprint": "31c6bebcda141fabc46a0d9207923c924bdd47c199090a3934f5a648182e8d62",
   "working_tree_changes": [
-    "bin/agentic-remote",
-    "docs/app-spec.md",
-    "docs/design/speech-to-text-models.md",
-    "docs/voice.md",
-    "server/app.ts",
-    "server/speech-model-catalog.test.ts",
-    "server/speech-model-catalog.ts",
-    "server/transcription-app.test.ts",
-    "server/transcription-service.ts",
-    "server/voice-model-setup.test.ts",
-    "shared/transcription-models.ts"
+    "server/terminal-session.test.ts",
+    "server/terminal-startup-queue.test.ts",
+    "server/tmux-test-helpers.ts"
   ]
 }

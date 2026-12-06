@@ -214,6 +214,12 @@ export async function activePushSubscription(): Promise<PushSubscription | null>
   }
 }
 
+function withPushSubscriptionLock<T>(operation: () => Promise<T>): Promise<T> {
+  // The registration can outlive an enrollment. Do not let another tab
+  // unsubscribe between subscribe() and saving the new hub grant.
+  return navigator.locks?.request('agentic-remote.push-subscription', operation) ?? operation()
+}
+
 export async function enablePushNotifications(): Promise<PushSubscription> {
   if (!pushNotificationsSupported()) {
     throw new Error('Push notifications are not supported in this browser')
@@ -222,6 +228,10 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
   if (permission !== 'granted') {
     throw new Error('Notification permission was not granted')
   }
+  return withPushSubscriptionLock(enableBrowserPush)
+}
+
+async function enableBrowserPush(): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready
   const serverKey = await getPushPublicKey()
   let subscription = await registration.pushManager.getSubscription()
@@ -258,7 +268,11 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
   return subscription
 }
 
-export async function disablePushNotifications(): Promise<void> {
+export function disablePushNotifications(): Promise<void> {
+  return withPushSubscriptionLock(disableBrowserPush)
+}
+
+async function disableBrowserPush(): Promise<void> {
   const device = storedPushDevice()
   if (device) await revokePushDeviceForBrowser(device.managementId)
   if (storedPushDevice()) return

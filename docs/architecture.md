@@ -111,6 +111,8 @@ only the matching saved grant and leaves the native subscription inert: browser
 unsubscribe can act on the whole registration, including another tab's
 replacement. An explicit Disable on this browser unsubscribes unless a newer
 grant has already been saved. Explicit Enable can replace a retired endpoint.
+Where browser locks are available, these two actions serialize registration and
+grant changes across tabs. Administrator revocation does not wait on that lock.
 
 Delivery snapshots eligible management IDs and endpoint hashes, then rechecks
 each active grant and endpoint immediately before calling the sender.

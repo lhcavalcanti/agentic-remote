@@ -752,6 +752,60 @@ describe('push subscriptions across a hub change', () => {
     },
   )
 
+  it('lets an in-flight Enable finish storing its grant before another tab can Disable', async () => {
+    const { fresh, getSubscription, subscribe } = install(undefined, NEW_KEY)
+    let queuedDisable!: () => void
+    let nativeUnsubscribed!: () => void
+    let releaseEnrollment!: (response: Response) => void
+    const queued = new Promise<void>((resolve) => { queuedDisable = resolve })
+    const unsubscribed = new Promise<void>((resolve) => { nativeUnsubscribed = resolve })
+    const enrolling = new Promise<Response>((resolve) => { releaseEnrollment = resolve })
+    const replacement = { ...fresh, unsubscribe: vi.fn(async () => { nativeUnsubscribed(); return true }) }
+    let active: PushSubscription | null = null
+    subscribe.mockImplementation(async () => { active = replacement; return replacement })
+    getSubscription.mockImplementation(async () => active)
+    const fetch = vi.mocked(globalThis.fetch)
+    const respond = fetch.getMockImplementation()!
+    fetch.mockImplementation((input, init) =>
+      String(input).endsWith('/api/push/devices') ? enrolling : respond(input, init))
+    let tail = Promise.resolve()
+    let requests = 0
+    const previousLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: (_name: string, operation: () => Promise<unknown>) => {
+          const task = tail.then(operation)
+          tail = task.then(() => undefined, () => undefined)
+          if (++requests === 2) queuedDisable()
+          return task
+        },
+      },
+    })
+
+    const enabling = enablePushNotifications()
+    let disabling: Promise<void> | undefined
+    try {
+      await vi.waitFor(() => expect(fetch.mock.calls.some(([input]) =>
+        String(input).endsWith('/api/push/devices'))).toBe(true))
+      disabling = disablePushNotifications()
+      await Promise.race([queued, unsubscribed])
+      expect(replacement.unsubscribe).not.toHaveBeenCalled()
+      releaseEnrollment(Response.json({ ...enrollment, created: true }))
+      await Promise.all([enabling, disabling])
+      expect(replacement.unsubscribe).toHaveBeenCalledOnce()
+      expect(pushDeviceManagementId()).toBeUndefined()
+      expect(fetch.mock.calls.some(([input, init]) =>
+        String(input).endsWith(`/api/push/devices/${enrollment.managementId}`) &&
+        init?.method === 'DELETE')).toBe(true)
+    } finally {
+      releaseEnrollment(Response.json({ ...enrollment, created: true }))
+      await Promise.allSettled([enabling, disabling])
+      if (previousLocks) Object.defineProperty(navigator, 'locks', previousLocks)
+      else Reflect.deleteProperty(navigator, 'locks')
+    }
+  })
+
   it('preserves a replacement grant saved while the hub revokes the old one', async () => {
     const { getSubscription } = install(NEW_KEY, NEW_KEY)
     const fetch = vi.mocked(globalThis.fetch)

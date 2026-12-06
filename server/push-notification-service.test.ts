@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { PushSubscription, RequestOptions } from 'web-push'
+import * as webPush from 'web-push'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HubEvent, ManagedSession } from '../shared/contracts.js'
 import type { ManagerEvent } from '../shared/manager.js'
@@ -282,6 +283,9 @@ describe('PushNotificationService', () => {
         if (subscription.endpoint.includes('gone')) {
           throw Object.assign(new Error('Gone'), { statusCode: 410 })
         }
+        if (subscription.endpoint.includes('missing')) {
+          throw Object.assign(new Error('Not found'), { statusCode: 404 })
+        }
         if (subscription.endpoint.includes('flaky')) {
           throw Object.assign(new Error('Server error'), { statusCode: 500 })
         }
@@ -293,6 +297,7 @@ describe('PushNotificationService', () => {
     const keys = { p256dh: 'public-key', auth: 'auth-key' }
     for (const endpoint of [
       'https://push.example.test/gone',
+      'https://push.example.test/missing',
       'https://push.example.test/flaky',
       'https://push.example.test/healthy',
     ]) {
@@ -372,6 +377,195 @@ describe('PushNotificationService', () => {
       title: 'Finished · Project',
       priority: 'low',
     })
+    service.stop()
+  })
+
+  it('migrates legacy subscriptions once and keeps grants revoked across restart', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'push-service-migration-'))
+    directories.push(directory)
+    const keys = webPush.generateVAPIDKeys()
+    const legacySubscriptions = [
+      {
+        endpoint: 'https://push.example.test/legacy-phone',
+        expirationTime: null,
+        keys: { p256dh: 'phone-key', auth: 'phone-auth' },
+      },
+      {
+        endpoint: 'https://push.example.test/legacy-tablet',
+        expirationTime: null,
+        keys: { p256dh: 'tablet-key', auth: 'tablet-auth' },
+      },
+    ]
+    await writeFile(path.join(directory, 'push-notifications.json'), JSON.stringify({
+      version: 1,
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+      subscriptions: legacySubscriptions,
+      mutedSessions: ['computer:session'],
+    }))
+    const sender = vi.fn(async (
+      _subscription: PushSubscription,
+      _payload?: string | Buffer | null,
+      _options?: RequestOptions,
+    ) => ({ statusCode: 201, headers: {}, body: '' }))
+    const service = new PushNotificationService(directory, sender)
+    await service.initialize()
+    const migrated = service.devices()
+    expect(migrated.map((device) => device.label)).toEqual([
+      'Legacy device 1',
+      'Legacy device 2',
+    ])
+    expect(service.settings()).toEqual({ mutedSessions: ['computer:session'] })
+    const credentials = await service.claimDevice(legacySubscriptions[0]!)
+    if (!credentials) throw new Error('Legacy push device was not claimed')
+    expect(credentials.managementId).toBe(migrated[0]?.managementId)
+    await service.updateDevice(credentials.managementId, { label: 'Work phone' })
+    await service.updateDevice(credentials.managementId, { generic: true })
+    service.stop()
+
+    const restarted = new PushNotificationService(directory, sender)
+    await restarted.initialize()
+    expect(restarted.devices()).toContainEqual({
+      managementId: credentials.managementId,
+      label: 'Work phone',
+      generic: true,
+    })
+    await restarted.revokeDevice(credentials.managementId)
+    await restarted.revokeDevice(credentials.managementId)
+    restarted.stop()
+
+    const afterRevoke = new PushNotificationService(directory, sender)
+    await afterRevoke.initialize()
+    await expect(
+      afterRevoke.refreshDevice(
+        credentials.managementId,
+        credentials.grant,
+        legacySubscriptions[0]!,
+      ),
+    ).rejects.toMatchObject({ statusCode: 410 })
+    await expect(afterRevoke.subscribe(legacySubscriptions[0]!)).rejects.toMatchObject({
+      statusCode: 410,
+    })
+    await expect(afterRevoke.claimDevice(legacySubscriptions[0]!)).resolves.toBeUndefined()
+    await expect(afterRevoke.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.at(-1)?.[0].endpoint).toBe(legacySubscriptions[1]?.endpoint)
+    const saved = JSON.parse(
+      await readFile(path.join(directory, 'push-notifications.json'), 'utf8'),
+    ) as { version: number }
+    expect(saved.version).toBe(2)
+    afterRevoke.stop()
+  })
+
+  it('keeps detailed and generic delivery per-device without changing urgency', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'push-service-privacy-'))
+    directories.push(directory)
+    const sender = vi.fn(async (
+      _subscription: PushSubscription,
+      _payload?: string | Buffer | null,
+      _options?: RequestOptions,
+    ) => ({ statusCode: 201, headers: {}, body: '' }))
+    const service = new PushNotificationService(directory, sender)
+    await service.initialize()
+    const detailed = {
+      endpoint: 'https://push.example.test/detailed',
+      expirationTime: null,
+      keys: { p256dh: 'detailed-key', auth: 'detailed-auth' },
+    }
+    const generic = {
+      endpoint: 'https://push.example.test/generic',
+      expirationTime: null,
+      keys: { p256dh: 'generic-key', auth: 'generic-auth' },
+    }
+    const detailedDevice = await service.enrollDevice(detailed, 'Desk')
+    const genericDevice = await service.enrollDevice(generic, 'Phone')
+    await service.updateDevice(genericDevice.managementId, { generic: true })
+    const hub = new EventEmitter<{ event: [HubEvent] }>()
+    service.attach(hub)
+    hub.emit('event', {
+      type: 'session.upserted',
+      session: {
+        id: 'session',
+        computerId: 'computer',
+        computerName: 'development',
+        cwd: '/tmp',
+        title: 'Private project',
+        updatedAt: new Date().toISOString(),
+        status: 'waiting',
+        isOpen: true,
+        messages: [],
+        pendingUserInput: {
+          requestId: 'question',
+          question: 'Choose the production database',
+          choices: [],
+          allowFreeform: true,
+        },
+      },
+    })
+
+    await vi.waitFor(() => expect(sender).toHaveBeenCalledTimes(2))
+    const sentTo = (endpoint: string) => {
+      const call = sender.mock.calls.find(([subscription]) =>
+        subscription.endpoint === endpoint,
+      )
+      return {
+        payload: JSON.parse(String(call?.[1])) as {
+          title: string
+          body: string
+          priority: string
+          data: { url: string }
+        },
+        options: call?.[2],
+      }
+    }
+    expect(sentTo(detailed.endpoint).payload).toMatchObject({
+      title: 'Action needed · Private project',
+      body: 'development · Choose the production database',
+      priority: 'high',
+    })
+    expect(sentTo(generic.endpoint).payload).toEqual({
+      title: 'Agentic Remote',
+      body: 'You have an update. Open Agentic Remote for details.',
+      tag: 'agentic-action-computer-session',
+      priority: 'high',
+      data: { url: '/?computer=computer&session=session' },
+    })
+    expect(sentTo(detailed.endpoint).options).toMatchObject({ TTL: 3_600, urgency: 'high' })
+    expect(sentTo(generic.endpoint).options).toMatchObject({ TTL: 3_600, urgency: 'high' })
+    expect(service.devices()).toContainEqual({
+      managementId: detailedDevice.managementId,
+      label: 'Desk',
+      generic: false,
+    })
+    service.stop()
+  })
+
+  it('lets an admitted send finish but skips a device after durable revocation', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'push-service-race-'))
+    directories.push(directory)
+    let finishSend: (() => void) | undefined
+    const sender = vi.fn(async (
+      _subscription: PushSubscription,
+      _payload?: string | Buffer | null,
+      _options?: RequestOptions,
+    ) => new Promise<{ statusCode: number; headers: Record<string, string>; body: string }>(
+      (resolve) => {
+        finishSend = () => resolve({ statusCode: 201, headers: {}, body: '' })
+      },
+    ))
+    const service = new PushNotificationService(directory, sender)
+    await service.initialize()
+    const device = await service.enrollDevice({
+      endpoint: 'https://push.example.test/race',
+      expirationTime: null,
+      keys: { p256dh: 'race-key', auth: 'race-auth' },
+    })
+
+    const admitted = service.sendTestNotification()
+    await vi.waitFor(() => expect(sender).toHaveBeenCalledOnce())
+    await service.revokeDevice(device.managementId)
+    await expect(service.sendTestNotification()).resolves.toEqual({ sent: 0 })
+    finishSend?.()
+    await expect(admitted).resolves.toEqual({ sent: 1 })
     service.stop()
   })
 

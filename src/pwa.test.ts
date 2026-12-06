@@ -4,11 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   activatePwaUpdate,
   activePushSubscription,
+  claimPushDeviceSubscription,
   checkForPwaUpdate,
   clearSessionPushNotifications,
   enablePushNotifications,
   PWA_UPDATE_EVENT,
+  pushDeviceManagementId,
   registerPwa,
+  refreshPushDeviceSubscription,
   runningAppVersion,
 } from './pwa'
 import { HubSignInExpiredError, hubSignInExpired, setHubSignInExpired } from './hub-sign-in'
@@ -458,6 +461,16 @@ describe('PWA updates', () => {
 describe('push subscriptions across a hub change', () => {
   const OLD_KEY = 'BFhKxls-Uy_DZlfDG5dJJN3kRBUJ'
   const NEW_KEY = 'BNCEMkMlgyZAHlgRhKG0K3bCWoGW'
+  const enrollment = {
+    managementId: 'c0d8c156-6c8c-4c48-b5a3-5474ea06cd8b',
+    grant: 'a'.repeat(43),
+  }
+  const claimed = {
+    managementId: '5c21fb2b-dad8-4942-b695-4f084025f205',
+    grant: 'b'.repeat(43),
+  }
+
+  beforeEach(() => localStorage.clear())
 
   function keyBuffer(value: string): ArrayBuffer {
     const padding = '='.repeat((4 - (value.length % 4)) % 4)
@@ -514,6 +527,19 @@ describe('push subscriptions across a hub change', () => {
           headers: { 'content-type': 'application/json' },
         })
       }
+      if (url.endsWith('/api/push/devices')) {
+        return new Response(JSON.stringify(enrollment), {
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (url.endsWith('/api/push/devices/claim')) {
+        return new Response(JSON.stringify({ enrollment: claimed }), {
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (url.includes('/api/push/devices/') && url.endsWith('/refresh')) {
+        return new Response(null, { status: 410 })
+      }
       return new Response('{}', {
         headers: { 'content-type': 'application/json' },
       })
@@ -551,5 +577,31 @@ describe('push subscriptions across a hub change', () => {
 
     expect(unsubscribe).not.toHaveBeenCalled()
     expect(subscribe).not.toHaveBeenCalled()
+  })
+
+  it('stores the returned management grant in this browser', async () => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    await expect(enablePushNotifications()).resolves.toBe(existing)
+    expect(pushDeviceManagementId()).toBe(enrollment.managementId)
+    expect(JSON.parse(localStorage.getItem('agentic-remote.push-device.v1')!)).toEqual(enrollment)
+  })
+
+  it('claims a migrated active subscription without making a new enrollment', async () => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    await expect(claimPushDeviceSubscription(existing!)).resolves.toBe(claimed.managementId)
+    expect(pushDeviceManagementId()).toBe(claimed.managementId)
+    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => String(input))
+    expect(urls.some((url) => url.endsWith('/api/push/devices/claim'))).toBe(true)
+    expect(urls.some((url) => url.endsWith('/api/push/devices'))).toBe(false)
+  })
+
+  it('does not turn a stale refresh into a new enrollment', async () => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    await expect(refreshPushDeviceSubscription(existing!)).rejects.toThrow()
+    const fetch = vi.mocked(globalThis.fetch)
+    expect(fetch.mock.calls.some(([input]) =>
+      String(input).endsWith('/api/push/devices'),
+    )).toBe(false)
   })
 })

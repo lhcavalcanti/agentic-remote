@@ -1,0 +1,119 @@
+import Fastify from 'fastify'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { z } from 'zod'
+import { afterEach, describe, expect, it } from 'vitest'
+import { PushNotificationService } from './push-notification-service.js'
+import { registerPushRoutes } from './push-routes.js'
+
+const directories: string[] = []
+const subscription = {
+  endpoint: 'https://push.example.test/device-one',
+  expirationTime: null,
+  keys: { p256dh: 'public-key-value', auth: 'auth-key-value' },
+}
+
+afterEach(async () => {
+  await Promise.all(
+    directories.splice(0).map((directory) =>
+      rm(directory, { recursive: true, force: true }),
+    ),
+  )
+})
+
+describe('push device routes', () => {
+  it('returns redacted inventory and keeps revoke idempotent against stale refresh', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'push-routes-test-'))
+    directories.push(directory)
+    const push = new PushNotificationService(directory)
+    await push.initialize()
+    const app = Fastify({ logger: false })
+    app.setErrorHandler((error, _request, reply) => {
+      const status = error instanceof z.ZodError
+        ? 400
+        : (error as { statusCode?: number }).statusCode ?? 500
+      return reply.code(status).send({
+        error: error instanceof Error ? error.message : String(error),
+      })
+    })
+    await registerPushRoutes(app, push)
+
+    const enrollment = await app.inject({
+      method: 'POST',
+      url: '/api/push/devices',
+      payload: { subscription, label: '  Desk browser  ' },
+    })
+    expect(enrollment.statusCode).toBe(201)
+    let credentials = enrollment.json() as { managementId: string; grant: string }
+    expect(credentials.managementId).toMatch(/^[a-f0-9-]{36}$/)
+    expect(credentials.grant).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+    const claim = await app.inject({
+      method: 'POST',
+      url: '/api/push/devices/claim',
+      payload: { subscription },
+    })
+    expect(claim.statusCode).toBe(200)
+    const claimed = claim.json().enrollment as { managementId: string; grant: string }
+    expect(claimed.managementId).toBe(credentials.managementId)
+    expect(claimed.grant).not.toBe(credentials.grant)
+    credentials = claimed
+
+    const inventory = await app.inject({
+      method: 'GET',
+      url: '/api/push/devices',
+    })
+    expect(inventory.statusCode).toBe(200)
+    expect(inventory.json()).toEqual({
+      devices: [{
+        managementId: credentials.managementId,
+        label: 'Desk browser',
+        generic: false,
+      }],
+    })
+    expect(inventory.body).not.toContain(subscription.endpoint)
+    expect(inventory.body).not.toContain(subscription.keys.p256dh)
+    expect(inventory.body).not.toContain(subscription.keys.auth)
+    expect(inventory.body).not.toContain(credentials.grant)
+
+    expect((await app.inject({
+      method: 'PATCH',
+      url: `/api/push/devices/${credentials.managementId}`,
+      payload: { label: 'Phone', generic: true },
+    })).statusCode).toBe(204)
+    expect((await app.inject({
+      method: 'PATCH',
+      url: `/api/push/devices/${credentials.managementId}`,
+      payload: { label: '   ' },
+    })).statusCode).toBe(400)
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      expect((await app.inject({
+        method: 'DELETE',
+        url: `/api/push/devices/${credentials.managementId}`,
+      })).statusCode).toBe(204)
+    }
+
+    expect((await app.inject({
+      method: 'POST',
+      url: `/api/push/devices/${credentials.managementId}/refresh`,
+      payload: { grant: credentials.grant, subscription },
+    })).statusCode).toBe(410)
+    expect((await app.inject({
+      method: 'POST',
+      url: '/api/push/subscriptions',
+      payload: subscription,
+    })).statusCode).toBe(410)
+    expect((await app.inject({
+      method: 'POST',
+      url: '/api/push/devices/claim',
+      payload: { subscription },
+    })).json()).toEqual({ enrollment: null })
+    expect((await app.inject({
+      method: 'GET',
+      url: '/api/push/devices',
+    })).json()).toEqual({ devices: [] })
+    await app.close()
+  })
+})

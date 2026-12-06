@@ -8,6 +8,7 @@ export interface RegisteredComputer {
   baseUrl: string
   token: string
   lifecycleGeneration?: string
+  requiresKnowledgePairingPin?: true
 }
 
 interface DurableRegisteredComputer extends RegisteredComputer {
@@ -58,14 +59,15 @@ export class ComputerRegistry {
         throw new Error('Invalid Agentic Remote computer registry')
       }
       if (parsed.version === 1) {
-        this.state = {
+        const migrated: RegistryState = {
           version: 2,
           computers: parsed.computers.map((computer) => ({
             ...computer,
             lifecycleGeneration: this.nextUUID(),
           })),
         }
-        await this.persist()
+        await this.write(migrated)
+        this.state = migrated
       } else {
         if (parsed.computers.some(({ lifecycleGeneration }) =>
           !lifecycleGeneration?.trim()
@@ -78,7 +80,7 @@ export class ComputerRegistry {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw error
       }
-      await this.persist()
+      await this.write(this.state)
     }
   }
 
@@ -96,45 +98,48 @@ export class ComputerRegistry {
       ...computer,
       lifecycleGeneration: computer.lifecycleGeneration ?? this.nextUUID(),
     }
-    this.state.computers = [
+    await this.commit((computers) => [
       durable,
-      ...this.state.computers.filter((entry) => entry.id !== computer.id),
-    ]
-    await this.persist()
+      ...computers.filter((entry) => entry.id !== computer.id),
+    ])
   }
 
-  async replace(id: string, computer: RegisteredComputer): Promise<void> {
-    const existing = this.state.computers.find((entry) => entry.id === id)
-    if (!existing) throw new Error('Computer is not registered')
-    if (computer.id !== id && this.state.computers.some((entry) => entry.id === computer.id)) {
-      throw Object.assign(new Error('The replacement computer is already registered'), { statusCode: 409 })
-    }
+  async replace(id: string, computer: RegisteredComputer, publishClient?: () => void): Promise<void> {
     const durable: DurableRegisteredComputer = {
       ...computer,
       lifecycleGeneration: computer.lifecycleGeneration ?? this.nextUUID(),
     }
-    this.state.computers = [
-      durable,
-      ...this.state.computers.filter((entry) => entry.id !== id && entry.id !== computer.id),
-    ]
-    await this.persist()
+    await this.commit((computers) => {
+      if (!computers.some((entry) => entry.id === id)) throw new Error('Computer is not registered')
+      if (computer.id !== id && computers.some((entry) => entry.id === computer.id)) {
+        throw Object.assign(new Error('The replacement computer is already registered'), { statusCode: 409 })
+      }
+      return [durable, ...computers.filter((entry) => entry.id !== id)]
+    }, publishClient)
   }
 
   async remove(id: string): Promise<void> {
-    this.state.computers = this.state.computers.filter((entry) => entry.id !== id)
-    await this.persist()
+    await this.commit((computers) => computers.filter((entry) => entry.id !== id))
   }
 
-  private async persist(): Promise<void> {
-    const snapshot = JSON.stringify(this.state, null, 2)
+  private commit(
+    change: (computers: DurableRegisteredComputer[]) => DurableRegisteredComputer[],
+    publishClient?: () => void,
+  ): Promise<void> {
     const task = this.writeQueue.then(async () => {
-      const temporaryPath = `${this.filePath}.tmp`
-      await writeFile(temporaryPath, snapshot, {
-        mode: 0o600,
-      })
-      await rename(temporaryPath, this.filePath)
+      const next = { ...this.state, computers: change(this.state.computers) }
+      await this.write(next)
+      this.state = next
+      // No await between publishing the durable generation and swapping routes.
+      publishClient?.()
     })
     this.writeQueue = task.catch(() => undefined)
-    await task
+    return task
+  }
+
+  private async write(next: RegistryState): Promise<void> {
+    const temporaryPath = `${this.filePath}.tmp`
+    await writeFile(temporaryPath, JSON.stringify(next, null, 2), { mode: 0o600 })
+    await rename(temporaryPath, this.filePath)
   }
 }

@@ -6,6 +6,13 @@ import type {
   SessionCategoryChange,
 } from '../shared/session-categories'
 import { skillSettingsSchema, type SkillSettingsSnapshot, type SkillToggle } from '../shared/skill-settings'
+import {
+  measurementProgressSchema,
+  transcriptionModelsSchema,
+  type MeasurementProgress,
+  type SpeechModelId,
+  type TranscriptionModels,
+} from '../shared/transcription-models'
 
 export async function listComputerSkills(computerId: string, signal?: AbortSignal): Promise<SkillSettingsSnapshot> {
   return skillSettingsSchema.parse(await request(`/api/computers/${encodeURIComponent(computerId)}/skills`, { signal, cache: 'no-store' }))
@@ -19,6 +26,22 @@ export async function toggleComputerSkill(computerId: string, input: SkillToggle
 
 export async function getHubHealth(signal?: AbortSignal): Promise<HubHealth> {
   return request('/api/diagnostics/health', { signal, cache: 'no-store' })
+}
+
+/** The speech-to-text models of the computer that transcribes for this hub. */
+export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<TranscriptionModels> {
+  return transcriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
+}
+
+/** Starts measuring a model there; the result arrives in the model list. */
+export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress> {
+  const started = await request<{ measuring?: unknown } | null>('/api/transcription/models/measure', {
+    method: 'POST',
+    body: JSON.stringify({ modelId }),
+  })
+  const measuring = measurementProgressSchema.safeParse(started?.measuring)
+  if (!measuring.success) throw new Error('The hub did not confirm the measurement')
+  return measuring.data
 }
 import type {
   ActivityDetail,
@@ -37,6 +60,9 @@ import type {
   ManagedSession,
   AddKnowledgeRootInput,
   KnowledgeRoot,
+  LastOpenedSession,
+  LastOpenedSessionInput,
+  LastOpenedSessionResponse,
   PushSettings,
   SessionOrderSnapshot,
   ProviderRuntimeOptions,
@@ -475,6 +501,46 @@ export async function bootstrapSessionOrder(
     { method: 'POST', body: JSON.stringify({ order }) },
   )
   return response.sessionOrder
+}
+
+function lastOpenedSessionFrom(value: unknown): LastOpenedSession | null {
+  if (!isRecord(value)) return null
+  const { computerId, sessionId, openedAt } = value
+  return typeof computerId === 'string' && computerId &&
+    typeof sessionId === 'string' && sessionId &&
+    typeof openedAt === 'string'
+    ? { computerId, sessionId, openedAt }
+    : null
+}
+
+/**
+ * The session last opened in any browser of this hub, or null when none has
+ * been, or when the hub predates keeping it.
+ */
+export async function fetchLastOpenedSession(): Promise<LastOpenedSession | null> {
+  try {
+    const response = await request<Partial<LastOpenedSessionResponse>>(
+      '/api/last-opened-session',
+      { cache: 'no-store' },
+    )
+    return lastOpenedSessionFrom(response.lastOpened)
+  } catch (error) {
+    if (error instanceof SubmissionError && error.statusCode === 404) return null
+    throw error
+  }
+}
+
+/** Tells the hub the reader opened a session, for every browser that starts without one. */
+export async function saveLastOpenedSession(
+  computerId: string,
+  sessionId: string,
+): Promise<LastOpenedSession> {
+  const response = await request<{ lastOpened: LastOpenedSession }>('/api/last-opened-session', {
+    method: 'PUT',
+    cache: 'no-store',
+    body: JSON.stringify({ computerId, sessionId } satisfies LastOpenedSessionInput),
+  })
+  return response.lastOpened
 }
 
 /** The hub's session categories, shared by every browser connected to it. */

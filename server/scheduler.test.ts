@@ -103,7 +103,7 @@ describe('scheduler durable store', () => {
     await dispatcher.start()
     const fenced = await dispatcher.runNow(schedule.id)
     expect(store.getRun(fenced.id)).toMatchObject({
-      status: 'pending',
+      status: 'missed',
       lifecycleGeneration: 'pair-a',
       error: 'Target pairing changed; retarget the schedule before delivery',
     })
@@ -133,7 +133,7 @@ describe('scheduler durable store', () => {
     await dispatcher.start()
     const run = await dispatcher.runNow(schedule.id)
     expect(store.getRun(run.id)).toMatchObject({
-      status: 'pending',
+      status: 'missed',
       error: 'Target pairing changed; retarget the schedule before delivery',
     })
     expect(launcher.launch).not.toHaveBeenCalled()
@@ -144,10 +144,53 @@ describe('scheduler durable store', () => {
     await dispatcher.start()
     const run = await dispatcher.runNow(schedule.id)
     expect(store.getRun(run.id)).toMatchObject({
-      status: 'pending',
+      status: 'missed',
       error: 'Target pairing changed; retarget the schedule before delivery',
     })
     expect(launcher.launch).not.toHaveBeenCalled()
+  })
+
+  it.each(['skip', 'replace'] as const)('applies %s after retargeting when the preceding pairing is still current', async (overlap) => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    const { store, schedule, launcher, dispatcher } = await fixture({ target, overlap }, () => true,
+      (id) => id === target.computerId ? 'pair-a' : 'pair-b')
+    await dispatcher.start()
+    const previous = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    await store.update(schedule.id, {
+      revision: schedule.revision,
+      target: { ...target, computerId: 'other-studio', lifecycleGeneration: 'pair-b' },
+    })
+    const next = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(store.getRun(next.id).status).toBe(overlap === 'skip' ? 'missed' : 'running')
+    expect(store.getRun(previous.id).status).toBe(overlap === 'skip' ? 'running' : 'stopped')
+    if (overlap === 'replace') expect(launcher.stop).toHaveBeenCalledWith(expect.objectContaining({ id: previous.id }))
+    else expect(launcher.stop).not.toHaveBeenCalled()
+  })
+
+  it('frees capacity for retargeting after a queue fills with unlaunched stale pins', async () => {
+    const { store, schedule, directory, launcher } = await retainedHistory('never', 'failed')
+    const target = { ...schedule.target, lifecycleGeneration: 'pair-b' }
+    const state = JSON.parse(await readFile(store.statePath, 'utf8'))
+    state.schedules[0] = { ...schedule, target }
+    for (const run of state.runs) {
+      run.status = 'pending'
+      run.lifecycleGeneration = 'pair-a'
+      delete run.endedAt
+      state.runSchedules[run.id].target.lifecycleGeneration = 'pair-a'
+    }
+    await writeFile(store.statePath, JSON.stringify(state))
+    const restored = new SchedulerStore(directory)
+    const dispatcher = new SchedulerDispatcher(restored, launcher, { targetGeneration: () => 'pair-b' })
+    dispatchers.push(dispatcher)
+    await dispatcher.start()
+    expect(restored.allRuns()).toHaveLength(SCHEDULE_RUN_LIMIT)
+    expect(restored.allRuns().every((run) => run.status === 'missed')).toBe(true)
+    const next = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(restored.getRun(next.id)).toMatchObject({ lifecycleGeneration: 'pair-b', status: 'running' })
+    expect(launcher.launch).toHaveBeenCalledTimes(1)
   })
 
   it('bounds public manual-trigger identities by retained history even while its due cursor is stationary', async () => {

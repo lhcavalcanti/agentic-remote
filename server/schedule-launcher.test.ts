@@ -204,6 +204,32 @@ describe('schedule runner', () => {
     await blocked
   })
 
+  it('defers reconciliation of a busy pairing without holding up another computer', async () => {
+    const f = await fixture()
+    const other = await fixture({
+      target: { computerId: 'worker', folder: '/fictional/repo', provider: 'copilot' },
+    })
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    other.host.withComputerPairingExclusive = f.host.withComputerPairingExclusive
+    other.host.tryWithComputerPairingExclusive = f.host.tryWithComputerPairingExclusive
+    let release!: () => void
+    const inFlight = manager.withComputerPairingExclusive('hub', () => new Promise<void>((resolve) => { release = resolve }))
+    await Promise.resolve()
+    try {
+      await expect(f.runner.reconcile(f.run)).resolves.toEqual({ state: 'deferred' })
+      expect(f.host.reconcileLaunch).not.toHaveBeenCalled()
+      await expect(other.runner.reconcile(other.run)).resolves.toEqual({ state: 'absent' })
+    } finally {
+      release()
+      await inFlight
+    }
+    await expect(f.runner.reconcile(f.run)).resolves.toEqual({ state: 'absent' })
+  })
+
   it('fails closed without asking a replacement pairing to recover or stop an old run', async () => {
     const f = await fixture()
     const reconcile = f.host.reconcileLaunch

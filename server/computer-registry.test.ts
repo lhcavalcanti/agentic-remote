@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,34 @@ afterEach(async () => {
 })
 
 describe('ComputerRegistry', () => {
+  it('keeps the previous same-ID binding visible until a replacement is written', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-registry-test-'))
+    directories.push(directory)
+    const registry = new ComputerRegistry(directory)
+    await registry.initialize()
+    const original = {
+      id: 'peer', name: 'Old node', baseUrl: 'http://127.0.0.1:4001',
+      token: 'old-token', lifecycleGeneration: 'old-generation',
+    }
+    const replacement = {
+      ...original, baseUrl: 'http://127.0.0.1:4002', token: 'new-token', lifecycleGeneration: 'new-generation',
+    }
+    await registry.upsert(original)
+    const obstruction = path.join(directory, 'computers.json.tmp')
+    await mkdir(obstruction)
+    const refused = registry.replace('peer', replacement).catch((error: unknown) => error)
+    expect(registry.get('peer')).toEqual(original)
+    expect(await refused).toMatchObject({ code: 'EISDIR' })
+    expect(registry.get('peer')).toEqual(original)
+    await rm(obstruction, { recursive: true })
+
+    await registry.replace('peer', replacement)
+    const restarted = new ComputerRegistry(directory)
+    await restarted.initialize()
+    expect(registry.get('peer')).toEqual(replacement)
+    expect(restarted.get('peer')).toEqual(replacement)
+  })
+
   it('serializes concurrent trust changes without resurrecting removals', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-registry-test-'))
     directories.push(directory)

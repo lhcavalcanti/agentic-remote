@@ -44,6 +44,7 @@ import type {
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
+import type { MeasureRequest } from '../shared/transcription-models.js'
 import type { RegisteredComputer } from './computer-registry.js'
 import {
   RemoteVoiceClient,
@@ -80,11 +81,10 @@ import {
 } from '../shared/schedule-worktrees.js'
 
 /**
- * Probing, conversion, Parakeet, and the Whisper fallback each carry their own
- * timeout on the owning computer, so the caller waits slightly longer than
- * their sum before giving up.
+ * Keep the old fallback allowance during rolling upgrades: older paired
+ * computers can still spend ten extra minutes on a recording.
  */
-export const TRANSCRIPTION_TIMEOUT_MS = LONGEST_TRANSCRIPTION_MS + 60_000
+export const TRANSCRIPTION_TIMEOUT_MS = LONGEST_TRANSCRIPTION_MS + 10 * 60_000 + 60_000
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 const DEFINITE_DISPATCH_REFUSALS = new Set([
@@ -135,11 +135,17 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private stopped = false
   private readonly stoppingLaunches = new Set<string>()
   private _online = false
+  private identityVerified = false
   private _providers: NodeInfo['providers']
   private _voice: NodeInfo['voice']
 
-  constructor(readonly computer: RegisteredComputer) {
+  constructor(
+    readonly computer: RegisteredComputer,
+    private readonly onIdentityMismatch?: () => void,
+    verifiedInfo?: NodeInfo,
+  ) {
     super()
+    if (verifiedInfo?.id === computer.id) this.acceptInfo(verifiedInfo)
   }
 
   get online(): boolean {
@@ -172,11 +178,21 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       signal ? 0 : 15_000,
       false,
     )
+    if (this.onIdentityMismatch && info.id !== this.computer.id) {
+      this.identityVerified = false
+      this.onIdentityMismatch()
+      throw new RemoteNodeRequestError('The paired endpoint answered as a different computer', 409)
+    }
+    this.acceptInfo(info)
+    this.setOnline(true)
+    return info
+  }
+
+  private acceptInfo(info: NodeInfo): void {
+    this.identityVerified = true
     this.version = info.version
     this._providers = info.providers
     this._voice = info.voice
-    this.setOnline(true)
-    return info
   }
 
   async skillSettingsTarget(): Promise<SkillSettingsTarget> {
@@ -256,7 +272,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   /** Opens the node's live dictation socket; a node without it rejects with status 404. */
-  connectDictation(signal?: AbortSignal): Promise<WebSocket> {
+  async connectDictation(signal?: AbortSignal): Promise<WebSocket> {
+    this.requireVerifiedIdentity()
     return openNodeDictationSocket(this.computer, {
       signal,
       registrationSignal: this.resourceLifetime.signal,
@@ -268,6 +285,29 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       '/node-api/dictation/capabilities',
       { signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal },
       5_000,
+      false,
+    )
+  }
+
+  /** The node's speech-to-text models; a node without them rejects with status 404. */
+  transcriptionModels(signal?: AbortSignal): Promise<unknown> {
+    return this.request<unknown>(
+      '/node-api/transcription/models',
+      { signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal },
+      5_000,
+      false,
+    )
+  }
+
+  measureTranscriptionModel(input: MeasureRequest, signal?: AbortSignal): Promise<unknown> {
+    return this.request<unknown>(
+      '/node-api/transcription/models/measure',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+        signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal,
+      },
+      15_000,
       false,
     )
   }
@@ -976,6 +1016,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       void this.getInfo().catch(() => socket.close())
     })
     socket.on('message', (data) => {
+      if (this.onIdentityMismatch && !this.identityVerified) return
       try {
         this.emit('event', JSON.parse(data.toString()) as ServerEvent)
       } catch {
@@ -986,6 +1027,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       socket.close()
     })
     socket.on('close', () => {
+      this.identityVerified = false
       this.socket = undefined
       this.setOnline(false)
       if (!this.stopped) {
@@ -1017,6 +1059,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       : 15_000,
     markOnline = true,
   ): Promise<TResult> {
+    if (path !== '/node-api/info') this.requireVerifiedIdentity()
     const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
       // Stop intent remains authoritative even if the request/response was lost.
@@ -1084,6 +1127,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       return undefined as TResult
     }
     return response.json() as Promise<TResult>
+  }
+
+  private requireVerifiedIdentity(): void {
+    if (this.stopped || (this.onIdentityMismatch && !this.identityVerified)) {
+      throw new RemoteNodeRequestError('The paired computer identity has not been verified. Reconnect and retry.', 503, undefined, false)
+    }
   }
 
   private setOnline(online: boolean): void {

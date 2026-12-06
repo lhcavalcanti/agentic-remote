@@ -9,7 +9,7 @@ export const SCHEDULER_POLL_MS = 30_000
 
 export interface ScheduleReconciliation {
   /** absent proves no accepted/in-progress launch, not merely a missing session entry or an offline/error response. */
-  state: 'absent' | 'unknown' | 'launching' | 'running' | 'needs-input' | 'stopping' | 'terminated'
+  state: 'deferred' | 'absent' | 'unknown' | 'launching' | 'running' | 'needs-input' | 'stopping' | 'terminated'
   sessionId?: string
   rootPromptReceipt?: string
   rootPromptAcceptance?: ScheduleRun['rootPromptAcceptance']
@@ -123,6 +123,7 @@ export class SchedulerDispatcher {
         }
       }
       if (!this.active) throw Object.assign(new Error('Scheduler is not started'), { statusCode: 503 })
+      await this.settleStalePending()
       const schedule = this.store.get(scheduleId)
       if (schedule.archived) throw Object.assign(new Error('Archived schedules cannot run'), { statusCode: 409 })
       // Manual triggers have unique sub-millisecond instants, disjoint from the
@@ -167,6 +168,7 @@ export class SchedulerDispatcher {
 
   private async cycle(reconcile: boolean): Promise<void> {
     await this.store.expireProposals()
+    await this.settleStalePending()
     if (reconcile) {
       for (const run of this.store.allRuns().filter(isInFlight)) {
         if (run.status !== 'pending') await this.reconcile(run)
@@ -225,7 +227,13 @@ export class SchedulerDispatcher {
   }
 
   private async overlap(run: ScheduleRun): Promise<void> {
-    for (const other of await this.store.applyOverlap(run.id)) await this.requestStop(other)
+    if (!this.targetMatches(run)) {
+      await this.fencePending(run)
+      return
+    }
+    for (const other of await this.store.applyOverlap(run.id, (candidate) => this.targetMatches(candidate))) {
+      await this.requestStop(other)
+    }
   }
 
   private async drain(): Promise<void> {
@@ -300,6 +308,10 @@ export class SchedulerDispatcher {
 
   private async reconcile(run: ScheduleRun): Promise<void> {
     if (!this.targetMatches(run)) {
+      if (run.status === 'pending') {
+        await this.fencePending(run)
+        return
+      }
       await this.store.changeRun(run.id, {
         outcomeUnknown: true,
         error: 'Target pairing changed; retarget the schedule before recovery',
@@ -309,6 +321,7 @@ export class SchedulerDispatcher {
     let result: ScheduleReconciliation
     try { result = await this.launcher.reconcile(run) }
     catch { result = { state: 'unknown' } }
+    if (result.state === 'deferred') return
     if (this.store.isRunAbandoned(run.id)) return
     const details = {
       outcomeUnknown: result.state === 'unknown' || (run.status === 'stopping' && !['terminated', 'absent'].includes(result.state)) ? true : undefined,
@@ -376,13 +389,20 @@ export class SchedulerDispatcher {
 
   private async fencePending(run: ScheduleRun): Promise<void> {
     if (run.status !== 'pending') return
-    if (run.error === 'Target pairing changed; retarget the schedule before delivery' &&
-        run.retryUntil === undefined) return
-    await this.store.changeRun(run.id, {
-      error: 'Target pairing changed; retarget the schedule before delivery',
-      retryUntil: undefined,
-      outcomeUnknown: undefined,
-    })
+    const error = 'Target pairing changed; retarget the schedule before delivery'
+    if (!run.startedAt && !run.sessionId && !run.rootPromptReceipt && !run.rootPromptAcceptance &&
+        !run.worktree && !run.worktreeIntent && !run.outcomeUnknown) {
+      await this.store.changeRun(run.id, { status: 'missed', endedAt: this.at(), error, retryUntil: undefined })
+    } else if (run.error !== error || !run.outcomeUnknown) {
+      await this.store.changeRun(run.id, { error, outcomeUnknown: true })
+    }
+  }
+
+  private async settleStalePending(): Promise<void> {
+    if (!this.options.targetGeneration) return
+    for (const run of this.store.allRuns()) {
+      if (run.status === 'pending' && !this.targetMatches(run)) await this.fencePending(run)
+    }
   }
 
   private wake(): void {

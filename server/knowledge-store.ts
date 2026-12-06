@@ -189,6 +189,7 @@ export class KnowledgeStore {
   }
   private readonly rootReservations = new Map<string, Set<string>>()
   private writeQueue: Promise<void> = Promise.resolve()
+  private pairingIsCurrent: (root: KnowledgeRoot) => boolean = () => true
   /** The text each file last held, so an unchanged file is not rewritten. */
   private persistedText: { catalog?: string; confined?: string } = {}
 
@@ -260,12 +261,16 @@ export class KnowledgeStore {
     if (catalogText === undefined || legacyCatalog) await this.persist()
   }
 
+  setPairingPolicy(isCurrent: (root: KnowledgeRoot) => boolean): void {
+    this.pairingIsCurrent = isCurrent
+  }
+
   listRoots(): KnowledgeRoot[] {
-    return structuredClone(this.state.roots)
+    return structuredClone(this.state.roots.filter(this.pairingIsCurrent))
   }
 
   getRoot(id: string): KnowledgeRoot | undefined {
-    const root = this.state.roots.find((entry) => entry.id === id)
+    const root = this.state.roots.find((entry) => entry.id === id && this.pairingIsCurrent(entry))
     return root ? structuredClone(root) : undefined
   }
 
@@ -386,7 +391,7 @@ export class KnowledgeStore {
     return this.enqueue(async () => {
       const existing = this.state.roots.find(
         (entry) =>
-          entry.computerId === root.computerId && entry.path === root.path,
+          entry.computerId === root.computerId && entry.path === root.path && this.pairingIsCurrent(entry),
       )
       if (existing) {
         const reservations = this.rootReservations.get(existing.id)
@@ -582,17 +587,17 @@ export class KnowledgeStore {
    * gone the root can never answer anything but "not found" -- and it stays
    * in the list offering to try.
    */
-  removeRootsForComputer(computerId: string): Promise<number> {
+  removeRootsForComputer(computerId: string, staleOnly = false): Promise<number> {
     return this.enqueue(async () => {
       const removedIds = this.state.roots
-        .filter((entry) => entry.computerId === computerId)
+        .filter((entry) => entry.computerId === computerId && (!staleOnly || !this.pairingIsCurrent(entry)))
         .map((entry) => entry.id)
+      const removedIdSet = new Set(removedIds)
       const remaining = this.state.roots.filter(
-        (entry) => entry.computerId !== computerId,
+        (entry) => !removedIdSet.has(entry.id),
       )
       const removed = this.state.roots.length - remaining.length
       if (removed === 0) return 0
-      const removedIdSet = new Set(removedIds)
       const next = {
         roots: remaining,
         provisionalRootIds: this.state.provisionalRootIds.filter(

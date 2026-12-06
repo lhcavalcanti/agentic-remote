@@ -295,6 +295,27 @@ describe('scheduler hub API', () => {
     expect(schedule.target.lifecycleGeneration).toBe(nextGeneration)
   })
 
+  it.each([undefined, 'retired-pairing'])('pauses stale and legacy schedules without changing their pin (%s)', async (lifecycleGeneration) => {
+    const server = await app()
+    const store = runtime.scheduler!.store
+    const target = { ...input().target, provider: 'copilot' as const, lifecycleGeneration }
+    const direct = await store.create({ ...input(), target } as Parameters<typeof store.create>[0])
+    const fromOracle = await store.create({ ...input(), name: 'Oracle pause test', target } as Parameters<typeof store.create>[0])
+    const proposal = await store.propose({ operation: 'disable', scheduleId: fromOracle.id, baseRevision: 1, payload: {} })
+    const paused = await server.inject({ method: 'POST', url: `/api/schedules/${direct.id}/enabled`, headers,
+      payload: { revision: direct.revision, enabled: false } })
+    expect(paused.statusCode).toBe(200)
+    expect(paused.json().schedule.enabled).toBe(false)
+    expect(store.get(direct.id).target.lifecycleGeneration).toBe(lifecycleGeneration)
+    expect((await server.inject({ method: 'POST', url: `/api/schedules/${direct.id}/enabled`, headers,
+      payload: { revision: paused.json().schedule.revision, enabled: true } })).statusCode).toBe(409)
+    const approved = await server.inject({ method: 'POST', url: `/api/schedules/proposals/${proposal.id}/approve`, headers })
+    expect(approved.statusCode).toBe(200)
+    expect(approved.json().proposal.status).toBe('applied')
+    expect(store.get(fromOracle.id).enabled).toBe(false)
+    expect(store.get(fromOracle.id).target.lifecycleGeneration).toBe(lifecycleGeneration)
+  })
+
   it('accepts Run now while disabled, respects overlap, and pages/stops runs', async () => {
     const server = await app()
     const schedule: Schedule = (await server.inject({ method: 'POST', url: '/api/schedules', headers,

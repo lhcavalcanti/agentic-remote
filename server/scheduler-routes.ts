@@ -14,7 +14,7 @@ export async function registerSchedulerRoutes(
   const prepareUpdate = (id: string, input: ReturnType<typeof scheduleUpdateSchema.parse>) => {
     const current = scheduler.store.get(id)
     if (input.target === undefined) {
-      bindTarget(current.target, true)
+      if (input.enabled !== false) bindTarget(current.target, true)
       return input
     }
     return { ...input, target: bindTarget(input.target, true) }

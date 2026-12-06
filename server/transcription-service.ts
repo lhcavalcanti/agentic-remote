@@ -5,7 +5,6 @@ import {
   access,
   mkdir,
   mkdtemp,
-  readFile,
   readdir,
   rm,
 } from 'node:fs/promises'
@@ -22,26 +21,20 @@ import {
   ParakeetSpeechEngine,
   type ParakeetDecoder,
 } from './parakeet-transcription.js'
-import type { TranscriptionEngineConfig } from './transcription-engine-config.js'
 
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 export const MAX_AUDIO_DURATION_SECONDS = 15 * 60
 
 const PROBE_TIMEOUT_MS = 30_000
 const CONVERSION_TIMEOUT_MS = 90_000
-/** Also covers waiting for an earlier Whisper run to finish. */
-const WHISPER_TIMEOUT_MS = 10 * 60_000
-
 /**
  * The longest one recording can take on the computer that transcribes it:
- * probing, conversion, a Parakeet attempt that reaches its deadline, and the
- * Whisper fallback after it.
+ * probing, conversion, and a Parakeet attempt that reaches its deadline.
  */
 export const LONGEST_TRANSCRIPTION_MS =
   PROBE_TIMEOUT_MS
   + CONVERSION_TIMEOUT_MS
   + PARAKEET_TRANSCRIPTION_TIMEOUT_MS
-  + WHISPER_TIMEOUT_MS
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -121,6 +114,10 @@ export interface AudioUpload {
 }
 
 export interface TranscriptionService {
+  /** Whether a recording is being transcribed on this computer now. */
+  readonly busy?: boolean
+  /** How many recordings this computer has started to transcribe. */
+  readonly started?: number
   initialize(): Promise<void>
   transcribe(
     upload: AudioUpload,
@@ -145,28 +142,23 @@ export type CommandRunner = (
   options: CommandOptions,
 ) => Promise<CommandResult>
 
-/** Metrics and fallbacks only; never audio or transcript text. */
+/** Metrics only; never audio or transcript text. */
 export interface TranscriptionLogger {
   info(details: object, message: string): void
-  warn(details: object, message: string): void
 }
 
 const silentLogger: TranscriptionLogger = {
   info: () => undefined,
-  warn: () => undefined,
 }
 
-interface LocalTranscriptionOptions {
+export interface LocalTranscriptionOptions {
   dataDirectory: string
   ffmpegBinary?: string
   ffprobeBinary?: string
-  whisperBinary?: string
-  modelPath?: string
-  threads?: number
   runCommand?: CommandRunner
-  /** Whisper unless set; the Parakeet engine needs `parakeetWorker`. */
-  engine?: TranscriptionEngineConfig
   parakeetWorker?: ParakeetDecoder
+  unavailableReason?: string
+  modelOverride?: boolean
   logger?: TranscriptionLogger
 }
 
@@ -188,32 +180,20 @@ async function defaultCommandRunner(
   }
 }
 
-function configuredThreads(value: string | undefined): number {
-  const parsed = Number.parseInt(value || '', 10)
-  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 16 ? parsed : 3
-}
-
 export function localTranscriptionOptions(
   dataDirectory: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): LocalTranscriptionOptions {
-  const home = process.env.HOME || process.cwd()
   return {
     dataDirectory,
     ffmpegBinary:
-      process.env.AGENTIC_REMOTE_FFMPEG_BIN?.trim() ||
+      env.AGENTIC_REMOTE_FFMPEG_BIN?.trim() ||
       packagedFfmpegPath ||
       '/usr/bin/ffmpeg',
     ffprobeBinary:
-      process.env.AGENTIC_REMOTE_FFPROBE_BIN?.trim() ||
+      env.AGENTIC_REMOTE_FFPROBE_BIN?.trim() ||
       packagedFfprobePath ||
       '/usr/bin/ffprobe',
-    whisperBinary:
-      process.env.AGENTIC_REMOTE_WHISPER_BIN?.trim() ||
-      path.join(home, '.local/bin/whisper-cli'),
-    modelPath:
-      process.env.AGENTIC_REMOTE_WHISPER_MODEL?.trim() ||
-      path.join(dataDirectory, 'models/ggml-small.bin'),
-    threads: configuredThreads(process.env.AGENTIC_REMOTE_WHISPER_THREADS),
   }
 }
 
@@ -229,28 +209,6 @@ export function supportsAudioUpload(filename: string, mimeType: string): boolean
     genericMimeTypes.has(normalizedMimeType) &&
     supportedExtensions.has(path.extname(filename).toLowerCase())
   )
-}
-
-async function accessible(target: string, mode: number): Promise<boolean> {
-  try {
-    await access(target, mode)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** Waits for `turn`, or rejects once `signal` aborts. */
-function untilAborted(turn: Promise<void>, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.reject(signal.reason)
-  return new Promise<void>((resolve, reject) => {
-    const abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-    void turn.then(() => {
-      signal.removeEventListener('abort', abort)
-      resolve()
-    })
-  })
 }
 
 function elapsedMs(started: number): number {
@@ -270,26 +228,21 @@ export class LocalTranscriptionService implements TranscriptionService {
   private readonly transcriptionDirectory: string
   private readonly ffmpegBinary: string
   private readonly ffprobeBinary: string
-  private readonly whisperBinary: string
-  private readonly modelPath: string
-  private readonly threads: number
   private readonly runCommand: CommandRunner
   private readonly parakeet?: ParakeetSpeechEngine
+  private readonly unavailableReason?: string
+  private readonly modelOverride: boolean
   private readonly logger: TranscriptionLogger
-  /** Parakeet takes one recording beside the active one; Whisper one at a time. */
-  private readonly admissionLimit: number
   private readonly active = new Set<AbortController>()
-  private whisperTurn: Promise<void> = Promise.resolve()
+  private admitted = 0
   private packagedMediaValidated = false
 
   constructor(options: LocalTranscriptionOptions) {
-    if (options.engine?.engine === 'parakeet') {
-      if (!options.parakeetWorker) {
-        throw new Error('The Parakeet transcription engine needs a Parakeet worker')
-      }
+    if (options.parakeetWorker) {
       this.parakeet = new ParakeetSpeechEngine(options.parakeetWorker)
     }
-    this.admissionLimit = this.parakeet ? 2 : 1
+    this.unavailableReason = options.unavailableReason
+    this.modelOverride = options.modelOverride ?? false
     this.logger = options.logger ?? silentLogger
     this.transcriptionDirectory = path.join(
       options.dataDirectory,
@@ -298,13 +251,6 @@ export class LocalTranscriptionService implements TranscriptionService {
     )
     this.ffmpegBinary = options.ffmpegBinary || '/usr/bin/ffmpeg'
     this.ffprobeBinary = options.ffprobeBinary || '/usr/bin/ffprobe'
-    this.whisperBinary = options.whisperBinary || 'whisper-cli'
-    this.modelPath = options.modelPath || path.join(
-      options.dataDirectory,
-      'models',
-      'ggml-small.bin',
-    )
-    this.threads = options.threads ?? 3
     this.runCommand = options.runCommand || defaultCommandRunner
   }
 
@@ -329,7 +275,7 @@ export class LocalTranscriptionService implements TranscriptionService {
     upload: AudioUpload,
     signal?: AbortSignal,
   ): Promise<AudioTranscription> {
-    if (this.active.size >= this.admissionLimit) {
+    if (this.active.size >= 2) {
       throw new TranscriptionError(
         'Another audio recording is already being transcribed',
         429,
@@ -338,9 +284,14 @@ export class LocalTranscriptionService implements TranscriptionService {
     if (!supportsAudioUpload(upload.filename, upload.mimeType)) {
       throw new TranscriptionError('Unsupported audio file type', 415)
     }
+    const parakeet = this.parakeet
+    if (!parakeet) {
+      throw this.parakeetUnavailable(this.unavailableReason ?? 'no local model loaded')
+    }
 
     const controller = new AbortController()
     this.active.add(controller)
+    this.admitted += 1
     const abort = () => controller.abort(signal?.reason)
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) {
@@ -354,9 +305,7 @@ export class LocalTranscriptionService implements TranscriptionService {
       )
       const inputPath = path.join(jobDirectory, 'input')
       const wavPath = path.join(jobDirectory, 'audio.wav')
-      const outputPrefix = path.join(jobDirectory, 'transcript')
-      // Whisper is required up front only when it is the engine.
-      await this.assertRuntimeAvailable(!this.parakeet)
+      await this.assertRuntimeAvailable()
       await pipeline(
         upload.stream,
         createWriteStream(inputPath, { flags: 'wx', mode: 0o600 }),
@@ -381,20 +330,7 @@ export class LocalTranscriptionService implements TranscriptionService {
       }
 
       await this.convertAudio(inputPath, wavPath, controller.signal)
-      return this.parakeet
-        ? await this.transcribeWithParakeet(
-            this.parakeet,
-            wavPath,
-            outputPrefix,
-            durationSeconds,
-            controller.signal,
-          )
-        : await this.transcribeWithWhisper(
-            wavPath,
-            outputPrefix,
-            durationSeconds,
-            controller.signal,
-          )
+      return await this.transcribeWithParakeet(parakeet, wavPath, durationSeconds, controller.signal)
     } catch (error) {
       if (error instanceof TranscriptionError) {
         throw error
@@ -417,6 +353,16 @@ export class LocalTranscriptionService implements TranscriptionService {
     }
   }
 
+  /** Whether a recording is being transcribed now. */
+  get busy(): boolean {
+    return this.active.size > 0
+  }
+
+  /** How many recordings it has started to transcribe, so a short one between two looks is not missed. */
+  get started(): number {
+    return this.admitted
+  }
+
   async stop(): Promise<void> {
     for (const controller of this.active) controller.abort()
   }
@@ -424,11 +370,9 @@ export class LocalTranscriptionService implements TranscriptionService {
   private async transcribeWithParakeet(
     parakeet: ParakeetSpeechEngine,
     wavPath: string,
-    outputPrefix: string,
     audioSeconds: number,
     signal: AbortSignal,
   ): Promise<AudioTranscription> {
-    let reason: string
     try {
       return await this.measured({ engine: 'parakeet', audioSeconds }, signal, async () => ({
         transcript: spoken(await parakeet.transcribe(wavPath, signal)),
@@ -437,68 +381,25 @@ export class LocalTranscriptionService implements TranscriptionService {
       }))
     } catch (error) {
       if (error instanceof TranscriptionError || signal.aborted) throw error
-      reason = error instanceof Error && error.message ? error.message : 'Parakeet failed'
-    }
-    this.logger.warn(
-      { engine: 'parakeet', fallback: 'whisper', reason },
-      'Parakeet could not transcribe; falling back to Whisper',
-    )
-    const whisperProblem = await this.whisperUnavailableReason()
-    if (whisperProblem) {
-      throw new TranscriptionError(
-        `Parakeet is unavailable (${reason}) and Whisper is unavailable (${whisperProblem})`,
-        503,
-      )
-    }
-    try {
-      return await this.transcribeWithWhisper(wavPath, outputPrefix, audioSeconds, signal, true)
-    } catch (error) {
-      if (signal.aborted || (error instanceof TranscriptionError && error.statusCode === 422)) {
-        throw error
-      }
-      throw new TranscriptionError(
-        `Parakeet is unavailable (${reason}) and Whisper could not transcribe the audio`,
-        503,
-      )
+      throw this.parakeetUnavailable(error instanceof Error && error.message ? error.message : 'decode failed')
     }
   }
 
-  private async transcribeWithWhisper(
-    wavPath: string,
-    outputPrefix: string,
-    audioSeconds: number,
-    signal: AbortSignal,
-    fallback = false,
-  ): Promise<AudioTranscription> {
-    const deadline = Date.now() + WHISPER_TIMEOUT_MS
-    // A Parakeet computer admits two recordings, and both may fall back here.
-    const previous = this.whisperTurn
-    let finished = () => undefined as void
-    const turn = new Promise<void>((resolve) => {
-      finished = resolve
-    })
-    // The next run waits for this turn and the run before it, even if this
-    // recording is cancelled while waiting.
-    this.whisperTurn = previous.then(() => turn)
-    try {
-      return await this.measured(
-        { engine: 'whisper', audioSeconds, ...(fallback ? { fallback: true } : {}) },
-        signal,
-        async () => {
-          await untilAborted(previous, signal)
-          await this.runWhisper(wavPath, outputPrefix, signal, deadline - Date.now())
-          const transcript = await readFile(`${outputPrefix}.txt`, 'utf8')
-          return { transcript: spoken(transcript), durationSeconds: audioSeconds, engine: 'whisper' }
-        },
-      )
-    } finally {
-      finished()
-    }
+  private parakeetUnavailable(reason: string): TranscriptionError {
+    // voice-install refuses to replace an installed version that fails its integrity check.
+    const action = this.modelOverride
+      ? 'repair the configured model or unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR'
+      : 'check agentic-remote doctor and reinstall with agentic-remote voice-install parakeet-ultra, '
+        + 'moving a damaged models/oracle-voice/profiles/parakeet-ultra in its data directory aside first'
+    return new TranscriptionError(
+      `Parakeet is unavailable (${reason}). On the computer that transcribes, ${action}, then restart Agentic Remote.`,
+      503,
+    )
   }
 
   /** Logs how one engine attempt went: never audio or text, only its timing and outcome. */
   private async measured<T>(
-    details: { engine: 'whisper' | 'parakeet'; audioSeconds: number; fallback?: true },
+    details: { engine: 'parakeet'; audioSeconds: number },
     signal: AbortSignal,
     attempt: () => Promise<T>,
   ): Promise<T> {
@@ -520,26 +421,14 @@ export class LocalTranscriptionService implements TranscriptionService {
     }
   }
 
-  private async whisperUnavailableReason(): Promise<string | undefined> {
-    if (!(await accessible(this.whisperBinary, constants.X_OK))) return 'missing whisper-cli'
-    if (!(await accessible(this.modelPath, constants.R_OK))) return 'missing Whisper model'
-    return undefined
-  }
-
-  private async assertRuntimeAvailable(includeWhisper: boolean): Promise<void> {
-    const requirements: Array<[string, string, number]> = [
-      ['FFmpeg', this.ffmpegBinary, constants.X_OK],
-      ['FFprobe', this.ffprobeBinary, constants.X_OK],
-      ...(includeWhisper
-        ? [
-            ['Whisper', this.whisperBinary, constants.X_OK],
-            ['Whisper model', this.modelPath, constants.R_OK],
-          ] as Array<[string, string, number]>
-        : []),
-    ]
-    for (const [name, target, mode] of requirements) {
+  private async assertRuntimeAvailable(): Promise<void> {
+    const requirements = [
+      ['FFmpeg', this.ffmpegBinary],
+      ['FFprobe', this.ffprobeBinary],
+    ] as const
+    for (const [name, target] of requirements) {
       try {
-        await access(target, mode)
+        await access(target, constants.X_OK)
       } catch {
         throw new TranscriptionError(
           `${name} is not installed or readable on the Agentic Remote hub`,
@@ -658,40 +547,6 @@ export class LocalTranscriptionService implements TranscriptionService {
         'The audio file could not be decoded',
         422,
       )
-    }
-  }
-
-  private async runWhisper(
-    wavPath: string,
-    outputPrefix: string,
-    signal: AbortSignal,
-    timeoutMs: number,
-  ): Promise<void> {
-    try {
-      if (timeoutMs <= 0) throw new Error('Whisper did not start before its deadline')
-      await this.runCommand(
-        this.whisperBinary,
-        [
-          '--model',
-          this.modelPath,
-          '--file',
-          wavPath,
-          '--language',
-          'auto',
-          '--threads',
-          String(this.threads),
-          '--no-timestamps',
-          '--output-txt',
-          '--output-file',
-          outputPrefix,
-        ],
-        { signal, timeoutMs },
-      )
-    } catch (error) {
-      if (signal.aborted) {
-        throw error
-      }
-      throw new TranscriptionError('Whisper could not transcribe the audio', 500)
     }
   }
 }

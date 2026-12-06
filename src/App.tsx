@@ -338,6 +338,8 @@ import {
   saveSettingsChanges,
   saveSessionOrderLane,
   bootstrapSessionOrder,
+  fetchLastOpenedSession,
+  saveLastOpenedSession,
   replyPermission,
   replyUserInput,
   sendMessage,
@@ -603,6 +605,8 @@ function newLaunchId(): string {
 
 /** A held message on its way to the session it was written for. */
 type HeldSubmission = { session: ManagedSession; message: HeldMessage }
+/** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
+type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 
 function slashShortcut(value: string): string {
   const parts = value.split(/[-_]/)
@@ -619,6 +623,10 @@ const SIDEBAR_WIDTH_DEFAULT = 320
 const SIDEBAR_WIDTH_MIN = 220
 const SIDEBAR_WIDTH_MAX = 560
 const SESSION_NAVIGATION_STORAGE_KEY = 'agentic-remote:session-navigation-v1'
+const LAST_OPENED_STORAGE_KEY = 'agentic-remote:last-opened-session'
+// How long a page started without a session in its address waits for the hub
+// to say which one was last opened, before it settles for this browser's own.
+const HUB_LAST_OPENED_WAIT_MS = 1_500
 // How long looking at a session waits for the hub to show it unread. Its mark
 // follows the session event within moments; a first snapshot can take longer.
 const READ_INTENT_MS = 15_000
@@ -3777,6 +3785,41 @@ function fallbackSessionKey(
   return fallback ? sessionKey(fallback) : undefined
 }
 
+/** The session this browser last opened, as it remembered it. */
+function readStoredLastOpened(): string | undefined {
+  const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
+  if (!stored || typeof stored !== 'object') return undefined
+  const { computerId, sessionId } = stored as Record<string, unknown>
+  return typeof computerId === 'string' && computerId && typeof sessionId === 'string' && sessionId
+    ? sessionKey({ computerId, id: sessionId })
+    : undefined
+}
+
+/**
+ * The session to open when the address names none: the first of `lastOpened`
+ * that is listed, neither closed nor closing, and whose computer answered for
+ * it, or else the first listed, which is the most recently active.
+ */
+function startupSessionKey(
+  sessions: readonly ManagedSession[],
+  closing: ReadonlySet<string>,
+  answeredFor: ReadonlySet<string> | undefined,
+  lastOpened: readonly (string | undefined)[],
+): string | undefined {
+  for (const key of lastOpened) {
+    const session = key
+      ? sessions.find((candidate) => sessionKey(candidate) === key)
+      : undefined
+    if (
+      key && session && !closing.has(key) && !session.closedAt && !session.archivedAt &&
+      (!answeredFor || answeredFor.has(session.computerId))
+    ) {
+      return key
+    }
+  }
+  return fallbackSessionKey(sessions, closing)
+}
+
 // After the page returns (unlock, wake), requests can fail before the network or
 // tunnel is back. Such failures only mark the data stale and retry; an error is
 // shown only if the hub stays unreachable this long after the page returned.
@@ -4189,6 +4232,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Captured before the first synchronisation, so a direct session link is not
   // erased by the address being rewritten while sessions are still loading.
   const initialUrlSelection = useRef(initialLocationSelection.current.selection)
+  // Which session the hub says was last opened in any browser, asked once as
+  // the page starts. With no session in the address, the first choice waits
+  // for it, but no longer than HUB_LAST_OPENED_WAIT_MS, so another session is
+  // never shown first.
+  const hubLastOpened = useRef<{ settled: boolean; key?: string }>({ settled: false })
+  const hubLastOpenedRequest = useRef<Promise<string | undefined>>(undefined)
+  const [hubLastOpenedSettled, setHubLastOpenedSettled] = useState(false)
+  // Whether the first choice is waiting for that answer.
+  const initialChoiceWaiting = useRef(false)
+  // Whether the session the address named has been remembered as opened.
+  const addressOpenRemembered = useRef(false)
+  // An open not remembered yet: its session is not listed yet, or the page is
+  // out of sight. `shown` once the page has shown it.
+  const pendingOpen = useRef<{ key: string; shown: boolean }>(undefined)
   const knowledgeRestoreStartedKey = useRef<string>(undefined)
   const applyKnowledgeScrollRef = useRef<(key: string) => void>(() => {})
   // Whether the next selection change is the user navigating (a new history
@@ -4687,6 +4744,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the reader is when its final text arrives.
   const [dictationTarget, setDictationTarget] = useState<string>()
   const dictationTargetRef = useRef<string | undefined>(undefined)
+  // Enter, Send or Queue while listening stops dictation; its final words are
+  // then sent, queued, or saved back into the queued message being rewritten,
+  // from the session they were dictated into.
+  const dictationSendRef = useRef<DeferredDictationSend | undefined>(undefined)
+  const [dictationSend, setDictationSend] = useState<DeferredDictationSend>()
   const liveDictation = useLiveDictation({
     textarea: () => composerRef.current,
     getDraft: () => {
@@ -4702,9 +4764,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     startFallback: () => void startRecording(),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
-    onEnd: () => {
+    onEnd: (outcome) => {
       dictationTargetRef.current = undefined
       setDictationTarget(undefined)
+      const pending = dictationSendRef.current
+      dictationSendRef.current = undefined
+      if (!pending) return
+      if (outcome === 'finished') setDictationSend(pending)
+      else announceCategory('Not sent: dictation did not finish')
     },
   })
   const selectedRef = useRef<ManagedSession | undefined>(undefined)
@@ -4798,8 +4865,78 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return current
   }, [])
 
+  /** Writes an open to this browser and, without waiting, to the hub. */
+  const recordOpenedSession = useCallback((key: string) => {
+    const separator = key.indexOf(':')
+    if (separator < 0) {
+      return
+    }
+    const computerId = key.slice(0, separator)
+    const sessionId = key.slice(separator + 1)
+    writeStored(LAST_OPENED_STORAGE_KEY, JSON.stringify({
+      computerId,
+      sessionId,
+      openedAt: new Date().toISOString(),
+    }))
+    void Promise.resolve()
+      .then(() => saveLastOpenedSession(computerId, sessionId))
+      .catch((caught: unknown) => {
+        console.warn('Unable to remember the opened session on the hub:', caught)
+      })
+  }, [])
+
   /**
-   * Opens what the address asked for, if nothing is open yet.
+   * Records the pending open once the page shows its session, listed, while
+   * in view, and drops it once the page shows another: a link or Back entry
+   * naming a session that is gone falls back to one the reader never opened.
+   */
+  const settlePendingOpen = useCallback(
+    (shown: string | undefined, listed: readonly ManagedSession[]) => {
+      const pending = pendingOpen.current
+      if (!pending) {
+        return
+      }
+      if (shown !== pending.key) {
+        if (pending.shown) {
+          pendingOpen.current = undefined
+        }
+        return
+      }
+      pending.shown = true
+      if (
+        document.visibilityState !== 'visible' ||
+        !listed.some((session) => sessionKey(session) === pending.key)
+      ) {
+        return
+      }
+      pendingOpen.current = undefined
+      recordOpenedSession(pending.key)
+    },
+    [recordOpenedSession],
+  )
+
+  /**
+   * Remembers a session the reader opened, in this browser and on the hub, for
+   * the next page started without one in its address. Only a listed session
+   * counts, and only once the page is in view: a tab restored in the
+   * background has opened nothing. Neither write may hold up or fail what the
+   * reader is doing.
+   */
+  const rememberOpenedSession = useCallback((key: string) => {
+    if (
+      document.visibilityState === 'visible' &&
+      sessionsRef.current.some((session) => sessionKey(session) === key)
+    ) {
+      pendingOpen.current = undefined
+      recordOpenedSession(key)
+      return
+    }
+    pendingOpen.current = { key, shown: false }
+  }, [recordOpenedSession])
+
+  /**
+   * Opens what the address asked for, if nothing is open yet, and otherwise
+   * the session last opened (`startupSessionKey`).
    *
    * Startup and the socket's own refresh race, and either can be the one that
    * lands first, so both have to be able to honour a link.
@@ -4820,19 +4957,110 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         requestedKey !== undefined &&
         answeredFor !== undefined &&
         !answeredFor.has(requestedKey.slice(0, requestedKey.indexOf(':')))
+      const named = requested
+        ? sessionKey(requested)
+        : requestedKey &&
+            (pendingReplacements.current.has(requestedKey) || unanswered)
+          ? requestedKey
+          : undefined
+      if (named) {
+        initialChoiceWaiting.current = false
+        setSelectedKey((current) => current || named)
+        // Opened by a link or a notification, unless the reader is already
+        // somewhere else.
+        if (
+          requested &&
+          !addressOpenRemembered.current &&
+          (selectedKeyStateRef.current ?? named) === named
+        ) {
+          addressOpenRemembered.current = true
+          rememberOpenedSession(named)
+        }
+        return
+      }
+      if (!hubLastOpened.current.settled) {
+        initialChoiceWaiting.current = true
+        return
+      }
+      initialChoiceWaiting.current = false
+      const lastOpened = [hubLastOpened.current.key, readStoredLastOpened()]
+        .map((key) => key && followReplacementsRef.current(key))
       setSelectedKey(
         (current) =>
           current ||
-          (requested
-            ? sessionKey(requested)
-            : requestedKey &&
-                (pendingReplacements.current.has(requestedKey) || unanswered)
-              ? requestedKey
-              : fallbackSessionKey(loaded, closingSessionsRef.current)),
+          startupSessionKey(
+            loaded,
+            closingSessionsRef.current,
+            answeredFor,
+            lastOpened,
+          ),
       )
     },
-    [],
+    [rememberOpenedSession],
   )
+
+  // Asked once per page, and waited for no longer than HUB_LAST_OPENED_WAIT_MS:
+  // an answer that comes later is still used if the list has not come yet.
+  useEffect(() => {
+    let active = true
+    hubLastOpenedRequest.current ??= Promise.resolve()
+      .then(() => fetchLastOpenedSession())
+      .then(
+        (lastOpened) =>
+          lastOpened
+            ? sessionKey({ computerId: lastOpened.computerId, id: lastOpened.sessionId })
+            : undefined,
+        (caught: unknown) => {
+          console.warn('Unable to read the last opened session from the hub:', caught)
+          return undefined
+        },
+      )
+    const settle = () => {
+      if (active && !hubLastOpened.current.settled) {
+        hubLastOpened.current.settled = true
+        setHubLastOpenedSettled(true)
+      }
+    }
+    const timer = window.setTimeout(settle, HUB_LAST_OPENED_WAIT_MS)
+    void hubLastOpenedRequest.current.then((key) => {
+      if (!active) {
+        return
+      }
+      hubLastOpened.current.key = key
+      settle()
+    })
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [])
+
+  // A first choice that waited is made from what is listed now, and from the
+  // computers that answered the newest list: sessions may have come or gone
+  // while it waited.
+  useEffect(() => {
+    if (!hubLastOpenedSettled || !initialChoiceWaiting.current) {
+      return
+    }
+    applyInitialSelection(
+      sessionsRef.current,
+      new Set(
+        [...authoritativeNow.current]
+          .filter(([, listing]) => listing >= latestListing.current)
+          .map(([computerId]) => computerId),
+      ),
+    )
+  }, [applyInitialSelection, hubLastOpenedSettled])
+
+  useEffect(() => {
+    settlePendingOpen(selectedKey, sessions)
+  }, [selectedKey, sessions, settlePendingOpen])
+
+  useEffect(() => {
+    const seen = () => settlePendingOpen(selectedKeyStateRef.current, sessionsRef.current)
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [settlePendingOpen])
 
   /**
    * Records what a session says it replaced, and nothing else.
@@ -5584,14 +5812,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // A link written before a clear names a session that is gone, exactly
         // as a Back entry can, so it follows the same lineage rather than
         // falling through to whichever session happens to be first.
-        setSelectedKey(
-          followReplacementsRef.current(
-            sessionKey({ computerId: target.computerId, id: target.sessionId }),
-          ),
+        const key = followReplacementsRef.current(
+          sessionKey({ computerId: target.computerId, id: target.sessionId }),
         )
+        setSelectedKey(key)
+        rememberOpenedSession(key)
         setSidebarOpen(false)
       }),
-    [],
+    [rememberOpenedSession],
   )
   const selectedBackgroundTasks = selected
     ? taskSnapshot(backgroundTaskSnapshots, selected)
@@ -5614,13 +5842,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Dictation shows its words in the composer of the session it writes into.
   const dictationHere = liveDictation.status !== 'idle' && dictationTarget !== undefined &&
     selectedKey === dictationTarget
+  // What the text box shows: while dictating here, the draft with the words in it.
+  const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
 
-  // Opening another session finishes dictation into the one it started in.
+  // Opening another session finishes dictation into the one it started in, and
+  // drops a send waiting on its words, even if the reader comes back before
+  // they arrive: they stay in its draft.
   const { status: dictationStatus, stop: stopDictation } = liveDictation
   useEffect(() => {
-    if (!dictationTarget || (dictationStatus !== 'connecting' && dictationStatus !== 'listening')) return
-    if (selectedKey !== dictationTarget) stopDictation()
+    if (!dictationTarget || selectedKey === dictationTarget) return
+    if (dictationSendRef.current) {
+      dictationSendRef.current = undefined
+      announceCategory('Not sent: another session is open')
+    }
+    if (dictationStatus === 'connecting' || dictationStatus === 'listening') stopDictation()
   }, [selectedKey, dictationTarget, dictationStatus, stopDictation])
+
+  // Once dictation has stored its final words, sends them as Enter or Send
+  // would have, but only while their session is still the open one.
+  useEffect(() => {
+    if (!dictationSend || dictationHere) return
+    setDictationSend(undefined)
+    if (!selectedKey || followReplacementsRef.current(selectedKey) !== followReplacementsRef.current(dictationSend.key)) {
+      announceCategory('Not sent: another session is open')
+      return
+    }
+    if (dictationSend.action === 'save-edit') void saveQueuedPromptEdit()
+    else void submitMessage(dictationSend.action === 'queue')
+  }, [dictationSend, dictationHere, selectedKey, submitMessage, saveQueuedPromptEdit])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -6244,10 +6493,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       setSelectedKey(key)
+      // Going Back or Forward to a session opens it; moving through the
+      // documents of the one already open does not.
+      if (key !== selectedKeyStateRef.current) {
+        rememberOpenedSession(key)
+      }
     }
     window.addEventListener('popstate', followHistory)
     return () => window.removeEventListener('popstate', followHistory)
-  }, [])
+  }, [rememberOpenedSession])
 
   // Refreshed after every render so the shortcut always sees current state.
   useEffect(() => {
@@ -7222,7 +7476,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (whole) {
           snapshotApplied.current = asked
         }
-        const loadedSessions = listing.sessions
+        const retired = whole ? applyComputerSnapshot(loadedComputers, startedAtSequence, asked) : new Set<string>()
+        const loadedSessions = listing.sessions.filter((session) => !retired.has(session.computerId))
         latestListing.current = Math.max(latestListing.current, asked)
         for (const id of listing.answeredComputerIds) {
           if (asked > (authoritativeNow.current.get(id) || 0)) {
@@ -7279,7 +7534,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // without it a deep link to its ancestor has no way through.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(reconciled)
-        applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
         // A live removal can arrive before this list does, so the address may
         // name a session that has already been replaced, possibly more than
         // once. Falling through to `sessions[0]` would open something the
@@ -7290,7 +7544,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // list finds nothing and falls through to an unrelated conversation.
         applyInitialSelection(
           reconciled,
-          new Set(listing.answeredComputerIds),
+          new Set(listing.answeredComputerIds.filter((id) => !retired.has(id))),
         )
       })
       .catch((caught: unknown) => {
@@ -7317,8 +7571,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // An upsert can settle the pending ref before this render's fallback runs.
     // Its session membership must come from the same latest snapshot.
     setSelectedKey((current) =>
+      // The first choice is waiting for the hub to say what was last opened.
+      !current && initialChoiceWaiting.current
+        ? current
       // A session still starting is open until it exists or is discarded.
-      isPendingSessionKey(current)
+      : isPendingSessionKey(current)
         ? pendingSessionCreationsRef.current.some((pending) => pending.id === current)
           ? current
           : fallbackSessionKey(sessionsRef.current, closingSessionsRef.current)
@@ -7595,7 +7852,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return []
       }
       const generation = claim.generation
-      const loadedSessions = listing.sessions
+      // The computers and sessions requests can straddle a pairing swap.
+      // Retire that pairing before any roster, lineage, or detail can win.
+      const retired = claim.whole ? applyComputerSnapshot(loadedComputers, startedAtSequence, asked) : new Set<string>()
+      const loadedSessions = listing.sessions.filter((session) => !retired.has(session.computerId))
       const snapshotSessions = loadedSessions.filter(
         (session) =>
           (sessionEventSequenceRef.current.get(sessionKey(session)) || 0) <=
@@ -7603,7 +7863,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           (computerEventSequenceRef.current.get(session.computerId) || 0) <=
             startedAtSequence,
       )
-      const answeredFor = new Set(listing.answeredComputerIds)
+      const answeredFor = new Set(listing.answeredComputerIds.filter((id) => !retired.has(id)))
       // Archived records are not listed. Only the one being read stays, and
       // only until its detail is checked below: a deletion event this browser
       // missed would otherwise leave it forever.
@@ -7750,7 +8010,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // first. Selection is only set when nothing has been chosen yet, so
       // this never moves a reader who is already somewhere.
       applyInitialSelection(reconciledForClaim, answeredFor)
-      applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
       // A session that changed while the refresh was in flight is described
       // more recently by the event than by the snapshot, exactly as the two
       // reconciliations above assume. A clear moves the mute to a replacement
@@ -7765,8 +8024,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // Removed while this refresh ran (for example, its computer was found
       // unpaired by the snapshot above): it is gone, not newly changed.
       const selectedRemovedSinceRefresh = Boolean(selectedAtRefresh &&
-        removedSessions.current.has(sessionKey(selectedAtRefresh)) &&
-        changedSinceRefresh(sessionKey(selectedAtRefresh)))
+        (retired.has(selectedAtRefresh.computerId) ||
+          (removedSessions.current.has(sessionKey(selectedAtRefresh)) && changedSinceRefresh(sessionKey(selectedAtRefresh)))))
       const selectedStillExists =
         selectedAtRefresh && !selectedRemovedSinceRefresh &&
         (snapshotSessions.some(
@@ -8137,6 +8396,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           },
           }))
         } else if (event.type === 'computer.updated') {
+          if (pairingChanged(event.computer)) computerRemoved(event.computer.id)
           setResourcesView((view) => view?.computerId === event.computer.id &&
             view.registrationId !== event.computer.registrationId ? undefined : view)
           // The hub filters retired clients before publishing this event.
@@ -8413,7 +8673,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (autoScrollRef.current) {
       pinTimeline()
     }
-  }, [composer, sideQuestionDraft, viewportHeight])
+  }, [composerShown, sideQuestionDraft, viewportHeight])
 
   // Puts text in the composer as a thing of its own, with no paste metadata
   // carried over. Reconciling would keep a tracked label that happens to match
@@ -10583,9 +10843,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const accepted = loaded.filter((computer) =>
       changedAt(computer.id) <= startedAtSequence,
     )
-    for (const computer of accepted) {
-      forgottenComputers.current.delete(computer.id)
-      liftUnpairedTombstones(computer.id)
+    const replaced = new Set(accepted.filter(pairingChanged).map(({ id }) => id))
+    for (const id of replaced) {
+      forgotten.add(id)
+      forgetComputerKnowledge(id)
     }
     const listedIds = new Set(loaded.map((computer) => computer.id))
     const knownIds = new Set([
@@ -10604,13 +10865,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     let reconciled = accepted
     for (const computer of computersRef.current) {
-      if (changedAt(computer.id) > startedAtSequence) {
+      if (!replaced.has(computer.id) && changedAt(computer.id) > startedAtSequence) {
         reconciled = upsertComputer(reconciled, computer)
       }
     }
     computersRef.current = reconciled
     setComputers(reconciled)
     discardUnpairedComputers(forgotten)
+    for (const computer of accepted) {
+      forgottenComputers.current.delete(computer.id)
+      liftUnpairedTombstones(computer.id)
+    }
     return forgotten
   }
 
@@ -10667,7 +10932,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return true
   }
 
-  function selectSession(session: ManagedSession) {
+  /** Shows a session; `opened` says the reader asked for it, not the app. */
+  function selectSession(session: ManagedSession, opened = true) {
     historyIntentRef.current = 'push'
     setLocationKnowledgeTarget(undefined)
     if (sessionKey(session) === selectedKey) {
@@ -10676,6 +10942,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       requestReadRef.current(selectedKey)
     }
     setSelectedKey(sessionKey(session))
+    if (opened) {
+      rememberOpenedSession(sessionKey(session))
+    }
     setSidebarOpen(false)
     setError(undefined)
   }
@@ -11036,6 +11305,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       historyIntentRef.current = 'push'
       selectedKeyStateRef.current = key
       setSelectedKey(key)
+      rememberOpenedSession(key)
     }
   }
 
@@ -11108,6 +11378,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     historyIntentRef.current = 'push'
     setLocationKnowledgeTarget(undefined)
     setSelectedKey(sessionKey(session))
+    rememberOpenedSession(sessionKey(session))
     closeNewSession()
     setSidebarOpen(false)
   }
@@ -11267,7 +11538,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     held?: HeldSubmission,
   ): Promise<HeldDeliveryOutcome | undefined> {
     if (!held && dictationHere) {
-      announceCategory('Finish dictation first')
+      sendAfterDictation(enqueue ? 'queue' : 'send')
       return undefined
     }
     const composeKey = selectedKey && followReplacementsRef.current(selectedKey)
@@ -11805,6 +12076,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     dictationTargetRef.current = followReplacementsRef.current(selectedKey)
     setDictationTarget(selectedKey)
     void liveDictation.start()
+  }
+
+  /** Stops dictation and has its final words sent, queued, or saved once they are stored. */
+  function sendAfterDictation(action: DeferredDictationSend['action']) {
+    const key = dictationTargetRef.current
+    if (!key) return
+    dictationSendRef.current = { key, action }
+    announceCategory(action === 'queue' ? 'Queuing once dictation finishes'
+      : action === 'save-edit' ? 'Saving once dictation finishes' : 'Sending once dictation finishes')
+    if (liveDictation.status !== 'finishing') liveDictation.stop()
   }
 
   /** Stores what dictation leaves in a session's draft, as an edit of what is there. */
@@ -13318,12 +13599,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     if (dictationHere) {
-      // Words are still arriving: sending waits for them, and the message
-      // history would replace them.
+      // Enter, or Ctrl/⌘+Enter, stops listening, and the final words are then
+      // sent, or queued; nothing else of the composer's keys applies, since the
+      // message history would replace the words.
       if (event.key === 'Enter' &&
           (event.metaKey || event.ctrlKey || (!event.shiftKey && !phoneEnterCreatesNewline()))) {
         event.preventDefault()
-        announceCategory('Finish dictation first')
+        // A queued message being rewritten is saved back in place, as Enter
+        // does without dictation.
+        if (editingQueuedPromptId && !event.metaKey && !event.ctrlKey) sendAfterDictation('save-edit')
+        else void submitMessage(event.metaKey || event.ctrlKey)
       }
       return
     }
@@ -13601,7 +13886,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
     } catch (caught) {
       if (sessionKey(target) !== selectedKey) {
-        selectSession(target)
+        selectSession(target, false)
       } else {
         setSidebarOpen(false)
       }
@@ -14092,8 +14377,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
-    if (previousComputerId !== computer.id) computerRemoved(previousComputerId)
+    const previous = computersRef.current.find(({ id }) => id === previousComputerId)
+    if (previous && (previous.id !== computer.id || previous.lifecycleGeneration !== computer.lifecycleGeneration)) {
+      computerRemoved(previousComputerId)
+    }
     computerAdded(computer)
+  }
+
+  function pairingChanged(computer: ComputerSummary): boolean {
+    const previous = computersRef.current.find(({ id }) => id === computer.id)
+    return !computer.isLocal && previous?.lifecycleGeneration !== undefined && computer.lifecycleGeneration !== undefined &&
+      previous.lifecycleGeneration !== computer.lifecycleGeneration
   }
 
 
@@ -14116,6 +14410,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (const key of acceptedSubmissionTokens.current.keys()) {
       if (owned(key)) acceptedSubmissionTokens.current.delete(key)
+    }
+    for (const key of replacedInto.current.keys()) {
+      if (owned(key)) replacedInto.current.delete(key)
+    }
+    for (const key of adoptedReplacements.current) {
+      if (owned(key)) adoptedReplacements.current.delete(key)
     }
     setSideQuestions(withoutSideQuestions(owned))
     // Nothing on a computer that has gone is still on its way.
@@ -15201,7 +15501,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             sending={selected ? sending : false}
             editingQueuedPromptId={editingQueuedPromptId}
             queuedEditUnconfirmed={queuedEditUnconfirmed}
-            composer={dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer}
+            composer={composerShown}
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}

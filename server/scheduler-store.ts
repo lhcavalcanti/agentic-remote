@@ -371,7 +371,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         : proposal.operation === 'enable' ? { enabled: true }
           : proposal.operation === 'disable' ? { enabled: false }
             : proposal.operation === 'archive' ? { archived: true, enabled: false } : {}
-      if (bindTarget) {
+      const pausing = proposal.operation === 'disable' || proposal.operation === 'archive' ||
+        (proposal.operation === 'update' && proposal.payload.enabled === false && proposal.payload.target === undefined)
+      if (bindTarget && !pausing) {
         const target = proposal.operation === 'update' && proposal.payload.target !== undefined
           ? proposal.payload.target
           : previous.target
@@ -636,7 +638,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     })
   }
 
-  applyOverlap(id: string): Promise<ScheduleRun[]> {
+  applyOverlap(id: string, pairingIsCurrent: (run: ScheduleRun) => boolean = () => true): Promise<ScheduleRun[]> {
     return this.commit((next) => {
       const position = next.runs.findIndex((run) => run.id === id)
       if (position < 0) throw failure('Schedule run not found', 404)
@@ -644,9 +646,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       const stopping: ScheduleRun[] = []
       // Overlap can update several runs; invalidate the whole schedule.
       const change = { result: stopping, scheduleId: run.scheduleId, runIds: [] as string[] }
-      if (run.status !== 'pending') return change
+      if (run.status !== 'pending' || !pairingIsCurrent(run)) return change
       const previous = next.runs.slice(0, position).filter((other) =>
-        other.scheduleId === run.scheduleId && other.lifecycleGeneration === run.lifecycleGeneration && isInFlight(other))
+        other.scheduleId === run.scheduleId && isInFlight(other) && pairingIsCurrent(other))
       if (!previous.length) return change
       const policy = next.runSchedules[id].overlap
       const endedAt = this.now()

@@ -22,7 +22,7 @@ export interface ScheduleProvenance {
 export type ScheduleLauncherHost = SessionLauncherHost & Pick<ComputerManager,
   'listComputers' | 'validateSessionDirectory' | 'listBackgroundTasks' | 'providerRuntimeOptions'
   | 'allocateScheduleWorktree' | 'readScheduleWorktree' | 'cleanupScheduleWorktree'
-> & Partial<Pick<ComputerManager, 'withComputerPairingExclusive'>>
+> & Partial<Pick<ComputerManager, 'withComputerPairingExclusive' | 'tryWithComputerPairingExclusive'>>
 type LaunchPrimitives = Pick<SessionLauncher<ScheduleProvenance>,
   'createSession' | 'deliverPrompt' | 'observeSession' | 'reconcileLaunch' | 'cancelWithAck' | 'trustFolder'>
 
@@ -205,6 +205,10 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
+    if (this.host.tryWithComputerPairingExclusive) {
+      return await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.reconcileExclusive(run))
+        ?? { state: 'deferred' }
+    }
     return this.withComputerPairingExclusive(run.computerId, () => this.reconcileExclusive(run))
   }
 
@@ -381,6 +385,10 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+    if (this.host.tryWithComputerPairingExclusive) {
+      return await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.stopExclusive(run))
+        ?? { outcome: 'unknown' }
+    }
     return this.withComputerPairingExclusive(run.computerId, () => this.stopExclusive(run))
   }
 

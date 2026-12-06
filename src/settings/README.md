@@ -20,8 +20,6 @@ Settings uses searchable categories and a content pane. Its category order is Mo
 
 Remote machines embeds the pairing/removal body, shows the hub's online state, role and reported version, and refreshes connection status without starting processes. Any computer snapshot (Check connection, reconnect or startup) that authoritatively observes an unpaired computer, and the local Remove action, discard its sessions, task cache, side answers and drafts too; a newer computer event (such as a re-pair) keeps the computer, a newer session event alone does not, and older responses cannot restore removed state after a re-pair. Manage computers always deep-links here. Rename is not exposed because the existing API has no rename operation; a name can be supplied when pairing.
 
-Notifications lists active push devices by management ID and label, marks the device open in this browser, and lets you rename, revoke, or choose generic notification text for each one. The list never includes endpoints, encryption keys, or grants. Revoking push does not change gateway access; that remains under Remote machines.
-
 `AppSettingsDialog` always renders `SettingsNavigation` using `navigableSettingsSections`, with Skills and the effective Scheduler section inserted before rendering. Deep links select the owning category, including Oracle's model and Remote machines.
 
 Each `SettingsSection` declares `id`, `title`, `icon`, `scope`, and `render(props)`. The scope records the section's primary ownership:

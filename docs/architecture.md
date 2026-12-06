@@ -69,37 +69,6 @@ Closing a session routes deletion to its owning node. That node disconnects any
 active SDK session, deletes the session from provider storage, removes its local
 rendered-history cache, and emits a removal event.
 
-## Push enrollment grants
-
-The hub's `push-notifications.json` version 2 state owns push subscriptions and
-device management metadata. Startup has one explicit migration from version 1:
-each legacy subscription becomes a detailed, pending-grant device with a new
-management ID. The current-version browser claims the matching active record
-and stores its management ID and random grant locally. Inventory returns only
-the management ID, label, and generic-text choice; endpoints, encryption keys,
-and grants never leave the hub except for the one enrollment response.
-Version-1 runtimes cannot read the migrated file, so an application rollback
-alone cannot reverse this state migration.
-Delivery failures are reduced to status-only errors before logging so provider
-details cannot expose endpoints, keys, or grants.
-
-State mutations are serialized. Each mutation is written to a staging file and
-atomically renamed before its new in-memory snapshot becomes visible. Revoking
-a device removes its active subscription and grant hash at that commit while
-retaining endpoint hashes as tombstones. Legacy subscription refreshes cannot
-recreate a tombstoned endpoint. A browser claim only issues a grant for an
-already-active matching subscription; it cannot create or restore a device.
-A later explicit enrollment creates a distinct grant. Refresh requires the
-active management ID and matching grant.
-
-Delivery snapshots eligible management IDs, then rechecks each active grant
-immediately before calling the sender. Revocation therefore linearizes at its
-durable rename: a sender call admitted before the commit may finish, while a
-call checked after it is skipped. Expired `404`/`410` subscriptions use the
-same durable retirement path. Generic text is rendered per device at send
-time, leaving the detailed default, category scope, session mutes, and urgency
-unchanged. Push revocation does not alter gateway access.
-
 ## Oracle (session manager agent)
 
 The hub runs a manager agent, shown to you as Oracle: one Copilot SDK conversation in a runtime process

@@ -40,6 +40,7 @@ import {
   createIsolatedTmuxRoot,
   isolatedTmuxEnv,
   eventually,
+  readAfterPaneInput,
   stopIsolatedTmuxServer,
   waitForProcessCommand,
 } from './tmux-test-helpers.js'
@@ -389,14 +390,17 @@ beforeEach(async () => {
 
 afterEach(async () => {
   tmuxSessions.splice(0)
-  await stopIsolatedTmuxServer(tmuxRoot)
-  vi.unstubAllEnvs()
-  await Promise.all(
-    directories.splice(0).map((directory) =>
-      rm(directory, { recursive: true, force: true }),
-    ),
-  )
-})
+  try {
+    await stopIsolatedTmuxServer(tmuxRoot)
+  } finally {
+    vi.unstubAllEnvs()
+    await Promise.all(
+      directories.splice(0).map((directory) =>
+        rm(directory, { recursive: true, force: true }),
+      ),
+    )
+  }
+}, 30_000)
 
 describe('tmux test isolation', () => {
   it('never lets a tmux command fall back to the caller\'s own server', () => {
@@ -4781,6 +4785,8 @@ Permission request (1 remaining)
 })
 
 describe('a slow Copilot and the draft it leaves behind', () => {
+  const fixtureTimeout = 15_000
+  const testTimeout = 60_000
   const message = 'Deliver this once the prompt shows it'
   const leftover = 'An earlier message drawn too late to be sent'
   const backgroundAgentsWait = ' ● Waiting for background a… · 273 B ctrl+c interrupt GPT-6.1 Sol · High · (9%)'
@@ -4850,7 +4856,7 @@ import { readFileSync } from 'node:fs'
 const makeComposer = ${readyComposer.toString()}
 const footers = ${JSON.stringify({ empty: footer, typing: draftFooter })}
 const delay = ${JSON.stringify(pasteDrawnAfterMs)}
-const received = { pastes: [], clears: 0, submits: [] }
+const received = { pastes: [], clears: 0, submits: [], checkpoints: 0 }
 let draft = ${JSON.stringify(draft)}
 let drawn = draft
 let screen = ''
@@ -4867,6 +4873,7 @@ process.on('SIGUSR1', () => {
 })
 process.stdin.on('data', (data) => {
   input += data.toString()
+  let repaint = false
   while (input) {
     if (input.startsWith('\\x1b[200~')) {
       const end = input.indexOf('\\x1b[201~')
@@ -4883,16 +4890,19 @@ process.stdin.on('data', (data) => {
       received.clears += 1
       draft = ''
       drawn = ''
-      draw()
+      repaint = true
     } else if (input[0] === '\\r') {
       received.submits.push(draft)
       draft = ''
       drawn = ''
-      draw()
+      repaint = true
+    } else if (input[0] === '\\x1d') {
+      received.checkpoints += 1
     }
     input = input.slice(1)
   }
   writeReceipt(received)
+  if (repaint) draw()
 })
 writeReceipt(received)
 draw()
@@ -4915,20 +4925,24 @@ draw()
     const controller = new TmuxTerminalSessionController()
     // A Copilot that has been running a while, as the one that was slow had.
     Reflect.set(controller, 'settledOwnerAgeMs', 0)
-    await eventually(() => controller.capture(sessionId), (pane) => Boolean(pane?.includes('╹')))
-    const received = async () => JSON.parse(await readFile(output, 'utf8')) as {
-      pastes: string[]; clears: number; submits: string[]
+    await expect.poll(async () => await controller.has(sessionId) && await controller.capture(sessionId),
+      { timeout: fixtureTimeout }).toContain('╹')
+    const readReceipt = async () => JSON.parse(await readFile(output, 'utf8')) as {
+      pastes: string[]; clears: number; submits: string[]; checkpoints: number
     }
+    const inputReceived = ({ pastes, clears, submits }: Awaited<ReturnType<typeof readReceipt>>) =>
+      ({ pastes, clears, submits })
+    const received = async () => inputReceived(await readReceipt())
+    const receivedAfterInput = async () =>
+      inputReceived(await readAfterPaneInput(tmuxSession, readReceipt, fixtureTimeout))
     // Read straight from tmux, so that nothing of the controller's runs.
     const startWork = async ({ screen, shows }: { screen: string; shows: string } = takeovers['an agent at work']) => {
       await writeFile(takeover, screen)
       process.kill(Number(panePid), 'SIGUSR1')
-      await eventually(
-        async () => (await execFileAsync('tmux', ['capture-pane', '-p', '-t', tmuxSession])).stdout,
-        (pane) => pane.includes(shows),
-      )
+      await expect.poll(async () => (await execFileAsync('tmux', ['capture-pane', '-p', '-t', tmuxSession],
+        { timeout: fixtureTimeout })).stdout, { timeout: fixtureTimeout }).toContain(shows)
     }
-    return { controller, sessionId, received, startWork }
+    return { controller, sessionId, received, receivedAfterInput, startWork }
   }
 
   // What the send logged about this session's paste: never its content.
@@ -4950,13 +4964,12 @@ draw()
   })
 
   it('presses Enter once for a paste the prompt shows only after five seconds', async () => {
-    const { controller, sessionId, received } = await slowCopilot({ pasteDrawnAfterMs: 6_500 })
+    const { controller, sessionId, receivedAfterInput } = await slowCopilot({ pasteDrawnAfterMs: 6_500 })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
     await expect(controller.send(sessionId, message, false)).resolves.toBe(true)
 
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [message], clears: 0, submits: [message] })
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 0, submits: [message] })
     const warnings = pasteWarnings(warn, sessionId)
     expect(warnings).toEqual([{
       line: expect.stringContaining('composer readable: yes'),
@@ -4964,10 +4977,10 @@ draw()
     }])
     expect(warnings[0].elapsedMs).toBeGreaterThanOrEqual(6_000)
     expect(warnings[0].elapsedMs).toBeLessThan(30_000)
-  }, 30_000)
+  }, testTimeout)
 
   it('reports a paste the prompt never shows as uncertain at the deadline, without Enter or a clear', async () => {
-    const { controller, sessionId, received } = await slowCopilot({ pasteDrawnAfterMs: null })
+    const { controller, sessionId, receivedAfterInput } = await slowCopilot({ pasteDrawnAfterMs: null })
     Reflect.set(controller, 'pasteConfirmationTimeoutMs', 1_000)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
@@ -4977,8 +4990,7 @@ draw()
       message: 'The terminal did not receive the message, and the text may still be in the prompt. Check the terminal before sending it again.',
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [message], clears: 0, submits: [] })
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 0, submits: [] })
     const warnings = pasteWarnings(warn, sessionId)
     expect(warnings).toEqual([{
       line: expect.stringContaining('composer readable: yes'),
@@ -4986,7 +4998,7 @@ draw()
     }])
     expect(warnings[0].elapsedMs).toBeGreaterThanOrEqual(1_000)
     expect(warnings[0].elapsedMs).toBeLessThan(2_500)
-  }, 20_000)
+  }, testTimeout)
 
   // Sending again has to clear what a late paste left in the prompt. Once a
   // turn ends with shells it started still running, Copilot keeps its busy
@@ -5008,23 +5020,22 @@ draw()
   })
 
   it.each(shellsWaits)('clears a leftover draft beside a wait for background shells and sends once: %s', async (footer, draftFooter) => {
-    const { controller, sessionId, received } = await slowCopilot({ draft: leftover, footer, draftFooter })
+    const { controller, sessionId, receivedAfterInput } = await slowCopilot({ draft: leftover, footer, draftFooter })
     const eventLog = vi.fn(async () => shellsOnly)
 
     await expect(controller.send(sessionId, message, false, replacingBesideShells(eventLog)))
       .resolves.toBe(true)
 
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [message], clears: 1, submits: [message] })
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 1, submits: [message] })
     expect(eventLog).toHaveBeenCalled()
-  }, 20_000)
+  }, testTimeout)
 
   it.each([
     ['a turn or background agent the log has running', shellsWaits[0][0], { turnOver: false, shellsRunning: true }],
     ['no shell the log has running', shellsWaits[0][0], { turnOver: true, shellsRunning: false }],
     ['a background agent on the busy row', backgroundAgentsWait, shellsOnly],
   ])('keeps a leftover draft beside %s, clearing and typing nothing', async (_case, footer, logged) => {
-    const { controller, sessionId, received } = await slowCopilot({ draft: leftover, footer })
+    const { controller, sessionId, receivedAfterInput } = await slowCopilot({ draft: leftover, footer })
 
     await expect(controller.send(sessionId, message, false, replacingBesideShells(async () => logged)))
       .rejects.toMatchObject({
@@ -5034,13 +5045,12 @@ draw()
         reasonCode: 'terminal-draft-conflict.changed-before-clear',
       })
 
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [], clears: 0, submits: [] })
+    expect(await receivedAfterInput()).toEqual({ pastes: [], clears: 0, submits: [] })
     expect(await controller.capture(sessionId)).toContain(leftover)
-  }, 20_000)
+  }, testTimeout)
 
   it('pastes nothing once the log opens a turn after the draft was cleared', async () => {
-    const { controller, sessionId, received } = await slowCopilot({ draft: leftover, footer: shellsWaits[0][0] })
+    const { controller, sessionId, received, receivedAfterInput } = await slowCopilot({ draft: leftover, footer: shellsWaits[0][0] })
     // The turn opens once the clear is confirmed, before the paste.
     let turnOpened = false
     const owner = controller['owner'].bind(controller)
@@ -5062,9 +5072,8 @@ draw()
     })
 
     expect(turnOpened).toBe(true)
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [], clears: 1, submits: [] })
-  }, 20_000)
+    expect(await receivedAfterInput()).toEqual({ pastes: [], clears: 1, submits: [] })
+  }, testTimeout)
 
   // Copilot can draw an agent at work, or a question, permission, form or
   // view that takes the keyboard, while the event log is being read and
@@ -5096,7 +5105,7 @@ draw()
   ] as Array<[keyof typeof refusedBefore, keyof typeof takeovers]>)(
     'does nothing before %s over %s drawn while the log is read',
     async (step, takeover) => {
-      const { controller, sessionId, received, startWork } = await slowCopilot({
+      const { controller, sessionId, received, receivedAfterInput, startWork } = await slowCopilot({
         draft: leftover, footer: shellsWaits[0][0],
       })
       // The read of the log that is the last before the step: the first,
@@ -5129,10 +5138,9 @@ draw()
         })
 
       expect(started).toBe(true)
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      expect(await received()).toEqual(expected)
+      expect(await receivedAfterInput()).toEqual(expected)
     },
-    20_000,
+    testTimeout,
   )
 
   // A Copilot started again in the same pane while a send waits, here under
@@ -5158,7 +5166,7 @@ draw()
     ['the paste', 'terminal-draft-conflict.new-text', { pastes: [], clears: 1, submits: [] }],
     ['Enter', undefined, { pastes: [message], clears: 1, submits: [] }],
   ] as const)('sends nothing before %s to an owner that started while the log was read', async (step, reasonCode, expected) => {
-    const { controller, sessionId, received } = await slowCopilot({ draft: leftover, footer: shellsWaits[0][0] })
+    const { controller, sessionId, received, receivedAfterInput } = await slowCopilot({ draft: leftover, footer: shellsWaits[0][0] })
     let armed = false
     const owner = ownerChangesWhile(controller, async () => {
       if (step === 'the paste' && (await received()).clears) armed = true
@@ -5179,12 +5187,11 @@ draw()
       })
 
     expect(owner.changed()).toBe(true)
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual(expected)
-  }, 20_000)
+    expect(await receivedAfterInput()).toEqual(expected)
+  }, testTimeout)
 
   it('pastes nothing queued for an owner that started while the log was read', async () => {
-    const { controller, sessionId, received } = await slowCopilot({ footer: shellsWaits[0][0] })
+    const { controller, sessionId, receivedAfterInput } = await slowCopilot({ footer: shellsWaits[0][0] })
     const owner = ownerChangesWhile(controller, async () => false)
 
     await expect(controller.send(sessionId, message, false, {
@@ -5192,22 +5199,20 @@ draw()
       backgroundShellsOnly: { eventLog: async () => { owner.change(); return shellsOnly } },
     })).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue' })
 
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [], clears: 0, submits: [] })
-  }, 20_000)
+    expect(await receivedAfterInput()).toEqual({ pastes: [], clears: 0, submits: [] })
+  }, testTimeout)
 
   // The wait for a slow Copilot to show the paste can be long.
   it('presses Enter only for the owner the paste was typed into', async () => {
-    const { controller, sessionId, received } = await slowCopilot({ pasteDrawnAfterMs: 300 })
+    const { controller, sessionId, received, receivedAfterInput } = await slowCopilot({ pasteDrawnAfterMs: 300 })
     const owner = ownerChangesWhile(controller, async () => (await received()).pastes.length > 0)
 
     await expect(controller.send(sessionId, message, false))
       .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
 
     expect(owner.changed()).toBe(true)
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(await received()).toEqual({ pastes: [message], clears: 0, submits: [] })
-  }, 20_000)
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 0, submits: [] })
+  }, testTimeout)
 })
 
 describe('paneShowsText', () => {

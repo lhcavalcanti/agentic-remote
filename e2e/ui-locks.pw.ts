@@ -236,6 +236,12 @@ for (const viewport of uiViewports) {
             expect(await page.locator('.sidebar').evaluate((sidebar) =>
               (window.innerWidth >= 1024 ? sidebar.firstElementChild : sidebar.lastElementChild)?.matches('.shell-rail'))).toBe(true)
           }
+          if (viewport.name === 'desktop' && (name === 'session-origin-tasks' || name === 'session-origin-tasks-short')) {
+            // Separate layers keep Chromium's edge antialiasing stable on these two SVGs.
+            await page.addStyleTag({
+              content: '.session-search > svg, .session-categories__new > svg { transform: translateZ(0) }',
+            })
+          }
           await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
         } finally {
           fixture.assertHealthy()

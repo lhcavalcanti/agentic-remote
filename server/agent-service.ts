@@ -4634,7 +4634,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async moveToTerminalSerialized(id: string): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
+    let stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'moving it to tmux')
@@ -4667,6 +4667,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.terminalController.create) {
       throw new Error('Terminal-backed sessions are not available')
     }
+    const allowAllPermissions = stored.runtime?.allowAllPermissions === true
+    if (stored.runtime?.allowAllPermissions !== allowAllPermissions) {
+      stored = await this.store.update(id, (session) => {
+        session.runtime = {
+          ...session.runtime,
+          allowAllPermissions,
+        }
+      })
+    }
     const loading = this.loadingSessions.get(id)
     if (loading) {
       await loading
@@ -4686,7 +4695,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         id,
         stored.cwd,
         stored.title,
-        stored.runtime?.allowAllPermissions ?? true,
+        allowAllPermissions,
         stored.runtime,
       )
       const migrated = await this.store.setBackend(id, 'terminal')

@@ -751,9 +751,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 280,
+  "communities": 296,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30093,
+  "edges": 30096,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1434,10 +1434,10 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-queue-delivery.test.ts": "a300a1d649476393150ead2f240cf1338625aac6dc1bc1053cc32a4f26b9fac1",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
-    "server/terminal-session.test.ts": "4a3efa6166f6d475be66f09b1b4fe45e81acaff81b4b467b81f0de91b410f401",
+    "server/terminal-session.test.ts": "622027c5f33d761a4d18b21bb6b6b400c2ad2e99c72eaea0f267e4192c13780c",
     "server/terminal-session.ts": "b219305b0e309c2021140f2bc7cfec642abce6bfa0f6d44c70a598c0410bb416",
     "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
-    "server/terminal-startup-queue.test.ts": "48699e49b091f0a936b72d1a483ea2bef7811a2412bd7ee227412c9073480048",
+    "server/terminal-startup-queue.test.ts": "f9d529c007f2b3885bf48e0bb07cbf7335d16495176cc27bd18a8642f5e5155a",
     "server/terminal-test-fixtures.ts": "9b32cf80c6f916442694e182376f033ad5ad46c94dc4c44fe34f6c67eab574a3",
     "server/tmux-errors.integration.test.ts": "5742b71150c809a8f3cf89b9cf72b91a8c8f4a9601eff7635c41e506576eb302",
     "server/tmux-errors.test.ts": "66b36e80ccd48434c00d7cb27c6b8016a7745ba12bc5d01fe65d070ebf12d6a1",
@@ -1445,7 +1445,7 @@
     "server/tmux-fixture-watchdog.ts": "00bcea2ca89856f982a737113b57e0c0d874d854485956d7034f948ac1cdd774",
     "server/tmux-test-helpers.integration.test.ts": "dc7045ba5bd2b5a312fae9eff73b24a31e391e022d5fa19a448afad0e3d2d078",
     "server/tmux-test-helpers.test.ts": "145d392259dafb2b35f7525b35ed88256e8637b84e3bbc6dde57aa8bfd78eb5e",
-    "server/tmux-test-helpers.ts": "3d64715f5194272749cb821d919558156b94a335df3ebf278437970291a7494b",
+    "server/tmux-test-helpers.ts": "5d9b2331b786b6c1dcd8641767affd536641eddb93c13d2b874af076ad1804b0",
     "server/transcript-test-helpers.ts": "4ce718e633ba153c02b01cf80c3674fb1e3bbc1dec793829669a248910f1cb75",
     "server/transcript-window-query.ts": "48d1c3060920f58dc4edaf9799d78bcabd4fbba613ed2ed8d854dd25cec90e8b",
     "server/transcription-app.test.ts": "3898e1edd887a92f13df6498a94fd673d78d8d00444d5f4b2d646b4ed9872ef6",
@@ -1464,8 +1464,8 @@
     "server/word-error-rate.test.ts": "1155d1b95c7c4ef1d8206b84a47a73519ac725feb2a91b48b83d8ffb8d8ccca0",
     "server/word-error-rate.ts": "b71df5dfc180222db6b1259958e564e2144ecd5522f33289f5d6e64148c9df9e",
     "server/worker-environment.ts": "0181ee50d47e7143c39f5e1ee1b56bd83ae82a07113b7e5a455cba035d498ac6",
-    "server/workspace-browser.test.ts": "215a108a617a397f7469821e96e490dd61588764a79dc18a5d9c1ca314867a09",
-    "server/workspace-browser.ts": "76cebd0e7b66a9e523008e8a4a897160108bd88fab3a1cd4cf0f962bae4d305f",
+    "server/workspace-browser.test.ts": "00b287a106b9313d842b9339a8a676f8df3d13a63510c3d0f97f6447e0866bbb",
+    "server/workspace-browser.ts": "d0101492f7f22b9f94fc5d8f8ab9f7969518df3ba001236c4df6b617d2a32e3f",
     "shared/activity-details.ts": "0ae04ed9ff7326e454fa8672283a2494aaecdf8b6ad820c8aeb630b565beda55",
     "shared/app-version.ts": "5ba68ef40e41824d0f07d2fb249c10b03c1d43eb725eb72013905915040426c4",
     "shared/background-tasks.test.ts": "f2db2ae1c48e4977cd39de7c1ec35985cb404ceeee25c0e9f9f9bac827e4c21c",
@@ -1809,7 +1809,7 @@
     "vite.config.ts": "17768f7d83e39d3a0cd2a3048776940c5372325692c4ceed7a25df780128cce0"
   },
   "mode": "local-ast-only",
-  "nodes": 10505,
+  "nodes": 10508,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2113,20 +2113,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a2c2005213a233e7d3d59894803df7a57b72cc4e72e56ebc5e2aa7330bc79b44",
-    "communities.json": "cd10c6555472899104922652440e846e7971f6bc11ec93bb89357789f82569a9",
-    "graph.html": "62716afc6f70c5908f7452425239e1191c6e74d7f66c30a434c87add8631dc90",
-    "graph.json": "05e3e142811722e6e010ad99be707251895398efb44c871ae778e5270e2e3932"
+    "GRAPH_REPORT.md": "5233467588cd674d085a32919451f9c604846aaf6ffb7c6396c0ac3cb5430721",
+    "communities.json": "21cb327b260aba6682bb79b9422d0bd63457783eba86a2534b3ae1ed87012886",
+    "graph.html": "70c950898639575d9b34739d53a825b35cc1aa143a18cd44d16384cc8f0d1ab5",
+    "graph.json": "34b7ca4653fd16cbf7fe7c3daa8b7f277e248b31c5ffbc4d1a020f08afac4fde"
   },
   "schema_version": 1,
-  "source_commit": "5a862059ae253767c277b5cc4450e6bb95b78cfe",
-  "source_fingerprint": "131aa77d30dcd6f68fbcf2f7dd0c73be5c5dd85cef96f8dc650d5d7d75912e42",
+  "source_commit": "124a366d0bcea04d90091f4db97b83d29b6b38e0",
+  "source_fingerprint": "21097b13cf4c01e0987590ff8415261b93c0c2b26cdd3d8d662c3613a3e2fae2",
   "working_tree_changes": [
-    "package.json",
-    "server/terminal-startup-queue.test.ts",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/workspace-browser.test.ts",
+    "server/workspace-browser.ts"
   ]
 }

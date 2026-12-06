@@ -1,6 +1,8 @@
 import {
   mkdtemp,
   mkdir,
+  open,
+  readdir,
   rename,
   realpath,
   rm,
@@ -8,6 +10,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises'
+import type { Dirent } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +24,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...actual,
+    open: vi.fn(actual.open),
+    readdir: vi.fn(actual.readdir),
     realpath: vi.fn(actual.realpath),
     stat: vi.fn(actual.stat),
   }
@@ -37,6 +42,8 @@ afterEach(async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>(
     'node:fs/promises',
   )
+  vi.mocked(open).mockImplementation(actual.open)
+  vi.mocked(readdir).mockImplementation((...args) => actual.readdir(...args))
   vi.mocked(stat).mockImplementation(async (target) => actual.stat(target))
   vi.mocked(realpath).mockImplementation(async (target) =>
     actual.realpath(target),
@@ -175,6 +182,70 @@ describe('workspace browser', () => {
     ).rejects.toMatchObject({ statusCode: 403 })
   })
 
+  it('refuses preview and omits search content after a file identity swap', async () => {
+    const { root } = await fixture()
+    const file = path.join(root, 'docs', 'notes.txt')
+    const actual = await vi.importActual<typeof import('node:fs/promises')>(
+      'node:fs/promises',
+    )
+
+    function swapAfterDiscovery() {
+      let replaced = false
+      vi.mocked(stat).mockImplementation(async (target) => {
+        const metadata = await actual.stat(target)
+        if (!replaced && String(target) === file) {
+          replaced = true
+          await rename(file, `${file}-original`)
+          await writeFile(file, 'Private replacement line\n')
+        }
+        return metadata
+      })
+    }
+
+    swapAfterDiscovery()
+    await expect(searchWorkspace(root, 'private')).resolves.toEqual({
+      results: [],
+      truncated: false,
+    })
+
+    await rename(`${file}-original`, file)
+    swapAfterDiscovery()
+    await expect(readWorkspaceFile(root, 'docs/notes.txt')).rejects.toMatchObject(
+      { statusCode: 403 },
+    )
+  })
+
+  it('closes verified handles when descriptor confinement is refused', async () => {
+    const { root } = await fixture()
+    const actual = await vi.importActual<typeof import('node:fs/promises')>(
+      'node:fs/promises',
+    )
+    const closeSpies: Array<ReturnType<typeof vi.spyOn>> = []
+    vi.mocked(open).mockImplementation(async (target, flags, mode) => {
+      const handle = await actual.open(target, flags, mode)
+      closeSpies.push(vi.spyOn(handle, 'close'))
+      return handle
+    })
+    vi.mocked(realpath).mockImplementation(async (target) => {
+      if (/^\/(?:proc\/self|dev)\/fd\/\d+$/.test(String(target))) {
+        return path.join(root, 'different.txt')
+      }
+      return actual.realpath(target)
+    })
+
+    await expect(readWorkspaceFile(root, 'README.md')).rejects.toMatchObject({
+      statusCode: 403,
+    })
+    await expect(searchWorkspace(root, 'target')).resolves.toEqual({
+      results: [],
+      truncated: false,
+    })
+    expect(closeSpies).toHaveLength(3)
+    for (const closeSpy of closeSpies) {
+      expect(closeSpy).toHaveBeenCalledOnce()
+    }
+  })
+
   it('refuses an escaping parent swapped after file resolution', async () => {
     const parent = await mkdtemp(path.join(tmpdir(), 'knowledge-parent-race-'))
     directories.push(parent)
@@ -223,6 +294,114 @@ describe('workspace browser', () => {
     await expect(searchWorkspace(root, 'secret')).resolves.toEqual({
       results: [],
       truncated: false,
+    })
+  })
+
+  it('stops at the file budget after a refused read in a nested directory', async () => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'workspace-search-budget-'))
+    directories.push(parent)
+    const root = path.join(parent, 'project')
+    const nested = path.join(root, 'nested')
+    await mkdir(nested, { recursive: true })
+    const filler = path.join(root, 'filler.txt')
+    const refused = path.join(nested, 'refused.txt')
+    const afterBudget = path.join(root, 'boundary-hit.txt')
+    await writeFile(filler, 'ordinary text')
+    await writeFile(refused, 'original')
+    await writeFile(afterBudget, 'boundary-hit in file content')
+
+    const actual = await vi.importActual<typeof import('node:fs/promises')>(
+      'node:fs/promises',
+    )
+    const entries = await actual.readdir(root, { withFileTypes: true })
+    const entryFor = (name: string) => {
+      const entry = entries.find((candidate) => candidate.name === name)
+      if (!entry) {
+        throw new Error(`Missing fixture entry: ${name}`)
+      }
+      return entry
+    }
+    const readdirWithFileTypes = vi.mocked(readdir) as unknown as {
+      mockImplementation: (
+        implementation: (
+          directory: string,
+          options: { encoding?: 'utf8'; withFileTypes: true },
+        ) => Promise<Dirent[]>,
+      ) => void
+    }
+    readdirWithFileTypes.mockImplementation(async (directory) => {
+      if (String(directory) === root) {
+        return [
+          ...Array.from({ length: 4_999 }, () => entryFor('filler.txt')),
+          entryFor('nested'),
+          entryFor('boundary-hit.txt'),
+        ]
+      }
+      return actual.readdir(String(directory), { withFileTypes: true })
+    })
+
+    let replaced = false
+    vi.mocked(stat).mockImplementation(async (target) => {
+      const metadata = await actual.stat(target)
+      if (!replaced && String(target) === refused) {
+        replaced = true
+        await rename(refused, `${refused}-original`)
+        await writeFile(refused, 'private replacement')
+      }
+      return metadata
+    })
+
+    await expect(searchWorkspace(root, 'boundary-hit')).resolves.toEqual({
+      results: [],
+      truncated: true,
+    })
+    expect(replaced).toBe(true)
+    expect(
+      vi.mocked(stat).mock.calls.some(([target]) => String(target) === afterBudget),
+    ).toBe(false)
+    expect(
+      vi.mocked(realpath).mock.calls.some(([target]) => String(target) === afterBudget),
+    ).toBe(false)
+  })
+
+  it('searches an allowed text alias without broadening refused alias types', async () => {
+    const { root } = await fixture()
+    const extensionless = path.join(root, 'docs', 'content')
+    await writeFile(extensionless, 'Aliased target line\n')
+    await symlink(extensionless, path.join(root, 'docs', 'content.txt'))
+    await symlink(
+      path.join(root, 'docs', 'notes.txt'),
+      path.join(root, 'docs', 'notes'),
+    )
+
+    await expect(searchWorkspace(root, 'aliased')).resolves.toEqual({
+      results: [
+        {
+          name: 'content.txt',
+          path: 'docs/content',
+          kind: 'file',
+          line: 1,
+          snippet: 'Aliased target line',
+        },
+      ],
+      truncated: false,
+    })
+    await expect(searchWorkspace(root, 'search target')).resolves.toEqual({
+      results: [
+        {
+          name: 'notes.txt',
+          path: 'docs/notes.txt',
+          kind: 'file',
+          line: 1,
+          snippet: 'Search target line',
+        },
+      ],
+      truncated: false,
+    })
+    await expect(
+      readWorkspaceFile(root, 'docs/content.txt'),
+    ).rejects.toMatchObject({
+      statusCode: 415,
     })
   })
 })

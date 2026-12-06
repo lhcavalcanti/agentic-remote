@@ -4668,19 +4668,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.terminalController.create) {
       throw new Error('Terminal-backed sessions are not available')
     }
-    const allowAllPermissions = stored.runtime?.allowAllPermissions === true
-    if (stored.runtime?.allowAllPermissions !== allowAllPermissions) {
-      stored = await this.store.update(id, (session) => {
-        session.runtime = {
-          ...session.runtime,
-          allowAllPermissions,
-        }
-      })
-    }
     const loading = this.loadingSessions.get(id)
     if (loading) {
       await loading
     }
+    // The task check or hydration can finish after a permission update.
+    stored = await this.store.readAfterWrites(id)
+    if (stored.runtime?.allowAllPermissions === undefined) {
+      stored = await this.store.update(id, (session) => {
+        if (session.runtime?.allowAllPermissions !== undefined) return
+        session.runtime = {
+          ...session.runtime,
+          allowAllPermissions: false,
+        }
+      })
+    }
+    const allowAllPermissions = stored.runtime?.allowAllPermissions === true
     const active = this.sessions.get(id)
     if (active) {
       await active.disconnect()

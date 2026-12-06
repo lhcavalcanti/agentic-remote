@@ -5471,6 +5471,47 @@ describe('AgentService deletion', () => {
     },
   )
 
+  it('keeps an explicit SDK permission update received during the tmux move task check', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, false)
+      await store.update(created.id, (session) => {
+        if (session.runtime) delete session.runtime.allowAllPermissions
+      })
+      client.session.rpc.tasks.list = async () => {
+        await store.update(created.id, (session) => {
+          session.runtime = { ...session.runtime, allowAllPermissions: true }
+        })
+        return { tasks: [] }
+      }
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id, directory, path.basename(directory), true,
+        expect.objectContaining({ allowAllPermissions: true }),
+      )
+      expect(moved.runtime?.allowAllPermissions).toBe(true)
+      expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('restores the SDK owner with the same effective policy when a tmux move fails', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -6779,6 +6820,9 @@ describe('AgentService deletion', () => {
     const sessionId = randomUUID()
     let events: SessionEvent[] = []
     let reads = 0
+    // Measure the fixture's declared cost, not how long CI takes to run a read.
+    let elapsed = 0
+    const monotonicClock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
     const store = new SessionStore(path.join(directory, 'state'))
     const service = new AgentService(
       store,
@@ -6787,7 +6831,7 @@ describe('AgentService deletion', () => {
       async () => undefined,
       async () => {
         reads += 1
-        if (cost) await new Promise((resolve) => setTimeout(resolve, cost))
+        elapsed += cost
         return events
       },
       async () => `events-${events.length}`,
@@ -6808,15 +6852,17 @@ describe('AgentService deletion', () => {
       for (let step = 1; step <= 45; step += 1) {
         append(step)
         await vi.advanceTimersByTimeAsync(50)
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        // Let real I/O finish before another fake tick can skip this wake.
+        await Promise.all([service['transcriptWake'], service['transcriptInFlight']])
       }
       expect(reads).toBeGreaterThanOrEqual(fewest)
       expect(reads).toBeLessThanOrEqual(most)
     } finally {
       await service.stop()
+      monotonicClock.mockRestore()
       vi.useRealTimers()
     }
-  })
+  }, 10_000)
 
   it('synchronizes external workspace metadata without transcript events', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))

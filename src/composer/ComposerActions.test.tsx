@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { ComponentProps } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRef, type ComponentProps } from 'react'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ComposerActions } from './ComposerActions'
 import { ContextRing } from './ContextRing'
 
@@ -21,6 +21,7 @@ const props = (): ComponentProps<typeof ComposerActions> => ({
   onRecallSentMessage: vi.fn(), onCancelSentMessage: vi.fn(),
   providerCapability: { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsSteering: true },
   onUseSentMessage: vi.fn(() => true),
+  composerRef: createRef(),
 })
 
 describe('refreshed composer actions', () => {
@@ -73,6 +74,100 @@ describe('refreshed composer actions', () => {
     expect(callbacks.onCancelSentMessage).not.toHaveBeenCalled()
     expect(Boolean(screen.queryByRole('dialog', { name: 'Sent messages' }))).toBe(!saved)
   })
+  it('stops dictation and sends or queues from the same buttons, then waits while the last words arrive', () => {
+    const listening = { ...props(), foregroundTurnActive: false, dictation: { status: 'listening' as const, seconds: 4 } }
+    const { rerender } = render(<ComposerActions {...listening} />)
+    const send = screen.getByRole('button', { name: 'Send message' })
+    const queue = screen.getByRole('button', { name: 'Queue message' })
+    expect(send).toBeEnabled()
+    expect(send).toHaveAttribute('title', 'Stop dictation and send (Enter)')
+    expect(queue).toBeEnabled()
+    expect(queue).toHaveAttribute('title', 'Stop dictation and queue (Ctrl/⌘+Enter)')
+    fireEvent.click(send)
+    expect(listening.onSubmitMessage).toHaveBeenCalledExactlyOnceWith()
+    fireEvent.click(queue)
+    expect(listening.onSubmitMessage).toHaveBeenLastCalledWith(true)
+
+    rerender(<ComposerActions {...listening} dictation={{ status: 'finishing', seconds: 4 }} />)
+    for (const button of [screen.getByRole('button', { name: 'Send message' }), screen.getByRole('button', { name: 'Queue message' })]) {
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('title', 'Finishing dictation')
+    }
+  })
+
+  it('offers nothing to send until dictation has words', () => {
+    render(<ComposerActions {...props()} composer="" expandedComposer="" dictation={{ status: 'connecting', seconds: 0 }} />)
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+  })
+
+  describe('keeps the keyboard where Enter sends while dictating', () => {
+    const withMessageBox = (overrides: Partial<ComponentProps<typeof ComposerActions>> = {}) => {
+      const messageBox = document.createElement('textarea')
+      document.body.append(messageBox)
+      onTestFinished(() => messageBox.remove())
+      return { messageBox, callbacks: { ...props(), composerRef: { current: messageBox }, onStopDictation: vi.fn(), ...overrides } }
+    }
+    // A clicked button takes focus in Chromium; the click has a count, a key press none.
+    const startWith = (detail: number, callbacks: ComponentProps<typeof ComposerActions>) => {
+      const { rerender } = render(<ComposerActions {...callbacks} />)
+      const microphone = screen.getByRole('button', { name: 'Start microphone recording' })
+      microphone.focus()
+      fireEvent.click(microphone, { detail })
+      expect(callbacks.onStartRecording).toHaveBeenCalledOnce()
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'connecting', seconds: 0 }} />)
+      expect(screen.getByRole('button', { name: 'Stop dictation' })).toHaveFocus()
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'listening', seconds: 0 }} />)
+    }
+
+    it('hands the keyboard to the message box once a clicked microphone is listening', () => {
+      const { messageBox, callbacks } = withMessageBox()
+      startWith(1, callbacks)
+      expect(messageBox).toHaveFocus()
+    })
+
+    it('leaves the keyboard where it was moved while connecting', () => {
+      const { messageBox, callbacks } = withMessageBox()
+      const search = document.createElement('input')
+      document.body.append(search)
+      onTestFinished(() => search.remove())
+      const { rerender } = render(<ComposerActions {...callbacks} />)
+      const microphone = screen.getByRole('button', { name: 'Start microphone recording' })
+      microphone.focus()
+      fireEvent.click(microphone, { detail: 1 })
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'connecting', seconds: 0 }} />)
+      search.focus()
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'listening', seconds: 0 }} />)
+      expect(search).toHaveFocus()
+      expect(messageBox).not.toHaveFocus()
+    })
+
+    it('keeps focus on a microphone started from the keyboard, so pressing again stops', () => {
+      const { messageBox, callbacks } = withMessageBox()
+      startWith(0, callbacks)
+      expect(screen.getByRole('button', { name: 'Stop dictation' })).toHaveFocus()
+      expect(messageBox).not.toHaveFocus()
+    })
+
+    it('leaves a phone keyboard down', () => {
+      const { messageBox, callbacks } = withMessageBox({ phoneEnterCreatesNewline: true })
+      startWith(1, callbacks)
+      expect(messageBox).not.toHaveFocus()
+    })
+
+    it('leaves the keyboard in place when Stop is clicked, but lets the idle microphone take it', () => {
+      const { callbacks } = withMessageBox()
+      const { rerender } = render(<ComposerActions {...callbacks} />)
+      expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Start microphone recording' }))).toBe(true)
+      rerender(<ComposerActions {...callbacks} dictation={{ status: 'listening', seconds: 3 }} />)
+      const stop = screen.getByRole('button', { name: 'Stop dictation' })
+      expect(fireEvent.mouseDown(stop)).toBe(false)
+      fireEvent.click(stop, { detail: 1 })
+      expect(callbacks.onStopDictation).toHaveBeenCalledOnce()
+      rerender(<ComposerActions {...callbacks} phoneEnterCreatesNewline dictation={{ status: 'listening', seconds: 3 }} />)
+      expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Stop dictation' }))).toBe(true)
+    })
+  })
+
   it('reuses attachment, microphone, setup, queue, send and stop handlers', () => {
     const callbacks = props()
     render(<ComposerActions {...callbacks} />)

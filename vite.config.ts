@@ -18,6 +18,11 @@ const canaryTests = [
   'server/terminal-queue-delivery.test.ts',
   'server/tmux-test-helpers.integration.test.ts',
 ]
+// Workers for the `fast` project: half the cores unless overridden.
+const fastWorkersOverride = Number.parseInt(process.env.AGENTIC_REMOTE_TEST_WORKERS ?? '', 10)
+const fastWorkers: number | string =
+  Number.isInteger(fastWorkersOverride) && fastWorkersOverride > 0 ? fastWorkersOverride : '50%'
+
 // The rest of the real-tmux suite, which takes most of the full run.
 const tmuxTests = [
   'server/active-sessions.test.ts',
@@ -76,6 +81,7 @@ const slowTests = [
   'server/host-telemetry/remote.test.ts',
   'server/host-telemetry/transport.test.ts',
   'server/hub-routes.test.ts',
+  'server/last-opened-session-routes.test.ts',
   'server/launch-identity.test.ts',
   'server/live-dictation-host.test.ts',
   'server/live-dictation-session.test.ts',
@@ -133,6 +139,8 @@ const slowTests = [
   'server/session-store.test.ts',
   'server/settings-profile-routes.test.ts',
   'server/settings-profile-store.test.ts',
+  'server/speech-model-engines.test.ts',
+  'server/speech-model-measurement.test.ts',
   'server/startup-phases.test.ts',
   'server/static-files.test.ts',
   'server/submission-error-http.test.ts',
@@ -140,6 +148,7 @@ const slowTests = [
   'server/tmux-errors.test.ts',
   'server/transcription-app.test.ts',
   'server/transcription-media-digests.test.ts',
+  'server/transcription-model-routes.test.ts',
   'server/transcription-routes.test.ts',
   'server/transcription-service.test.ts',
   'server/voice-model-setup.test.ts',
@@ -174,6 +183,7 @@ const slowTests = [
   'src/pwa.test.ts',
   'src/remark-safe-breaks.test.tsx',
   'src/settings/sections.test.ts',
+  'src/settings/TranscriptionSettings.test.tsx',
   'src/settings-profile.test.ts',
   'src/shell.test.ts',
   'src/use-session-categories.test.tsx',
@@ -384,12 +394,13 @@ export default defineConfig(({ command, mode }) => {
       // Stylesheets stay stubbed so components render as before, except an
       // explicit `?raw` read, which theme tests use to check the real tokens.
       css: { include: [/\.css\?raw$/] },
-      // The suite is run one file at a time.
+      // The tmux and canary files run one file at a time.
       //
-      // Some of it reaches the machine itself rather than a fake: one file
-      // creates tmux windows and Copilot processes while another enumerates
-      // them. Run together they see each other's work and report it as the
-      // code's, which is a failure nobody can reproduce alone.
+      // They reach the machine itself rather than a fake: one file creates
+      // tmux windows and Copilot processes while another enumerates them. Run
+      // together they see each other's work and report it as the code's, which
+      // is a failure nobody can reproduce alone. `fast` needs none of that, so
+      // it overrides this below and runs its files in parallel.
       fileParallelism: false,
       maxWorkers: 1,
       testTimeout: 30_000,
@@ -400,6 +411,11 @@ export default defineConfig(({ command, mode }) => {
           extends: true,
           test: {
             name: 'fast',
+            // No tmux, Copilot or Claude here, so files run side by side on half
+            // the cores, leaving headroom for timing-sensitive tests.
+            // AGENTIC_REMOTE_TEST_WORKERS overrides it; 1 restores serial runs.
+            fileParallelism: fastWorkers !== 1,
+            maxWorkers: fastWorkers,
             // `vitest --mode quick` (`pnpm test:quick`) also leaves out the slow files.
             exclude: [
               ...configDefaults.exclude,

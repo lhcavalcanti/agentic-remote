@@ -50,6 +50,7 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
+import type { MeasureRequest } from '../shared/transcription-models.js'
 import type { SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -277,17 +278,27 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     const remote = await Promise.all(
       this.registry.list().map(async (computer) => {
         const client = this.clients.get(computer.id)
-        if (!client) {
-          return this.sessionCache.get(computer.id) ?? []
-        }
+        const cached = () => this.sessionCache.get(computer.id) ?? []
+        if (!client) return cached()
+
+        // Bound this caller's wait, not the shared read: a late answer can
+        // still update the cache and serve another refresh or node resync.
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        const deadline = new Promise<undefined>((resolve) => {
+          timeout = setTimeout(() => resolve(undefined), REMOTE_SESSION_LIST_WAIT_MS)
+          timeout.unref()
+        })
         try {
-          const listing = await this.readRemoteSessions(computer, client)
+          const listing = await Promise.race([this.readRemoteSessions(computer, client), deadline])
+          if (!listing) return cached()
           if (listing.authoritative) {
             answered.push(computer.id)
           }
           return listing.sessions
         } catch {
-          return this.sessionCache.get(computer.id) ?? []
+          return cached()
+        } finally {
+          clearTimeout(timeout)
         }
       }),
     )
@@ -819,6 +830,22 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw new Error('Local live dictation does not use a remote connection')
     }
     return this.requireClient(computerId).dictationCapabilities(signal)
+  }
+
+  transcriptionModels(computerId: string, signal?: AbortSignal) {
+    const computer = this.requireComputer(computerId)
+    if (computer.isLocal) {
+      throw new Error('Local speech-to-text models do not use a remote connection')
+    }
+    return this.requireClient(computerId).transcriptionModels(signal)
+  }
+
+  measureTranscriptionModel(computerId: string, input: MeasureRequest, signal?: AbortSignal) {
+    const computer = this.requireComputer(computerId)
+    if (computer.isLocal) {
+      throw new Error('Local speech-to-text models do not use a remote connection')
+    }
+    return this.requireClient(computerId).measureTranscriptionModel(input, signal)
   }
 
   async transcribeAudio(
@@ -1638,6 +1665,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   }
 }
 
+const REMOTE_SESSION_LIST_WAIT_MS = 5_000
 const REMOTE_RETENTION_PROBE_CONCURRENCY = 6
 
 export async function mapWithConcurrency<T>(

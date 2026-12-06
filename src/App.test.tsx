@@ -21,6 +21,7 @@ import type {
   ChatMessage,
   ComputerSummary,
   KnowledgeRoot,
+  LastOpenedSession,
   ManagedSession,
   QueuedPrompt,
   SessionKnowledgeBinding,
@@ -88,6 +89,8 @@ import {
   saveSessionUnread,
   saveSessionOrderLane,
   bootstrapSessionOrder,
+  fetchLastOpenedSession,
+  saveLastOpenedSession,
   fetchSessionCategories,
   saveSessionCategoryChange,
   saveCollapsedCategoryShows,
@@ -291,6 +294,8 @@ vi.mock('./api', async (importOriginal) => ({
     startup: [], computers: [], hubFlags: defaultHubFeatureFlags,
   })),
   listComputerSkills: vi.fn(async () => ({ revision: 'a'.repeat(64), skills: [], warnings: [] })),
+  fetchTranscriptionModels: vi.fn(async () => ({ computerName: 'development', models: [] })),
+  measureTranscriptionModel: vi.fn(),
   getManager: vi.fn(),
   getSchedule: vi.fn(),
   listScheduleProposals: vi.fn(),
@@ -328,6 +333,8 @@ vi.mock('./api', async (importOriginal) => ({
   saveSessionUnread: vi.fn(),
   saveSessionOrderLane: vi.fn(),
   bootstrapSessionOrder: vi.fn(),
+  fetchLastOpenedSession: vi.fn(),
+  saveLastOpenedSession: vi.fn(),
   fetchSessionCategories: vi.fn(),
   saveSessionCategoryChange: vi.fn(),
   saveCollapsedCategoryShows: vi.fn(),
@@ -2365,6 +2372,11 @@ describe('App', () => {
       }
       return structuredClone(hubSessionOrder)
     })
+    // No browser of the hub has opened a session yet; an open is kept.
+    vi.mocked(fetchLastOpenedSession).mockResolvedValue(null)
+    vi.mocked(saveLastOpenedSession).mockImplementation(async (computerId, sessionId) => ({
+      computerId, sessionId, openedAt: '2026-07-22T03:00:00.000Z',
+    }))
     vi.mocked(listSessions).mockResolvedValue([session])
     // The snapshot asks for the list and for which computers answered for
     // their own sessions. Every test that sets up a list means it to be an
@@ -10302,10 +10314,8 @@ describe('App', () => {
       expect(localStorage.getItem('agentic-remote:composer-drafts') ?? '').not.toContain('login')
 
       const send = screen.getByRole('button', { name: 'Send message' })
-      expect(send).toBeDisabled()
-      expect(send).toHaveAttribute('title', 'Finish dictation first')
-      fireEvent.keyDown(textarea, { key: 'Enter' })
-      expect(sendMessage).not.toHaveBeenCalled()
+      expect(send).toBeEnabled()
+      expect(send).toHaveAttribute('title', 'Stop dictation and send (Enter)')
 
       fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
       expect(client.stop).toHaveBeenCalledOnce()
@@ -10317,6 +10327,59 @@ describe('App', () => {
       await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-drafts') || '{}'))
         .toMatchObject({ 'computer-1:session-1': 'Please fix the login page' }))
       expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('stops listening on Enter and sends the final words', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Please ')
+      act(() => client.callbacks.onText({ committed: 'fix the', tentative: 'login' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+      expect(await screen.findByText('Finishing…')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+      expect(sendMessage).not.toHaveBeenCalled()
+
+      act(() => client.callbacks.onFinal('fix the login page'))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(
+        'computer-1', 'session-1', expect.objectContaining({ content: 'Please fix the login page', enqueue: false }),
+      ))
+      expect(sendMessage).toHaveBeenCalledOnce()
+    })
+
+    it('queues the final words after Ctrl+Enter', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Later: ')
+      act(() => client.callbacks.onText({ committed: 'check the', tentative: 'logs' }))
+      fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true })
+      expect(client.stop).toHaveBeenCalledOnce()
+      act(() => client.callbacks.onFinal('check the logs'))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(
+        'computer-1', 'session-1', expect.objectContaining({ content: 'Later: check the logs', enqueue: true }),
+      ))
+    })
+
+    it('sends nothing when dictation fails before its last words arrive, and keeps them', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Please ')
+      act(() => client.callbacks.onText({ committed: 'fix the', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      act(() => {
+        client.callbacks.onError({ code: 'engine_failed', message: 'Live dictation could not decode', fatal: true })
+        client.callbacks.onFinal('fix the')
+      })
+      await waitFor(() => expect(textarea).toHaveValue('Please fix the'))
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('grows the text box with the dictated words', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('Please ')
+      // 20px a line, ten characters to a line.
+      const contentHeight = () => 20 * Math.ceil(textarea.value.length / 10)
+      Object.defineProperty(textarea, 'scrollHeight', { configurable: true, get: contentHeight })
+      act(() => client.callbacks.onText({ committed: 'fix the login page and the signup page', tentative: 'too' }))
+      expect(textarea).toHaveValue('Please fix the login page and the signup page too')
+      expect(textarea.style.height).toBe(`${contentHeight()}px`)
     })
 
     it('restores the draft on Cancel', async () => {
@@ -10448,6 +10511,53 @@ describe('App', () => {
       expect(await screen.findByRole('button', { name: 'Ask a side question' })).toBeDisabled()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel dictation' }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Ask a side question' })).toBeEnabled())
+    })
+
+    it('saves a queued message being rewritten back in place on Enter, once the words arrive', async () => {
+      const busy: ManagedSession = {
+        ...session,
+        status: 'running',
+        queuedCount: 1,
+        queuedPrompts: [{ id: 'queued-1', content: 'Queued original', createdAt: session.updatedAt }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([busy])
+      vi.mocked(getSession).mockResolvedValue(busy)
+      vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: busy, prompt: busy.queuedPrompts![0] })
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      const textarea = await screen.findByLabelText('Message') as HTMLTextAreaElement
+      await waitFor(() => expect(textarea).toHaveValue('Queued original'))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      await screen.findByText('Listening · 0:00')
+      const client = liveDictationFake.clients[0]
+      act(() => client.callbacks.onText({ committed: 'and more', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+      act(() => client.callbacks.onFinal('and more'))
+      await waitFor(() => expect(updateQueuedPrompt).toHaveBeenCalledWith(
+        'computer-1', 'session-1', 'queued-1', 'Queued original and more',
+      ))
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('drops a send waiting on its words when another session opens, even after coming back', async () => {
+      vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+      vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
+        sessionId === secondSession.id ? secondSession : session)
+      render(<App />)
+      const { textarea, client } = await startDictating('First:')
+      act(() => client.callbacks.onText({ committed: 'spoken words', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+
+      fireEvent.click(screen.getByText('Second chat').closest('button')!)
+      await waitFor(() => expect(textarea).toHaveValue(''))
+      const first = screen.getAllByText('Project chat').find((element) => element.closest('.session-item'))
+      fireEvent.click(first!.closest('button')!)
+      act(() => client.callbacks.onFinal('spoken words, done'))
+      await waitFor(() => expect(textarea).toHaveValue('First: spoken words, done'))
+      expect(sendMessage).not.toHaveBeenCalled()
     })
 
     it('finishes into the session it started in when another session is opened', async () => {
@@ -10605,7 +10715,7 @@ describe('App', () => {
     })
   })
 
-  it('shows an error instead of dropping pasted files while recording', async () => {
+  it('shows a rejected-paste warning while recording and clears it when transcribing', async () => {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -10617,9 +10727,15 @@ describe('App', () => {
 
       stop() {
         this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', {
+          data: new Blob(['voice'], { type: this.mimeType }),
+        }))
         this.dispatchEvent(new Event('stop'))
       }
     }
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({
+      transcript: 'A finished recording', durationSeconds: 1,
+    })
     const originalMediaDevices = navigator.mediaDevices
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -10651,6 +10767,9 @@ describe('App', () => {
       .not.toHaveLength(0)
     expect(uploadSessionFile).not.toHaveBeenCalled()
     expect(textarea).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+    await waitFor(() => expect(textarea).toHaveValue('A finished recording'))
+    expect(screen.queryAllByText('Stop recording before attaching files.')).toHaveLength(0)
 
     vi.unstubAllGlobals()
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -10977,6 +11096,60 @@ describe('App', () => {
       replacement.computerId,
       replacement.id,
     ])
+  })
+
+  it('keeps an oversized audio warning alongside later errors in the attachment batch', async () => {
+    const warning = 'Microsoft Dev Tunnels limits uploads to 16 MB.'
+    vi.mocked(transcribeAudio)
+      .mockRejectedValueOnce(new Error(warning))
+      .mockResolvedValueOnce({ transcript: 'A short recording', durationSeconds: 2 })
+      .mockRejectedValueOnce(new Error('Could not transcribe the second recording.'))
+    vi.mocked(uploadSessionFile).mockResolvedValueOnce({
+      name: 'notes.pdf', path: '/private/uploads/notes.pdf', size: 5,
+    }).mockRejectedValueOnce(new Error('Could not upload the report.'))
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [
+          new File(['large audio'], 'large.wav', { type: 'audio/wav' }),
+          new File(['short audio'], 'short.wav', { type: 'audio/wav' }),
+          new File(['broken audio'], 'broken.wav', { type: 'audio/wav' }),
+          new File(['notes'], 'notes.pdf', { type: 'application/pdf' }),
+          new File(['report'], 'report.pdf', { type: 'application/pdf' }),
+        ],
+        items: [],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => {
+      expect((textarea as HTMLTextAreaElement).value).toContain('A short recording')
+      expect((textarea as HTMLTextAreaElement).value).toContain('notes.pdf')
+      const alert = screen.getAllByRole('alert').find((element) => element.textContent?.includes(warning))
+      expect(alert).toBeVisible()
+      expect(alert).toHaveTextContent('Could not transcribe the second recording.')
+      expect(alert).toHaveTextContent('Could not upload the report.')
+    })
+  })
+
+  it.each(['picker', 'paste'] as const)('shows the tunnel limit before the app limit for a session attachment from %s', async (intake) => {
+    const dom = Reflect.get(globalThis, 'jsdom') as { reconfigure: (options: { url: string }) => void }
+    const originalUrl = window.location.href
+    dom.reconfigure({ url: 'https://fixture-4317.usw2.devtunnels.ms/' })
+    try {
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      const file = new File([new Uint8Array(26 * 1024 * 1024)], 'large.pdf', { type: 'application/pdf' })
+      if (intake === 'picker') {
+        fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [file] } })
+      } else {
+        fireEvent.paste(textarea, { clipboardData: { files: [file], items: [], getData: () => '' } })
+      }
+      expect(await screen.findByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+      expect(uploadSessionFile).not.toHaveBeenCalled()
+    } finally {
+      dom.reconfigure({ url: originalUrl })
+    }
   })
 
   it('transcribes later audio in a pasted batch after clear replaces the session', async () => {
@@ -14549,6 +14722,22 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Fresh session,/ }))
         .toHaveAttribute('aria-current', 'page'))
       expect(message()).toHaveValue('Draft for development')
+    })
+
+    it('remembers a session the reader started once it exists', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+
+      await creation.finish(started())
+
+      await waitFor(() =>
+        expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith('computer-1', 'created-session'))
+      expect(JSON.parse(localStorage.getItem('agentic-remote:last-opened-session')!))
+        .toMatchObject({ computerId: 'computer-1', sessionId: 'created-session' })
     })
 
     it('never puts a session that is still starting in the address', async () => {
@@ -19653,7 +19842,7 @@ describe('App', () => {
 
   it('does not resurrect a session removed during reconnect detail loading', async () => {
     let resolveDetail!: (value: ManagedSession) => void
-    vi.mocked(listSessions).mockResolvedValue([{ ...session, revision: 1 }])
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, revision: 1, messages: [] }])
     vi.mocked(getSession)
       .mockResolvedValueOnce({ ...session, revision: 1 })
       .mockReturnValueOnce(
@@ -19662,12 +19851,17 @@ describe('App', () => {
         }),
       )
     render(<App />)
-    await screen.findAllByText('Project chat')
+    // The title can render before the initial detail and selection are ready.
+    await screen.findByText('Hello agent', {}, { timeout: 10_000 })
 
-    MockWebSocket.instances[0]?.onopen?.()
-    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    const [socket] = MockWebSocket.instances
+    await act(async () => { socket.onopen!() })
+    await waitFor(() => {
+      expect(getSession).toHaveBeenCalledTimes(2)
+      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, undefined, { passive: true })
+    }, { timeout: 10_000 })
     act(() => {
-      MockWebSocket.instances[0]?.onmessage?.({
+      socket.onmessage!({
         data: JSON.stringify({
           type: 'session.removed',
           computerId: computer.id,
@@ -19675,16 +19869,16 @@ describe('App', () => {
         }),
       } as MessageEvent)
     })
+    const expectRemoved = () => {
+      expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Agentic Remote')
+      expect(screen.queryAllByText(session.title)).toHaveLength(0)
+      expect(screen.queryByText('Hello agent')).not.toBeInTheDocument()
+    }
+    await waitFor(expectRemoved, { timeout: 10_000 })
     await act(async () => {
       resolveDetail({ ...session, revision: 1 })
     })
-
-    await waitFor(() =>
-      expect(document.querySelector('.conversation-header__title')).toHaveTextContent(
-        'Agentic Remote',
-      ),
-    )
-    expect(screen.queryByText('Hello agent')).not.toBeInTheDocument()
+    expectRemoved()
   })
 
   it('replaces stale tool history from the reconnect snapshot', async () => {
@@ -27774,6 +27968,247 @@ describe('App', () => {
         'offline',
       ),
     )
+  })
+
+  describe('without a session in the address', () => {
+    const busy: ManagedSession = {
+      ...session, id: 'session-busy', title: 'Busy chat', updatedAt: '2026-07-22T02:00:00.000Z', messages: [],
+    }
+    const opened: ManagedSession = {
+      ...session, id: 'session-opened', title: 'Opened chat', updatedAt: '2026-07-22T00:00:00.000Z', messages: [],
+    }
+    const lastOpenedKey = 'agentic-remote:last-opened-session'
+    const openedRecord = (target: Pick<ManagedSession, 'computerId' | 'id'>): LastOpenedSession => ({
+      computerId: target.computerId, sessionId: target.id, openedAt: '2026-07-22T01:00:00.000Z',
+    })
+    const openedHere = (target: Pick<ManagedSession, 'computerId' | 'id'>) =>
+      localStorage.setItem(lastOpenedKey, JSON.stringify(openedRecord(target)))
+    const activeTitle = () => document.querySelector('.session-item--active')?.textContent
+    const sessionButton = (title: string) => screen.getAllByRole('button', { name: new RegExp(title) })
+      .find((item) => item.classList.contains('session-item__open'))!
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    beforeEach(() => {
+      // The hub lists the busier session first.
+      vi.mocked(listSessions).mockResolvedValue([busy, opened])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+        [busy, opened].find((entry) => entry.id === id) ?? session)
+    })
+
+    it('opens the session last opened in any browser, without showing the busier one first', async () => {
+      let answer!: (lastOpened: LastOpenedSession | null) => void
+      vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      const replaced = vi.spyOn(window.history, 'replaceState')
+      const pushed = vi.spyOn(window.history, 'pushState')
+
+      render(<App />)
+      await screen.findAllByText('Busy chat')
+      await settle()
+      expect(document.querySelector('.session-item--active')).toBeNull()
+
+      await act(async () => answer(openedRecord(opened)))
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      expect(window.location.search).toBe(`?computer=${computer.id}&session=${opened.id}`)
+      expect([...replaced.mock.calls, ...pushed.mock.calls].map(([, , url]) => String(url)))
+        .not.toContainEqual(expect.stringContaining(busy.id))
+    })
+
+    it('chooses among the sessions listed when the hub answers, not when the list came', async () => {
+      let answer!: (lastOpened: LastOpenedSession | null) => void
+      vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      vi.mocked(listSessions).mockResolvedValue([busy])
+
+      render(<App />)
+      await screen.findAllByText('Busy chat')
+      await settle()
+      // The session the hub will name arrives while the page waits for it.
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: opened }),
+      } as MessageEvent))
+      await screen.findAllByText('Opened chat')
+
+      await act(async () => answer(openedRecord(opened)))
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+    })
+
+    it('opens the one last opened in this browser when the hub\'s is no longer listed', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord({ computerId: computer.id, id: 'session-gone' }))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+    })
+
+    it('opens the one last opened in this browser when the hub\'s computer did not answer', async () => {
+      const remote: ManagedSession = {
+        ...session, id: 'session-remote', computerId: secondComputer.id, computerName: secondComputer.name,
+        title: 'Remote chat', updatedAt: '2026-07-22T01:30:00.000Z', messages: [],
+      }
+      vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
+      // The hub answered for its node out of its cache.
+      vi.mocked(listSessionListing).mockResolvedValue({
+        sessions: [busy, remote, opened], answeredComputerIds: [computer.id],
+      })
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(remote))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+    })
+
+    it('opens the most recently active session when neither last opened one is listed', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord({ computerId: computer.id, id: 'session-gone' }))
+      openedHere({ computerId: computer.id, id: 'session-closed' })
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+    })
+
+    it('opens the one last opened in this browser when the hub cannot say', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      vi.mocked(fetchLastOpenedSession).mockRejectedValue(new Error('Failed to fetch'))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      expect(warned).toHaveBeenCalled()
+    })
+
+    it('opens the one last opened in this browser when the hub does not answer in time', async () => {
+      vi.mocked(fetchLastOpenedSession).mockReturnValue(new Promise(() => undefined))
+      openedHere(opened)
+
+      render(<App />)
+      await screen.findAllByText('Busy chat')
+      await settle()
+      expect(document.querySelector('.session-item--active')).toBeNull()
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'), { timeout: 3_000 })
+    })
+
+    it('opens and remembers sessions on a hub that does not keep them', async () => {
+      // An older hub has nothing to say, and refuses the write.
+      vi.mocked(saveLastOpenedSession).mockRejectedValue(new SubmissionError('Not found', 404))
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      fireEvent.click(sessionButton('Busy chat'))
+
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({
+        computerId: computer.id, sessionId: busy.id,
+      })
+      await waitFor(() => expect(warned).toHaveBeenCalled())
+      expect(screen.queryByText('Not found')).not.toBeInTheDocument()
+    })
+
+    it('opens the session an address names instead, and remembers it as opened', async () => {
+      window.history.replaceState({}, '', `/?computer=${computer.id}&session=${busy.id}`)
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+      openedHere(opened)
+
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenCalledWith(computer.id, busy.id))
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
+    })
+
+    it('remembers each session the reader opens, and none the app chose by itself', async () => {
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      await settle()
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+      expect(localStorage.getItem(lastOpenedKey)).toBeNull()
+
+      fireEvent.click(sessionButton('Opened chat'))
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, opened.id)
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toEqual({
+        computerId: computer.id, sessionId: opened.id, openedAt: expect.any(String),
+      })
+      await settle()
+
+      fireEvent.keyDown(window, { key: 'ArrowDown', code: 'ArrowDown', altKey: true })
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, busy.id)
+      expect(JSON.parse(localStorage.getItem(lastOpenedKey)!)).toMatchObject({ sessionId: busy.id })
+
+      act(() => {
+        window.history.back()
+      })
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+      await waitFor(() => expect(saveLastOpenedSession).toHaveBeenLastCalledWith(computer.id, opened.id))
+      expect(saveLastOpenedSession).toHaveBeenCalledTimes(3)
+    })
+
+    it('remembers nothing when Back names a session that no longer exists', async () => {
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+      await settle()
+      act(() => {
+        window.history.pushState({}, '', `/?computer=${computer.id}&session=session-gone`)
+        window.history.pushState({}, '', `/?computer=${computer.id}&session=${busy.id}`)
+      })
+
+      const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+      act(() => {
+        window.history.back()
+      })
+      await act(async () => {
+        await traversed
+      })
+      // The app falls back to a session that exists, and corrects the address.
+      await waitFor(() => expect(window.location.search).toBe(`?computer=${computer.id}&session=${busy.id}`))
+      await settle()
+      expect(activeTitle()).toContain('Busy chat')
+      expect(saveLastOpenedSession).not.toHaveBeenCalled()
+      expect(localStorage.getItem(lastOpenedKey)).toBeNull()
+    })
+
+    it('remembers a session reopened from Recently closed', async () => {
+      const closed: ManagedSession = {
+        ...session,
+        id: 'session-closed',
+        title: 'Release review',
+        isOpen: false,
+        messages: [],
+        closedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        closedContext: { title: 'Release review', cwd: session.cwd, prompts: ['Draft the release notes'] },
+      }
+      const reopened = { ...closed, isOpen: true, closedAt: undefined }
+      vi.mocked(listClosedSessions).mockResolvedValue([closed])
+      vi.mocked(activateSession).mockResolvedValue(reopened)
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+        [busy, opened, reopened].find((entry) => entry.id === id) ?? session)
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Busy chat'))
+
+      fireEvent.click(screen.getByRole('button', { name: /^Recently closed/ }))
+      const dialog = await screen.findByRole('dialog', { name: 'Recently closed' })
+      const card = await within(dialog).findByRole('article', { name: 'Release review' })
+      fireEvent.click(within(card).getByRole('button', { name: 'Reopen Release review' }))
+
+      await waitFor(() => expect(activeTitle()).toContain('Release review'))
+      expect(saveLastOpenedSession).toHaveBeenCalledExactlyOnceWith(computer.id, closed.id)
+    })
+
+    it('never moves an open page to a session opened in another browser', async () => {
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(opened))
+      render(<App />)
+      await waitFor(() => expect(activeTitle()).toContain('Opened chat'))
+
+      // Another browser opens the busy session; this page refreshes, and comes back into view.
+      vi.mocked(fetchLastOpenedSession).mockResolvedValue(openedRecord(busy))
+      const listings = vi.mocked(listSessionListing).mock.calls.length
+      await act(async () => { MockWebSocket.instances[0]?.onopen?.() })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(listings))
+      await settle()
+
+      expect(activeTitle()).toContain('Opened chat')
+      expect(fetchLastOpenedSession).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('opens the session a direct link names', async () => {

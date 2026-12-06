@@ -121,9 +121,9 @@ host a persistent named tunnel if a stable origin is needed.
 
 Microsoft's [Dev Tunnels limits](https://aka.ms/devtunnels/limits) include
 5 GB of bandwidth per user per month and a 16 MB web-forwarding HTTP request
-body limit. Use a file or recording smaller than 16 MB to leave room for
-multipart overhead. Agentic Remote stops files above 16 MB before uploading
-through a Dev Tunnels URL. Direct access still supports the app's 25 MiB limit.
+body limit. Agentic Remote leaves room for multipart framing and the filename
+before uploading through a Dev Tunnels URL, so files and recordings near
+16 MB may be refused. Direct access still supports the app's 25 MiB limit.
 
 > [!WARNING]
 > Keep the tunnel private. Do not use `--allow-anonymous`: Agentic Remote is an

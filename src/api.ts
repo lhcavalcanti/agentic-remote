@@ -1,4 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
 import type {
   CollapsedCategoryShows,
@@ -1193,13 +1194,8 @@ export async function sendMessage(
 }
 
 function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
-  const hostname = globalThis.location?.hostname ?? ''
-  if (file.size > 16_000_000 &&
-    (hostname === 'devtunnels.ms' || hostname.endsWith('.devtunnels.ms'))) {
-    throw new Error(
-      'Microsoft Dev Tunnels limits uploads to 16 MB. Use a smaller file or recording, or open the hub without that tunnel.',
-    )
-  }
+  const error = devTunnelsUploadError(file)
+  if (error) throw new Error(error)
   const body = new FormData()
   body.append(field, file, file.name)
   return body

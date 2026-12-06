@@ -28,11 +28,16 @@ test('shows the Dev Tunnels upload limit without making an upload request', asyn
   await panel.getByLabel('Oracle attachments', { exact: true }).evaluate((element) => {
     const input = element as HTMLInputElement
     const selection = new DataTransfer()
-    selection.items.add(new File([new Uint8Array(16_000_001)], 'large.pdf', { type: 'application/pdf' }))
+    selection.items.add(new File([new Uint8Array(15_999_999)], 'needs-framing.pdf', { type: 'application/pdf' }))
+    selection.items.add(new File([new Uint8Array(26 * 1024 * 1024)], 'over-app-limit.pdf', { type: 'application/pdf' }))
     input.files = selection.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  await expect(panel.getByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+  for (const name of ['needs-framing.pdf', 'over-app-limit.pdf']) {
+    const row = panel.getByRole('listitem').filter({ hasText: name })
+    await expect(row.getByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+    await expect(row.getByRole('button', { name: `Retry ${name}` })).toHaveCount(0)
+  }
   expect(uploads).toBe(0)
 })
 

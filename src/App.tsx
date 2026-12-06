@@ -289,6 +289,7 @@ import {
   sessionFileValidationError,
   supportsSessionFile,
 } from '../shared/session-files'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import {
   activateSession,
   cancelBackgroundTask,
@@ -12017,14 +12018,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     file: File,
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
-    keepBatchError = false,
+    reportBatchError?: (message: string) => void,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
-    if (!keepBatchError) setError(undefined)
+    if (!reportBatchError) setError(undefined)
     try {
       const result = await transcribeAudio(file)
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
@@ -12036,7 +12037,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      const reportError = reportBatchError ?? setError
+      reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
       if (audioInputRef.current) {
@@ -12198,7 +12200,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     recorder.stop()
   }
 
-  async function uploadFile(attachment: ComposerAttachment) {
+  async function uploadFile(
+    attachment: ComposerAttachment,
+    reportError: (message: string) => void = setError,
+  ) {
     if (!attachment.file) {
       updateAttachment(attachment.ownerKey, attachment.id, {
         status: 'failed',
@@ -12248,7 +12253,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           error: message,
           retryable: true,
         })
-        setError(message)
+        reportError(message)
       }
     } finally {
       setUploadingFile(false)
@@ -12308,7 +12313,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         work.push({ file, audio: true })
       } else if (liveTarget) {
         const preflightError = preflightErrors.get(file)
-        const error = preflightError?.message || sessionFileValidationError(file)
+        const error = preflightError?.message ?? devTunnelsUploadError(file) ?? sessionFileValidationError(file)
         const attachment: ComposerAttachment = {
           id: attachmentId(),
           ownerKey,
@@ -12338,6 +12343,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (work.some((item) => item.audio || item.attachment.status !== 'failed')) {
       setError(undefined)
     }
+    const batchErrors = new Set<string>()
+    const reportBatchError = (message: string) => {
+      batchErrors.add(message)
+      setError([...batchErrors].join(' '))
+    }
     for (const item of work) {
       if (item.audio) {
         try {
@@ -12345,7 +12355,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
           ) {
-            await transcribeFile(item.file, targetSession, intakeSequence, true)
+            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12362,7 +12372,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } else if (item.attachment.status !== 'failed') {
         const current = currentAttachment(item.attachment.id)
         if (current) {
-          await uploadFile(current)
+          await uploadFile(current, reportBatchError)
         }
       }
     }
@@ -12420,7 +12430,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           for (const file of files) {
             const validationError = isAudioFile(file)
               ? undefined
-              : sessionFileValidationError(file)
+              : devTunnelsUploadError(file) ?? sessionFileValidationError(file)
             if (validationError) {
               preflightErrors.set(file, {
                 message: validationError,

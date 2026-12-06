@@ -894,7 +894,7 @@
     "e2e/shell-fixtures.ts": "75d818141cbf8c849a212885fd945ff37ed70c54d2e3b7de15acce7dc08aabd8",
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/transcript-window.pw.ts": "632c41b6d9abf768fe06b7818941d1a41965765a42f8edba45599577362a910e",
-    "e2e/ui-locks.pw.ts": "8a2885bbfcfd79f7b7f65f74a9ec0be27a74cf812eaa7f6730b42910bca4f540",
+    "e2e/ui-locks.pw.ts": "0a80a4f37ef653bde3d9225a8736e33a7f2cbe756583b4c173a2683b699ef8b5",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
     "e2e/ui-locks.pw.ts-snapshots/desktop-background-tasks-chromium-linux.png": "f013ba41dc0b68158cf54ed2ce97eff4c6da5304502016f5d9116ac8b25f10be",
     "e2e/ui-locks.pw.ts-snapshots/desktop-background-tasks-expanded-chromium-linux.png": "fcf14384e138178b43d63977cfc4e5c3f97c4f8354277863ae41671c652136f4",
@@ -2113,42 +2113,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1debf3f96c95b3ef62b354a830f655b63b96cfdb9e8940d341eae110f137b016",
+    "GRAPH_REPORT.md": "ecd04d6a78edda3e263addde975f5aef3d78060d1f41cfa2295464dd1ed5eb65",
     "communities.json": "22dd954a121a74d1f8694a6a757c63826c248ab096003977ede81019dcefd545",
-    "graph.html": "79d5cc3a6b0cac0e07accdd5836255a2dbe4bfacc5d01c48408b52b292559c6a",
-    "graph.json": "7816a9a54d8ef6fcb7712905007150b339608ccd3f054d97601d1c6f57932026"
+    "graph.html": "0586f94d104486765b9081a78d6c8812ecc4cc099022c337d74c78e2b2cc9205",
+    "graph.json": "e9b80f673d572db5cfa59a0a38163bdb5cab1ae7684085cdd8e3c2feb88a34b6"
   },
   "schema_version": 1,
-  "source_commit": "d832108c2dd10ddf0a8bb6ddf91432403c1867b1",
-  "source_fingerprint": "b97b7a9782b6e647407d006c2de1a054c1adf24e5df0833897ea02a56ab67de6",
+  "source_commit": "42d20ffccb8ae549253e895c1f0d2a7e3dabfcd0",
+  "source_fingerprint": "7bbce4b68d435d0b41e1ca24bad34cb2c12eb9276bb4084a6f19160dec6b19cb",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/speech-to-text-models.md",
-    "e2e/ui-locks.pw.ts",
-    "scripts/measure-speech-models.ts",
-    "server/app.ts",
-    "server/live-dictation-host.test.ts",
-    "server/live-dictation-host.ts",
-    "server/oracle-voice-child.ts",
-    "server/oracle-voice-config.ts",
-    "server/speech-model-catalog.test.ts",
-    "server/speech-model-catalog.ts",
-    "server/speech-model-engines.test.ts",
-    "server/speech-model-engines.ts",
-    "server/speech-model-measurement.test.ts",
-    "server/speech-model-measurement.ts",
-    "server/transcription-model-routes.test.ts",
-    "server/transcription-model-routes.ts",
-    "server/transcription-service.test.ts",
-    "server/transcription-service.ts",
-    "shared/transcription-models.test.ts",
-    "shared/transcription-models.ts",
-    "src/api.ts",
-    "src/index.css",
-    "src/settings/README.md",
-    "src/settings/TranscriptionSettings.test.tsx",
-    "src/settings/TranscriptionSettings.tsx",
-    "src/settings/sections.test.ts",
-    "src/settings/sections.tsx"
+    "e2e/ui-locks.pw.ts"
   ]
 }

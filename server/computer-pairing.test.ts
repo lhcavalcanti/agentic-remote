@@ -113,6 +113,24 @@ describe('computer pairing lifecycle', () => {
     await expect(client.createSession({ cwd: '/synthetic' })).rejects.toMatchObject({
       statusCode: 502, message: expect.stringContaining('Configure the final node URL'), uncertainDelivery: false,
     })
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).rejects.toMatchObject({
+      name: 'RemoteNodeRedirectError', statusCode: 502, uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info', '/node-api/info'])
+    client.stop()
+  })
+
+  it.each(['listSkills', 'listMcpServers'] as const)('keeps final-URL guidance in %s when verification redirects', async (read) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 308, headers: { location: 'https://other.invalid' } }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client[read]('session', 'copilot')).rejects.toMatchObject({
+      name: 'RemoteNodeRedirectError', statusCode: 502,
+      message: expect.stringContaining('Configure the final node URL'),
+    })
     expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
     client.stop()
   })

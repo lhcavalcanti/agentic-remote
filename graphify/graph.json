@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "a1b90f6d60da4d93bf588fc60cbd447c372a8eda",
+  "built_at_commit": "344a26a2ed2613b00868411ba44e6ea26e38a768",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -184620,7 +184620,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L210",
+      "source_location": "L211",
       "target": "server_remote_node_client_remotenodeclient_acceptinfo",
       "weight": 1.0
     },
@@ -184631,7 +184631,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L631",
+      "source_location": "L632",
       "target": "server_remote_node_client_remotenodeclient_activatesession",
       "weight": 1.0
     },
@@ -184642,7 +184642,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L873",
+      "source_location": "L874",
       "target": "server_remote_node_client_remotenodeclient_allocatescheduleworktree",
       "weight": 1.0
     },
@@ -184653,7 +184653,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L911",
+      "source_location": "L912",
       "target": "server_remote_node_client_remotenodeclient_asksession",
       "weight": 1.0
     },
@@ -184664,7 +184664,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L837",
+      "source_location": "L838",
       "target": "server_remote_node_client_remotenodeclient_cancel",
       "weight": 1.0
     },
@@ -184675,7 +184675,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L958",
+      "source_location": "L959",
       "target": "server_remote_node_client_remotenodeclient_cancelbackgroundtask",
       "weight": 1.0
     },
@@ -184686,7 +184686,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L887",
+      "source_location": "L888",
       "target": "server_remote_node_client_remotenodeclient_cancelwithack",
       "weight": 1.0
     },
@@ -184697,7 +184697,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L883",
+      "source_location": "L884",
       "target": "server_remote_node_client_remotenodeclient_cleanupscheduleworktree",
       "weight": 1.0
     },
@@ -184708,7 +184708,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L755",
+      "source_location": "L756",
       "target": "server_remote_node_client_remotenodeclient_clearconversation",
       "weight": 1.0
     },
@@ -184719,7 +184719,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L978",
+      "source_location": "L979",
       "target": "server_remote_node_client_remotenodeclient_closesession",
       "weight": 1.0
     },
@@ -184730,7 +184730,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L656",
+      "source_location": "L657",
       "target": "server_remote_node_client_remotenodeclient_configureretention",
       "weight": 1.0
     },
@@ -184741,7 +184741,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L741",
+      "source_location": "L742",
       "target": "server_remote_node_client_remotenodeclient_configureruntime",
       "weight": 1.0
     },
@@ -184752,7 +184752,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1021",
+      "source_location": "L1022",
       "target": "server_remote_node_client_remotenodeclient_connect",
       "weight": 1.0
     },
@@ -184763,7 +184763,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L294",
+      "source_location": "L295",
       "target": "server_remote_node_client_remotenodeclient_connectdictation",
       "weight": 1.0
     },
@@ -184774,7 +184774,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L283",
+      "source_location": "L284",
       "target": "server_remote_node_client_remotenodeclient_connectvoice",
       "weight": 1.0
     },
@@ -184785,7 +184785,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L161",
+      "source_location": "L162",
       "target": "server_remote_node_client_remotenodeclient_constructor",
       "weight": 1.0
     },
@@ -184796,7 +184796,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L567",
+      "source_location": "L568",
       "target": "server_remote_node_client_remotenodeclient_createsession",
       "weight": 1.0
     },
@@ -184807,7 +184807,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L971",
+      "source_location": "L972",
       "target": "server_remote_node_client_remotenodeclient_deletesession",
       "weight": 1.0
     },
@@ -184818,7 +184818,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L302",
+      "source_location": "L303",
       "target": "server_remote_node_client_remotenodeclient_dictationcapabilities",
       "weight": 1.0
     },
@@ -184829,7 +184829,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L681",
+      "source_location": "L682",
       "target": "server_remote_node_client_remotenodeclient_dispatchqueuedprompt",
       "weight": 1.0
     },
@@ -184840,7 +184840,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L388",
+      "source_location": "L389",
       "target": "server_remote_node_client_remotenodeclient_ensuresessionknowledgebase",
       "weight": 1.0
     },
@@ -184851,7 +184851,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L823",
+      "source_location": "L824",
       "target": "server_remote_node_client_remotenodeclient_executecommand",
       "weight": 1.0
     },
@@ -184862,7 +184862,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L193",
+      "source_location": "L194",
       "target": "server_remote_node_client_remotenodeclient_getinfo",
       "weight": 1.0
     },
@@ -184873,7 +184873,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L495",
+      "source_location": "L496",
       "target": "server_remote_node_client_remotenodeclient_getsession",
       "weight": 1.0
     },
@@ -184884,7 +184884,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L246",
+      "source_location": "L247",
       "target": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "weight": 1.0
     },
@@ -184895,7 +184895,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L933",
+      "source_location": "L934",
       "target": "server_remote_node_client_remotenodeclient_listbackgroundtasks",
       "weight": 1.0
     },
@@ -184906,7 +184906,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L986",
+      "source_location": "L987",
       "target": "server_remote_node_client_remotenodeclient_listclosedsessions",
       "weight": 1.0
     },
@@ -184917,7 +184917,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L518",
+      "source_location": "L519",
       "target": "server_remote_node_client_remotenodeclient_listcommands",
       "weight": 1.0
     },
@@ -184928,7 +184928,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L351",
+      "source_location": "L352",
       "target": "server_remote_node_client_remotenodeclient_listdirectories",
       "weight": 1.0
     },
@@ -184939,7 +184939,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L342",
+      "source_location": "L343",
       "target": "server_remote_node_client_remotenodeclient_listhistory",
       "weight": 1.0
     },
@@ -184950,7 +184950,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L419",
+      "source_location": "L420",
       "target": "server_remote_node_client_remotenodeclient_listknowledge",
       "weight": 1.0
     },
@@ -184961,7 +184961,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L561",
+      "source_location": "L562",
       "target": "server_remote_node_client_remotenodeclient_listmcpservers",
       "weight": 1.0
     },
@@ -184972,7 +184972,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L334",
+      "source_location": "L335",
       "target": "server_remote_node_client_remotenodeclient_listsessions",
       "weight": 1.0
     },
@@ -184983,7 +184983,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L555",
+      "source_location": "L556",
       "target": "server_remote_node_client_remotenodeclient_listskills",
       "weight": 1.0
     },
@@ -184994,7 +184994,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L459",
+      "source_location": "L460",
       "target": "server_remote_node_client_remotenodeclient_listworkspace",
       "weight": 1.0
     },
@@ -185005,7 +185005,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L321",
+      "source_location": "L322",
       "target": "server_remote_node_client_remotenodeclient_measuretranscriptionmodel",
       "weight": 1.0
     },
@@ -185016,7 +185016,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L791",
+      "source_location": "L792",
       "target": "server_remote_node_client_remotenodeclient_movetoterminal",
       "weight": 1.0
     },
@@ -185027,7 +185027,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L170",
+      "source_location": "L171",
       "target": "server_remote_node_client_remotenodeclient_online",
       "weight": 1.0
     },
@@ -185038,7 +185038,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L581",
+      "source_location": "L582",
       "target": "server_remote_node_client_remotenodeclient_providerruntimeoptions",
       "weight": 1.0
     },
@@ -185049,7 +185049,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L174",
+      "source_location": "L175",
       "target": "server_remote_node_client_remotenodeclient_providers",
       "weight": 1.0
     },
@@ -185060,7 +185060,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L949",
+      "source_location": "L950",
       "target": "server_remote_node_client_remotenodeclient_readactivitydetail",
       "weight": 1.0
     },
@@ -185071,7 +185071,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L943",
+      "source_location": "L944",
       "target": "server_remote_node_client_remotenodeclient_readbackgroundtask",
       "weight": 1.0
     },
@@ -185082,7 +185082,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L439",
+      "source_location": "L440",
       "target": "server_remote_node_client_remotenodeclient_readknowledgefile",
       "weight": 1.0
     },
@@ -185093,7 +185093,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L509",
+      "source_location": "L510",
       "target": "server_remote_node_client_remotenodeclient_readmessages",
       "weight": 1.0
     },
@@ -185104,7 +185104,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L525",
+      "source_location": "L526",
       "target": "server_remote_node_client_remotenodeclient_readresource",
       "weight": 1.0
     },
@@ -185115,7 +185115,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L879",
+      "source_location": "L880",
       "target": "server_remote_node_client_remotenodeclient_readscheduleworktree",
       "weight": 1.0
     },
@@ -185126,7 +185126,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L468",
+      "source_location": "L469",
       "target": "server_remote_node_client_remotenodeclient_readworkspacefile",
       "weight": 1.0
     },
@@ -185137,7 +185137,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L847",
+      "source_location": "L848",
       "target": "server_remote_node_client_remotenodeclient_reconcilelaunch",
       "weight": 1.0
     },
@@ -185148,7 +185148,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L766",
+      "source_location": "L767",
       "target": "server_remote_node_client_remotenodeclient_recoverconversation",
       "weight": 1.0
     },
@@ -185159,7 +185159,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L667",
+      "source_location": "L668",
       "target": "server_remote_node_client_remotenodeclient_removequeuedprompt",
       "weight": 1.0
     },
@@ -185170,7 +185170,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L642",
+      "source_location": "L643",
       "target": "server_remote_node_client_remotenodeclient_renamesession",
       "weight": 1.0
     },
@@ -185181,7 +185181,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L725",
+      "source_location": "L726",
       "target": "server_remote_node_client_remotenodeclient_reorderqueuedprompts",
       "weight": 1.0
     },
@@ -185192,7 +185192,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L991",
+      "source_location": "L992",
       "target": "server_remote_node_client_remotenodeclient_replypermission",
       "weight": 1.0
     },
@@ -185203,7 +185203,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1006",
+      "source_location": "L1007",
       "target": "server_remote_node_client_remotenodeclient_replyuserinput",
       "weight": 1.0
     },
@@ -185214,7 +185214,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1074",
+      "source_location": "L1075",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -185225,7 +185225,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L780",
+      "source_location": "L781",
       "target": "server_remote_node_client_remotenodeclient_restartsession",
       "weight": 1.0
     },
@@ -185236,7 +185236,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L735",
+      "source_location": "L736",
       "target": "server_remote_node_client_remotenodeclient_runtimeoptions",
       "weight": 1.0
     },
@@ -185247,7 +185247,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L862",
+      "source_location": "L863",
       "target": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "weight": 1.0
     },
@@ -185258,7 +185258,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L477",
+      "source_location": "L478",
       "target": "server_remote_node_client_remotenodeclient_searchworkspace",
       "weight": 1.0
     },
@@ -185269,7 +185269,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L803",
+      "source_location": "L804",
       "target": "server_remote_node_client_remotenodeclient_sendmessage",
       "weight": 1.0
     },
@@ -185280,7 +185280,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1191",
+      "source_location": "L1194",
       "target": "server_remote_node_client_remotenodeclient_setonline",
       "weight": 1.0
     },
@@ -185291,7 +185291,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L217",
+      "source_location": "L218",
       "target": "server_remote_node_client_remotenodeclient_skillsettingstarget",
       "weight": 1.0
     },
@@ -185302,7 +185302,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1061",
+      "source_location": "L1062",
       "target": "server_remote_node_client_remotenodeclient_stop",
       "weight": 1.0
     },
@@ -185313,7 +185313,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L609",
+      "source_location": "L610",
       "target": "server_remote_node_client_remotenodeclient_transcribe",
       "weight": 1.0
     },
@@ -185324,7 +185324,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L312",
+      "source_location": "L313",
       "target": "server_remote_node_client_remotenodeclient_transcriptionmodels",
       "weight": 1.0
     },
@@ -185335,7 +185335,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L714",
+      "source_location": "L715",
       "target": "server_remote_node_client_remotenodeclient_updatequeuedprompt",
       "weight": 1.0
     },
@@ -185346,7 +185346,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L589",
+      "source_location": "L590",
       "target": "server_remote_node_client_remotenodeclient_uploadfile",
       "weight": 1.0
     },
@@ -185357,7 +185357,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L371",
+      "source_location": "L372",
       "target": "server_remote_node_client_remotenodeclient_validateknowledgeroot",
       "weight": 1.0
     },
@@ -185368,7 +185368,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L360",
+      "source_location": "L361",
       "target": "server_remote_node_client_remotenodeclient_validatesessiondirectory",
       "weight": 1.0
     },
@@ -185379,7 +185379,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1157",
+      "source_location": "L1158",
       "target": "server_remote_node_client_remotenodeclient_verifyidentity",
       "weight": 1.0
     },
@@ -185390,7 +185390,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L189",
+      "source_location": "L190",
       "target": "server_remote_node_client_remotenodeclient_voice",
       "weight": 1.0
     },
@@ -185402,7 +185402,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L158",
+      "source_location": "L159",
       "target": "shared_contracts_nodeinfo",
       "weight": 1.0
     },
@@ -185414,7 +185414,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_acceptinfo",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L210",
+      "source_location": "L211",
       "target": "shared_contracts_nodeinfo",
       "weight": 1.0
     },
@@ -185426,20 +185426,8 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_activatesession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L631",
+      "source_location": "L632",
       "target": "shared_contracts_sessiondetail",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_remote_node_client_remotenodeclient_allocatescheduleworktree",
-      "source_file": "server/remote-node-client.ts",
-      "source_location": "L874",
-      "target": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "weight": 1.0
     },
     {
@@ -185451,6 +185439,18 @@
       "source": "server_remote_node_client_remotenodeclient_allocatescheduleworktree",
       "source_file": "server/remote-node-client.ts",
       "source_location": "L875",
+      "target": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_remote_node_client_remotenodeclient_allocatescheduleworktree",
+      "source_file": "server/remote-node-client.ts",
+      "source_location": "L876",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -185462,7 +185462,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_allocatescheduleworktree",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L873",
+      "source_location": "L874",
       "target": "shared_schedule_worktrees_scheduleworktreeinput",
       "weight": 1.0
     },
@@ -185474,7 +185474,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_allocatescheduleworktree",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L873",
+      "source_location": "L874",
       "target": "shared_schedule_worktrees_scheduleworktreerecord",
       "weight": 1.0
     },
@@ -185486,7 +185486,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_asksession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L911",
+      "source_location": "L912",
       "target": "shared_contracts_sidequestionexchange",
       "weight": 1.0
     },
@@ -185498,7 +185498,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_cancel",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L838",
+      "source_location": "L839",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -185510,7 +185510,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_cancelbackgroundtask",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L962",
+      "source_location": "L963",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -185522,7 +185522,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_cancelbackgroundtask",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L958",
+      "source_location": "L959",
       "target": "shared_contracts_backgroundtasksnapshot",
       "weight": 1.0
     },
@@ -185534,7 +185534,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_cancelwithack",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L897",
+      "source_location": "L898",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -185546,7 +185546,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_cancelwithack",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L887",
+      "source_location": "L888",
       "target": "shared_launch_identity_terminationacknowledgement",
       "weight": 1.0
     },
@@ -185558,7 +185558,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_cleanupscheduleworktree",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L884",
+      "source_location": "L885",
       "target": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "weight": 1.0
     },
@@ -185570,7 +185570,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_cleanupscheduleworktree",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L883",
+      "source_location": "L884",
       "target": "shared_schedule_worktrees_scheduleworktreerecord",
       "weight": 1.0
     },
@@ -185582,7 +185582,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_clearconversation",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L755",
+      "source_location": "L756",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -185594,7 +185594,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_closesession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L978",
+      "source_location": "L979",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -185606,7 +185606,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_configureretention",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L656",
+      "source_location": "L657",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -185618,7 +185618,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_configureruntime",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L741",
+      "source_location": "L742",
       "target": "shared_contracts_configureruntimeinput",
       "weight": 1.0
     },
@@ -185630,7 +185630,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_configureruntime",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L741",
+      "source_location": "L742",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -185642,7 +185642,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_connect",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1036",
+      "source_location": "L1037",
       "target": "server_remote_node_client_remotenodeclient_getinfo",
       "weight": 1.0
     },
@@ -185654,7 +185654,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_connect",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1052",
+      "source_location": "L1053",
       "target": "server_remote_node_client_remotenodeclient_setonline",
       "weight": 1.0
     },
@@ -185666,7 +185666,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_connectdictation",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L296",
+      "source_location": "L297",
       "target": "server_remote_dictation_client_opennodedictationsocket",
       "weight": 1.0
     },
@@ -185678,7 +185678,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_connectdictation",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L295",
+      "source_location": "L296",
       "target": "server_remote_node_client_remotenodeclient_verifyidentity",
       "weight": 1.0
     },
@@ -185690,7 +185690,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_connectvoice",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L283",
+      "source_location": "L284",
       "target": "server_remote_voice_client_remotevoiceclient",
       "weight": 1.0
     },
@@ -185702,7 +185702,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_connectvoice",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L287",
+      "source_location": "L288",
       "target": "server_remote_voice_client_remotevoiceclient_connect",
       "weight": 1.0
     },
@@ -185714,7 +185714,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_connectvoice",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L283",
+      "source_location": "L284",
       "target": "server_remote_voice_client_remotevoiceclientoptions",
       "weight": 1.0
     },
@@ -185726,7 +185726,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_constructor",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L161",
+      "source_location": "L162",
       "target": "server_computer_registry_registeredcomputer",
       "weight": 1.0
     },
@@ -185738,7 +185738,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_constructor",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L167",
+      "source_location": "L168",
       "target": "server_remote_node_client_remotenodeclient_acceptinfo",
       "weight": 1.0
     },
@@ -185750,7 +185750,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_constructor",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L161",
+      "source_location": "L162",
       "target": "shared_contracts_nodeinfo",
       "weight": 1.0
     },
@@ -185762,7 +185762,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_createsession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L576",
+      "source_location": "L577",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -185774,7 +185774,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_createsession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L567",
+      "source_location": "L568",
       "target": "shared_contracts_createsessioninput",
       "weight": 1.0
     },
@@ -185786,7 +185786,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_createsession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L567",
+      "source_location": "L568",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -185798,7 +185798,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_deletesession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L972",
+      "source_location": "L973",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -185810,7 +185810,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_dictationcapabilities",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L303",
+      "source_location": "L304",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -185822,7 +185822,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_dictationcapabilities",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L302",
+      "source_location": "L303",
       "target": "shared_dictation_dictationcapabilities",
       "weight": 1.0
     },
@@ -185834,7 +185834,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_dispatchqueuedprompt",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L681",
+      "source_location": "L682",
       "target": "shared_contracts_queuedpromptdispatchresult",
       "weight": 1.0
     },
@@ -185846,7 +185846,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_ensuresessionknowledgebase",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L402",
+      "source_location": "L403",
       "target": "server_remote_node_errors_remotenodecapabilityerror",
       "weight": 1.0
     },
@@ -185858,7 +185858,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_ensuresessionknowledgebase",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L410",
+      "source_location": "L411",
       "target": "server_remote_node_errors_remotenodetransporterror",
       "weight": 1.0
     },
@@ -185870,7 +185870,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_ensuresessionknowledgebase",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L388",
+      "source_location": "L389",
       "target": "server_session_directory_sessionknowledgebaselocation",
       "weight": 1.0
     },
@@ -185882,7 +185882,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_executecommand",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L823",
+      "source_location": "L824",
       "target": "shared_contracts_executecommandinput",
       "weight": 1.0
     },
@@ -185894,20 +185894,8 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_executecommand",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L823",
+      "source_location": "L824",
       "target": "shared_contracts_sessiondetail",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_remote_node_client_remotenodeclient_getinfo",
-      "source_file": "server/remote-node-client.ts",
-      "source_location": "L205",
-      "target": "server_remote_node_client_remotenodeclient_acceptinfo",
       "weight": 1.0
     },
     {
@@ -185919,6 +185907,18 @@
       "source": "server_remote_node_client_remotenodeclient_getinfo",
       "source_file": "server/remote-node-client.ts",
       "source_location": "L206",
+      "target": "server_remote_node_client_remotenodeclient_acceptinfo",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_remote_node_client_remotenodeclient_getinfo",
+      "source_file": "server/remote-node-client.ts",
+      "source_location": "L207",
       "target": "server_remote_node_client_remotenodeclient_setonline",
       "weight": 1.0
     },
@@ -185930,7 +185930,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_getinfo",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L203",
+      "source_location": "L204",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -185942,7 +185942,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_getinfo",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L193",
+      "source_location": "L194",
       "target": "shared_contracts_nodeinfo",
       "weight": 1.0
     },
@@ -185954,7 +185954,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_getsession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L495",
+      "source_location": "L496",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -185966,7 +185966,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L279",
+      "source_location": "L280",
       "target": "server_host_telemetry_remote_subscriberemotehost",
       "weight": 1.0
     },
@@ -185978,7 +185978,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L252",
+      "source_location": "L253",
       "target": "server_host_telemetry_service_hosttelemetryerror",
       "weight": 1.0
     },
@@ -185990,7 +185990,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L246",
+      "source_location": "L247",
       "target": "server_host_telemetry_service_hosttelemetrytarget",
       "weight": 1.0
     },
@@ -186002,7 +186002,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L250",
+      "source_location": "L251",
       "target": "server_remote_node_client_remotenodeclient_getinfo",
       "weight": 1.0
     },
@@ -186014,7 +186014,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L265",
+      "source_location": "L266",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186026,7 +186026,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_hosttelemetrytarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L254",
+      "source_location": "L255",
       "target": "server_remote_node_errors_remotenodetransporterror",
       "weight": 1.0
     },
@@ -186038,7 +186038,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_listbackgroundtasks",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L937",
+      "source_location": "L938",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186050,7 +186050,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listbackgroundtasks",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L933",
+      "source_location": "L934",
       "target": "shared_contracts_backgroundtasksnapshot",
       "weight": 1.0
     },
@@ -186062,7 +186062,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listclosedsessions",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L986",
+      "source_location": "L987",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186074,7 +186074,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listcommands",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L518",
+      "source_location": "L519",
       "target": "shared_contracts_slashcommand",
       "weight": 1.0
     },
@@ -186086,7 +186086,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listdirectories",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L351",
+      "source_location": "L352",
       "target": "server_directory_browser_directoryscope",
       "weight": 1.0
     },
@@ -186098,7 +186098,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_listdirectories",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L355",
+      "source_location": "L356",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186110,7 +186110,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listdirectories",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L351",
+      "source_location": "L352",
       "target": "shared_contracts_directorylisting",
       "weight": 1.0
     },
@@ -186122,7 +186122,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listhistory",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L342",
+      "source_location": "L343",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186134,7 +186134,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_listknowledge",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L433",
+      "source_location": "L434",
       "target": "server_remote_node_errors_remotenodecapabilityerror",
       "weight": 1.0
     },
@@ -186146,20 +186146,8 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listknowledge",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L419",
+      "source_location": "L420",
       "target": "shared_contracts_workspacelisting",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_remote_node_client_remotenodeclient_listmcpservers",
-      "source_file": "server/remote-node-client.ts",
-      "source_location": "L563",
-      "target": "server_remote_node_client_remotenodeclient_readresource",
       "weight": 1.0
     },
     {
@@ -186171,6 +186159,18 @@
       "source": "server_remote_node_client_remotenodeclient_listmcpservers",
       "source_file": "server/remote-node-client.ts",
       "source_location": "L564",
+      "target": "server_remote_node_client_remotenodeclient_readresource",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_remote_node_client_remotenodeclient_listmcpservers",
+      "source_file": "server/remote-node-client.ts",
+      "source_location": "L565",
       "target": "server_session_resources_sanitizemcpsnapshot",
       "weight": 1.0
     },
@@ -186182,7 +186182,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listmcpservers",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L561",
+      "source_location": "L562",
       "target": "shared_contracts_agentprovider",
       "weight": 1.0
     },
@@ -186194,7 +186194,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listmcpservers",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L561",
+      "source_location": "L562",
       "target": "shared_contracts_sessionmcpserverssnapshot",
       "weight": 1.0
     },
@@ -186206,20 +186206,8 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listsessions",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L334",
+      "source_location": "L335",
       "target": "shared_contracts_sessiondetail",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_remote_node_client_remotenodeclient_listskills",
-      "source_file": "server/remote-node-client.ts",
-      "source_location": "L557",
-      "target": "server_remote_node_client_remotenodeclient_readresource",
       "weight": 1.0
     },
     {
@@ -186231,6 +186219,18 @@
       "source": "server_remote_node_client_remotenodeclient_listskills",
       "source_file": "server/remote-node-client.ts",
       "source_location": "L558",
+      "target": "server_remote_node_client_remotenodeclient_readresource",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_remote_node_client_remotenodeclient_listskills",
+      "source_file": "server/remote-node-client.ts",
+      "source_location": "L559",
       "target": "server_session_resources_sanitizeskillssnapshot",
       "weight": 1.0
     },
@@ -186242,7 +186242,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listskills",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L555",
+      "source_location": "L556",
       "target": "shared_contracts_agentprovider",
       "weight": 1.0
     },
@@ -186254,7 +186254,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listskills",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L555",
+      "source_location": "L556",
       "target": "shared_contracts_sessionskillssnapshot",
       "weight": 1.0
     },
@@ -186266,7 +186266,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_listworkspace",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L463",
+      "source_location": "L464",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186278,7 +186278,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_listworkspace",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L459",
+      "source_location": "L460",
       "target": "shared_contracts_workspacelisting",
       "weight": 1.0
     },
@@ -186290,7 +186290,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_measuretranscriptionmodel",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L322",
+      "source_location": "L323",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186302,7 +186302,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_measuretranscriptionmodel",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L321",
+      "source_location": "L322",
       "target": "shared_transcription_models_measurerequest",
       "weight": 1.0
     },
@@ -186314,7 +186314,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_movetoterminal",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L791",
+      "source_location": "L792",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186326,7 +186326,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_providerruntimeoptions",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L584",
+      "source_location": "L585",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186338,7 +186338,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_providerruntimeoptions",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L581",
+      "source_location": "L582",
       "target": "shared_contracts_providerruntimeoptions",
       "weight": 1.0
     },
@@ -186350,7 +186350,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_providers",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L174",
+      "source_location": "L175",
       "target": "shared_contracts_nodeinfo",
       "weight": 1.0
     },
@@ -186362,7 +186362,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readactivitydetail",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L953",
+      "source_location": "L954",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186374,7 +186374,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readactivitydetail",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L949",
+      "source_location": "L950",
       "target": "shared_contracts_activitydetail",
       "weight": 1.0
     },
@@ -186386,7 +186386,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readbackgroundtask",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L944",
+      "source_location": "L945",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186398,7 +186398,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readbackgroundtask",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L943",
+      "source_location": "L944",
       "target": "shared_contracts_backgroundtask",
       "weight": 1.0
     },
@@ -186410,7 +186410,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readknowledgefile",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L453",
+      "source_location": "L454",
       "target": "server_remote_node_errors_remotenodecapabilityerror",
       "weight": 1.0
     },
@@ -186422,7 +186422,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readknowledgefile",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L439",
+      "source_location": "L440",
       "target": "shared_contracts_workspacefile",
       "weight": 1.0
     },
@@ -186434,7 +186434,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readmessages",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L513",
+      "source_location": "L514",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186446,7 +186446,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readmessages",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L509",
+      "source_location": "L510",
       "target": "shared_transcript_window_transcriptpage",
       "weight": 1.0
     },
@@ -186458,7 +186458,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readmessages",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L509",
+      "source_location": "L510",
       "target": "shared_transcript_window_transcriptpagequery",
       "weight": 1.0
     },
@@ -186470,7 +186470,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readresource",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L551",
+      "source_location": "L552",
       "target": "server_session_resources_saferesourceerror",
       "weight": 1.0
     },
@@ -186482,7 +186482,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readresource",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L531",
+      "source_location": "L532",
       "target": "server_session_resources_sessionresourceerror",
       "weight": 1.0
     },
@@ -186494,7 +186494,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readscheduleworktree",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L880",
+      "source_location": "L881",
       "target": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "weight": 1.0
     },
@@ -186506,7 +186506,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readscheduleworktree",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L879",
+      "source_location": "L880",
       "target": "shared_schedule_worktrees_scheduleworktreerecord",
       "weight": 1.0
     },
@@ -186518,7 +186518,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_readworkspacefile",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L472",
+      "source_location": "L473",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186530,7 +186530,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_readworkspacefile",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L468",
+      "source_location": "L469",
       "target": "shared_contracts_workspacefile",
       "weight": 1.0
     },
@@ -186542,7 +186542,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_reconcilelaunch",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L853",
+      "source_location": "L854",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -186554,7 +186554,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_reconcilelaunch",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L847",
+      "source_location": "L848",
       "target": "shared_launch_identity_launchreconciliation",
       "weight": 1.0
     },
@@ -186566,7 +186566,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_recoverconversation",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L766",
+      "source_location": "L767",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186578,7 +186578,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_recoverconversation",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L766",
+      "source_location": "L767",
       "target": "shared_contracts_sessionrecoveryreason",
       "weight": 1.0
     },
@@ -186590,7 +186590,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_removequeuedprompt",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L672",
+      "source_location": "L673",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186602,7 +186602,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_removequeuedprompt",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L667",
+      "source_location": "L668",
       "target": "shared_contracts_removedqueuedprompt",
       "weight": 1.0
     },
@@ -186614,7 +186614,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_renamesession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L642",
+      "source_location": "L643",
       "target": "shared_contracts_renamesessioninput",
       "weight": 1.0
     },
@@ -186626,7 +186626,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_renamesession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L642",
+      "source_location": "L643",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186638,7 +186638,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_reorderqueuedprompts",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L729",
+      "source_location": "L730",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186650,7 +186650,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_reorderqueuedprompts",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L725",
+      "source_location": "L726",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186662,7 +186662,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_replypermission",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L991",
+      "source_location": "L992",
       "target": "shared_contracts_permissionreplyinput",
       "weight": 1.0
     },
@@ -186674,7 +186674,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_replypermission",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L991",
+      "source_location": "L992",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186686,7 +186686,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_replyuserinput",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1006",
+      "source_location": "L1007",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186698,7 +186698,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_replyuserinput",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1006",
+      "source_location": "L1007",
       "target": "shared_contracts_userinputreplyinput",
       "weight": 1.0
     },
@@ -186710,7 +186710,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_request",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1116",
+      "source_location": "L1117",
       "target": "server_remote_node_client_remotenodeclient_cancel",
       "weight": 1.0
     },
@@ -186722,7 +186722,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_request",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1127",
+      "source_location": "L1128",
       "target": "server_remote_node_client_remotenodeclient_setonline",
       "weight": 1.0
     },
@@ -186734,7 +186734,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_request",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1084",
+      "source_location": "L1085",
       "target": "server_remote_node_client_remotenodeclient_verifyidentity",
       "weight": 1.0
     },
@@ -186746,7 +186746,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_request",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1114",
+      "source_location": "L1115",
       "target": "server_remote_node_errors_remotenoderedirecterror",
       "weight": 1.0
     },
@@ -186758,7 +186758,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_request",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1093",
+      "source_location": "L1094",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -186770,7 +186770,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_request",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1143",
+      "source_location": "L1144",
       "target": "shared_submission_error_parsesubmissionreceipt",
       "weight": 1.0
     },
@@ -186782,7 +186782,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_restartsession",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L780",
+      "source_location": "L781",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186794,7 +186794,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_runtimeoptions",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L736",
+      "source_location": "L737",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186806,7 +186806,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_runtimeoptions",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L735",
+      "source_location": "L736",
       "target": "shared_contracts_runtimeoptions",
       "weight": 1.0
     },
@@ -186818,7 +186818,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L863",
+      "source_location": "L864",
       "target": "server_remote_node_client_remotenodeclient_getinfo",
       "weight": 1.0
     },
@@ -186830,7 +186830,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L869",
+      "source_location": "L870",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -186842,7 +186842,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L862",
+      "source_location": "L863",
       "target": "shared_schedule_worktrees_scheduleworktreerecord",
       "weight": 1.0
     },
@@ -186854,7 +186854,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_scheduleworktreerequest",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L864",
+      "source_location": "L865",
       "target": "shared_schedule_worktrees_updatecomputerforscheduleworktrees",
       "weight": 1.0
     },
@@ -186866,7 +186866,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_searchworkspace",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L482",
+      "source_location": "L483",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186878,7 +186878,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_searchworkspace",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L477",
+      "source_location": "L478",
       "target": "shared_contracts_workspacesearchresponse",
       "weight": 1.0
     },
@@ -186890,7 +186890,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_sendmessage",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L817",
+      "source_location": "L818",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -186902,7 +186902,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_sendmessage",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L803",
+      "source_location": "L804",
       "target": "shared_contracts_sendmessageinput",
       "weight": 1.0
     },
@@ -186914,7 +186914,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_sendmessage",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L803",
+      "source_location": "L804",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -186926,7 +186926,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_skillsettingstarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L220",
+      "source_location": "L221",
       "target": "server_remote_node_client_remotenodeclient_getinfo",
       "weight": 1.0
     },
@@ -186938,7 +186938,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_skillsettingstarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L231",
+      "source_location": "L232",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -186950,7 +186950,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_skillsettingstarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L226",
+      "source_location": "L227",
       "target": "server_remote_node_errors_remotenodetransporterror",
       "weight": 1.0
     },
@@ -186962,7 +186962,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_skillsettingstarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L217",
+      "source_location": "L218",
       "target": "server_skill_settings_routes_skillsettingstarget",
       "weight": 1.0
     },
@@ -186974,7 +186974,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_skillsettingstarget",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L222",
+      "source_location": "L223",
       "target": "server_skill_settings_skillsettingserror",
       "weight": 1.0
     },
@@ -186986,7 +186986,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_stop",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1071",
+      "source_location": "L1072",
       "target": "server_remote_node_client_remotenodeclient_setonline",
       "weight": 1.0
     },
@@ -186998,7 +186998,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_stop",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1063",
+      "source_location": "L1064",
       "target": "server_session_resources_sessionresourceerror",
       "weight": 1.0
     },
@@ -187010,7 +187010,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_transcribe",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L622",
+      "source_location": "L623",
       "target": "server_remote_node_client_headersafe",
       "weight": 1.0
     },
@@ -187022,7 +187022,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_transcribe",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L615",
+      "source_location": "L616",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -187034,7 +187034,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_transcribe",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L624",
+      "source_location": "L625",
       "target": "server_remote_node_client_requestbytes",
       "weight": 1.0
     },
@@ -187046,7 +187046,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_transcribe",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L609",
+      "source_location": "L610",
       "target": "shared_contracts_audiotranscription",
       "weight": 1.0
     },
@@ -187058,7 +187058,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_transcriptionmodels",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L313",
+      "source_location": "L314",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -187070,7 +187070,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_updatequeuedprompt",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "server_remote_node_client_remotenodeclient_request",
       "weight": 1.0
     },
@@ -187082,7 +187082,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_updatequeuedprompt",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L714",
+      "source_location": "L715",
       "target": "shared_contracts_removedqueuedprompt",
       "weight": 1.0
     },
@@ -187094,7 +187094,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_uploadfile",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L602",
+      "source_location": "L603",
       "target": "server_remote_node_client_requestbytes",
       "weight": 1.0
     },
@@ -187106,7 +187106,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_uploadfile",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L589",
+      "source_location": "L590",
       "target": "shared_contracts_sessionfileupload",
       "weight": 1.0
     },
@@ -187118,7 +187118,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_verifyidentity",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1164",
+      "source_location": "L1165",
       "target": "server_remote_node_client_remotenodeclient_getinfo",
       "weight": 1.0
     },
@@ -187130,7 +187130,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_verifyidentity",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1185",
+      "source_location": "L1186",
       "target": "server_remote_node_client_remotenodeverificationerror",
       "weight": 1.0
     },
@@ -187142,7 +187142,7 @@
       "relation": "references",
       "source": "server_remote_node_client_remotenodeclient_voice",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L189",
+      "source_location": "L190",
       "target": "shared_contracts_nodeinfo",
       "weight": 1.0
     },
@@ -417103,7 +417103,7 @@
       "label": ".acceptInfo()",
       "norm_label": ".acceptinfo()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L210"
+      "source_location": "L211"
     },
     {
       "_callable": true,
@@ -417115,7 +417115,7 @@
       "label": ".activateSession()",
       "norm_label": ".activatesession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L631"
+      "source_location": "L632"
     },
     {
       "_callable": true,
@@ -417127,7 +417127,7 @@
       "label": ".allocateScheduleWorktree()",
       "norm_label": ".allocatescheduleworktree()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L873"
+      "source_location": "L874"
     },
     {
       "_callable": true,
@@ -417139,7 +417139,7 @@
       "label": ".askSession()",
       "norm_label": ".asksession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L911"
+      "source_location": "L912"
     },
     {
       "_callable": true,
@@ -417151,7 +417151,7 @@
       "label": ".cancel()",
       "norm_label": ".cancel()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L837"
+      "source_location": "L838"
     },
     {
       "_callable": true,
@@ -417163,7 +417163,7 @@
       "label": ".cancelBackgroundTask()",
       "norm_label": ".cancelbackgroundtask()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L958"
+      "source_location": "L959"
     },
     {
       "_callable": true,
@@ -417175,7 +417175,7 @@
       "label": ".cancelWithAck()",
       "norm_label": ".cancelwithack()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L887"
+      "source_location": "L888"
     },
     {
       "_callable": true,
@@ -417187,7 +417187,7 @@
       "label": ".cleanupScheduleWorktree()",
       "norm_label": ".cleanupscheduleworktree()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L883"
+      "source_location": "L884"
     },
     {
       "_callable": true,
@@ -417199,7 +417199,7 @@
       "label": ".clearConversation()",
       "norm_label": ".clearconversation()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L755"
+      "source_location": "L756"
     },
     {
       "_callable": true,
@@ -417211,7 +417211,7 @@
       "label": ".closeSession()",
       "norm_label": ".closesession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L978"
+      "source_location": "L979"
     },
     {
       "_callable": true,
@@ -417223,7 +417223,7 @@
       "label": ".configureRetention()",
       "norm_label": ".configureretention()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L656"
+      "source_location": "L657"
     },
     {
       "_callable": true,
@@ -417235,7 +417235,7 @@
       "label": ".configureRuntime()",
       "norm_label": ".configureruntime()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L741"
+      "source_location": "L742"
     },
     {
       "_callable": true,
@@ -417247,7 +417247,7 @@
       "label": ".connect()",
       "norm_label": ".connect()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1021"
+      "source_location": "L1022"
     },
     {
       "_callable": true,
@@ -417259,7 +417259,7 @@
       "label": ".connectDictation()",
       "norm_label": ".connectdictation()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L294"
+      "source_location": "L295"
     },
     {
       "_callable": true,
@@ -417271,7 +417271,7 @@
       "label": ".connectVoice()",
       "norm_label": ".connectvoice()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L283"
+      "source_location": "L284"
     },
     {
       "_callable": true,
@@ -417283,7 +417283,7 @@
       "label": ".constructor()",
       "norm_label": ".constructor()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L161"
+      "source_location": "L162"
     },
     {
       "_callable": true,
@@ -417295,7 +417295,7 @@
       "label": ".createSession()",
       "norm_label": ".createsession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L567"
+      "source_location": "L568"
     },
     {
       "_callable": true,
@@ -417307,7 +417307,7 @@
       "label": ".deleteSession()",
       "norm_label": ".deletesession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L971"
+      "source_location": "L972"
     },
     {
       "_callable": true,
@@ -417319,7 +417319,7 @@
       "label": ".dictationCapabilities()",
       "norm_label": ".dictationcapabilities()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L302"
+      "source_location": "L303"
     },
     {
       "_callable": true,
@@ -417331,7 +417331,7 @@
       "label": ".dispatchQueuedPrompt()",
       "norm_label": ".dispatchqueuedprompt()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L681"
+      "source_location": "L682"
     },
     {
       "_callable": true,
@@ -417343,7 +417343,7 @@
       "label": ".ensureSessionKnowledgeBase()",
       "norm_label": ".ensuresessionknowledgebase()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L388"
+      "source_location": "L389"
     },
     {
       "_callable": true,
@@ -417355,7 +417355,7 @@
       "label": ".executeCommand()",
       "norm_label": ".executecommand()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L823"
+      "source_location": "L824"
     },
     {
       "_callable": true,
@@ -417367,7 +417367,7 @@
       "label": ".getInfo()",
       "norm_label": ".getinfo()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L193"
+      "source_location": "L194"
     },
     {
       "_callable": true,
@@ -417379,7 +417379,7 @@
       "label": ".getSession()",
       "norm_label": ".getsession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L495"
+      "source_location": "L496"
     },
     {
       "_callable": true,
@@ -417391,7 +417391,7 @@
       "label": ".hostTelemetryTarget()",
       "norm_label": ".hosttelemetrytarget()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L246"
+      "source_location": "L247"
     },
     {
       "_callable": true,
@@ -417403,7 +417403,7 @@
       "label": ".listBackgroundTasks()",
       "norm_label": ".listbackgroundtasks()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L933"
+      "source_location": "L934"
     },
     {
       "_callable": true,
@@ -417415,7 +417415,7 @@
       "label": ".listClosedSessions()",
       "norm_label": ".listclosedsessions()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L986"
+      "source_location": "L987"
     },
     {
       "_callable": true,
@@ -417427,7 +417427,7 @@
       "label": ".listCommands()",
       "norm_label": ".listcommands()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L518"
+      "source_location": "L519"
     },
     {
       "_callable": true,
@@ -417439,7 +417439,7 @@
       "label": ".listDirectories()",
       "norm_label": ".listdirectories()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L351"
+      "source_location": "L352"
     },
     {
       "_callable": true,
@@ -417451,7 +417451,7 @@
       "label": ".listHistory()",
       "norm_label": ".listhistory()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L342"
+      "source_location": "L343"
     },
     {
       "_callable": true,
@@ -417463,7 +417463,7 @@
       "label": ".listKnowledge()",
       "norm_label": ".listknowledge()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L419"
+      "source_location": "L420"
     },
     {
       "_callable": true,
@@ -417475,7 +417475,7 @@
       "label": ".listMcpServers()",
       "norm_label": ".listmcpservers()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L561"
+      "source_location": "L562"
     },
     {
       "_callable": true,
@@ -417487,7 +417487,7 @@
       "label": ".listSessions()",
       "norm_label": ".listsessions()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L334"
+      "source_location": "L335"
     },
     {
       "_callable": true,
@@ -417499,7 +417499,7 @@
       "label": ".listSkills()",
       "norm_label": ".listskills()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L555"
+      "source_location": "L556"
     },
     {
       "_callable": true,
@@ -417511,7 +417511,7 @@
       "label": ".listWorkspace()",
       "norm_label": ".listworkspace()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L459"
+      "source_location": "L460"
     },
     {
       "_callable": true,
@@ -417523,7 +417523,7 @@
       "label": ".measureTranscriptionModel()",
       "norm_label": ".measuretranscriptionmodel()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L321"
+      "source_location": "L322"
     },
     {
       "_callable": true,
@@ -417535,7 +417535,7 @@
       "label": ".moveToTerminal()",
       "norm_label": ".movetoterminal()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L791"
+      "source_location": "L792"
     },
     {
       "_callable": true,
@@ -417547,7 +417547,7 @@
       "label": ".online()",
       "norm_label": ".online()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L170"
+      "source_location": "L171"
     },
     {
       "_callable": true,
@@ -417559,7 +417559,7 @@
       "label": ".providerRuntimeOptions()",
       "norm_label": ".providerruntimeoptions()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L581"
+      "source_location": "L582"
     },
     {
       "_callable": true,
@@ -417571,7 +417571,7 @@
       "label": ".providers()",
       "norm_label": ".providers()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L174"
+      "source_location": "L175"
     },
     {
       "_callable": true,
@@ -417583,7 +417583,7 @@
       "label": ".readActivityDetail()",
       "norm_label": ".readactivitydetail()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L949"
+      "source_location": "L950"
     },
     {
       "_callable": true,
@@ -417595,7 +417595,7 @@
       "label": ".readBackgroundTask()",
       "norm_label": ".readbackgroundtask()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L943"
+      "source_location": "L944"
     },
     {
       "_callable": true,
@@ -417607,7 +417607,7 @@
       "label": ".readKnowledgeFile()",
       "norm_label": ".readknowledgefile()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L439"
+      "source_location": "L440"
     },
     {
       "_callable": true,
@@ -417619,7 +417619,7 @@
       "label": ".readMessages()",
       "norm_label": ".readmessages()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L509"
+      "source_location": "L510"
     },
     {
       "_callable": true,
@@ -417631,7 +417631,7 @@
       "label": ".readResource()",
       "norm_label": ".readresource()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L525"
+      "source_location": "L526"
     },
     {
       "_callable": true,
@@ -417643,7 +417643,7 @@
       "label": ".readScheduleWorktree()",
       "norm_label": ".readscheduleworktree()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L879"
+      "source_location": "L880"
     },
     {
       "_callable": true,
@@ -417655,7 +417655,7 @@
       "label": ".readWorkspaceFile()",
       "norm_label": ".readworkspacefile()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L468"
+      "source_location": "L469"
     },
     {
       "_callable": true,
@@ -417667,7 +417667,7 @@
       "label": ".reconcileLaunch()",
       "norm_label": ".reconcilelaunch()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L847"
+      "source_location": "L848"
     },
     {
       "_callable": true,
@@ -417679,7 +417679,7 @@
       "label": ".recoverConversation()",
       "norm_label": ".recoverconversation()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L766"
+      "source_location": "L767"
     },
     {
       "_callable": true,
@@ -417691,7 +417691,7 @@
       "label": ".removeQueuedPrompt()",
       "norm_label": ".removequeuedprompt()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L667"
+      "source_location": "L668"
     },
     {
       "_callable": true,
@@ -417703,7 +417703,7 @@
       "label": ".renameSession()",
       "norm_label": ".renamesession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L642"
+      "source_location": "L643"
     },
     {
       "_callable": true,
@@ -417715,7 +417715,7 @@
       "label": ".reorderQueuedPrompts()",
       "norm_label": ".reorderqueuedprompts()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L725"
+      "source_location": "L726"
     },
     {
       "_callable": true,
@@ -417727,7 +417727,7 @@
       "label": ".replyPermission()",
       "norm_label": ".replypermission()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L991"
+      "source_location": "L992"
     },
     {
       "_callable": true,
@@ -417739,7 +417739,7 @@
       "label": ".replyUserInput()",
       "norm_label": ".replyuserinput()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1006"
+      "source_location": "L1007"
     },
     {
       "_callable": true,
@@ -417751,7 +417751,7 @@
       "label": ".request()",
       "norm_label": ".request()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1074"
+      "source_location": "L1075"
     },
     {
       "_callable": true,
@@ -417763,7 +417763,7 @@
       "label": ".restartSession()",
       "norm_label": ".restartsession()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L780"
+      "source_location": "L781"
     },
     {
       "_callable": true,
@@ -417775,7 +417775,7 @@
       "label": ".runtimeOptions()",
       "norm_label": ".runtimeoptions()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L735"
+      "source_location": "L736"
     },
     {
       "_callable": true,
@@ -417787,7 +417787,7 @@
       "label": ".scheduleWorktreeRequest()",
       "norm_label": ".scheduleworktreerequest()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L862"
+      "source_location": "L863"
     },
     {
       "_callable": true,
@@ -417799,7 +417799,7 @@
       "label": ".searchWorkspace()",
       "norm_label": ".searchworkspace()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L477"
+      "source_location": "L478"
     },
     {
       "_callable": true,
@@ -417811,7 +417811,7 @@
       "label": ".sendMessage()",
       "norm_label": ".sendmessage()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L803"
+      "source_location": "L804"
     },
     {
       "_callable": true,
@@ -417823,7 +417823,7 @@
       "label": ".setOnline()",
       "norm_label": ".setonline()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1191"
+      "source_location": "L1194"
     },
     {
       "_callable": true,
@@ -417835,7 +417835,7 @@
       "label": ".skillSettingsTarget()",
       "norm_label": ".skillsettingstarget()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L217"
+      "source_location": "L218"
     },
     {
       "_callable": true,
@@ -417847,7 +417847,7 @@
       "label": ".stop()",
       "norm_label": ".stop()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1061"
+      "source_location": "L1062"
     },
     {
       "_callable": true,
@@ -417859,7 +417859,7 @@
       "label": ".transcribe()",
       "norm_label": ".transcribe()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L609"
+      "source_location": "L610"
     },
     {
       "_callable": true,
@@ -417871,7 +417871,7 @@
       "label": ".transcriptionModels()",
       "norm_label": ".transcriptionmodels()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L312"
+      "source_location": "L313"
     },
     {
       "_callable": true,
@@ -417883,7 +417883,7 @@
       "label": ".updateQueuedPrompt()",
       "norm_label": ".updatequeuedprompt()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L714"
+      "source_location": "L715"
     },
     {
       "_callable": true,
@@ -417895,7 +417895,7 @@
       "label": ".uploadFile()",
       "norm_label": ".uploadfile()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L589"
+      "source_location": "L590"
     },
     {
       "_callable": true,
@@ -417907,7 +417907,7 @@
       "label": ".validateKnowledgeRoot()",
       "norm_label": ".validateknowledgeroot()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L371"
+      "source_location": "L372"
     },
     {
       "_callable": true,
@@ -417919,7 +417919,7 @@
       "label": ".validateSessionDirectory()",
       "norm_label": ".validatesessiondirectory()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L360"
+      "source_location": "L361"
     },
     {
       "_callable": true,
@@ -417931,7 +417931,7 @@
       "label": ".verifyIdentity()",
       "norm_label": ".verifyidentity()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1157"
+      "source_location": "L1158"
     },
     {
       "_callable": true,
@@ -417943,7 +417943,7 @@
       "label": ".voice()",
       "norm_label": ".voice()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L189"
+      "source_location": "L190"
     },
     {
       "_callable": true,

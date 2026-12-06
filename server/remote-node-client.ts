@@ -93,10 +93,10 @@ const DEFINITE_DISPATCH_REFUSALS = new Set([
 
 class RemoteNodeVerificationError extends RemoteNodeRequestError {
   constructor(cause: unknown) {
-    // Keep actionable credential/redirect errors, but never confuse a probe's
+    // Keep actionable credential errors, but never confuse a probe's
     // resource status (for example 404) with the requested operation.
     const refusal = cause instanceof RemoteNodeRequestError &&
-      (cause.statusCode === 401 || cause.statusCode === 403 || cause instanceof RemoteNodeRedirectError)
+      (cause.statusCode === 401 || cause.statusCode === 403)
       ? cause : undefined
     super(
       refusal?.message ?? 'The paired computer identity could not be verified. Reconnect and retry.',
@@ -155,6 +155,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private _online = false
   private identityVerified = false
   private identityCheck?: Promise<NodeInfo>
+  private readonly verificationRefusals = new WeakSet<RemoteNodeRequestError>()
   private _providers: NodeInfo['providers']
   private _voice: NodeInfo['voice']
 
@@ -700,8 +701,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       ) throw new Error('The owning computer returned an invalid dispatch receipt.')
       return result
     } catch (error) {
-      if (error instanceof RemoteNodeVerificationError ||
-        (error instanceof RemoteNodeRequestError && DEFINITE_DISPATCH_REFUSALS.has(error.statusCode))) {
+      if (error instanceof RemoteNodeRequestError &&
+        (this.verificationRefusals.has(error) || DEFINITE_DISPATCH_REFUSALS.has(error.statusCode))) {
         throw error
       }
       return {
@@ -1182,7 +1183,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (cause) {
       // Only the identity read could have left this process; the requested
       // operation was never sent, including schedule creation.
-      throw new RemoteNodeVerificationError(cause)
+      const refusal = cause instanceof RemoteNodeRedirectError ? cause : new RemoteNodeVerificationError(cause)
+      this.verificationRefusals.add(refusal)
+      throw refusal
     } finally {
       if (abort) signal?.removeEventListener('abort', abort)
     }

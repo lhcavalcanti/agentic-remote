@@ -34,7 +34,6 @@ export function measurableSpeechModels(
   return (id) => {
     if (!installedSpeechModels(options.paths).has(id)) return undefined
     if (id === 'parakeet-ultra') return parakeetModel(options)
-    if (id === 'whisper-small') return whisperModel(options)
     return undefined
   }
 }
@@ -69,10 +68,7 @@ function parakeetModel(options: MeasurableSpeechModelsOptions): MeasurableModel 
       try {
         await worker.start()
         signal.throwIfAborted()
-        const service = await measuringService(options, {
-          engine: { engine: 'parakeet', parakeet: config },
-          parakeetWorker: worker,
-        })
+        const service = await measuringService(options, worker)
         return opened(service, async () => {
           if (!shared) await worker.stop()
         })
@@ -84,27 +80,15 @@ function parakeetModel(options: MeasurableSpeechModelsOptions): MeasurableModel 
   }
 }
 
-function whisperModel(options: MeasurableSpeechModelsOptions): MeasurableModel {
-  const facts = speechModelFacts('whisper-small')
-  return {
-    id: facts.id,
-    name: facts.name,
-    version: facts.version,
-    engine: 'whisper',
-    threads: localTranscriptionOptions(options.dataDirectory, options.env).threads,
-    open: async () => opened(await measuringService(options, {}), async () => undefined),
-  }
-}
-
 /** A transcription service of its own, whose job files never meet a recording's. */
 async function measuringService(
   options: MeasurableSpeechModelsOptions,
-  engine: Pick<ConstructorParameters<typeof LocalTranscriptionService>[0], 'engine' | 'parakeetWorker'>,
+  parakeetWorker: ParakeetWorker,
 ): Promise<LocalTranscriptionService> {
   const service = new LocalTranscriptionService({
     ...localTranscriptionOptions(options.dataDirectory, options.env),
     dataDirectory: path.join(options.dataDirectory, 'tmp', 'model-measurement'),
-    ...engine,
+    parakeetWorker,
   })
   await service.initialize()
   return service
@@ -119,7 +103,7 @@ function opened(service: LocalTranscriptionService, release: () => Promise<void>
         stream: createReadStream(file),
         truncated: () => false,
       }, signal)
-      return { transcript: result.transcript, ...(result.engine ? { engine: result.engine } : {}) }
+      return { transcript: result.transcript }
     },
     close: async () => {
       await service.stop()

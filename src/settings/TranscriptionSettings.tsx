@@ -28,7 +28,7 @@ const permissionLabels: Record<MicrophonePermission, string> = {
   unknown: 'This browser does not report it',
 }
 
-const engineNames = { parakeet: 'Parakeet', whisper: 'Whisper' } as const
+const engineNames = { parakeet: 'Parakeet' } as const
 
 async function browserMicrophonePermission(): Promise<PermissionState> {
   const status = await navigator.permissions.query({ name: 'microphone' as PermissionName })
@@ -189,7 +189,9 @@ export function TranscriptionSettings({
           <dd>{computerName ?? (loadError ? 'Unknown' : 'Asking the hub…')}</dd>
           <dt>Engine</dt>
           <dd>{engine
-            ? `${engineNames[engine.name]}${engine.threads ? `, ${engine.threads} ${engine.threads === 1 ? 'thread' : 'threads'}` : ''}`
+            ? `${engineNames[engine.name]}${engine.available === false
+              ? ', unavailable'
+              : engine.threads ? `, ${engine.threads} ${engine.threads === 1 ? 'thread' : 'threads'}` : ''}`
             : models ? `Not reported by ${models.computerName}` : '…'}</dd>
           <dt>Live dictation</dt>
           <dd>{reported
@@ -197,9 +199,7 @@ export function TranscriptionSettings({
             : capabilities === 'failed' ? 'The hub did not say' : '…'}</dd>
         </dl>
         <p className="dialog-message">
-          The engine is chosen on that computer with
-          <code> AGENTIC_REMOTE_TRANSCRIPTION_ENGINE</code>; recordings never
-          leave your computers.
+          Recordings and dictation never leave your computers.
         </p>
       </div>
       {loadError ? (

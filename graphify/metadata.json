@@ -1257,7 +1257,7 @@
     "server/manager-tools.ts": "0f10def5419d8ae9166e139781cc891dc395270667942954c7ac8eb28bb009d7",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "99f0cf47b4e13bd208ce4f45f9d1531dbe977d8d5eb3268f8f3701b8c536a82d",
+    "server/multi-node.test.ts": "3efe64f9e42be7d47737a2a699a9f41f6e7c67994a09b079e4644d5a410fa873",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "637cdb20efe3625d36504bd6d375b275d642ef99478a34fb4c3664f7f620f2d0",
@@ -2113,17 +2113,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ff0ac87e47627a16d894af19906a9d9854e43422a34f3d348985bbabc43d28af",
+    "GRAPH_REPORT.md": "a5d63fd418774d9bbe9cbf2cec39c696834fc061e200ac66d89a0e8317c83b22",
     "communities.json": "22dd954a121a74d1f8694a6a757c63826c248ab096003977ede81019dcefd545",
-    "graph.html": "229303a7969db38be7c04aec6770b83d4dfde55f243863005120abcb862ca0c9",
-    "graph.json": "7b146c372646f09ea172e7109de319d6541155c8088c770bdf92f32aea779bec"
+    "graph.html": "c5fe772a50005b6b1c55e4280bc20c8bd45565863fa0c98a48ffe1ce73dbf5ac",
+    "graph.json": "eba7a3b56cd2b7131af00cc72dbdfee266302d4b24cfde081737e5ab1370eb60"
   },
   "schema_version": 1,
-  "source_commit": "42d20ffccb8ae549253e895c1f0d2a7e3dabfcd0",
-  "source_fingerprint": "c12630c0fad3f4eee3a64283c9d2b396d593eb14fb7875d77093cf2fbfb52969",
+  "source_commit": "3fab1162c544f839020b606bf39a9c6a6713c392",
+  "source_fingerprint": "ec3b4ea587c5d12346a25a78f64a1811dcdbca5405d921f7e5d419aab57bb6e1",
   "working_tree_changes": [
-    "server/agent-service.test.ts",
-    "server/multi-node.test.ts",
-    "src/App.test.tsx"
+    "server/multi-node.test.ts"
   ]
 }

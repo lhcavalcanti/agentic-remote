@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -2703,6 +2703,27 @@ describe('multi-node hub', () => {
       })
       expect(unauthorized.statusCode).toBe(401)
 
+      // Pairing can publish the node's baseline as soon as it connects.
+      hubSocket = new WebSocket(
+        `ws://127.0.0.1:${hubAddress.port}/api/events`,
+      )
+      hubSocket.on('message', (data) => {
+        const event = JSON.parse(data.toString()) as { type: string }
+        if (event.type === 'session.upserted') plainUpserts.push(event)
+      })
+      const receiver = new SessionPatchReceiver(() => { resyncs += 1 })
+      patchSocket = new WebSocket(
+        `ws://127.0.0.1:${hubAddress.port}/api/events?patches=1`,
+      )
+      patchSocket.on('message', (data) => {
+        const wire = JSON.parse(data.toString()) as Parameters<typeof receiver.receive>[0]
+        if (wire.type === 'session.patched') patchFrames.push(data.toString())
+        const event = receiver.receive(wire)
+        if (event?.type === 'session.upserted') rebuiltUpserts.push(event)
+      })
+      await Promise.all([hubSocket, patchSocket].map((socket) =>
+        once(socket, 'open', { signal: AbortSignal.timeout(10_000) })))
+
       const registered = await hub.app.inject({
         method: 'POST',
         url: '/api/computers',
@@ -2725,30 +2746,13 @@ describe('multi-node hub', () => {
         // HTTP can report the node online before it can forward live events.
         expect([...remote.app.websocketServer.clients].some((socket) => socket.readyState === WebSocket.OPEN))
           .toBe(true)
+        for (const device of [plainUpserts, rebuiltUpserts]) {
+          expect(device).toContainEqual(expect.objectContaining({
+            type: 'session.upserted',
+            session: expect.objectContaining({ computerId: remoteComputerId, id: remoteSession.id }),
+          }))
+        }
       }, { timeout: 10_000 })
-
-      hubSocket = new WebSocket(
-        `ws://127.0.0.1:${hubAddress.port}/api/events`,
-      )
-      patchSocket = new WebSocket(
-        `ws://127.0.0.1:${hubAddress.port}/api/events?patches=1`,
-      )
-      await Promise.all([hubSocket, patchSocket].map((socket) =>
-        new Promise<void>((resolve, reject) => {
-          socket.once('open', resolve)
-          socket.once('error', reject)
-        })))
-      hubSocket.on('message', (data) => {
-        const event = JSON.parse(data.toString()) as { type: string }
-        if (event.type === 'session.upserted') plainUpserts.push(event)
-      })
-      const receiver = new SessionPatchReceiver(() => { resyncs += 1 })
-      patchSocket.on('message', (data) => {
-        const wire = JSON.parse(data.toString()) as Parameters<typeof receiver.receive>[0]
-        if (wire.type === 'session.patched') patchFrames.push(data.toString())
-        const event = receiver.receive(wire)
-        if (event?.type === 'session.upserted') rebuiltUpserts.push(event)
-      })
 
       const computers = await hub.app.inject({
         method: 'GET',
@@ -3122,17 +3126,20 @@ describe('multi-node hub', () => {
           event.session.id === 'remote-session',
         10_000,
       )
-      const sent = await hub.app.inject({
-        method: 'POST',
-        url: `/api/computers/${remoteComputerId}/sessions/remote-session/messages`,
-        payload: { content: '\nhello remote\n' },
-      })
+      const [sent, received] = await Promise.all([
+        hub.app.inject({
+          method: 'POST',
+          url: `/api/computers/${remoteComputerId}/sessions/remote-session/messages`,
+          payload: { content: '\nhello remote\n' },
+        }),
+        upserted,
+      ])
       expect(sent.statusCode, sent.body).toBe(202)
       expect(sent.json().session.messages.at(-1)).toMatchObject({
         role: 'user',
         content: '\nhello remote\n',
       })
-      await expect(upserted).resolves.toMatchObject({
+      expect(received).toMatchObject({
         type: 'session.upserted',
         session: { computerName: 'worker-node' },
       })
@@ -3145,14 +3152,15 @@ describe('multi-node hub', () => {
           event.sessionId === 'remote-session',
         10_000,
       )))
-      const deleted = await hub.app.inject({
+      const deleting = hub.app.inject({
         method: 'DELETE',
         url: `/api/computers/${remoteComputerId}/sessions/remote-session`,
+      }).then((deleted) => {
+        expect(deleted.statusCode, deleted.body).toBe(204)
+        expect(remoteService.getSession('remote-session')).toBeUndefined()
       })
-      expect(deleted.statusCode, deleted.body).toBe(204)
-      expect(remoteService.getSession('remote-session')).toBeUndefined()
       // Receipt of the removal on each stream bounds the earlier upserts.
-      await removed
+      await Promise.all([deleting, removed])
       expect(rebuiltUpserts).toEqual(plainUpserts)
       expect(patchFrames.length).toBeGreaterThan(0)
       expect(patchFrames.some((frame) => frame.includes(remoteComputerId))).toBe(true)

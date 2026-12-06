@@ -24,21 +24,24 @@ calls into one line (**● Ran 2 commands · 1 failed**) that opens on request.
   fold as they do in everything held, in order, with the rows the hub
   carries before the window (running calls, and the agents and skills held
   calls belong to) in front: a call that came after an answer stays outside
-  its agent even when the answer is cut. A fold the cut goes through comes
-  along whole: a run is drawn with every call under its first held call's
-  key, and an agent's or a skill's calls before the cut come with its row. A
-  fold wholly before the cut stays drawn while the reader has it open, as an
-  open row does; closed there, it stays in place until it is back inside the
-  history or the reader moves to another session. Any other row carried from
-  before the cut, because it runs or is open, nests and folds only with the
-  rows it stood beside.
+  its agent even when the answer is cut. A fold comes along whole whenever
+  any of its rows does: a run the cut goes through is drawn with every call
+  under its first held call's key, an agent's or a skill's calls before the
+  cut come with its row, and a running or open call from before the cut
+  brings its whole run, or its whole agent or skill, so the line never counts
+  only part of it. A fold wholly before the cut also stays drawn while the
+  reader has it open, as an open row does; closed there, it stays in place
+  until it is back inside the history or the reader moves to another
+  session. Any other row carried from before the cut, because it runs or is
+  open, nests and folds only with the rows it stood beside.
 - **Reading earlier messages.** A run that starts where the held messages do
   can grow as earlier ones are read. It keeps the key the reader turned it
   by, and with it its open state, closed again there included; the run the
   reader is at when they ask for earlier messages keeps its key too, so the
   line they were reading stays where it was. **Show earlier** anchors on
   whatever holds the first row drawn in order, a fold that started before it
-  included.
+  included; when that row is drawn anew, as a single call is once earlier
+  calls fold it into a run, the line that stands for it now takes its place.
 
 Grouping, wording, and state rules live in `src/activity-runs.ts`, a pure
 module with unit tests; `src/ActivityFold.tsx` draws the line.
@@ -76,15 +79,17 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   names the newest running call: **Running: Bash · Check the field guide
   links**, or the tool and what it works on when the call has no description.
   A folded line holding the current call carries its highlight (undimmed).
-- The running time, in whole seconds, starts from the newest time the owning
-  computer logged for the calls (a start or a finish) and moves on once a
-  second by however far this page's monotonic clock has run since. No
-  clock's reading is set against the owning computer's timestamps, so skew
-  cannot shift it and correcting the wall clock cannot move it; it never
-  goes back, nor below what was logged. A page opened during a long call
-  starts from the time logged so far and counts on from there, so it can
-  trail the real time until the next timestamp arrives. A page whose wall
-  clock stands still, as a test fixture's does, shows no time passing.
+- The running time, in whole seconds, runs from the fold's first start to as
+  far as the owning computer's clock has got: the newest time it logged for
+  the calls (a start or a finish), moved on once a second by however far
+  this page's monotonic clock has run since. No clock's reading is set
+  against the owning computer's timestamps, so skew cannot shift it and
+  correcting the wall clock cannot move it; how far that clock has got never
+  goes back, nor below what was logged, so earlier calls joining the fold
+  lengthen its time rather than start it over. A page opened during a long
+  call starts from the time logged so far and counts on from there, so it
+  can trail the real time until the next timestamp arrives. A page whose
+  wall clock stands still, as a test fixture's does, shows no time passing.
 
 ## Opening
 

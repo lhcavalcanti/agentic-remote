@@ -13,7 +13,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import type { DragEndEvent } from '@dnd-kit/core'
 import type {
@@ -5221,6 +5221,49 @@ describe('App', () => {
     expect(run).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('keeps the reader on a call that earlier calls fold into a run as they are read', async () => {
+    backScrollTop()
+    const held = [pagedCall(40), ...pagedLines(41, 300)]
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, messages: held, messagesStart: 40, messagesTotal: 300, carriedMessages: [],
+    })
+    vi.mocked(readSessionMessages).mockResolvedValue({
+      messages: [...pagedLines(0, 38), pagedCall(38), pagedCall(39)], messagesStart: 0, messagesTotal: 300,
+    })
+    render(<App />)
+    // The reader has scrolled up the timeline, so it no longer follows the end.
+    const timeline = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('.timeline')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    Object.defineProperties(timeline, {
+      scrollHeight: { configurable: true, value: 5_000 },
+      clientHeight: { configurable: true, value: 600 },
+    })
+    timeline.scrollTop = 1_000
+    fireEvent.scroll(timeline)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    const call = (await screen.findByRole('button', { name: /^Completed: Bash/ })).closest('article')!
+    // The call the reader is at stands 100px down the timeline; once earlier
+    // rows go in, the line it folds into stands 400px down until scrolled back.
+    const rect = (top: number) => ({
+      top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}),
+    }) as DOMRect
+    const place = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === call) return rect(100)
+      return rect(this.classList.contains('activity-run') ? 400 : 0)
+    })
+    onTestFinished(() => place.mockRestore())
+    const scrolled = timeline.scrollTop
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Activity: ran 3 commands/ })).toBeInTheDocument()
+    expect(timeline.scrollTop).toBe(scrolled + 300)
+  })
+
   it('counts the calls an agent made before the rendered window when the hub carries its row', async () => {
     const agent: ChatMessage = {
       id: 'tool:hub-agent', role: 'activity', content: 'Agent (explore) · Find the links',
@@ -5236,6 +5279,24 @@ describe('App', () => {
     })
     render(<App />)
     expect(await screen.findByRole('button', { name: /^Activity in agent\(explore\): ran 60 commands/ }))
+      .toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('counts every call of an agent wholly past the rendered window that a running call brings along', async () => {
+    const agent: ChatMessage = {
+      id: 'tool:past-agent', role: 'activity', content: 'Agent (explore) · Find the links',
+      createdAt: '2026-07-22T00:00:00.000Z', activityStatus: 'running', activityKind: 'agent',
+    }
+    const calls = Array.from({ length: 60 }, (_, index) => pagedCall(index, {
+      activityGroupId: agent.id,
+      ...(index === 59 ? { activityStatus: 'running' as const } : index < 2 ? { activityStatus: 'failed' as const } : {}),
+    }))
+    // The agent and all its calls are more than 250 rows back.
+    const pastSession: ManagedSession = { ...session, messages: [agent, ...calls, ...pagedLines(60, 320)] }
+    vi.mocked(listSessions).mockResolvedValue([pastSession])
+    vi.mocked(getSession).mockResolvedValue(pastSession)
+    render(<App />)
+    expect(await screen.findByRole('button', { name: /^Activity in agent\(explore\): ran 60 commands; 2 failed; running: / }))
       .toHaveAttribute('aria-expanded', 'false')
   })
 

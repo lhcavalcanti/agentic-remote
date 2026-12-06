@@ -2001,53 +2001,56 @@ const ConversationMessages = memo(function ConversationMessages({
   // it can be brought back into view. The parent of a visible child is a
   // third, or the child is lifted out of the group it belongs to and read as
   // work of its own. Rows from before the held ones are looked for too, among
-  // those the hub carried with them. A fold comes along whole: one the cut
-  // goes through, so it is never drawn in part, and one wholly before it that
-  // the reader opened, or closed there, as a row is. How rows nest and fold
-  // is worked out over everything held, in order, so a row drawn without
-  // what stood between it and its neighbours still nests and folds as it
-  // did beside them.
+  // those the hub carried with them. A fold comes along whole whenever any of
+  // its rows does, so it is never drawn in part, and so does one wholly
+  // before the cut that the reader opened, or closed there, as a row is. How
+  // rows nest and fold is worked out over everything held, in order, so a row
+  // drawn without what stood between it and its neighbours still nests and
+  // folds as it did beside them.
   const before = carriedMessages?.length
     ? [...carriedMessages, ...allMessages.slice(0, cut)]
     : cut ? allMessages.slice(0, cut) : []
   const layout = activityLayout(allMessages, { carried: carriedMessages, keys: activityFolds })
-  const foldCarried = new Set<string>()
   const pastWindowFolds = new Set<string>()
-  if (before.length > 0) {
-    const earlier = new Set(before.map((message) => message.id))
-    const drawnInOrder = new Set(tail.map((message) => message.id))
-    for (const [key, ids] of layout.members) {
-      const cutOff = ids.some((id) => earlier.has(id))
-      if (!cutOff) continue
-      const goesOn = ids.some((id) => drawnInOrder.has(id))
-      const kept = activityFolds !== undefined && Object.hasOwn(activityFolds, key)
-      if (goesOn || kept) for (const id of ids) foldCarried.add(id)
-      if (!goesOn && kept) pastWindowFolds.add(key)
-    }
-  }
   const carried: ChatMessage[] = []
   if (before.length > 0) {
-    const wanted = new Set<string>()
-    for (const message of tail) {
-      const parent = layout.parents.get(message.id)
-      if (parent !== undefined) wanted.add(parent)
-    }
-    for (let index = before.length - 1; index >= 0; index -= 1) {
-      const message = before[index]
-      if (message.role !== 'activity') {
-        continue
-      }
+    const earlier = new Set(before.map((message) => message.id))
+    const inOrder = new Set(tail.map((message) => message.id))
+    const drawn = new Set(inOrder)
+    for (const message of before) {
       if (
-        message.activityStatus === 'running' ||
-        (activityRows !== undefined && Object.hasOwn(activityRows, message.id)) ||
-        wanted.has(message.id) ||
-        foldCarried.has(message.id)
+        message.role === 'activity' &&
+        (message.activityStatus === 'running' ||
+          (activityRows !== undefined && Object.hasOwn(activityRows, message.id)))
       ) {
-        carried.unshift(message)
-        // Groups nest, so the parent's own parent is needed as well.
-        const parent = layout.parents.get(message.id)
-        if (parent !== undefined) wanted.add(parent)
+        drawn.add(message.id)
       }
+    }
+    for (let grew = true; grew;) {
+      grew = false
+      // Groups nest, so a row's parent comes with it, and that parent's own;
+      // the set's walk takes in each parent as it is added.
+      for (const id of drawn) {
+        const parent = layout.parents.get(id)
+        if (parent !== undefined && !drawn.has(parent)) {
+          drawn.add(parent)
+          grew = true
+        }
+      }
+      for (const [key, ids] of layout.members) {
+        if (!ids.some((id) => earlier.has(id))) continue
+        const kept = activityFolds !== undefined && Object.hasOwn(activityFolds, key)
+        if (!kept && !ids.some((id) => drawn.has(id))) continue
+        for (const id of ids) {
+          if (drawn.has(id)) continue
+          drawn.add(id)
+          grew = true
+        }
+        if (kept && !ids.some((id) => inOrder.has(id))) pastWindowFolds.add(key)
+      }
+    }
+    for (const message of before) {
+      if (message.role === 'activity' && drawn.has(message.id)) carried.push(message)
     }
   }
   // The rows that came along as last drawn, read when one is toggled. One
@@ -2095,8 +2098,13 @@ const ConversationMessages = memo(function ConversationMessages({
   const stackRef = useRef<HTMLDivElement>(null)
   const anchorIndexRef = useRef<number | undefined>(undefined)
   const anchorRunRef = useRef<{ key: string; open: boolean } | undefined>(undefined)
+  // The first row drawn in order, and where each drawn row stands among what
+  // is drawn: a row may come to stand in a fold once earlier rows go in.
+  const anchorIdRef = useRef<string | undefined>(undefined)
+  const drawnAtRef = useRef<ReadonlyMap<string, number>>(new Map())
   const scrollAnchorRef = useRef<{
     element: Element
+    messageId?: string
     top: number
     start: number
     expanded: boolean
@@ -2117,7 +2125,7 @@ const ConversationMessages = memo(function ConversationMessages({
     if (timeline && element) {
       const viewTop = () => element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
       const remembered = {
-        element, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
+        element, messageId: anchorIdRef.current, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
         release: () => timeline.removeEventListener('scroll', follow),
       }
       // The reader may scroll while a page loads; their place then is the one kept.
@@ -2135,25 +2143,6 @@ const ConversationMessages = memo(function ConversationMessages({
     }
     onLoadEarlier?.()
   }
-  useLayoutEffect(() => {
-    const remembered = scrollAnchorRef.current
-    if (!remembered) return
-    const timeline = stackRef.current?.closest('.timeline')
-    if (!timeline || !remembered.element.isConnected) {
-      releaseScrollAnchor()
-      return
-    }
-    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
-      const top = remembered.element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
-      timeline.scrollTop += top - remembered.top
-      releaseScrollAnchor()
-    } else if (loadingEarlier) {
-      remembered.loaded = true
-    } else if (remembered.loaded) {
-      // The page did not land: nothing moved.
-      releaseScrollAnchor()
-    }
-  })
   // Everything from the start of the transcript up to the rows drawn in order,
   // less the ones that came along with them.
   const hidden = messagesStart + cut - carried.length
@@ -2259,15 +2248,23 @@ const ConversationMessages = memo(function ConversationMessages({
   const anchorItem = carried.length < messages.length ? itemCovering(items, carried.length) : undefined
   let anchor: number | undefined
   let anchorRun: { key: string; open: boolean } | undefined
+  const drawnAt = new Map<string, number>()
+  const standsAt = (node: ActivityNode, at: number) => {
+    drawnAt.set(node.message.id, at)
+    for (const child of node.children) standsAt(child, at)
+  }
   for (const [position, item] of items.entries()) {
     if (position === anchorItem) anchor = rendered.length
     if (item.kind === 'message') {
+      drawnAt.set(item.message.id, rendered.length)
       rendered.push(
         <TranscriptMessage key={item.message.id} message={item.message} />,
       )
     } else if (item.kind === 'call') {
+      standsAt(item.node, rendered.length)
       rendered.push(renderActivity(item.node))
     } else {
+      for (const node of item.nodes) standsAt(node, rendered.length)
       rendered.push(activityFold(item.key, item.nodes, 'Activity', false))
       // A run starting where the held messages do grows as earlier ones are
       // read; it keeps its key, and so its place, if the reader is at it.
@@ -2281,11 +2278,40 @@ const ConversationMessages = memo(function ConversationMessages({
       <PendingEchoMessage content={echo.content} key={echo.id} />,
     )
   }
+  const anchorId = carried.length < messages.length ? messages[carried.length]!.id : undefined
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
     anchorRunRef.current = anchorRun
+    anchorIdRef.current = anchorId
+    drawnAtRef.current = drawnAt
     heldOpenRef.current = heldOpen
     closeKeptRef.current = closeKept
+  })
+  // Once earlier rows are in, the row the reader was at goes back to where it
+  // stood on screen, or what stands for it now if it was drawn anew, as a
+  // call earlier calls fold into a run with is.
+  useLayoutEffect(() => {
+    const remembered = scrollAnchorRef.current
+    if (!remembered) return
+    const timeline = stackRef.current?.closest('.timeline')
+    const at = remembered.messageId === undefined ? undefined : drawnAtRef.current.get(remembered.messageId)
+    const element = remembered.element.isConnected
+      ? remembered.element
+      : at === undefined ? undefined : stackRef.current?.children[at]
+    if (!timeline || !element) {
+      releaseScrollAnchor()
+      return
+    }
+    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
+      const top = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
+      timeline.scrollTop += top - remembered.top
+      releaseScrollAnchor()
+    } else if (loadingEarlier) {
+      remembered.loaded = true
+    } else if (remembered.loaded) {
+      // The page did not land: nothing moved.
+      releaseScrollAnchor()
+    }
   })
   return (
     <ActivityFocusHandoff.Provider value={focusHandoffRef}>

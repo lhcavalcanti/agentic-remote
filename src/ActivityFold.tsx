@@ -11,34 +11,34 @@ import {
 import { PauseFollowingContext } from './sent-message'
 
 /**
- * A running fold's time so far: what the owning computer has logged for it,
- * moving on once a second by as much as this page's monotonic clock has run
- * since that was learned. No clock's reading is set against the owning
- * computer's timestamps, so skew cannot shift it, and correcting the wall
- * clock cannot move it; it never goes back, nor below what was logged. Time
- * is counted once the wall clock is seen to move at all, so a page whose
- * clock stands still, as a test fixture's does, shows none passing.
+ * A running fold's time so far: from its first call's start to as far as
+ * the owning computer's clock has got, which is what it has logged moved on
+ * once a second by as much as this page's monotonic clock has run since that
+ * was learned. No clock's reading is set against the owning computer's
+ * timestamps, so skew cannot shift it, and correcting the wall clock cannot
+ * move it. How far that clock has got never goes back, nor below what was
+ * logged, so earlier calls joining the fold lengthen its time rather than
+ * start it over. Time is counted once the wall clock is seen to move at all,
+ * so a page whose clock stands still, as a test fixture's does, shows none
+ * passing.
  */
-function useRunningTime(startedAt: number | undefined, logged: number | undefined): number | undefined {
-  const [shown, setShown] = useState<{ startedAt: number; ms: number }>()
+function useRunningTime(startedAt: number | undefined, loggedUntil: number | undefined): number | undefined {
+  const [reached, setReached] = useState<number>()
   useEffect(() => {
-    if (startedAt === undefined || logged === undefined) return
+    if (loggedUntil === undefined) return
     const since = performance.now()
     const wallSince = Date.now()
     let moving = false
     const timer = window.setInterval(() => {
       moving ||= Date.now() !== wallSince
       if (!moving) return
-      const ms = logged + performance.now() - since
-      setShown((previous) => ({
-        startedAt,
-        ms: previous?.startedAt === startedAt ? Math.max(previous.ms, ms) : ms,
-      }))
+      const now = loggedUntil + performance.now() - since
+      setReached((previous) => (previous === undefined ? now : Math.max(previous, now)))
     }, 1_000)
     return () => window.clearInterval(timer)
-  }, [startedAt, logged])
-  if (startedAt === undefined || logged === undefined) return undefined
-  return Math.max(logged, shown?.startedAt === startedAt ? shown.ms : 0)
+  }, [loggedUntil])
+  if (startedAt === undefined || loggedUntil === undefined) return undefined
+  return Math.max(loggedUntil, reached ?? loggedUntil) - startedAt
 }
 
 /**
@@ -81,9 +81,7 @@ export function ActivityFold({
   const { running } = summary
   const runningMs = useRunningTime(
     summary.startedAt,
-    running && summary.startedAt !== undefined
-      ? (summary.loggedUntil ?? summary.startedAt) - summary.startedAt
-      : undefined,
+    running && summary.startedAt !== undefined ? summary.loggedUntil ?? summary.startedAt : undefined,
   )
 
   // A call whose own row had keyboard focus before this update and is not

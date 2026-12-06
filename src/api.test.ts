@@ -99,15 +99,22 @@ describe('API request headers', () => {
     }
 
     await updatePushDevice('management-id', { label: 'Desk browser' })
+    await updatePushDevice('management-id', { generic: true })
     await refreshPushDevice('management-id', 'a'.repeat(43), subscription)
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     for (const [, init] of fetchMock.mock.calls) {
       expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
     }
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: 'PATCH',
       body: JSON.stringify({ label: 'Desk browser' }),
+    })
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'PATCH', body: JSON.stringify({ generic: true }),
+    })
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      method: 'POST', body: JSON.stringify({ grant: 'a'.repeat(43), subscription }),
     })
   })
 

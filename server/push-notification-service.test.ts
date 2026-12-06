@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { PushSubscription, RequestOptions } from 'web-push'
@@ -19,6 +19,47 @@ afterEach(async () => {
     ),
   )
 })
+
+function pushSubscriptionFor(name: string): PushSubscription {
+  return {
+    endpoint: `https://push.example.test/${name}`,
+    keys: { p256dh: `${name}-key`, auth: `${name}-auth` },
+  }
+}
+
+async function pushFixture() {
+  const directory = await mkdtemp(path.join(tmpdir(), 'push-service-test-'))
+  directories.push(directory)
+  const sender = vi.fn(async (_subscription: PushSubscription) => ({
+    statusCode: 201, headers: {}, body: '',
+  }))
+  const service = new PushNotificationService(directory, sender)
+  await service.initialize()
+  return { directory, sender, service }
+}
+
+async function legacySnapshot(directory: string) {
+  const snapshot = JSON.parse(await readFile(path.join(directory, 'push-notifications.json'), 'utf8')) as {
+    version: number
+    subscriptions: PushSubscription[]
+    mutedSessions: string[]
+  }
+  // An older hub accepts only this version at this path.
+  expect(snapshot.version).toBe(1)
+  return snapshot
+}
+
+async function openRollbackSnapshot(
+  directory: string,
+  sender: NonNullable<ConstructorParameters<typeof PushNotificationService>[1]>,
+) {
+  const rollbackDirectory = await mkdtemp(path.join(tmpdir(), 'push-service-rollback-'))
+  directories.push(rollbackDirectory)
+  await writeFile(path.join(rollbackDirectory, 'push-notifications.json'), JSON.stringify(await legacySnapshot(directory)))
+  const service = new PushNotificationService(rollbackDirectory, sender)
+  await service.initialize()
+  return service
+}
 
 describe('PushNotificationService', () => {
   it('notifies alerts that ask for it, and only those errors', async () => {
@@ -475,6 +516,98 @@ describe('PushNotificationService', () => {
     afterRevoke.stop()
   })
 
+  it('does not acknowledge revoke retries until the rollback snapshot also excludes the device', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const removed = await service.enrollDevice(pushSubscriptionFor('removed'), 'Removed')
+    const retained = pushSubscriptionFor('retained')
+    await service.enrollDevice(retained, 'Retained')
+    const legacy = path.join(directory, 'push-notifications.json')
+    await rename(legacy, `${legacy}.before-revoke`)
+    await mkdir(legacy)
+
+    await expect(service.revokeDevice(removed.managementId)).rejects.toThrow()
+    expect(service.devices().map(({ label }) => label)).toEqual(['Retained'])
+    await expect(service.revokeDevice(removed.managementId)).rejects.toThrow()
+    await rmdir(legacy)
+    await rename(`${legacy}.before-revoke`, legacy)
+    await service.revokeDevice(removed.managementId)
+
+    const rollback = await openRollbackSnapshot(directory, sender)
+    await expect(rollback.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint)).toEqual([retained.endpoint])
+  })
+
+  it('never sends to a generic-only device from the legacy rollback snapshot', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const detailed = pushSubscriptionFor('detailed')
+    await service.enrollDevice(detailed, 'Detailed')
+    const generic = await service.enrollDevice(pushSubscriptionFor('generic'), 'Generic')
+    await service.updateDevice(generic.managementId, { generic: true })
+
+    const rollback = await openRollbackSnapshot(directory, sender)
+    await expect(rollback.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint)).toEqual([detailed.endpoint])
+  })
+
+  it('reconciles legacy mutes and unsubscriptions on re-upgrade without undoing a revoke', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const removed = pushSubscriptionFor('unsubscribed-on-rollback')
+    await service.enrollDevice(removed, 'Removed on rollback')
+    const retained = pushSubscriptionFor('retained')
+    const keep = await service.enrollDevice(retained, 'Retained')
+    const revoked = pushSubscriptionFor('revoked')
+    const retired = await service.enrollDevice(revoked, 'Revoked')
+    await service.revokeDevice(retired.managementId)
+    const generic = await service.enrollDevice(pushSubscriptionFor('generic'), 'Generic')
+    await service.updateDevice(generic.managementId, { generic: true })
+    await service.setSessionMuted('computer', 'unmuted-on-rollback', true)
+    const added = pushSubscriptionFor('added-on-rollback')
+    await writeFile(path.join(directory, 'push-notifications.json'), JSON.stringify({
+      ...await legacySnapshot(directory),
+      subscriptions: [retained, revoked, added],
+      mutedSessions: ['computer:muted-on-rollback'],
+    }))
+
+    const upgraded = new PushNotificationService(directory, sender)
+    await upgraded.initialize()
+    expect(upgraded.settings()).toEqual({ mutedSessions: ['computer:muted-on-rollback'] })
+    expect(upgraded.devices()).toEqual(expect.arrayContaining([
+      { managementId: keep.managementId, label: 'Retained', generic: false },
+      { managementId: generic.managementId, label: 'Generic', generic: true },
+    ]))
+    await expect(upgraded.enrollDevice(removed)).rejects.toMatchObject({ statusCode: 410 })
+    await expect(upgraded.enrollDevice(revoked)).rejects.toMatchObject({ statusCode: 410 })
+    await expect(upgraded.sendTestNotification()).resolves.toEqual({ sent: 3 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint).sort()).toEqual([
+      added.endpoint, pushSubscriptionFor('generic').endpoint, retained.endpoint,
+    ].sort())
+  })
+
+  it('retires both endpoints when a refresh is immediately followed by revocation', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const old = pushSubscriptionFor('old')
+    const refreshed = pushSubscriptionFor('refreshed')
+    const device = await service.enrollDevice(old)
+    const other = pushSubscriptionFor('other')
+    await service.enrollDevice(other)
+
+    await Promise.all([
+      service.refreshDevice(device.managementId, device.grant, refreshed),
+      service.revokeDevice(device.managementId),
+    ])
+    await expect(service.refreshDevice(device.managementId, device.grant, pushSubscriptionFor('late')))
+      .rejects.toMatchObject({ statusCode: 410 })
+    for (const subscription of [old, refreshed]) {
+      await expect(service.enrollDevice(subscription)).rejects.toMatchObject({ statusCode: 410 })
+    }
+    const rollback = await openRollbackSnapshot(directory, sender)
+    await expect(rollback.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    const restarted = new PushNotificationService(directory, sender)
+    await restarted.initialize()
+    await expect(restarted.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint)).toEqual([other.endpoint, other.endpoint])
+  })
+
   it('keeps detailed and generic delivery per-device without changing urgency', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'push-service-privacy-'))
     directories.push(directory)
@@ -729,9 +862,9 @@ describe('PushNotificationService', () => {
       expirationTime: null,
       keys: { p256dh: 'mute-key', auth: 'mute-auth' },
     })
-    await service.setSessionMuted('computer', 'before-clear', true)
     const hub = new EventEmitter<{ event: [HubEvent] }>()
     service.attach(hub)
+    const mute = service.setSessionMuted('computer', 'before-clear', true)
     hub.emit('event', {
       type: 'session.removed',
       computerId: 'computer',
@@ -759,13 +892,51 @@ describe('PushNotificationService', () => {
       },
     })
 
-    expect(sender).not.toHaveBeenCalled()
+    await mute
     await vi.waitFor(() =>
       expect(service.settings()).toEqual({
         mutedSessions: ['computer:after-clear'],
       }),
     )
+    expect(sender).not.toHaveBeenCalled()
     service.stop()
+  })
+
+  it('lets an explicit unmute clear a fallback left by a failed mute transfer', async () => {
+    const { directory, sender, service } = await pushFixture()
+    await service.enrollDevice(pushSubscriptionFor('mute-transfer'))
+    await service.setSessionMuted('computer', 'before-clear', true)
+    const hub = new EventEmitter<{ event: [HubEvent] }>()
+    service.attach(hub)
+    const current = path.join(directory, 'push-notifications-v2.json')
+    await rename(current, `${current}.before-clear`)
+    await mkdir(current)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      hub.emit('event', {
+        type: 'session.removed', computerId: 'computer',
+        sessionId: 'before-clear', replacedBy: 'after-clear',
+      })
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(
+        'Unable to persist notification mute transfer:', expect.any(Error),
+      ))
+      await rmdir(current)
+      await rename(`${current}.before-clear`, current)
+      await service.setSessionMuted('computer', 'after-clear', false)
+      hub.emit('event', {
+        type: 'session.upserted',
+        session: {
+          id: 'after-clear', computerId: 'computer', computerName: 'development',
+          cwd: '/tmp', title: 'Replacement', updatedAt: new Date().toISOString(),
+          status: 'waiting', isOpen: true, messages: [],
+          pendingPermission: { requestId: 'question', title: 'Choose a destination', options: [] },
+        },
+      })
+      await vi.waitFor(() => expect(sender).toHaveBeenCalledOnce())
+    } finally {
+      warn.mockRestore()
+      service.stop()
+    }
   })
 
   describe('notification scope', () => {

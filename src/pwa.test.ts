@@ -581,6 +581,29 @@ describe('push subscriptions across a hub change', () => {
     expect(subscribe).not.toHaveBeenCalled()
   })
 
+  it('replaces a matching-key subscription explicitly enabled after remote revocation', async () => {
+    const { subscribe, unsubscribe, existing, fresh } = install(NEW_KEY, NEW_KEY)
+    const fetch = vi.mocked(globalThis.fetch)
+    const respond = fetch.getMockImplementation()!
+    const attempted: string[] = []
+    fetch.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/push/devices')) {
+        const request = JSON.parse(String(init?.body)) as { subscription: { endpoint: string } }
+        attempted.push(request.subscription.endpoint)
+        if (request.subscription.endpoint === existing?.endpoint) {
+          return Response.json({ error: 'This push device has been revoked' }, { status: 410 })
+        }
+      }
+      return respond(input, init)
+    })
+
+    await expect(enablePushNotifications()).resolves.toBe(fresh)
+    expect(attempted).toEqual([existing?.endpoint, fresh.endpoint])
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(pushDeviceManagementId()).toBe(enrollment.managementId)
+  })
+
   it('stores the returned management grant in this browser', async () => {
     const { existing } = install(NEW_KEY, NEW_KEY)
     await expect(enablePushNotifications()).resolves.toBe(existing)

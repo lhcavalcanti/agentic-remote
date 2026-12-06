@@ -8,6 +8,7 @@ import {
 } from './api'
 import type { PushDeviceEnrollment } from '../shared/contracts'
 import { parseAppVersion, type AppVersion } from '../shared/app-version'
+import { SubmissionError } from '../shared/submission-error'
 import { hubFetch } from './hub-sign-in'
 
 export const PWA_UPDATE_EVENT = 'agentic-remote:update-ready'
@@ -229,11 +230,24 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
     await subscription.unsubscribe()
     subscription = null
   }
-  subscription ??= await registration.pushManager.subscribe({
+  const subscribe = () => registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: applicationServerKey(serverKey),
   })
-  const enrollment = await enrollPushDevice(subscription.toJSON())
+  const replacingExisting = subscription !== null
+  subscription ??= await subscribe()
+  let enrollment: PushDeviceEnrollment
+  try {
+    enrollment = await enrollPushDevice(subscription.toJSON())
+  } catch (error) {
+    if (!replacingExisting || !(error instanceof SubmissionError) || error.statusCode !== 410) {
+      throw error
+    }
+    // Explicit enable can replace a retired subscription; refresh cannot.
+    await subscription.unsubscribe()
+    subscription = await subscribe()
+    enrollment = await enrollPushDevice(subscription.toJSON())
+  }
   await storePushDeviceOrRevoke(enrollment)
   return subscription
 }

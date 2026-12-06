@@ -72,6 +72,13 @@ interface PushState {
   mutedSessions: string[]
 }
 
+interface LegacyPushState {
+  publicKey: string
+  privateKey: string
+  subscriptions: PushSubscription[]
+  mutedSessions: string[]
+}
+
 interface PushDevice {
   managementId: string
   label: string
@@ -104,8 +111,8 @@ type PushSender = (
 export class PushNotificationService {
   private readonly statePath: string
   private readonly migratedStatePath: string
-  private activeStatePath?: string
   private state?: PushState
+  private legacySnapshotDirty = false
   private writeQueue: Promise<void> = Promise.resolve()
   private manager?: HubEventSource
   private oracleSource?: OracleEventSource
@@ -115,7 +122,7 @@ export class PushNotificationService {
   private recorder?: NotificationRecorder
   private readonly notifiedActions = new Set<string>()
   private readonly sessionStatuses = new Map<string, ManagedSession['status']>()
-  private readonly pendingMutedSessions = new Set<string>()
+  private readonly pendingMutedSessions = new Map<string, symbol>()
 
   constructor(
     dataDirectory: string,
@@ -128,60 +135,21 @@ export class PushNotificationService {
 
   async initialize(): Promise<void> {
     await mkdir(path.dirname(this.statePath), { recursive: true, mode: 0o700 })
-    let raw: unknown
-    let legacySnapshotReady = false
-    try {
-      raw = JSON.parse(await readFile(this.migratedStatePath, 'utf8')) as unknown
-      this.activeStatePath = this.migratedStatePath
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error
-      }
-    }
-    try {
-      if (raw === undefined) {
-        raw = JSON.parse(await readFile(this.statePath, 'utf8')) as unknown
-        this.activeStatePath = this.statePath
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error
-      }
-      const keys = this.keyGenerator()
-      const state: PushState = {
-        version: 2,
-        publicKey: keys.publicKey,
-        privateKey: keys.privateKey,
-        devices: [],
-        mutedSessions: [],
-      }
-      this.activeStatePath = this.migratedStatePath
-      await this.persistLegacySnapshot(state)
-      legacySnapshotReady = true
+    const current = await readSnapshot(this.migratedStatePath)
+    const previous = await readSnapshot(this.statePath)
+    const legacy = previous && previous.version !== 2 ? parseLegacyState(previous) : undefined
+    // Early v2 builds could leave their state at the old path. Preserve it in
+    // the companion file before restoring a readable v1 projection there.
+    const state: PushState = current ? parseCurrentState(current)
+      : legacy ? migrateLegacyState(legacy)
+        : previous ? parseCurrentState(previous)
+          : { version: 2, ...this.keyGenerator(), devices: [], mutedSessions: [] }
+    if (!current || (legacy && reconcileLegacyState(state, legacy))) {
       await this.persistSnapshot(state)
-      this.state = state
     }
-    if (raw !== undefined) {
-      const parsed = asRecord(raw)
-      if (parsed.version === 1) {
-        const state = migrateLegacyState(parsed)
-        this.activeStatePath = this.migratedStatePath
-        await this.persistSnapshot(state)
-        this.state = state
-      } else {
-        const state = parseCurrentState(parsed)
-        if (this.activeStatePath !== this.migratedStatePath) {
-          this.activeStatePath = this.migratedStatePath
-          await this.persistLegacySnapshot(state)
-          legacySnapshotReady = true
-          await this.persistSnapshot(state)
-        }
-        this.state = state
-      }
-    }
-    if (this.activeStatePath === this.migratedStatePath && !legacySnapshotReady) {
-      await this.persistLegacySnapshot(this.requireState())
-    }
+    await this.persistLegacySnapshot(state)
+    this.legacySnapshotDirty = false
+    this.state = state
     webPush.setVapidDetails(
       process.env.AGENTIC_REMOTE_VAPID_SUBJECT?.trim() ||
         'https://example.com/agentic-remote',
@@ -449,18 +417,22 @@ export class PushNotificationService {
     muted: boolean,
   ): Promise<{ mutedSessions: string[] }> {
     const key = this.sessionKey(computerId, sessionId)
-    await this.updateState((state) => {
+    const fallback = await this.updateState((state) => {
+      const release = muted ? undefined : this.pendingMutedSessions.get(key)
       const mutedSessions = new Set(state.mutedSessions)
       if (muted) mutedSessions.add(key)
       else mutedSessions.delete(key)
       const next = [...mutedSessions].sort()
       if (next.length === state.mutedSessions.length &&
           next.every((session, index) => session === state.mutedSessions[index])) {
-        return { changed: false, value: undefined }
+        return { changed: false, value: release }
       }
       state.mutedSessions = next
-      return { changed: true, value: undefined }
+      return { changed: true, value: release }
     })
+    if (fallback && this.pendingMutedSessions.get(key) === fallback) {
+      this.pendingMutedSessions.delete(key)
+    }
     return this.settings()
   }
 
@@ -509,8 +481,9 @@ export class PushNotificationService {
   private readonly deliverEvent = (event: HubEvent, persisted?: Promise<void>) => {
     if (event.type === 'schedule.run.notification') {
       const record = event.notification
-      if (record.muted || (record.sessionId && this.isSessionMuted(`${record.computerId}:${record.sessionId}`))) return
-      void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted).catch((error: unknown) => {
+      const key = record.sessionId ? this.sessionKey(record.computerId, record.sessionId) : undefined
+      if (record.muted || (key && this.isSessionMuted(key))) return
+      void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted, key).catch((error: unknown) => {
         console.warn('Unable to send schedule outcome notification:', error)
       })
       return
@@ -528,7 +501,7 @@ export class PushNotificationService {
         }
       }
       this.removeMutedSessions(prefix, false)
-      for (const key of this.pendingMutedSessions) {
+      for (const key of this.pendingMutedSessions.keys()) {
         if (key.startsWith(prefix)) this.pendingMutedSessions.delete(key)
       }
       return
@@ -620,19 +593,22 @@ export class PushNotificationService {
   }
 
   private moveMutedSession(fromKey: string, toKey: string): void {
-    if (!this.isSessionMuted(fromKey)) return
-    this.pendingMutedSessions.add(toKey)
+    const transfer = Symbol()
+    if (this.isSessionMuted(fromKey)) this.pendingMutedSessions.set(toKey, transfer)
     void this.updateState((state) => {
-      if (!state.mutedSessions.includes(fromKey)) {
+      // Earlier writes may not have installed the source mute when the
+      // removal event arrived. Decide against the state at the queue head.
+      if (!state.mutedSessions.includes(fromKey) && !this.pendingMutedSessions.has(fromKey)) {
         return { changed: false, value: undefined }
       }
-      state.mutedSessions = [
+      this.pendingMutedSessions.set(toKey, transfer)
+      state.mutedSessions = [...new Set([
         ...state.mutedSessions.filter((session) => session !== fromKey),
         toKey,
-      ]
+      ])]
       return { changed: true, value: undefined }
     }).then(() => {
-      this.pendingMutedSessions.delete(toKey)
+      if (this.pendingMutedSessions.get(toKey) === transfer) this.pendingMutedSessions.delete(toKey)
     }, (error: unknown) => {
       console.warn('Unable to persist notification mute transfer:', error)
     })
@@ -671,7 +647,7 @@ export class PushNotificationService {
       data: {
         url: `/?computer=${encodeURIComponent(session.computerId)}&session=${encodeURIComponent(session.id)}`,
       },
-    }, 'session', persisted)
+    }, 'session', persisted, this.sessionKey(session.computerId, session.id))
   }
 
   private async notifyAlert(
@@ -691,7 +667,7 @@ export class PushNotificationService {
       data: {
         url: `/?computer=${encodeURIComponent(session.computerId)}&session=${encodeURIComponent(session.id)}`,
       },
-    }, 'session', persisted)
+    }, 'session', persisted, this.sessionKey(session.computerId, session.id))
   }
 
   /** Without a category, as for a test, the scope does not apply. */
@@ -699,6 +675,7 @@ export class PushNotificationService {
     payload: NotificationPayload,
     category?: NotificationCategory,
     persisted?: Promise<void>,
+    sessionKey?: string,
   ): Promise<number> {
     if (category && !notificationAllowed(this.policy.scope?.(), category)) {
       return 0
@@ -720,6 +697,7 @@ export class PushNotificationService {
     await Promise.all(
       candidates.map(async (candidate) => {
         await this.writeQueue
+        if (sessionKey && this.isSessionMuted(sessionKey)) return
         const device = this.requireState().devices.find((entry) =>
           entry.managementId === candidate.managementId &&
           !entry.revokedAt &&
@@ -798,9 +776,12 @@ export class PushNotificationService {
       if (outcome.changed) {
         await this.persistSnapshot(next)
         this.state = next
-        if (this.activeStatePath === this.migratedStatePath) {
-          await this.persistLegacySnapshot(next)
-        }
+        this.legacySnapshotDirty = true
+      }
+      // A retry can already be reflected in v2 without having made rollback safe.
+      if (this.legacySnapshotDirty) {
+        await this.persistLegacySnapshot(this.requireState())
+        this.legacySnapshotDirty = false
       }
       return outcome.value
     })
@@ -809,10 +790,7 @@ export class PushNotificationService {
   }
 
   private async persistSnapshot(state: PushState): Promise<void> {
-    if (!this.activeStatePath) {
-      throw new Error('Push notification state path is not initialized')
-    }
-    await writeDurableSnapshot(this.activeStatePath, state)
+    await writeDurableSnapshot(this.migratedStatePath, state)
   }
 
   private async persistLegacySnapshot(state: PushState): Promise<void> {
@@ -821,7 +799,7 @@ export class PushNotificationService {
       publicKey: state.publicKey,
       privateKey: state.privateKey,
       subscriptions: state.devices.flatMap((device) =>
-        !device.revokedAt && device.subscription ? [device.subscription] : [],
+        !device.revokedAt && !device.generic && device.subscription ? [device.subscription] : [],
       ),
       mutedSessions: state.mutedSessions,
     })
@@ -871,8 +849,18 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function migrateLegacyState(record: Record<string, unknown>): PushState {
+async function readSnapshot(filePath: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    return asRecord(JSON.parse(await readFile(filePath, 'utf8')) as unknown)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return undefined
+  }
+}
+
+function parseLegacyState(record: Record<string, unknown>): LegacyPushState {
   if (
+    record.version !== 1 ||
     typeof record.publicKey !== 'string' || !record.publicKey ||
     typeof record.privateKey !== 'string' || !record.privateKey ||
     !Array.isArray(record.subscriptions) ||
@@ -883,15 +871,53 @@ function migrateLegacyState(record: Record<string, unknown>): PushState {
     throw new Error('Unsupported push notification state format')
   }
   return {
-    version: 2,
     publicKey: record.publicKey,
     privateKey: record.privateKey,
-    devices: record.subscriptions.map((value, index) => {
-      const subscription = parseSubscription(value)
-      return createDevice(subscription, `Legacy device ${index + 1}`, false)
-    }),
+    subscriptions: record.subscriptions.map(parseSubscription),
     mutedSessions: (record.mutedSessions as string[] | undefined) ?? [],
   }
+}
+
+function migrateLegacyState(legacy: LegacyPushState): PushState {
+  const { subscriptions, ...state } = legacy
+  return {
+    version: 2,
+    ...state,
+    devices: subscriptions.map((subscription, index) =>
+      createDevice(subscription, `Legacy device ${index + 1}`, false)),
+  }
+}
+
+function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolean {
+  if (state.publicKey !== legacy.publicKey || state.privateKey !== legacy.privateKey) {
+    throw new Error('Push notification state files use different VAPID keys')
+  }
+  const subscriptions = new Map(legacy.subscriptions.map((subscription) =>
+    [hashEndpoint(subscription.endpoint), subscription]))
+  const mutes = [...new Set(legacy.mutedSessions)].sort()
+  let changed = mutes.length !== state.mutedSessions.length ||
+    mutes.some((key, index) => key !== state.mutedSessions[index])
+  state.mutedSessions = mutes
+  for (const device of state.devices) {
+    // A generic-only device is intentionally absent from the legacy view.
+    if (device.revokedAt || device.generic) continue
+    const subscription = subscriptions.get(device.endpointHash)
+    if (!subscription) {
+      revoke(device)
+      changed = true
+    } else if (!sameSubscription(device.subscription, subscription) ||
+        device.subscription?.expirationTime !== subscription.expirationTime) {
+      device.subscription = subscription
+      changed = true
+    }
+  }
+  for (const [hash, subscription] of subscriptions) {
+    // The old release cannot know about tombstones or the v2 privacy setting.
+    if (isRetiredEndpoint(state, hash)) continue
+    state.devices.push(createDevice(subscription, `Legacy device ${state.devices.length + 1}`, false))
+    changed = true
+  }
+  return changed
 }
 
 function parseCurrentState(record: Record<string, unknown>): PushState {

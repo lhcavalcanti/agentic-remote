@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { getPushDevices } from '../api'
+import {
+  activePushSubscription,
+  pushDeviceManagementId,
+  refreshPushDeviceSubscription,
+  revokePushDeviceForBrowser,
+} from '../pwa'
+import { AppSettingsDialog } from './AppSettingsDialog'
+import type { AppSettingsDialogProps } from './types'
+
+vi.mock('../api', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../api')>(),
+  getManager: vi.fn(async () => ({ available: false })),
+  getPushDevices: vi.fn(),
+}))
+
+vi.mock('../pwa', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../pwa')>(),
+  pushNotificationsSupported: () => true,
+  activePushSubscription: vi.fn(),
+  pushDeviceManagementId: vi.fn(),
+  refreshPushDeviceSubscription: vi.fn(),
+  revokePushDeviceForBrowser: vi.fn(),
+}))
+
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
+
+const noop = () => {}
+const runtime = { model: '', reasoningEffort: '', contextTier: 'default', mode: '' } as const
+const props: AppSettingsDialogProps = {
+  open: true,
+  computers: [],
+  initialSection: 'settings-notifications',
+  onClose: noop,
+  onApplyUpdate: noop,
+  onUpdateReady: noop,
+  defaultRuntimes: { copilot: runtime, claude: runtime },
+  onDefaultRuntimesChange: noop,
+  defaultSessionFolders: {},
+  onDefaultSessionFoldersChange: noop,
+  newSessionBackend: 'terminal',
+  onNewSessionBackendChange: noop,
+  accentTheme: 'agentic',
+  onAccentThemeChange: noop,
+  appearance: 'graphite',
+  onAppearanceChange: noop,
+  settingsSync: { status: 'synced', values: {}, conflicts: [], deviceCopy: true },
+  oracleResponseStyle: 'balanced',
+  onOracleResponseStyleChange: noop,
+  notificationScope: 'all',
+  onNotificationScopeChange: noop,
+  statusline: {
+    enabled: true, computer: true, provider: true, path: true, status: true,
+    queue: true, backgroundTasks: true, sessionId: false, model: true, effort: true,
+    contextTier: true, contextUsage: true, mode: true, permissions: true, update: true,
+  },
+  onStatuslineChange: noop,
+  collapsedCategoryShows: 'attention-unread',
+  onCollapsedCategoryShowsChange: noop,
+  shortcuts: [],
+  shortcutOverrides: {},
+  onShortcutsChange: noop,
+  updatingApp: false,
+}
+
+it.each(['other device', 'this device'] as const)(
+  'does not show push enabled after revoking %s while holding a stale browser status',
+  async (target) => {
+    const currentId = 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489'
+    const managementId = target === 'this device' ? currentId : '16f2f833-fdc5-4e8d-aeb7-1683dc4a119c'
+    const subscription: PushSubscription = {
+      endpoint: 'https://push.example.test/device',
+      expirationTime: null,
+      getKey: () => null,
+      options: { applicationServerKey: null, userVisibleOnly: true },
+      toJSON: () => ({ endpoint: 'https://push.example.test/device' }),
+      unsubscribe: async () => true,
+    }
+    let finishRefresh!: (value: boolean) => void
+    const refresh = new Promise<boolean>((resolve) => { finishRefresh = resolve })
+    vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+    vi.mocked(pushDeviceManagementId).mockReturnValue(currentId)
+    vi.mocked(getPushDevices)
+      .mockResolvedValueOnce([{ managementId, label: 'Browser', generic: false }])
+      .mockResolvedValue([])
+    vi.mocked(refreshPushDeviceSubscription).mockReturnValue(refresh)
+    vi.mocked(revokePushDeviceForBrowser).mockImplementation(async (id) => {
+      if (id === currentId) vi.mocked(pushDeviceManagementId).mockReturnValue(undefined)
+    })
+
+    try {
+      render(<AppSettingsDialog {...props} />)
+      const revoke = await screen.findByRole('button', { name: 'Revoke notifications for Browser' })
+      if (target === 'this device') {
+        await waitFor(() => expect(refreshPushDeviceSubscription).toHaveBeenCalledWith(subscription))
+      } else {
+        await screen.findByRole('button', { name: 'Enable notifications' })
+      }
+      fireEvent.click(revoke)
+      await screen.findByText('Push notifications revoked for Browser.')
+      expect(revokePushDeviceForBrowser).toHaveBeenCalledWith(managementId)
+      await act(async () => { finishRefresh(true) })
+      expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+    } finally {
+      finishRefresh(true)
+    }
+  },
+)

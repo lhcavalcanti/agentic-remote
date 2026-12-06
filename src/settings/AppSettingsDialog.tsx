@@ -61,6 +61,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [currentPushDeviceId, setCurrentPushDeviceId] = useState<string>()
   const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
   const pushDeviceInventoryRequest = useRef(0)
+  const pushBrowserStatusRequest = useRef(0)
   const [busyPushDeviceId, setBusyPushDeviceId] = useState<string>()
   const [pushDeviceError, setPushDeviceError] = useState<string>()
   const [pushDeviceMessage, setPushDeviceMessage] = useState<string>()
@@ -100,11 +101,19 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     return devices
   }
 
+  function markBrowserPushDisabled() {
+    pushBrowserStatusRequest.current += 1
+    setEnabled(false)
+    setLoading(false)
+  }
+
   useEffect(() => {
     if (!open) {
       return
     }
     let active = true
+    const requestId = ++pushBrowserStatusRequest.current
+    const statusIsCurrent = () => active && requestId === pushBrowserStatusRequest.current
     setLoading(true)
     setError(undefined)
     setPushDevicesLoading(true)
@@ -117,11 +126,12 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         const subscription = supported && !requiresInstall
           ? await activePushSubscription()
           : null
+        if (!statusIsCurrent()) return
         let currentId: string | undefined
         try {
           currentId = pushDeviceManagementId()
         } catch (caught) {
-          if (active) {
+          if (statusIsCurrent()) {
             setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
           }
         }
@@ -130,38 +140,38 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
             currentId = await claimPushDeviceSubscription(subscription)
             if (currentId) devices = await refreshPushDeviceInventory()
           } catch (caught) {
-            if (active) {
+            if (statusIsCurrent()) {
               setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
             }
           }
         }
-        const currentIsActive = Boolean(
+        if (!statusIsCurrent()) return
+        let currentIsActive = Boolean(
           currentId && devices.some((device) => device.managementId === currentId),
         )
         if (subscription && currentIsActive) {
           try {
-            await refreshPushDeviceSubscription(subscription)
+            currentIsActive = await refreshPushDeviceSubscription(subscription)
           } catch (caught) {
-            if (active) {
+            currentIsActive = false
+            if (statusIsCurrent()) {
               setPushDeviceError(
                 caught instanceof Error ? caught.message : String(caught),
               )
             }
           }
         }
-        if (active) {
+        if (statusIsCurrent()) {
           setCurrentPushDeviceId(currentId)
           setEnabled(Boolean(subscription && currentIsActive))
         }
       } catch (caught) {
-        if (active) {
+        if (statusIsCurrent()) {
           setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
         }
       } finally {
-        if (active) {
-          setLoading(false)
-          setPushDevicesLoading(false)
-        }
+        if (statusIsCurrent()) setLoading(false)
+        if (active) setPushDevicesLoading(false)
       }
     })()
     return () => {
@@ -430,8 +440,12 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       await revokePushDeviceForBrowser(managementId)
       const currentId = pushDeviceManagementId()
       setCurrentPushDeviceId(currentId)
-      setEnabled(Boolean(currentId))
-      await refreshPushDeviceInventory()
+      const couldStillBeEnrolled = currentId && currentId !== managementId
+      if (!couldStillBeEnrolled) markBrowserPushDisabled()
+      const devices = await refreshPushDeviceInventory()
+      if (couldStillBeEnrolled && !devices.some((device) => device.managementId === currentId)) {
+        markBrowserPushDisabled()
+      }
       setPushDeviceMessage(`Push notifications revoked for ${label ?? 'this device'}.`)
     } catch (caught) {
       setPushDeviceError(caught instanceof Error ? caught.message : String(caught))

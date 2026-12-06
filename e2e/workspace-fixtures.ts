@@ -735,6 +735,8 @@ export const fixtureEndpoints = [
   'GET /api/history',
   'GET /api/closed-sessions',
   'GET /api/push/settings',
+  'GET /api/push/devices',
+  'POST /api/push/devices/claim',
   'GET /api/last-opened-session',
   'PUT /api/last-opened-session',
   'GET /api/version',
@@ -1673,6 +1675,14 @@ export async function setupWorkspaceFixture(
     }
     if (method === 'GET' && path === '/api/push/settings') {
       await respond({ mutedSessions: [] })
+      return
+    }
+    if (method === 'GET' && path === '/api/push/devices') {
+      await respond({ devices: [] })
+      return
+    }
+    if (method === 'POST' && path === '/api/push/devices/claim') {
+      await respond({ enrollment: null })
       return
     }
     if (method === 'GET' && path === '/api/version') {

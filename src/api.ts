@@ -62,6 +62,8 @@ import type {
   LastOpenedSession,
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
+  PushDeviceEnrollment,
+  PushDeviceSummary,
   PushSettings,
   SessionOrderSnapshot,
   ProviderRuntimeOptions,
@@ -242,7 +244,15 @@ async function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
 }
 
 async function requestVoid(path: string, init: RequestInit): Promise<void> {
-  const response = await hubFetch(path, init)
+  const headers = new Headers(init.headers)
+  if (
+    init.body != null &&
+    !(init.body instanceof FormData) &&
+    !headers.has('content-type')
+  ) {
+    headers.set('content-type', 'application/json')
+  }
+  const response = await hubFetch(path, { ...init, headers })
   if (!response.ok) {
     throw await responseError(response)
   }
@@ -1429,6 +1439,68 @@ export async function savePushSubscription(
   await request<{ ok: true }>('/api/push/subscriptions', {
     method: 'POST',
     body: JSON.stringify(subscription),
+  })
+}
+
+export async function getPushDevices(): Promise<PushDeviceSummary[]> {
+  const response = await request<{ devices: PushDeviceSummary[] }>(
+    '/api/push/devices',
+    { cache: 'no-store' },
+  )
+  return response.devices
+}
+
+export async function enrollPushDevice(
+  subscription: PushSubscriptionJSON,
+  label = 'This device',
+): Promise<PushDeviceEnrollment> {
+  return request<PushDeviceEnrollment>('/api/push/devices', {
+    method: 'POST',
+    body: JSON.stringify({ subscription, label }),
+  })
+}
+
+export async function claimPushDevice(
+  subscription: PushSubscriptionJSON,
+  label = 'This device',
+): Promise<PushDeviceEnrollment | undefined> {
+  const response = await request<{ enrollment: PushDeviceEnrollment | null }>(
+    '/api/push/devices/claim',
+    {
+      method: 'POST',
+      body: JSON.stringify({ subscription, label }),
+    },
+  )
+  return response.enrollment ?? undefined
+}
+
+export async function refreshPushDevice(
+  managementId: string,
+  grant: string,
+  subscription: PushSubscriptionJSON,
+): Promise<void> {
+  await requestVoid(
+    `/api/push/devices/${encodeURIComponent(managementId)}/refresh`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ grant, subscription }),
+    },
+  )
+}
+
+export async function updatePushDevice(
+  managementId: string,
+  updates: { label?: string; generic?: boolean },
+): Promise<void> {
+  await requestVoid(`/api/push/devices/${encodeURIComponent(managementId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+}
+
+export async function revokePushDevice(managementId: string): Promise<void> {
+  await requestVoid(`/api/push/devices/${encodeURIComponent(managementId)}`, {
+    method: 'DELETE',
   })
 }
 

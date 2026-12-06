@@ -840,6 +840,7 @@ export interface AudioTranscription {
   transcript: string
   durationSeconds: number
   /** The engine that produced the text; computers before 2.12 omit it. */
+  /** Older paired computers may still report Whisper during rollout. */
   engine?: 'whisper' | 'parakeet'
 }
 

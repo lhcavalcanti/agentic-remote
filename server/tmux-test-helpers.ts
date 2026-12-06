@@ -389,6 +389,21 @@ export async function eventually<T>(
   return value
 }
 
+/** A fake CLI acknowledges Ctrl-] after consuming earlier input on the same PTY. */
+export async function readAfterPaneInput<T extends { checkpoints: number }>(
+  target: string,
+  read: () => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const { checkpoints } = await read()
+  await execFileAsync('tmux', ['send-keys', '-t', target, '-H', '1d'], { timeout: timeoutMs })
+  const receipt = await eventually(read, (value) => value.checkpoints > checkpoints, timeoutMs)
+  if (receipt.checkpoints <= checkpoints) {
+    throw new Error(`Fixture pane ${target} did not acknowledge the input checkpoint`)
+  }
+  return receipt
+}
+
 export async function waitForProcessCommand(
   pid: number,
   expected: string[],

@@ -269,23 +269,23 @@ test.describe('speech-to-text models on a phone', () => {
         })).toHaveCount(1)
         await expect(speech.getByRole('img', { name: 'Quality: not measured on Studio', exact: true })).toHaveCount(2)
       }
-      // The small licence link still answers a touch 19 px above or below its middle.
+      // The small licence link still answers a touch 19 px above or below its middle,
+      // probed away from the pane's edges.
       const licence = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true }).getByRole('link', { name: 'CC-BY-4.0', exact: true })
-      await licence.scrollIntoViewIfNeeded()
+      await licence.evaluate((link) => link.scrollIntoView({ block: 'center' }))
       expect(await licence.evaluate((link) => {
         const box = link.getBoundingClientRect()
         const middle = box.top + box.height / 2
         return [middle - 19, middle + 19].map((y) => link.contains(document.elementFromPoint(box.left + box.width / 2, y)))
       })).toEqual([true, true])
-      const whisper = speech.getByRole('listitem', { name: 'Whisper small', exact: true })
-      const measure = whisper.getByRole('button', { name: 'Measure on Studio', exact: true })
+      const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
+      const measure = parakeet.getByRole('button', { name: 'Measure on Studio', exact: true })
+      await expect(speech.getByRole('button', { name: 'Measure on Studio', exact: true })).toHaveCount(1)
       await measure.focus()
       await page.keyboard.press('Enter')
-      await expect(whisper).toContainText('Measuring clip 4 of 9 on Studio')
+      await expect(parakeet).toContainText('Measuring clip 4 of 9 on Studio')
       await expect(measure).toBeFocused()
       await expect(measure).toHaveAttribute('aria-disabled', 'true')
-      await expect(speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
-        .getByRole('button', { name: 'Measure on Studio', exact: true })).toBeDisabled()
       expect(fixture.requests.filter((request) => request.method === 'POST' && request.path.startsWith('/api/transcription/')))
         .toEqual([{ method: 'POST', path: '/api/transcription/models/measure' }])
       await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })

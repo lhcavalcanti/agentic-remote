@@ -93,6 +93,11 @@ async function fixture(overrides: Record<string, string> = {}): Promise<Fixture>
       '[[ "${SETUP_EXIT:-0}" == 0 ]] || exit "$SETUP_EXIT"',
       'setup_root="$(cd -- "$(dirname "$0")/.." && pwd -P)"',
       'if [[ -n "${SETUP_CHECKOUT:-}" && ( -z "${SETUP_CHECKOUT_ROOT:-}" || "$SETUP_CHECKOUT_ROOT" == "$setup_root" ) ]]; then git -C "$setup_root" checkout --detach "$SETUP_CHECKOUT" >/dev/null 2>&1; fi',
+      'printf "%s\\n" "${AGENTIC_REMOTE_EXPECTED_CURRENT-<unset>}" >>"$CALL_LOG.expected-current"',
+      // Like publish_release: refuse before publishing if current moved since
+      // the caller recorded its recovery target.
+      'serving=""; if [[ -e "$RELEASE_ROOT/current" || -L "$RELEASE_ROOT/current" ]]; then serving="$(readlink -f -- "$RELEASE_ROOT/current" 2>/dev/null || true)"; fi',
+      'if [[ -n "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" && "$serving" != "$AGENTIC_REMOTE_EXPECTED_CURRENT" ]]; then exit 1; fi',
       'release_id=""',
       'while (($#)); do if [[ "$1" == "--release-id" ]]; then release_id="$2"; shift 2; else shift; fi; done',
       'release="$RELEASE_ROOT/${release_id:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"',
@@ -1066,6 +1071,13 @@ describe('promotion monitor', () => {
     expect(existsSync(path.join(context.root, 'state', 'promotion-state'))).toBe(
       false,
     )
+  })
+
+  it('tells publication which release it recorded as the recovery target', async () => {
+    const { context, previous } = await healthyReleaseFixture()
+    const result = await monitor(context, { FAIL_CANDIDATE_HEALTH: '1' })
+    expect(result.code).not.toBe(0)
+    expect(await readFile(`${context.env.CALL_LOG}.expected-current`, 'utf8')).toBe(`${previous}\n`)
   })
 
   it('removes only the failed candidate after healthy restoration and keeps the restored release serving', async () => {

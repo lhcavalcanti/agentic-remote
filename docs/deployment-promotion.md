@@ -127,7 +127,10 @@ unrecorded runtime as known-good. An operator must reconcile that legacy state.
 The release pointer and the managed service are replaced before the health and
 external checks run, and the release directory keeps only the rollout (the
 new current release) and one stable rollback: the release that was current
-before it. A failure that simply exits would therefore leave the failed
+before it. The monitor passes the release it journaled as its recovery target
+in `AGENTIC_REMOTE_EXPECTED_CURRENT`; publication re-checks it under the release
+lock and refuses, publishing and pruning nothing, if a rollback moved `current`
+in between. A failure that simply exits would therefore leave the failed
 candidate serving traffic, and repeated retries would evict the last known-good
 release. On any failure after the switch, restore the previous release pointer,
 restart the service, and leave the success marker unchanged so the next run

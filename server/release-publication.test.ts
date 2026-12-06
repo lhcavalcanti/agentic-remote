@@ -739,6 +739,35 @@ fs.fsyncSync = (fd) => {
     expect(await realpath(current)).toBe(newer)
   })
 
+  it('refuses to publish or prune when current moved away from the recorded recovery target', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('recorded')
+    await run('publish_release')
+    const recorded = await realpath(current)
+    await utimes(recorded, 1, 1)
+    await build('rolled-back-to')
+    await run('publish_release')
+    const other = await realpath(current)
+    await utimes(other, 2, 2)
+    await rm(current)
+    await symlink(recorded, current)
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(other)
+
+    await build('candidate')
+    await expect(run('publish_release', { AGENTIC_REMOTE_EXPECTED_CURRENT: recorded })).rejects.toThrow(
+      'the current release changed before publication',
+    )
+    expect(await realpath(current)).toBe(other)
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([recorded, other].map((entry) => path.basename(entry)).sort())
+
+    await run('publish_release', { AGENTIC_REMOTE_EXPECTED_CURRENT: other })
+    expect(await readFile(path.join(current, 'dist', 'index.html'), 'utf8')).toBe('candidate')
+  })
+
   it.each(['publish_release', 'rollback_service'] as const)(
     '%s waits for the release lock instead of racing another publication or rollback',
     async (command) => {

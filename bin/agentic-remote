@@ -2020,6 +2020,13 @@ publish_release() {
   if [[ -e "$releases_dir/current" || -L "$releases_dir/current" ]]; then
     stable_release="$(readlink -f -- "$releases_dir/current" 2>/dev/null || true)"
   fi
+  # A caller that recorded its recovery target (the promotion monitor) names the
+  # release it expects to be serving. Checked under the lock, so a rollback that
+  # ran after the caller recorded it cannot make pruning delete that target.
+  if [[ -n "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" &&
+    "$stable_release" != "$AGENTIC_REMOTE_EXPECTED_CURRENT" ]]; then
+    die "the current release changed before publication; nothing was published or removed"
+  fi
   release_dir="$releases_dir/$release_id"
   temporary_link="$releases_dir/.current-$release_id"
   validate_release_id "$release_id" "$releases_dir"

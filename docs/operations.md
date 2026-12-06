@@ -102,10 +102,13 @@ devtunnel host -p 4317
 
 Copy the printed `https://...devtunnels.ms` URL. In another terminal, configure
 the hub to accept that exact browser origin and to listen on an interface the
-local tunnel host can reach:
+local tunnel host can reach. Dev Tunnels rewrites the upstream `Host` to bare
+`localhost` by default, so allow `http://localhost` as well. If you configure a
+custom `--host-header` on the tunnel port, allow that exact forwarded host
+instead. The separate `http://localhost:4317` entry allows direct local access:
 
 ```bash
-AGENTIC_REMOTE_ALLOWED_ORIGINS="https://TUNNEL-PORT.devtunnels.ms,http://localhost:4317" \
+AGENTIC_REMOTE_ALLOWED_ORIGINS="https://TUNNEL-PORT.devtunnels.ms,http://localhost,http://localhost:4317" \
   ./bin/agentic-remote setup \
   --role hub \
   --name agent-hub \
@@ -120,6 +123,12 @@ anti-phishing confirmation. Keep the `devtunnel host` process running.
 Temporary tunnel URLs change when restarted, so update
 `AGENTIC_REMOTE_ALLOWED_ORIGINS` and rerun setup for the new URL. Create and
 host a persistent named tunnel if a stable origin is needed.
+
+Microsoft's [Dev Tunnels limits](https://aka.ms/devtunnels/limits) include
+5 GB of bandwidth per user per month and a 16 MB web-forwarding HTTP request
+body limit. Agentic Remote leaves room for multipart framing and the filename
+before uploading through a Dev Tunnels URL, so files and recordings near
+16 MB may be refused. Direct access still supports the app's 25 MiB limit.
 
 > [!WARNING]
 > Keep the tunnel private. Do not use `--allow-anonymous`: Agentic Remote is an
@@ -138,7 +147,7 @@ agentic-remote logs
 curl http://192.168.1.10:4317/api/health
 ```
 
-Start with `doctor` even if startup fails. It shows the last failed startup phase, or an unfinished phase when the service is not active, from the last two hours (up to 2,000 journal lines). Optional Claude auth is checked only when `CLAUDE_BIN` is configured or its default `~/.local/bin/claude` installation exists; Whisper assets are checked when their paths are configured, and local voice assets only with `AGENTIC_REMOTE_ORACLE_VOICE=on`. A hub delegating voice through `AGENTIC_REMOTE_VOICE_COMPUTER` skips local voice assets; a node always needs its own assets when voice is on. The dictation model is reported as active (with its directory), missing, skipped (and why), or failed at the last setup; a missing or failed model is a warning, since Whisper transcribes meanwhile. A recovered startup failure is a warning. Health probes stay on loopback; a non-loopback `HOST` is explicitly skipped. Use `doctor --help` for options.
+Start with `doctor` even if startup fails. It shows the last failed startup phase, or an unfinished phase when the service is not active, from the last two hours (up to 2,000 journal lines). Optional Claude auth is checked only when `CLAUDE_BIN` is configured or its default `~/.local/bin/claude` installation exists, and local voice assets only with `AGENTIC_REMOTE_ORACLE_VOICE=on`. A hub delegating voice through `AGENTIC_REMOTE_VOICE_COMPUTER` skips local voice assets; a node always needs its own assets when voice is on. The dictation model is reported as active (with its directory), missing, skipped (and why), or failed at the last setup; a missing or failed model is a warning, since dictation needs it and chat does not. Whisper settings left from before 3.0.0 (`AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper`, `AGENTIC_REMOTE_WHISPER_*`) are a warning too. A recovered startup failure is a warning. Health probes stay on loopback; a non-loopback `HOST` is explicitly skipped. Use `doctor --help` for options.
 
 Use `logs --why` to explain the most recent startup failure, unfinished startup, structured error, or systemd failure. While the service is not active, an unfinished startup newer than the last startup failure is reported; otherwise the newest failure is, but a startup failure, then a structured error, logged in the two minutes before it takes precedence, so an error just before a crash explains it. Explicit numeric or recognized named levels take precedence over `err` or `type: "error"` fields, so a handled warning does not hide a unit failure. It reads the whole window (default six hours, up to 64 MB of journal output; narrow `--since` if it is larger) without needing a running service or reading environment files. It shows local timestamps, correlation keys, up to 20 preceding lines with the same session/request/phase/computer, the last 20 other lines in the preceding two minutes (with a count of omitted lines), and up to five following lines. Obvious credentials, whole cookie and authorization header values, URL userinfo and secret query parameters, and multiline PEM private keys are redacted in human and JSON output, including in coloured or byte-encoded journal messages; split or unterminated private-key records are suppressed before context is selected. Review output before sharing. `--since TIME` accepts journalctl times; `--json` emits `{failure, correlation, omittedWindowLines, before, after}` with ISO timestamps (`failure: null` when none). Exit status is 0 with or without a failure, 2 for usage errors, and 1 if the journal cannot be read. Plain `logs` still follows the journal.
 

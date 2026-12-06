@@ -533,11 +533,13 @@ export async function registerHubRoutes(
     const isApiRoute =
       request.routeOptions.url?.startsWith('/api/') ||
       request.url.startsWith('/api/')
-    if (
-      isApiRoute &&
-      (!hostAllowed(request.headers.host, policy) ||
-        (origin && !originAllowed(origin, request.headers.host, policy)))
-    ) {
+    if (!isApiRoute) return
+    if (!hostAllowed(request.headers.host, policy)) {
+      noteRefusalReason(request, 'host-not-allowed')
+      return reply.code(403).send({ error: 'Origin is not allowed' })
+    }
+    if (origin && !originAllowed(origin, request.headers.host, policy)) {
+      noteRefusalReason(request, 'origin-not-allowed')
       return reply.code(403).send({ error: 'Origin is not allowed' })
     }
   })

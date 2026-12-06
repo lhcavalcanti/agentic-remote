@@ -1,14 +1,27 @@
 import { useEffect, useState } from 'react'
-import type { AgentProvider, RuntimeModelOption } from '../../shared/contracts'
-import { getProviderRuntimeOptions, sendTestPushNotification } from '../api'
+import type {
+  AgentProvider,
+  PushDeviceSummary,
+  RuntimeModelOption,
+} from '../../shared/contracts'
+import {
+  getProviderRuntimeOptions,
+  getPushDevices,
+  revokePushDevice,
+  sendTestPushNotification,
+  updatePushDevice,
+} from '../api'
 import { DialogFrame } from '../components/DialogFrame'
 import {
   activePushSubscription,
+  claimPushDeviceSubscription,
   checkForPwaUpdate,
   disablePushNotifications,
   enablePushNotifications,
   installedAsApp,
+  pushDeviceManagementId,
   pushNotificationsSupported,
+  refreshPushDeviceSubscription,
 } from '../pwa'
 import { providerName } from '../session-presentation'
 import { computerProviders, normalizedRuntimeSelection } from '../session-setup/runtime-presentation'
@@ -44,6 +57,12 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
+  const [pushDevices, setPushDevices] = useState<PushDeviceSummary[]>([])
+  const [currentPushDeviceId, setCurrentPushDeviceId] = useState<string>()
+  const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
+  const [busyPushDeviceId, setBusyPushDeviceId] = useState<string>()
+  const [pushDeviceError, setPushDeviceError] = useState<string>()
+  const [pushDeviceMessage, setPushDeviceMessage] = useState<string>()
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updateMessage, setUpdateMessage] = useState<string>()
   const [testingNotification, setTestingNotification] = useState(false)
@@ -72,28 +91,69 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     Notification.permission === 'denied'
 
   useEffect(() => {
-    if (!open || !supported || requiresInstall) {
+    if (!open) {
       return
     }
     let active = true
     setLoading(true)
     setError(undefined)
-    void activePushSubscription()
-      .then((subscription) => {
-        if (active) {
-          setEnabled(Boolean(subscription))
+    setPushDevicesLoading(true)
+    setPushDeviceError(undefined)
+    setPushDeviceMessage(undefined)
+    void (async () => {
+      try {
+        let devices = await getPushDevices()
+        const subscription = supported && !requiresInstall
+          ? await activePushSubscription()
+          : null
+        let currentId: string | undefined
+        try {
+          currentId = pushDeviceManagementId()
+        } catch (caught) {
+          if (active) {
+            setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+          }
         }
-      })
-      .catch((caught: unknown) => {
-        if (active) {
-          console.warn('Unable to load notification mute settings:', caught)
+        if (subscription && !currentId) {
+          try {
+            currentId = await claimPushDeviceSubscription(subscription)
+            if (currentId) devices = await getPushDevices()
+          } catch (caught) {
+            if (active) {
+              setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+            }
+          }
         }
-      })
-      .finally(() => {
+        const currentIsActive = Boolean(
+          currentId && devices.some((device) => device.managementId === currentId),
+        )
+        if (subscription && currentIsActive) {
+          try {
+            await refreshPushDeviceSubscription(subscription)
+          } catch (caught) {
+            if (active) {
+              setPushDeviceError(
+                caught instanceof Error ? caught.message : String(caught),
+              )
+            }
+          }
+        }
+        if (active) {
+          setPushDevices(devices)
+          setCurrentPushDeviceId(currentId)
+          setEnabled(Boolean(subscription && currentIsActive))
+        }
+      } catch (caught) {
+        if (active) {
+          setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+        }
+      } finally {
         if (active) {
           setLoading(false)
+          setPushDevicesLoading(false)
         }
-      })
+      }
+    })()
     return () => {
       active = false
     }
@@ -268,6 +328,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   async function toggle() {
     setSubmitting(true)
     setError(undefined)
+    setPushDeviceError(undefined)
     try {
       if (enabled) {
         await disablePushNotifications()
@@ -276,6 +337,9 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         await enablePushNotifications()
         setEnabled(true)
       }
+      const devices = await getPushDevices()
+      setPushDevices(devices)
+      setCurrentPushDeviceId(pushDeviceManagementId())
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -320,6 +384,55 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     }
   }
 
+  async function changePushDevice(
+    managementId: string,
+    updates: { label?: string; generic?: boolean },
+  ) {
+    const previousLabel = pushDevices.find(
+      (device) => device.managementId === managementId,
+    )?.label
+    setBusyPushDeviceId(managementId)
+    setPushDeviceError(undefined)
+    setPushDeviceMessage(undefined)
+    try {
+      await updatePushDevice(managementId, updates)
+      setPushDevices(await getPushDevices())
+      setPushDeviceMessage(
+        updates.label !== undefined
+          ? `Label saved: ${updates.label}.`
+          : `Generic notification text is ${updates.generic ? 'on' : 'off'} for ${previousLabel ?? 'this device'}.`,
+      )
+    } catch (caught) {
+      setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusyPushDeviceId(undefined)
+    }
+  }
+
+  async function revokeDevice(managementId: string) {
+    const label = pushDevices.find(
+      (device) => device.managementId === managementId,
+    )?.label
+    setBusyPushDeviceId(managementId)
+    setPushDeviceError(undefined)
+    setPushDeviceMessage(undefined)
+    try {
+      if (managementId === currentPushDeviceId) {
+        await disablePushNotifications()
+        setEnabled(false)
+        setCurrentPushDeviceId(undefined)
+      } else {
+        await revokePushDevice(managementId)
+      }
+      setPushDevices(await getPushDevices())
+      setPushDeviceMessage(`Push notifications revoked for ${label ?? 'this device'}.`)
+    } catch (caught) {
+      setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusyPushDeviceId(undefined)
+    }
+  }
+
   const sectionProps: SettingsSectionProps = {
     ...props,
     oracle,
@@ -340,6 +453,17 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     testNotification,
     testMessage,
     error,
+    pushDevices,
+    currentPushDeviceId,
+    pushDevicesLoading,
+    busyPushDeviceId,
+    pushDeviceError,
+    pushDeviceMessage,
+    onPushDeviceRename: (managementId, label) =>
+      changePushDevice(managementId, { label }),
+    onPushDeviceGenericChange: (managementId, generic) =>
+      changePushDevice(managementId, { generic }),
+    onPushDeviceRevoke: revokeDevice,
     checkingUpdate,
     checkForUpdate,
     updateMessage,

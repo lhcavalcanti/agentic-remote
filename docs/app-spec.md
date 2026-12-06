@@ -2614,7 +2614,8 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   - **Remote machines**: computer pairing, removal, version, and connection status.
   - **Oracle**: Oracle's model and effort, response style, and which activity
     notifies you.
-  - **Notifications**: this device's notification permission and subscription.
+  - **Notifications**: this device's notification permission and subscription,
+    plus the hub's push-device inventory.
   - **Scheduler**: Oracle's scheduling permission defaults, only while the Scheduler view preview is effective.
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
@@ -2639,6 +2640,9 @@ people sharing a hub share its profile. See
 | **This device** | Keyboard shortcuts, panel placement and widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription |
 | **Never in the profile** | Drafts, queues, transcripts, credentials, push subscriptions |
 
+- The browser's notification permission and its management ID/grant stay
+  local. The hub owns the redacted inventory and durable revocation records;
+  neither subscriptions nor grants enter the settings profile.
 - A change MUST apply at once, persist on the hub before it is reported, and
   reach other open devices live.
 - The hub MUST keep a newer value another device committed after the change
@@ -2689,6 +2693,21 @@ people sharing a hub share its profile. See
 - A test notification you ask for MUST be sent whatever the scope.
 - **This device** (its browser permission and push subscription) stays per
   device. A blocked permission MUST NOT block choosing the scope.
+- Notifications settings MUST list enrolled push devices by management ID and
+  editable label, show whether each uses detailed or generic text, and mark the
+  device open in that browser. The inventory MUST NOT expose push endpoints,
+  encryption keys, or grants. Labels MUST be trimmed, non-empty, and at most
+  64 characters.
+- Detailed notification text MUST remain the default. Generic text MUST be an
+  opt-in for one push device only; the hub's notification scope, per-session
+  mutes, and urgency MUST still apply to that device.
+- Revoking a push device MUST be durable and idempotent. A stale browser grant
+  MUST NOT re-enroll it. A send admitted before the durable revocation commit
+  may finish; sends checked after that commit MUST skip it.
+- Browser unsubscribe and cleanup after push-service `404`/`410` responses
+  MUST remain supported. Push revocation MUST be clearly described as separate
+  from gateway access; it MUST NOT change which computers or sessions the
+  browser can access.
 - Each Oracle event MUST notify at most once.
 - While any open app shows Oracle's panel on a visible screen, the hub MUST
   NOT push Oracle notifications. The app MUST report this over its event

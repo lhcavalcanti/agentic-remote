@@ -36,7 +36,8 @@ POST /api/transcription/models/measure ─────────▶ /node-api/
    activates it. A model is **In use** when this computer transcribes with it,
    or when Oracle voice here runs it. A model that is no longer installed
    shows no earlier numbers. The engine is Parakeet, reported as unavailable
-   when this computer has no working model.
+   when this computer has no model to load (missing, or rejected by its last
+   setup).
 3. **Measure on <computer>** starts `SpeechModelMeasurements`
    (`server/speech-model-measurement.ts`). It reads and verifies the committed
    clips (`fixtures/voice`, which releases carry), waits while a recording or

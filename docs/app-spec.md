@@ -2248,8 +2248,8 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   disk size, languages, licence, what it is used for, and its state there:
   **In use**, **Installed** (every file its engine loads is present), or **Not
   installed**. A computer that cannot report them leaves the state unknown and
-  says why. The engine MUST read as unavailable on a computer without a
-  working Parakeet model.
+  says why. The engine MUST read as unavailable on a computer with no
+  Parakeet model to load (missing, or rejected by its last setup).
 - Each card MUST show **Speed** and **Quality** as five-step meters with the
   number and where and when it was measured beside them, never a bare score,
   and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10

@@ -751,9 +751,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 276,
+  "communities": 293,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30093,
+  "edges": 30095,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -786,7 +786,7 @@
     "LICENSE": "e4ab62476ac56875016485266f64f70fd18fbb0fa0a0df295d8ffe69b5d85e91",
     "README.md": "6bc4e29e642efc7beccaff0d7c50624266e807825ab47ebf568d9d1ce721a514",
     "SECURITY.md": "9ab540cc7b4028f8aea1643ebf09ec2223f3f76a1558b9cc2e90a4b6e59a7326",
-    "bin/agentic-remote": "fc2f3995deb0fb84275ddb6b96739be75f341beb0df02a0f4392e37cc1c6534d",
+    "bin/agentic-remote": "cf527bbd1deabdb7301c544d21f690f9e1c9e8d7fe16305f8fdb5218a24bb604",
     "bin/agentic-remote-gate": "a6e8d2b46bf441c15a4b698a68e9ccfef0c359a346e63d8d5e18e511e1a040bf",
     "bin/agentic-remote-promotion-monitor": "1ae13dc4d7fad4d364f0615daac937ed145e5e561d26ca615e0c6d0873a1520b",
     "bin/agentic-remote-promotion-setup": "a98d649946727ac53fe1df94ceea5a8dfe3bae83a0ea1f30da343e0699e220aa",
@@ -799,7 +799,7 @@
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
     "docs/background-tasks.md": "3b4b2c505895a3608bd02a3b2d183dcd2b193e8923c195ed1e36e12f0dea5f34",
-    "docs/deployment-promotion.md": "ab13c26b0e95a4d5ec41f5418de518010e51cda805a0aa8227189acab3677139",
+    "docs/deployment-promotion.md": "9e6960779dd719d27e0948e0ebff554c5aa6033ebcc74fb47a710c873d653a9b",
     "docs/design/agent-workspace.md": "1734ba1bed315d82b426587cdf244e2488f5dee21f555b9eb63ff88a1239dbe3",
     "docs/design/client-features.md": "a0fb9fb501d9ed60c032620cc073f8a33e4015639992ee3ba89178085d771f3e",
     "docs/design/composer-input.md": "5c653a004d232d762da7c04e66df0cafd9aa92ea4e5e914ddec0ee9aaa44a7c1",
@@ -1328,7 +1328,7 @@
     "server/refusal-metrics-routes.test.ts": "87c84c6296ef128ef647bf152ec60de148b30a8ab757ea015ec0fc55bba37ec7",
     "server/refusal-metrics.test.ts": "4d9a0e2fde3d031e593a84b599f799eb3faf1bd653f0d5e955f1c92cb2c9e8fe",
     "server/refusal-metrics.ts": "b89728ec3ba5d2f0a487c9e9d42a50cb2f1e817bee29e984eb7ce03e249ce11d",
-    "server/release-publication.test.ts": "898be10e2fda3994e2f1c1d17c4b717f4edef23ff0d3cfee4a3e1e6dedf78c9f",
+    "server/release-publication.test.ts": "59c89aa5df8355388b43ee634ffb3ef320447876951e86b5a906b8b8fa3bc6a1",
     "server/remote-dictation-client.test.ts": "2b732dd95224e0e325e7237823eaa1f6fdf6e0fee5905f6600f33436b1c39b9d",
     "server/remote-dictation-client.ts": "c5715950b555ce5e22b7f9a12a402749b953c821b309c9f08787ed6d766e5652",
     "server/remote-node-client.test.ts": "a8531166ae1175f433a058429d7cb69dae7040d2d25f4560227b773f15ff924c",
@@ -1809,7 +1809,7 @@
     "vite.config.ts": "17768f7d83e39d3a0cd2a3048776940c5372325692c4ceed7a25df780128cce0"
   },
   "mode": "local-ast-only",
-  "nodes": 10505,
+  "nodes": 10506,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2113,13 +2113,13 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4e0dadb758d138510a2186363755436c1d67b3e1d484f6fccc94438821a299d8",
-    "communities.json": "8178bdd892e6c988f19bcf1f046e74ca9a0b55a57976538f4f765238756b86cd",
-    "graph.html": "3999c7045ddb8f42f93b0604760ba8cf2f0991a9c193096781edf44bace12769",
-    "graph.json": "0308ff1440b55d2f9f12e7b5e9ca4974a8850a0b811211050d093d252a8e51d1"
+    "GRAPH_REPORT.md": "32ad4a43b3122aa2e0d8ba64c1881ca316cb432fd52cb2bb683a7ec396dab72e",
+    "communities.json": "aa53f410ea1d4e60ec951d3c6f0e16f11d763025dc03fb08ffdb9423969408f8",
+    "graph.html": "c208061fff07ea00678f5b499caa54846ae9f737656149df075e6e4c9c98e830",
+    "graph.json": "78324e71cbafc0ba585c6fce69f3e0b4c831f007e228202896374f43ba2a675a"
   },
   "schema_version": 1,
-  "source_commit": "bce1c0a23ab727b6fddb1bb994ddac4c99340b10",
-  "source_fingerprint": "4869e21d77e6b5aee3efa339b19833bb4451aa904a6e667b8a9875ec2287c156",
+  "source_commit": "1fbc145b491026f4c69c8dd0dc3c63bb54ec813d",
+  "source_fingerprint": "766fecad37448bb7cdec7b352b180ef0d60c78a585ab7beb8893ac64945a8474",
   "working_tree_changes": []
 }

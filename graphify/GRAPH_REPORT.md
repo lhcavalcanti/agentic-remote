@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `a336fa2e807d8793f9985cc325331d83bae2e89a71196922f026f18bf1a6e4cb`
+Snapshot: `b2968b04e812031cd7e3ef4289b57560ecb019a2e451535f9a89eb712a40b924`
 
-Source checkout: `d3da751be7c2bd7187037a54b5e904a80d06104d`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `e2306d0e2b06ea5761c08b2c678fa284a41606f4`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 

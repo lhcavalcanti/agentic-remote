@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** The speech-to-text models this release knows, in the order Settings lists them. */
-export const SPEECH_MODEL_IDS = ['parakeet-ultra', 'whisper-small', 'nemotron-streaming', 'zipformer-en'] as const
+export const SPEECH_MODEL_IDS = ['parakeet-ultra', 'nemotron-streaming', 'zipformer-en'] as const
 export const speechModelIdSchema = z.enum(SPEECH_MODEL_IDS)
 export type SpeechModelId = z.infer<typeof speechModelIdSchema>
 
@@ -29,7 +29,7 @@ export const speechModelMeasurementSchema = z.object({
   schemaVersion: z.literal(SPEECH_MODEL_MEASUREMENT_VERSION),
   modelId: speechModelIdSchema,
   modelVersion: z.string().min(1).max(200),
-  engine: z.enum(['parakeet', 'whisper']),
+  engine: z.enum(['parakeet']),
   threads: z.number().int().positive().max(1_024),
   measuredAt: timestamp,
   computerName,
@@ -69,10 +69,9 @@ export type SpeechModel = z.output<typeof speechModelFields>
 export type SpeechModelFacts = Omit<SpeechModel, 'state' | 'measurable' | 'measurement'>
 
 /**
- * The speech-to-text models this release runs. The profile models mirror
- * their pinned assets in config/oracle-voice-profiles.json, which a test keeps
- * in step (server/speech-model-catalog.test.ts); Whisper small is the
- * whisper.cpp model the Whisper engine loads.
+ * The speech-to-text models this release runs. They mirror their pinned
+ * assets in config/oracle-voice-profiles.json, which a test keeps in step
+ * (server/speech-model-catalog.test.ts).
  */
 export const SPEECH_MODELS: readonly SpeechModelFacts[] = [
   {
@@ -86,18 +85,6 @@ export const SPEECH_MODELS: readonly SpeechModelFacts[] = [
     languages: '25 European languages',
     licence: 'CC-BY-4.0',
     licenceUrl: 'https://huggingface.co/moondream/parakeet-ultra',
-  },
-  {
-    id: 'whisper-small',
-    name: 'Whisper small',
-    description: 'OpenAI Whisper small, run by whisper.cpp. Transcribes recordings when Parakeet cannot.',
-    version: 'ggml-small.bin',
-    use: 'transcription',
-    downloadBytes: 487_601_967,
-    diskBytes: 487_601_967,
-    languages: '99 languages',
-    licence: 'MIT',
-    licenceUrl: 'https://github.com/openai/whisper/blob/main/LICENSE',
   },
   {
     id: 'nemotron-streaming',
@@ -158,8 +145,10 @@ export const transcriptionModelsSchema = z.object({
   /** The computer that transcribes for this hub. */
   computerName,
   engine: tolerant(z.object({
-    name: z.enum(['parakeet', 'whisper']),
+    name: z.enum(['parakeet']),
     threads: z.number().int().positive().max(1_024).optional(),
+    /** False when that computer has no Parakeet model to load or its worker failed, so recordings and dictation fail there. */
+    available: z.boolean().optional(),
   })).optional(),
   models: z.array(z.unknown()).max(50).transform((models) => models.flatMap((model) => {
     const parsed = speechModelSchema.safeParse(model)

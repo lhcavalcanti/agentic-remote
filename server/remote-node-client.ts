@@ -91,6 +91,24 @@ const DEFINITE_DISPATCH_REFUSALS = new Set([
   400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429,
 ])
 
+class RemoteNodeVerificationError extends RemoteNodeRequestError {
+  constructor(cause: unknown) {
+    // Keep actionable credential/redirect errors, but never confuse a probe's
+    // resource status (for example 404) with the requested operation.
+    const refusal = cause instanceof RemoteNodeRequestError &&
+      (cause.statusCode === 401 || cause.statusCode === 403 || cause instanceof RemoteNodeRedirectError)
+      ? cause : undefined
+    super(
+      refusal?.message ?? 'The paired computer identity could not be verified. Reconnect and retry.',
+      refusal?.statusCode ?? 503,
+      undefined,
+      false,
+    )
+    this.name = 'RemoteNodeVerificationError'
+    this.cause = cause
+  }
+}
+
 function headerSafe(value: string): string {
   return value.replace(/[^\x20-\x7e]/g, '').slice(0, 200)
 }
@@ -682,7 +700,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       ) throw new Error('The owning computer returned an invalid dispatch receipt.')
       return result
     } catch (error) {
-      if (error instanceof RemoteNodeRequestError && DEFINITE_DISPATCH_REFUSALS.has(error.statusCode)) {
+      if (error instanceof RemoteNodeVerificationError ||
+        (error instanceof RemoteNodeRequestError && DEFINITE_DISPATCH_REFUSALS.has(error.statusCode))) {
         throw error
       }
       return {
@@ -1163,16 +1182,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (cause) {
       // Only the identity read could have left this process; the requested
       // operation was never sent, including schedule creation.
-      if (cause instanceof RemoteNodeRedirectError) throw cause
-      // Only the credential refusal applies to the operation we did not send.
-      // A probe's 404, for example, says nothing about a particular session.
-      if (cause instanceof RemoteNodeRequestError && (cause.statusCode === 401 || cause.statusCode === 403)) {
-        if (!cause.uncertainDelivery && !cause.submission) throw cause
-        throw Object.assign(new RemoteNodeRequestError(cause.message, cause.statusCode, undefined, false), { cause })
-      }
-      throw Object.assign(new RemoteNodeRequestError(
-        'The paired computer identity could not be verified. Reconnect and retry.', 503, undefined, false,
-      ), { cause })
+      throw new RemoteNodeVerificationError(cause)
     } finally {
       if (abort) signal?.removeEventListener('abort', abort)
     }

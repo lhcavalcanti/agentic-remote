@@ -133,6 +133,24 @@ describe('computer pairing lifecycle', () => {
     client.stop()
   })
 
+  it('does not make queued delivery uncertain when the identity check sends no dispatch', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ error: 'Identity endpoint not found' }, { status: 404 }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).rejects.toMatchObject({
+      statusCode: 503, uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    const receipt = { outcome: 'sent', promptId: 'queued', attemptId: '12345678-0000-4000-8000-012345678900' }
+    fetch.mockResolvedValueOnce(Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' }))
+      .mockResolvedValueOnce(Response.json(receipt))
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).resolves.toEqual(receipt)
+    client.stop()
+  })
+
   it('gives node Stop its full transport budget after peer verification', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     let provideInfo!: (response: Response) => void

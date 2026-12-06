@@ -332,7 +332,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const [saved, setSaved] = useState(false)
   const [confirmingCompletion, setConfirmingCompletion] = useState<string>()
   const [activeTask, setActiveTask] = useState<string>()
-  const pendingInvestigations = useRef(new Map<string, DreamerPlanEdit>())
+  const pendingInvestigations = useRef(new Map<string, { planId: string; requestId: string }>())
   const onRefreshed = useCallback(() => setError(undefined), [])
   const {
     snapshot,
@@ -416,13 +416,15 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     setSaved(false)
     try {
       const previous = pendingInvestigations.current.get(item.id)
-      const request = previous?.planId === plan.id ? previous : {
+      const requestId = previous?.planId === plan.id ? previous.requestId : createBrowserUuid()
+      pendingInvestigations.current.set(item.id, { planId: plan.id, requestId })
+      if (await savePlan({
         revision: snapshot.revision,
         planId: plan.id,
-        investigate: { itemId: item.id, requestId: createBrowserUuid() },
+        investigate: { itemId: item.id, requestId },
+      }, true)) {
+        pendingInvestigations.current.delete(item.id)
       }
-      pendingInvestigations.current.set(item.id, request)
-      if (await savePlan(request, true)) pendingInvestigations.current.delete(item.id)
     } catch (caught) {
       failMutation(caught, true)
       setError(reason(caught))

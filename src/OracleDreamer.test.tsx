@@ -421,6 +421,28 @@ describe('Dreamer settings and morning review', () => {
     }))
   })
 
+  it('retries an unconfirmed investigation with its original ID and the refreshed revision', async () => {
+    vi.mocked(getDreamer).mockResolvedValueOnce(ready).mockResolvedValue({ ...ready, revision: 4 })
+    vi.mocked(updateDreamerPlan)
+      .mockRejectedValueOnce(new Error('Investigation response lost.'))
+      .mockResolvedValueOnce({ ...ready, revision: 5 })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    const investigate = screen.getByRole('button', { name: 'Ask Oracle to investigate' })
+    fireEvent.click(investigate)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Investigation response lost.')
+    const requestId = vi.mocked(updateDreamerPlan).mock.calls[0]?.[0].investigate?.requestId
+    expect(requestId).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+
+    fireEvent.click(investigate)
+    await waitFor(() => expect(updateDreamerPlan).toHaveBeenLastCalledWith({
+      revision: 4, planId: plan.id, investigate: { itemId: 'a', requestId },
+    }))
+  })
+
   it.each([
     ['investigation', 'Ask Oracle to investigate'],
     ['dispatch', 'Start work'],

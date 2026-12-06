@@ -10717,7 +10717,7 @@ describe('App', () => {
     })
   })
 
-  it('shows an error instead of dropping pasted files while recording', async () => {
+  it('shows a rejected-paste warning while recording and clears it when transcribing', async () => {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -10729,9 +10729,15 @@ describe('App', () => {
 
       stop() {
         this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', {
+          data: new Blob(['voice'], { type: this.mimeType }),
+        }))
         this.dispatchEvent(new Event('stop'))
       }
     }
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({
+      transcript: 'A finished recording', durationSeconds: 1,
+    })
     const originalMediaDevices = navigator.mediaDevices
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -10763,6 +10769,9 @@ describe('App', () => {
       .not.toHaveLength(0)
     expect(uploadSessionFile).not.toHaveBeenCalled()
     expect(textarea).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+    await waitFor(() => expect(textarea).toHaveValue('A finished recording'))
+    expect(screen.queryAllByText('Stop recording before attaching files.')).toHaveLength(0)
 
     vi.unstubAllGlobals()
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -11089,6 +11098,60 @@ describe('App', () => {
       replacement.computerId,
       replacement.id,
     ])
+  })
+
+  it('keeps an oversized audio warning alongside later errors in the attachment batch', async () => {
+    const warning = 'Microsoft Dev Tunnels limits uploads to 16 MB.'
+    vi.mocked(transcribeAudio)
+      .mockRejectedValueOnce(new Error(warning))
+      .mockResolvedValueOnce({ transcript: 'A short recording', durationSeconds: 2 })
+      .mockRejectedValueOnce(new Error('Could not transcribe the second recording.'))
+    vi.mocked(uploadSessionFile).mockResolvedValueOnce({
+      name: 'notes.pdf', path: '/private/uploads/notes.pdf', size: 5,
+    }).mockRejectedValueOnce(new Error('Could not upload the report.'))
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [
+          new File(['large audio'], 'large.wav', { type: 'audio/wav' }),
+          new File(['short audio'], 'short.wav', { type: 'audio/wav' }),
+          new File(['broken audio'], 'broken.wav', { type: 'audio/wav' }),
+          new File(['notes'], 'notes.pdf', { type: 'application/pdf' }),
+          new File(['report'], 'report.pdf', { type: 'application/pdf' }),
+        ],
+        items: [],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => {
+      expect((textarea as HTMLTextAreaElement).value).toContain('A short recording')
+      expect((textarea as HTMLTextAreaElement).value).toContain('notes.pdf')
+      const alert = screen.getAllByRole('alert').find((element) => element.textContent?.includes(warning))
+      expect(alert).toBeVisible()
+      expect(alert).toHaveTextContent('Could not transcribe the second recording.')
+      expect(alert).toHaveTextContent('Could not upload the report.')
+    })
+  })
+
+  it.each(['picker', 'paste'] as const)('shows the tunnel limit before the app limit for a session attachment from %s', async (intake) => {
+    const dom = Reflect.get(globalThis, 'jsdom') as { reconfigure: (options: { url: string }) => void }
+    const originalUrl = window.location.href
+    dom.reconfigure({ url: 'https://fixture-4317.usw2.devtunnels.ms/' })
+    try {
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      const file = new File([new Uint8Array(26 * 1024 * 1024)], 'large.pdf', { type: 'application/pdf' })
+      if (intake === 'picker') {
+        fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [file] } })
+      } else {
+        fireEvent.paste(textarea, { clipboardData: { files: [file], items: [], getData: () => '' } })
+      }
+      expect(await screen.findByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+      expect(uploadSessionFile).not.toHaveBeenCalled()
+    } finally {
+      dom.reconfigure({ url: originalUrl })
+    }
   })
 
   it('transcribes later audio in a pasted batch after clear replaces the session', async () => {

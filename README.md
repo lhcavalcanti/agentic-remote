@@ -146,6 +146,15 @@ flowchart TB
     Hub -->|"pairing token"| Node
 ```
 
+### Access through Microsoft Dev Tunnels
+
+Follow the [private tunnel setup](docs/operations.md#access-through-microsoft-dev-tunnels).
+Include the exact `https://…devtunnels.ms` browser origin and `http://localhost`
+in `AGENTIC_REMOTE_ALLOWED_ORIGINS`: Dev Tunnels forwards a bare `Host: localhost`
+by default. Keep `devtunnel host` running; a restarted temporary tunnel gets a new
+URL. Microsoft limits web uploads to **16 MB per request** (including multipart
+overhead) and bandwidth to **5 GB per user per month**.
+
 ## Documentation
 
 | Guide | What it covers |

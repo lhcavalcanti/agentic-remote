@@ -815,6 +815,7 @@
     "docs/design/oracle-durable-ux.md": "a8c54d5090f2bd23cdae442d99d59cd269ab041ea627ff2e798b1a462cc50ea9",
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
     "docs/design/scheduler.md": "c7f86e4fa5bd3cd5d13a1b9d749a272e5051a63f7d2a7acec1f6053eaa2e9b3c",
+    "docs/design/sdk-first-sessions.md": "bf68710444311f183f6bd3af7610de025a5294197ccfee38795bacb20bb4b15a",
     "docs/design/session-manager.md": "b6cfa5d101572a152ab4f96f6178027817dd3b07a6906916062260b2bf534c5e",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
@@ -1865,6 +1866,7 @@
     "docs/design/oracle-durable-ux.md",
     "docs/design/oracle-proactive-inbox.md",
     "docs/design/scheduler.md",
+    "docs/design/sdk-first-sessions.md",
     "docs/design/session-manager.md",
     "docs/design/session-provenance.md",
     "docs/design/settings-profile.md",
@@ -2117,19 +2119,31 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1ee94c991991d2793670dbf7a06ce9bac099b296d9ce60cd395d9faeb13e1466",
+    "GRAPH_REPORT.md": "5ac4ed3849a072c2c7efab35d8ad5f725722b9f4e8d39621c55fc7e42c4f52e1",
     "communities.json": "e31e96c7f4b257fda82285e60b3cfd8c50e25c5ef483576f680971a3f3bd85f4",
-    "graph.html": "14fd3f6cda12b3355f9c18abc4ea540d99e125ce60e8545f8baa09b9baaa3eea",
-    "graph.json": "849efb658001522b7db3934e453af336af573b63a2628a57bd800ff904ba80f6"
+    "graph.html": "fb51b314297d9e2f0b77e027f08c63d4d0ce1908821e564517a64c3134ac319b",
+    "graph.json": "27d9b75146bad50e25a74566f65659c17f65e7501bbdfe2a08e436e5a6a27cf1"
   },
   "schema_version": 1,
-  "source_commit": "6461d18da2c5b44aad8c2d7a603abac421969a15",
-  "source_fingerprint": "d7a792f267a699094257781d4c9cfe1e348566a4cc875b5d4da7454f7fde4bff",
+  "source_commit": "21fc4072f9f7f7c896a6d23d1d8889c75d86ff47",
+  "source_fingerprint": "369184fe37f90059813aec2c96faa89f921ba23056a94181a3ea74b565f803b1",
   "working_tree_changes": [
+    "README.md",
+    "docs/app-spec.md",
+    "docs/design/sdk-first-sessions.md",
+    "docs/operations.md",
+    "e2e/oracle-attachments.pw.ts",
     "package.json",
     "shell/README.md",
     "shell/package.json",
     "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "shell/src-tauri/tauri.conf.json",
+    "src/App.test.tsx",
+    "src/App.tsx",
+    "src/OracleAttachments.tsx",
+    "src/api.test.ts",
+    "src/api.ts",
+    "src/dev-tunnels-upload.ts",
+    "src/use-oracle-attachments.ts"
   ]
 }

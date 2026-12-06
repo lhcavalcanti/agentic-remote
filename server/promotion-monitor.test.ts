@@ -93,6 +93,11 @@ async function fixture(overrides: Record<string, string> = {}): Promise<Fixture>
       '[[ "${SETUP_EXIT:-0}" == 0 ]] || exit "$SETUP_EXIT"',
       'setup_root="$(cd -- "$(dirname "$0")/.." && pwd -P)"',
       'if [[ -n "${SETUP_CHECKOUT:-}" && ( -z "${SETUP_CHECKOUT_ROOT:-}" || "$SETUP_CHECKOUT_ROOT" == "$setup_root" ) ]]; then git -C "$setup_root" checkout --detach "$SETUP_CHECKOUT" >/dev/null 2>&1; fi',
+      'printf "%s\\n" "${AGENTIC_REMOTE_EXPECTED_CURRENT-<unset>}" >>"$CALL_LOG.expected-current"',
+      // Like publish_release: refuse before publishing if current moved since
+      // the caller recorded its recovery target.
+      'serving=""; if [[ -e "$RELEASE_ROOT/current" || -L "$RELEASE_ROOT/current" ]]; then serving="$(readlink -f -- "$RELEASE_ROOT/current" 2>/dev/null || true)"; fi',
+      'if [[ -n "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" && "$serving" != "$AGENTIC_REMOTE_EXPECTED_CURRENT" ]]; then exit 1; fi',
       'release_id=""',
       'while (($#)); do if [[ "$1" == "--release-id" ]]; then release_id="$2"; shift 2; else shift; fi; done',
       'release="$RELEASE_ROOT/${release_id:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"',
@@ -100,9 +105,13 @@ async function fixture(overrides: Record<string, string> = {}): Promise<Fixture>
       'printf candidate >"$release/fixture-candidate"',
       '[[ "${SETUP_AFTER_PUBLISH_EXIT:-0}" == 0 ]] || exit "$SETUP_AFTER_PUBLISH_EXIT"',
       '[[ "${SETUP_SKIP_ACTIVATION:-0}" == 0 ]] || exit 0',
+      // Like publish_release: keep the rollout and the stable release it
+      // replaced (or the newest healthy older one), never a rejected one.
+      'stable="$(readlink -f -- "$RELEASE_ROOT/current" 2>/dev/null || true)"',
+      'if [[ -z "$stable" || "$stable" == "$release" || ! -d "$stable" || -e "$stable/.promotion-failed" ]]; then stable=""; fi',
       'ln -sfn "$release" "$RELEASE_ROOT/.tmp-$$"',
       'mv -Tf "$RELEASE_ROOT/.tmp-$$" "$RELEASE_ROOT/current"',
-      'find "$RELEASE_ROOT" -mindepth 1 -maxdepth 1 -type d ! -exec test -e "{}/.promotion-failed" \\; -printf "%T@ %p\\n" | sort -nr | tail -n +4 | cut -d" " -f2- | while IFS= read -r old; do rm -rf -- "$old"; done',
+      'while IFS= read -r old; do [[ "$old" != "$release" ]] || continue; if [[ -z "$stable" ]]; then stable="$old"; continue; fi; [[ "$old" == "$stable" ]] || rm -rf -- "$old"; done < <(find "$RELEASE_ROOT" -mindepth 1 -maxdepth 1 -type d ! -exec test -e "{}/.promotion-failed" \\; -printf "%T@ %p\\n" | sort -nr | cut -d" " -f2-)',
       'if [[ "${SETUP_KILL_AFTER_ACTIVATION:-0}" == 1 ]]; then kill -KILL "$PPID"; exit 137; fi',
     ].join('\n'),
   )
@@ -403,7 +412,7 @@ async function healthyReleaseFixture(withLegacyCli = false): Promise<{
     const source = path.join(context.dev, 'bin', 'agentic-remote')
     const setup = await readFile(source, 'utf8')
     const cliSource = await readFile(AGENTIC_REMOTE, 'utf8')
-    const current = ['sync_release_paths', 'quarantine_inactive_rejected_releases', 'rollback_service'].map((name) => {
+    const current = ['require_command', 'sync_release_paths', 'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'rollback_service'].map((name) => {
       const body = cliSource.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0]
       if (!body) throw new Error(`Missing ${name} function`)
       return body
@@ -1064,23 +1073,31 @@ describe('promotion monitor', () => {
     )
   })
 
-  it('removes only the failed candidate after healthy restoration and preserves ordinary rollback', async () => {
+  it('tells publication which release it recorded as the recovery target', async () => {
+    const { context, previous } = await healthyReleaseFixture()
+    const result = await monitor(context, { FAIL_CANDIDATE_HEALTH: '1' })
+    expect(result.code).not.toBe(0)
+    expect(await readFile(`${context.env.CALL_LOG}.expected-current`, 'utf8')).toBe(`${previous}\n`)
+  })
+
+  it('removes only the failed candidate after healthy restoration and keeps the restored release serving', async () => {
     const { context, previous, fallback, state, record } = await healthyReleaseFixture()
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = await monitor(context, { FAIL_CANDIDATE_HEALTH: '1' })
       expect(result.code).not.toBe(0)
       expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
-      expect(await readFile(path.join(fallback, 'identity'), 'utf8')).toBe('older healthy release')
+      // Publishing the candidate kept only it and the stable release it replaced.
+      expect(existsSync(fallback)).toBe(false)
       const inventory = (await readdir(context.releases, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
         .sort()
-      expect(inventory).toEqual(['older-healthy', 'previous-healthy'])
+      expect(inventory).toEqual(['previous-healthy'])
     }
     expect(await readFile(path.join(context.root, 'state', 'last-graduated-commit'), 'utf8')).toBe(state)
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
-    await run(AGENTIC_REMOTE, ['rollback'], { env: context.env })
-    expect(await realpath(path.join(context.releases, 'current'))).toBe(fallback)
+    await expect(run(AGENTIC_REMOTE, ['rollback'], { env: context.env })).rejects.toThrow('no previous release is available')
+    expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
   })
 
@@ -1104,11 +1121,10 @@ describe('promotion monitor', () => {
     const restored = await realpath(current)
     const restoredSource = await git(context.runtime, 'rev-parse', 'HEAD')
     const installed = path.join(context.root, '.local', 'bin', 'agentic-remote')
-    const manual: string[] = []
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await run(installed, ['rollback'], { env: context.env })
-      manual.push(await realpath(current))
-    }
+    // The candidate's publication pruned the older release, and the rejected
+    // candidate is never a target, so nothing older remains to roll back to.
+    await expect(run(installed, ['rollback'], { env: context.env })).rejects.toThrow('no previous release is available')
+    const manual = await realpath(current)
 
     expect.soft(pending).toMatchObject({
       phase: 'prepared',
@@ -1119,12 +1135,12 @@ describe('promotion monitor', () => {
     })
     expect.soft(restored).toBe(previous)
     expect.soft(restoredSource).toBe(previousCommit)
-    expect.soft(manual).toEqual([fallback, previous])
+    expect.soft(manual).toBe(previous)
     expect((await calls(context)).filter((line) => line.startsWith('agentic-remote setup'))).toHaveLength(1)
     expect(await readFile(path.join(context.root, 'state', 'last-graduated-commit'), 'utf8')).toBe(state)
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
-    expect(await readFile(path.join(fallback, 'identity'), 'utf8')).toBe('older healthy release')
+    expect(existsSync(fallback)).toBe(false)
     expect(existsSync(pendingPath)).toBe(false)
   })
 
@@ -1148,7 +1164,7 @@ describe('promotion monitor', () => {
   })
 
   it('excludes a rejected release before interrupted deletion can remove its failure marker', async () => {
-    const { context, previous, fallback, state } = await healthyReleaseFixture(true)
+    const { context, previous, state } = await healthyReleaseFixture(true)
     const realRm = (await run('sh', ['-c', 'command -v rm'])).stdout.trim()
     await stub(path.join(context.root, 'bin'), 'rm', [
       'target="${@: -1}"',
@@ -1166,7 +1182,7 @@ describe('promotion monitor', () => {
     expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
     const inventory = (await readdir(context.releases, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory()).map((entry) => path.join(context.releases, entry.name))
-    expect(inventory.sort()).toEqual([previous, fallback].sort())
+    expect(inventory).toEqual([previous])
     const quarantined = await readdir(`${context.releases}.rejected`)
     expect(quarantined).toHaveLength(1)
     expect(await readFile(path.join(`${context.releases}.rejected`, quarantined[0], 'partial'), 'utf8'))
@@ -1331,7 +1347,7 @@ describe('promotion monitor', () => {
     expect(existsSync(path.join(`${context.releases}.rejected`, path.basename(failed), '.promotion-failed'))).toBe(true)
     expect(existsSync(pending)).toBe(false)
     expect(await readFile(path.join(unrelated, 'keep.txt'), 'utf8')).toBe('do not remove')
-    expect(await readFile(path.join(fallback, 'identity'), 'utf8')).toBe('older healthy release')
+    expect(existsSync(fallback)).toBe(false)
     expect(await readFile(path.join(context.root, 'state', 'last-graduated-commit'), 'utf8')).toBe(state)
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
     expect((await calls(context)).filter((line) => line.startsWith('agentic-remote setup'))).toHaveLength(1)
@@ -1380,18 +1396,21 @@ describe('promotion monitor', () => {
   )
 
   it('preserves a healthy current release selected outside the pending operation', async () => {
-    const { context, previous, fallback, state, record } = await healthyReleaseFixture(true)
+    const { context, previous, state, record } = await healthyReleaseFixture(true)
     expect((await monitor(context, { SETUP_KILL_AFTER_ACTIVATION: '1' })).code).not.toBe(0)
     const failed = await realpath(path.join(context.releases, 'current'))
     const pending = path.join(context.root, 'state', 'pending-promotion')
     const journal = await readFile(pending, 'utf8')
+    const selected = path.join(context.releases, 'operator-selected')
+    await mkdir(selected)
+    await writeFile(path.join(selected, 'identity'), 'operator selected release')
     await rm(path.join(context.releases, 'current'))
-    await symlink(fallback, path.join(context.releases, 'current'))
+    await symlink(selected, path.join(context.releases, 'current'))
     const result = await monitor(context)
     expect(result.code).not.toBe(0)
     expect(result.output).toContain('current release changed outside the pending promotion')
-    expect(await realpath(path.join(context.releases, 'current'))).toBe(fallback)
-    expect(await readFile(path.join(fallback, 'identity'), 'utf8')).toBe('older healthy release')
+    expect(await realpath(path.join(context.releases, 'current'))).toBe(selected)
+    expect(await readFile(path.join(selected, 'identity'), 'utf8')).toBe('operator selected release')
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
     expect(existsSync(failed)).toBe(false)
     expect(await readFile(pending, 'utf8')).toBe(journal)
@@ -1453,8 +1472,9 @@ describe('promotion monitor', () => {
     expect(await readFile(path.join(`${context.releases}.rejected`, path.basename(failed), '.promotion-failed'), 'utf8'))
       .toBe(`${candidate}\n`)
     await git(context.runtime, 'switch', '--detach', state.trim())
-    await run(installed, ['rollback'], { env: context.env })
-    expect(await realpath(current)).toBe(fallback)
+    await expect(run(installed, ['rollback'], { env: context.env })).rejects.toThrow('no previous release is available')
+    expect(await realpath(current)).toBe(previous)
+    expect(existsSync(fallback)).toBe(false)
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
     expect(await readFile(path.join(context.root, 'state', 'last-graduated-commit'), 'utf8')).toBe(state)
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
@@ -1474,18 +1494,21 @@ describe('promotion monitor', () => {
     expect(await readFile(path.join(failed, '.promotion-failed'), 'utf8')).toBe(`${candidate}\n`)
     expect(await readFile(path.join(failed, 'fixture-candidate'), 'utf8')).toBe('candidate')
     const sourceAfterFailure = await git(context.runtime, 'rev-parse', 'HEAD')
-    const activations: string[] = []
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await run(installed, ['rollback'], { env: context.env })
+    await run(installed, ['rollback'], { env: context.env })
+    const activations = [await realpath(current)]
+    // Once the rejected candidate is quarantined, the restored release is the
+    // only one left: repeating the rollback refuses instead of moving current.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(run(installed, ['rollback'], { env: context.env })).rejects.toThrow('no previous release is available')
       activations.push(await realpath(current))
     }
 
     expect.soft(sourceAfterFailure).toBe(candidate)
-    expect.soft(activations).toEqual([previous, fallback, previous])
+    expect.soft(activations).toEqual([previous, previous, previous])
     expect((await calls(context)).filter((line) => line.startsWith('cli-version ')))
       .toEqual(Array(4).fill('cli-version marker-aware'))
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
-    expect(await readFile(path.join(fallback, 'identity'), 'utf8')).toBe('older healthy release')
+    expect(existsSync(fallback)).toBe(false)
     expect(existsSync(failed)).toBe(false)
     expect(await readFile(path.join(`${context.releases}.rejected`, path.basename(failed), '.promotion-failed'), 'utf8'))
       .toBe(`${candidate}\n`)
@@ -1532,7 +1555,7 @@ describe('promotion monitor', () => {
     expect(await realpath(`${context.releases}.rejected`)).toBe(unrelated)
     expect(await readFile(path.join(unrelated, 'keep.txt'), 'utf8')).toBe('unrelated user state')
     expect(await readFile(path.join(previous, 'identity'), 'utf8')).toBe('previous healthy release')
-    expect(await readFile(path.join(fallback, 'identity'), 'utf8')).toBe('older healthy release')
+    expect(existsSync(fallback)).toBe(false)
     expect(await readFile(path.join(context.root, 'state', 'last-graduated-commit'), 'utf8')).toBe(state)
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
   })
@@ -1652,12 +1675,15 @@ fs.fsyncSync = (fd) => {
     expect(await readFile(path.join(context.root, 'state', 'last-graduated-commit'), 'utf8')).toBe(state)
     expect(await readFile(path.join(context.root, 'state', 'promotion-state'), 'utf8')).toBe(record)
     const installed = path.join(context.root, '.local', 'bin', 'agentic-remote')
-    await run(installed, ['rollback'], { env: context.env })
     if ('FAIL_POINTER_RESTORE' in failure) {
-      expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
       await run(installed, ['rollback'], { env: context.env })
+      expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
     }
-    expect(await realpath(path.join(context.releases, 'current'))).toBe(fallback)
+    // The candidate's publication pruned the older release and the rejected
+    // candidate is never a target, so the restored release stays serving.
+    await expect(run(installed, ['rollback'], { env: context.env })).rejects.toThrow('no previous release is available')
+    expect(await realpath(path.join(context.releases, 'current'))).toBe(previous)
+    expect(existsSync(fallback)).toBe(false)
     expect(existsSync('FAIL_POINTER_RESTORE' in failure
       ? path.join(`${context.releases}.rejected`, path.basename(failed!))
       : failed!)).toBe(true)

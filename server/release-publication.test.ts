@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
   chmod,
@@ -45,7 +45,9 @@ async function publicationFixture() {
   const functions = [
     'config_value', 'validate_host', 'validate_port', 'validate_role', 'validate_name', 'validate_release_id',
     'refresh_promotion_lifecycle_if_installed', 'derived_origins', 'sync_release_paths',
-    'quarantine_inactive_rejected_releases', 'publish_release',
+    'quarantine_inactive_rejected_releases', 'acquire_release_lock', 'promotion_profile_value',
+    'pending_promotion_recovery_target',
+    'publish_release',
     'append_preserved_voice_configuration',
     'setup_service', 'rollback_service',
   ].map((name) => {
@@ -658,12 +660,198 @@ fs.fsyncSync = (fd) => {
     await build('new-healthy')
     await run('publish_release')
 
-    expect(await readFile(path.join(older, 'dist', 'index.html'), 'utf8')).toBe('older-healthy')
     expect(await readFile(path.join(previous, 'dist', 'index.html'), 'utf8')).toBe('previous-healthy')
+    expect(existsSync(older)).toBe(false)
     await run('rollback_service')
     expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(`${releases}.rejected`, 'rejected', '.promotion-failed'), 'utf8')).toBe('failed candidate')
   })
+
+  it('keeps only the rollout and the stable release it replaced', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    const published: string[] = []
+    for (const [index, name] of ['first', 'second', 'third', 'fourth'].entries()) {
+      await build(name)
+      await run('publish_release')
+      published.push(await realpath(current))
+      await utimes(published[index], index + 1, index + 1)
+    }
+
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([path.basename(published[2]), path.basename(published[3])].sort())
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(published[2])
+  })
+
+  it('keeps the release serving after a manual rollback as the stable one', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('stable')
+    await run('publish_release')
+    const stable = await realpath(current)
+    await utimes(stable, 1, 1)
+    await build('abandoned')
+    await run('publish_release')
+    const abandoned = await realpath(current)
+    await utimes(abandoned, 2, 2)
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(stable)
+
+    await build('rollout')
+    await run('publish_release')
+    const rollout = await realpath(current)
+    expect(existsSync(abandoned)).toBe(false)
+    expect(await readFile(path.join(stable, 'dist', 'index.html'), 'utf8')).toBe('stable')
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(stable)
+    expect(rollout).not.toBe(stable)
+  })
+
+  it('publishes and keeps the newest healthy release when current points to a missing directory', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('older')
+    await run('publish_release')
+    const older = await realpath(current)
+    await utimes(older, 1, 1)
+    await build('newer')
+    await run('publish_release')
+    const newer = await realpath(current)
+    await utimes(newer, 2, 2)
+    await build('rejected')
+    await run('publish_release')
+    const rejected = await realpath(current)
+    await writeFile(path.join(rejected, '.promotion-failed'), '')
+    await utimes(rejected, 3, 3)
+    await rm(path.join(releases, 'gone'), { recursive: true, force: true })
+    await rm(current)
+    await symlink(path.join(releases, 'gone'), current)
+
+    await build('rollout')
+    await run('publish_release')
+    const rollout = await realpath(current)
+    expect(await readFile(path.join(rollout, 'dist', 'index.html'), 'utf8')).toBe('rollout')
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([newer, rejected, rollout].map((entry) => path.basename(entry)).sort())
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(newer)
+  })
+
+  it('refuses to publish or prune when current moved away from the recorded recovery target', async () => {
+    const { config, run, build } = await publicationFixture()
+    const releases = path.join(config, 'releases')
+    const current = path.join(releases, 'current')
+    await build('recorded')
+    await run('publish_release')
+    const recorded = await realpath(current)
+    await utimes(recorded, 1, 1)
+    await build('rolled-back-to')
+    await run('publish_release')
+    const other = await realpath(current)
+    await utimes(other, 2, 2)
+    await rm(current)
+    await symlink(recorded, current)
+    await run('rollback_service')
+    expect(await realpath(current)).toBe(other)
+
+    await build('candidate')
+    await expect(run('publish_release', { AGENTIC_REMOTE_EXPECTED_CURRENT: recorded })).rejects.toThrow(
+      'the current release changed before publication',
+    )
+    expect(await realpath(current)).toBe(other)
+    const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+    expect(remaining).toEqual([recorded, other].map((entry) => path.basename(entry)).sort())
+
+    await run('publish_release', { AGENTIC_REMOTE_EXPECTED_CURRENT: other })
+    expect(await readFile(path.join(current, 'dist', 'index.html'), 'utf8')).toBe('candidate')
+  })
+
+  it.each(['default', 'profile'] as const)(
+    'keeps the recovery target an older monitor journaled in its %s state directory when a rollback moved current first',
+    async (location) => {
+      const { config, run, build } = await publicationFixture()
+      const releases = path.join(config, 'releases')
+      const current = path.join(releases, 'current')
+      await build('recorded')
+      await run('publish_release')
+      const recorded = await realpath(current)
+      await utimes(recorded, 1, 1)
+      await build('rolled-back-to')
+      await run('publish_release')
+      const other = await realpath(current)
+      await utimes(other, 2, 2)
+      await rm(current)
+      await symlink(recorded, current)
+      const state = location === 'default'
+        ? path.join(path.dirname(config), '.local', 'state', 'agentic-remote-monitor')
+        : path.join(path.dirname(config), 'profile-state')
+      await mkdir(state, { recursive: true })
+      if (location === 'profile') {
+        const profile = path.join(path.dirname(config), '.config', 'agentic-remote', 'promotion.env')
+        await mkdir(path.dirname(profile), { recursive: true })
+        await writeFile(profile, `AGENTIC_REMOTE_MONITOR_STATE_DIR=${state}\n`)
+      }
+      await writeFile(path.join(state, 'pending-promotion'), JSON.stringify({
+        version: 1, phase: 'prepared', previous_release: recorded, release_root: await realpath(releases),
+      }))
+      await run('rollback_service')
+      expect(await realpath(current)).toBe(other)
+
+      // The monitor that recorded `recorded` predates AGENTIC_REMOTE_EXPECTED_CURRENT.
+      await build('candidate')
+      await run('publish_release')
+      const candidate = await realpath(current)
+      const remaining = (await readdir(releases)).filter((entry) => entry !== 'current').sort()
+      expect(remaining).toEqual([recorded, other, candidate].map((entry) => path.basename(entry)).sort())
+
+      // With no pending promotion, the next publication returns to two releases.
+      await rm(path.join(state, 'pending-promotion'))
+      await build('next')
+      await run('publish_release')
+      const next = await realpath(current)
+      expect((await readdir(releases)).filter((entry) => entry !== 'current').sort())
+        .toEqual([candidate, next].map((entry) => path.basename(entry)).sort())
+    },
+  )
+
+  it.each(['publish_release', 'rollback_service'] as const)(
+    '%s waits for the release lock instead of racing another publication or rollback',
+    async (command) => {
+      const { config, run, build } = await publicationFixture()
+      const current = path.join(config, 'releases', 'current')
+      await build('stable')
+      await run('publish_release')
+      const stable = await realpath(current)
+      await utimes(stable, 1, 1)
+      await build('rollout')
+      await run('publish_release')
+      const rollout = await realpath(current)
+
+      const holder = spawn('flock', ['--no-fork', path.join(config, '.releases.lock'), 'sleep', '30'], { stdio: 'ignore' })
+      try {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const probe = await exec('flock', ['-n', path.join(config, '.releases.lock'), 'true']).then(
+            () => true,
+            () => false,
+          )
+          if (!probe) break
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        await build('blocked')
+        await expect(run(command, { AGENTIC_REMOTE_RELEASE_LOCK_TIMEOUT: '1' })).rejects.toThrow(
+          'timed out waiting for another release publication or rollback',
+        )
+        expect(await realpath(current)).toBe(rollout)
+        expect(existsSync(stable)).toBe(true)
+      } finally {
+        holder.kill('SIGKILL')
+      }
+    },
+  )
 
   it('quarantines a formerly active rejection after manual rollback and keeps healthy artifacts', async () => {
     const { config, run, build } = await publicationFixture()
@@ -688,8 +876,9 @@ fs.fsyncSync = (fd) => {
     expect(await readFile(path.join(quarantined, '.promotion-failed'), 'utf8')).toBe('rejected candidate')
     expect(await readFile(path.join(quarantined, 'dist', 'index.html'), 'utf8')).toBe('rejected')
     expect((await readdir(releases)).includes(path.basename(rejected))).toBe(false)
-    await run('rollback_service')
-    expect(await realpath(current)).toBe(older)
+    expect(existsSync(older)).toBe(false)
+    await expect(run('rollback_service')).rejects.toThrow('no previous release is available')
+    expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(previous, 'dist', 'index.html'), 'utf8')).toBe('previous')
   })
 
@@ -729,8 +918,10 @@ fs.fsyncSync = (fd) => {
       .rejects.toThrow('current release was not changed')
     expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(rejected, '.promotion-failed'), 'utf8')).toBe('rejected candidate')
-    await run('rollback_service')
-    expect(await realpath(current)).toBe(older)
+    expect(existsSync(older)).toBe(false)
+    // The retry quarantines first; only the stable release is left, so there is no further rollback.
+    await expect(run('rollback_service')).rejects.toThrow('no previous release is available')
+    expect(await realpath(current)).toBe(previous)
     expect(await readFile(path.join(previous, 'dist', 'index.html'), 'utf8')).toBe('previous')
     expect(await readFile(path.join(`${releases}.rejected`, path.basename(rejected), '.promotion-failed'), 'utf8'))
       .toBe('rejected candidate')

@@ -1342,7 +1342,9 @@ run() {
     touch -- "$previous_release"
   git -C "$PROD_ROOT" switch --detach "$candidate_commit"
 
-  local setup_environment=()
+  # Publication re-checks this under its release lock and refuses to prune if
+  # a rollback moved current since the journal recorded the recovery target.
+  local setup_environment=("AGENTIC_REMOTE_EXPECTED_CURRENT=$previous_release")
   [[ -z "$DATA_DIR" ]] || setup_environment+=("AGENTIC_REMOTE_DATA_DIR=$DATA_DIR")
   [[ -z "$ALLOWED_ROOTS" ]] || setup_environment+=("AGENTIC_REMOTE_ALLOWED_ROOTS=$ALLOWED_ROOTS")
   [[ -z "$ALLOWED_ORIGINS" ]] || setup_environment+=("AGENTIC_REMOTE_ALLOWED_ORIGINS=$ALLOWED_ORIGINS")

@@ -1969,7 +1969,10 @@ quarantine_inactive_rejected_releases() {
   [[ -d "$releases_dir" ]] || return 0
   releases_dir="$(readlink -f -- "$releases_dir")" || return 1
   [[ -r "$releases_dir" && -x "$releases_dir" ]] || return 1
-  if [[ ! -e "$releases_dir/current" && ! -L "$releases_dir/current" ]]; then
+  # With no current release, or a pointer left at a directory that is gone,
+  # nothing is known to be active: rejected releases stay where they are (they
+  # never take a rollback slot) and publication or rollback can still proceed.
+  if [[ ! -e "$releases_dir/current" ]]; then
     return 0
   fi
   current_release="$(readlink -f -- "$releases_dir/current")" || return 1
@@ -2004,17 +2007,89 @@ quarantine_inactive_rejected_releases() {
   fi
 }
 
+# Publication and rollback both move `current` and read the release inventory,
+# so they take one lock: a rollback can never activate a directory that a
+# publication's pruning is about to delete. The lock lives beside, not inside,
+# the releases directory, so it is never part of the inventory. Prints the
+# held file descriptor; the lock is released when the process exits.
+acquire_release_lock() {
+  local lock_fd
+  require_command flock
+  mkdir -p "$CONFIG_DIR"
+  exec {lock_fd}>"$CONFIG_DIR/.releases.lock"
+  flock -w "${AGENTIC_REMOTE_RELEASE_LOCK_TIMEOUT:-900}" "$lock_fd" ||
+    die "timed out waiting for another release publication or rollback"
+  RELEASE_LOCK_FD="$lock_fd"
+}
+
+# A promotion monitor setting, resolved the way the monitor resolves it: its
+# environment, then the last line for KEY in its profile, then DEFAULT.
+promotion_profile_value() {
+  local key="$1" default="$2" profile value
+  value="${!key-}"
+  if [[ -n "$value" ]]; then
+    printf '%s' "$value"
+    return
+  fi
+  profile="${AGENTIC_REMOTE_MONITOR_PROFILE:-${AGENTIC_REMOTE_MONITOR_HOME:-${HOME:-}}/.config/agentic-remote/promotion.env}"
+  if [[ -f "$profile" ]]; then
+    value="$(sed -n "s/^${key}=//p" "$profile" | tail -n 1)"
+    if [[ -n "$value" ]]; then
+      printf '%s' "$value"
+      return
+    fi
+  fi
+  printf '%s' "$default"
+}
+
+# Prints the previous_release a pending promotion journal records for this
+# release inventory, if any. The journal is the monitor's own state, found
+# through the same environment and profile settings the monitor reads.
+pending_promotion_recovery_target() {
+  local journal monitor_home
+  monitor_home="$(promotion_profile_value AGENTIC_REMOTE_MONITOR_HOME "${AGENTIC_REMOTE_MONITOR_HOME:-${HOME:-}}")"
+  journal="$(promotion_profile_value AGENTIC_REMOTE_MONITOR_STATE_DIR "$monitor_home/.local/state/agentic-remote-monitor")/pending-promotion"
+  [[ -f "$journal" && ! -L "$journal" ]] || return 0
+  node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const [journal, releases] = process.argv.slice(1);
+    let record;
+    try { record = JSON.parse(fs.readFileSync(journal, "utf8")); } catch { process.exit(0); }
+    const target = record && record.previous_release;
+    if (typeof target !== "string" || !target || typeof record.release_root !== "string") process.exit(0);
+    let root;
+    try { root = fs.realpathSync(record.release_root); } catch { process.exit(0); }
+    if (root !== releases || path.dirname(target) !== releases) process.exit(0);
+    process.stdout.write(target);
+  ' "$journal" "$1"
+}
+
 publish_release() {
-  local releases_dir release_id release_dir temporary_link staging_dir staging_parent
+  local releases_dir release_id release_dir temporary_link staging_dir staging_parent stable_release
   release_id="${1:-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}}"
   validate_release_id "$release_id"
   [[ -s "$REPO_ROOT/dist/build-info.json" ]] ||
     die "production build identity is missing; rebuild the app"
+  acquire_release_lock
   releases_dir="$CONFIG_DIR/releases"
   mkdir -p "$releases_dir"
   releases_dir="$(readlink -f -- "$releases_dir")"
   quarantine_inactive_rejected_releases ||
     die "could not quarantine inactive rejected releases before publication"
+  # The release serving before this publication is the stable rollback target,
+  # even when a manual rollback left a newer directory beside it.
+  stable_release=""
+  if [[ -e "$releases_dir/current" || -L "$releases_dir/current" ]]; then
+    stable_release="$(readlink -f -- "$releases_dir/current" 2>/dev/null || true)"
+  fi
+  # A caller that recorded its recovery target (the promotion monitor) names the
+  # release it expects to be serving. Checked under the lock, so a rollback that
+  # ran after the caller recorded it cannot make pruning delete that target.
+  if [[ -n "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" &&
+    "$stable_release" != "$AGENTIC_REMOTE_EXPECTED_CURRENT" ]]; then
+    die "the current release changed before publication; nothing was published or removed"
+  fi
   release_dir="$releases_dir/$release_id"
   temporary_link="$releases_dir/.current-$release_id"
   validate_release_id "$release_id" "$releases_dir"
@@ -2069,22 +2144,42 @@ publish_release() {
     activated=1
   )
 
-  # Always retain current, regardless of directory timestamps.
+  # Keep only the rollout (the release just activated) and one stable rollback:
+  # the release that was current before this publication, or the newest healthy
+  # older release when that one is missing or rejected. Rejected releases are
+  # left for quarantine and never take the stable slot.
+  if [[ -z "$stable_release" || "$stable_release" == "$release_dir" ||
+    "$(dirname -- "$stable_release")" != "$releases_dir" ||
+    ! -d "$stable_release" || -L "$stable_release" ||
+    -e "$stable_release/.promotion-failed" ]]; then
+    stable_release=""
+  fi
+  # A promotion monitor that predates AGENTIC_REMOTE_EXPECTED_CURRENT (the one
+  # running the first promotion to this release) cannot ask for the check
+  # above, so the recovery target its pending journal records is never pruned,
+  # even when a rollback moved current after it was recorded.
+  protected_release=""
+  if [[ -z "${AGENTIC_REMOTE_EXPECTED_CURRENT+set}" ]]; then
+    protected_release="$(pending_promotion_recovery_target "$releases_dir")" || protected_release=""
+  fi
   find "$releases_dir" -mindepth 1 -maxdepth 1 -type d \
     ! -exec test -e '{}/.promotion-failed' \; -printf '%T@ %p\0' |
     sort -z -nr |
     {
-      retained=0
       while IFS= read -r -d '' entry; do
         old_release="${entry#* }"
         [[ "$old_release" != "$release_dir" ]] || continue
-        retained=$((retained + 1))
-        if ((retained > 2)); then
-          rm -rf -- "$old_release"
+        [[ "$old_release" != "$protected_release" ]] || continue
+        if [[ -z "$stable_release" ]]; then
+          stable_release="$old_release"
+          continue
         fi
+        [[ "$old_release" != "$stable_release" ]] || continue
+        rm -rf -- "$old_release"
       done
     }
   sync_release_paths directories "$releases_dir"
+  exec {RELEASE_LOCK_FD}>&-
 }
 
 enable_linger() {
@@ -2293,6 +2388,7 @@ rollback_service() {
   local releases_dir current_release previous_release temporary_link
   releases_dir="$CONFIG_DIR/releases"
   [[ -d "$releases_dir" ]] || die "no previous release is available"
+  acquire_release_lock
   quarantine_inactive_rejected_releases ||
     die "could not quarantine inactive rejected releases; the current release was not changed"
   current_release="$(readlink -f "$releases_dir/current" 2>/dev/null || true)"

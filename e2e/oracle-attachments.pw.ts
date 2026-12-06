@@ -2,6 +2,45 @@ import { expect, test, type Route } from '@playwright/test'
 import type { SendManagerMessageInput } from '../shared/manager'
 import { FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
 
+test('shows the Dev Tunnels upload limit without making an upload request', async ({ page, baseURL }) => {
+  const hub = new URL(baseURL!)
+  const tunnel = new URL('https://fixture-4317.usw2.devtunnels.ms')
+  let uploads = 0
+  await page.routeWebSocket('**/*', () => {})
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.origin !== tunnel.origin) return route.abort()
+    if (url.pathname === '/api/manager/files' && route.request().method() === 'POST') {
+      uploads += 1
+      return route.fulfill({ status: 413, body: 'Request body too large' })
+    }
+    const headers = { ...route.request().headers(), host: hub.host }
+    if ('origin' in headers) headers.origin = hub.origin
+    const response = await route.fetch({
+      url: `${hub.origin}${url.pathname}${url.search}`,
+      headers,
+      maxRedirects: 0,
+    })
+    await route.fulfill({ response })
+  })
+  await page.goto(`${tunnel.origin}/?oracle=open`)
+  const panel = page.locator('#oracle-panel')
+  await panel.getByLabel('Oracle attachments', { exact: true }).evaluate((element) => {
+    const input = element as HTMLInputElement
+    const selection = new DataTransfer()
+    selection.items.add(new File([new Uint8Array(15_999_999)], 'needs-framing.pdf', { type: 'application/pdf' }))
+    selection.items.add(new File([new Uint8Array(26 * 1024 * 1024)], 'over-app-limit.pdf', { type: 'application/pdf' }))
+    input.files = selection.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  for (const name of ['needs-framing.pdf', 'over-app-limit.pdf']) {
+    const row = panel.getByRole('listitem').filter({ hasText: name })
+    await expect(row.getByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+    await expect(row.getByRole('button', { name: `Retry ${name}` })).toHaveCount(0)
+  }
+  expect(uploads).toBe(0)
+})
+
 for (const viewport of [
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'phone', width: 390, height: 844 },

@@ -2133,6 +2133,13 @@ clear replacement IDs without losing, duplicating, or reordering content.
 
 ## 7. Attachments and audio
 
+When using a Microsoft Dev Tunnels URL, the browser MUST reject session
+attachments, Oracle attachments, and selected or recorded audio when the
+multipart request would exceed 16 MB (16,000,000 bytes), allowing for
+framing. The tunnel limit takes priority over app size errors, and a later
+error in the same selection MUST NOT erase the tunnel warning.
+This does not change the app's upload limits on other access paths.
+
 ### 7.1 Documents
 
 - Multiple selected, dropped, or pasted files MUST process in source order.

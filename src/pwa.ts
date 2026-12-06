@@ -1,13 +1,19 @@
 import {
+  claimPushDevice,
   deletePushSubscription,
+  enrollPushDevice,
   getPushPublicKey,
-  savePushSubscription,
+  refreshPushDevice,
+  revokePushDevice,
 } from './api'
+import type { PushDeviceEnrollment, PushDeviceEnrollmentResult } from '../shared/contracts'
 import { parseAppVersion, type AppVersion } from '../shared/app-version'
+import { SubmissionError } from '../shared/submission-error'
 import { hubFetch } from './hub-sign-in'
 
 export const PWA_UPDATE_EVENT = 'agentic-remote:update-ready'
 let announcedUpdateIdentity: string | undefined
+const PUSH_DEVICE_STORAGE_KEY = 'agentic-remote.push-device.v1'
 
 /**
  * The release this page was loaded from, which vite.config.ts writes into
@@ -106,6 +112,92 @@ export async function pushSubscription(): Promise<PushSubscription | null> {
   return (await navigator.serviceWorker.ready).pushManager.getSubscription()
 }
 
+function storedPushDevice(): PushDeviceEnrollment | undefined {
+  const value = window.localStorage.getItem(PUSH_DEVICE_STORAGE_KEY)
+  if (!value) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value) as unknown
+  } catch {
+    throw new Error('This browser’s saved push-device grant is unreadable. Disable and re-enable notifications.')
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed)
+  ) {
+    throw new Error('This browser’s saved push-device grant is invalid. Disable and re-enable notifications.')
+  }
+  const record = parsed as Record<string, unknown>
+  if (
+    typeof record.managementId !== 'string' ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(record.managementId) ||
+    typeof record.grant !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(record.grant)
+  ) {
+    throw new Error('This browser’s saved push-device grant is invalid. Disable and re-enable notifications.')
+  }
+  return { managementId: record.managementId, grant: record.grant }
+}
+
+export function pushDeviceManagementId(): string | undefined {
+  return storedPushDevice()?.managementId
+}
+
+export async function refreshPushDeviceSubscription(
+  subscription: PushSubscription,
+): Promise<boolean> {
+  const device = storedPushDevice()
+  if (!device) return false
+  await refreshPushDevice(device.managementId, device.grant, subscription.toJSON())
+  return true
+}
+
+export async function claimPushDeviceSubscription(
+  subscription: PushSubscription,
+): Promise<string | undefined> {
+  if (storedPushDevice()) return undefined
+  const enrollment = await claimPushDevice(subscription.toJSON())
+  if (!enrollment) return undefined
+  const saved = storedPushDevice()
+  if (saved) {
+    return saved.managementId === enrollment.managementId && saved.grant === enrollment.grant
+      ? saved.managementId : undefined
+  }
+  storePushDevice(enrollment)
+  return enrollment.managementId
+}
+
+function storePushDevice({ managementId, grant }: PushDeviceEnrollment): void {
+  window.localStorage.setItem(PUSH_DEVICE_STORAGE_KEY, JSON.stringify({ managementId, grant }))
+}
+
+async function storePushDeviceOrRevoke(
+  enrollment: PushDeviceEnrollmentResult,
+): Promise<void> {
+  try {
+    storePushDevice(enrollment)
+  } catch (error) {
+    if (enrollment.created !== true) throw error
+    try {
+      await revokePushDevice(enrollment.managementId)
+    } catch (revokeError) {
+      throw new AggregateError(
+        [error, revokeError],
+        'Could not save this browser’s push-device grant or revoke its enrollment',
+      )
+    }
+    throw error
+  }
+}
+
+function forgetPushDevice(managementId: string): void {
+  const current = storedPushDevice()
+  if (current?.managementId === managementId) {
+    window.localStorage.removeItem(PUSH_DEVICE_STORAGE_KEY)
+  }
+}
+
 // A subscription is bound to the VAPID key of the hub that minted it, so one
 // left over from a different hub can never receive a push. Treat it as absent
 // rather than reporting notifications as enabled.
@@ -122,6 +214,12 @@ export async function activePushSubscription(): Promise<PushSubscription | null>
   }
 }
 
+function withPushSubscriptionLock<T>(operation: () => Promise<T>): Promise<T> {
+  // The registration can outlive an enrollment. Do not let another tab
+  // unsubscribe between subscribe() and saving the new hub grant.
+  return navigator.locks?.request('agentic-remote.push-subscription', operation) ?? operation()
+}
+
 export async function enablePushNotifications(): Promise<PushSubscription> {
   if (!pushNotificationsSupported()) {
     throw new Error('Push notifications are not supported in this browser')
@@ -130,29 +228,73 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
   if (permission !== 'granted') {
     throw new Error('Notification permission was not granted')
   }
+  return withPushSubscriptionLock(enableBrowserPush)
+}
+
+async function enableBrowserPush(): Promise<PushSubscription> {
   const registration = await navigator.serviceWorker.ready
   const serverKey = await getPushPublicKey()
   let subscription = await registration.pushManager.getSubscription()
   if (subscription && !subscriptionUsesKey(subscription, serverKey)) {
+    const previousDevice = storedPushDevice()
+    if (previousDevice) {
+      await revokePushDevice(previousDevice.managementId)
+      forgetPushDevice(previousDevice.managementId)
+    } else {
+      await deletePushSubscription(subscription.endpoint)
+    }
     await subscription.unsubscribe()
     subscription = null
   }
-  subscription ??= await registration.pushManager.subscribe({
+  const subscribe = () => registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: applicationServerKey(serverKey),
   })
-  await savePushSubscription(subscription.toJSON())
+  const replacingExisting = subscription !== null
+  subscription ??= await subscribe()
+  let enrollment: PushDeviceEnrollmentResult
+  try {
+    enrollment = await enrollPushDevice(subscription.toJSON())
+  } catch (error) {
+    if (!replacingExisting || !(error instanceof SubmissionError) || error.statusCode !== 410) {
+      throw error
+    }
+    // Explicit enable can replace a retired subscription; refresh cannot.
+    await subscription.unsubscribe()
+    subscription = await subscribe()
+    enrollment = await enrollPushDevice(subscription.toJSON())
+  }
+  await storePushDeviceOrRevoke(enrollment)
   return subscription
 }
 
-export async function disablePushNotifications(): Promise<void> {
+export function disablePushNotifications(): Promise<void> {
+  return withPushSubscriptionLock(disableBrowserPush)
+}
+
+async function disableBrowserPush(): Promise<void> {
+  const device = storedPushDevice()
+  if (device) await revokePushDeviceForBrowser(device.managementId)
+  if (storedPushDevice()) return
   const subscription = await pushSubscription()
-  if (!subscription) {
-    return
+  if (!subscription || storedPushDevice()) return
+  if (!device) {
+    await deletePushSubscription(subscription.endpoint)
   }
-  const endpoint = subscription.endpoint
-  await subscription.unsubscribe()
-  await deletePushSubscription(endpoint)
+  if (!storedPushDevice()) await subscription.unsubscribe()
+}
+
+export async function revokePushDeviceForBrowser(
+  managementId: string,
+): Promise<void> {
+  await revokePushDevice(managementId)
+  await cleanupRevokedPushDevice(managementId)
+}
+
+export async function cleanupRevokedPushDevice(managementId: string): Promise<void> {
+  // Chromium unsubscribes the registration, not necessarily this endpoint.
+  // The hub has already stopped delivery; leave the native subscription alone.
+  forgetPushDevice(managementId)
 }
 
 export function sessionNotificationTags(

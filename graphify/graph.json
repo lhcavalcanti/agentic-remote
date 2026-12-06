@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "e84f8cc8a3b20ed6d8dbcc0f241e6bdd65385c50",
+  "built_at_commit": "d3712b60c6e95d97c71843447cc234172d4effb6",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -54516,7 +54516,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8500",
+      "source_location": "L8505",
       "target": "server_agent_service_test_busyterminal",
       "weight": 1.0
     },
@@ -54527,7 +54527,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14502",
+      "source_location": "L14507",
       "target": "server_agent_service_test_closableservice",
       "weight": 1.0
     },
@@ -54582,7 +54582,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14477",
+      "source_location": "L14482",
       "target": "server_agent_service_test_messagesasevents",
       "weight": 1.0
     },
@@ -54604,7 +54604,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8149",
+      "source_location": "L8154",
       "target": "server_agent_service_test_probeservice",
       "weight": 1.0
     },
@@ -54615,7 +54615,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10528",
+      "source_location": "L10533",
       "target": "server_agent_service_test_queuedbehindturn",
       "weight": 1.0
     },
@@ -54626,7 +54626,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10804",
+      "source_location": "L10809",
       "target": "server_agent_service_test_queuedforprompt",
       "weight": 1.0
     },
@@ -54637,7 +54637,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11133",
+      "source_location": "L11138",
       "target": "server_agent_service_test_sendbesideshells",
       "weight": 1.0
     },
@@ -54659,7 +54659,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14545",
+      "source_location": "L14550",
       "target": "server_agent_service_test_sessionstate",
       "weight": 1.0
     },
@@ -54670,7 +54670,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12239",
+      "source_location": "L12244",
       "target": "server_agent_service_test_startupfifofixture",
       "weight": 1.0
     },
@@ -54681,7 +54681,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14531",
+      "source_location": "L14536",
       "target": "server_agent_service_test_terminalfake",
       "weight": 1.0
     },
@@ -54692,7 +54692,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8244",
+      "source_location": "L8249",
       "target": "server_agent_service_test_terminalservice",
       "weight": 1.0
     },
@@ -54957,7 +54957,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_busyterminal",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8524",
+      "source_location": "L8529",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -54969,7 +54969,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_busyterminal",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8539",
+      "source_location": "L8544",
       "target": "server_agent_service_test_deferredsession_on",
       "weight": 1.0
     },
@@ -54981,7 +54981,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_busyterminal",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8506",
+      "source_location": "L8511",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -54993,7 +54993,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_busyterminal",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8529",
+      "source_location": "L8534",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55005,7 +55005,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_busyterminal",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8525",
+      "source_location": "L8530",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55017,7 +55017,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14516",
+      "source_location": "L14521",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55029,7 +55029,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14513",
+      "source_location": "L14518",
       "target": "server_agent_service_test_configurablemodel",
       "weight": 1.0
     },
@@ -55041,7 +55041,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14526",
+      "source_location": "L14531",
       "target": "server_agent_service_test_deferredsession_on",
       "weight": 1.0
     },
@@ -55053,7 +55053,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14512",
+      "source_location": "L14517",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -55065,7 +55065,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14527",
+      "source_location": "L14532",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55077,7 +55077,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14514",
+      "source_location": "L14519",
       "target": "server_agent_service_test_terminalfake",
       "weight": 1.0
     },
@@ -55089,7 +55089,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14511",
+      "source_location": "L14516",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55383,7 +55383,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_probeservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8159",
+      "source_location": "L8164",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55395,7 +55395,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_probeservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8161",
+      "source_location": "L8166",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -55407,7 +55407,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_probeservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8168",
+      "source_location": "L8173",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55419,7 +55419,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_probeservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8160",
+      "source_location": "L8165",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55431,7 +55431,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedbehindturn",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10566",
+      "source_location": "L10571",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55443,32 +55443,8 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedbehindturn",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10599",
+      "source_location": "L10604",
       "target": "server_agent_service_agentservice_refreshtranscripts",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_agent_service_test_queuedbehindturn",
-      "source_file": "server/agent-service.test.ts",
-      "source_location": "L10579",
-      "target": "server_agent_service_test_deferredsession_on",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_agent_service_test_queuedbehindturn",
-      "source_file": "server/agent-service.test.ts",
-      "source_location": "L10535",
-      "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
     {
@@ -55480,6 +55456,30 @@
       "source": "server_agent_service_test_queuedbehindturn",
       "source_file": "server/agent-service.test.ts",
       "source_location": "L10584",
+      "target": "server_agent_service_test_deferredsession_on",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_agent_service_test_queuedbehindturn",
+      "source_file": "server/agent-service.test.ts",
+      "source_location": "L10540",
+      "target": "server_agent_service_test_fakecopilotclient",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_agent_service_test_queuedbehindturn",
+      "source_file": "server/agent-service.test.ts",
+      "source_location": "L10589",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55491,7 +55491,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedbehindturn",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10567",
+      "source_location": "L10572",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55503,7 +55503,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10834",
+      "source_location": "L10839",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55515,7 +55515,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10875",
+      "source_location": "L10880",
       "target": "server_agent_service_agentservice_getsession",
       "weight": 1.0
     },
@@ -55527,7 +55527,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10868",
+      "source_location": "L10873",
       "target": "server_agent_service_agentservice_refreshtranscripts",
       "weight": 1.0
     },
@@ -55539,7 +55539,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10856",
+      "source_location": "L10861",
       "target": "server_agent_service_agentservice_sendmessage",
       "weight": 1.0
     },
@@ -55551,7 +55551,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10849",
+      "source_location": "L10854",
       "target": "server_agent_service_test_deferredsession_on",
       "weight": 1.0
     },
@@ -55563,7 +55563,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10807",
+      "source_location": "L10812",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -55575,7 +55575,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10854",
+      "source_location": "L10859",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55587,7 +55587,7 @@
       "relation": "indirect_call",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10818",
+      "source_location": "L10823",
       "target": "server_oracle_voice_routes_test_routevoicebackend_busy",
       "weight": 1.0
     },
@@ -55599,7 +55599,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10835",
+      "source_location": "L10840",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55611,7 +55611,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_queuedforprompt",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10824",
+      "source_location": "L10829",
       "target": "server_terminal_session_terminalinputready",
       "weight": 1.0
     },
@@ -55623,7 +55623,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11175",
+      "source_location": "L11180",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55635,7 +55635,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11188",
+      "source_location": "L11193",
       "target": "server_agent_service_test_deferredsession_send",
       "weight": 1.0
     },
@@ -55647,7 +55647,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11141",
+      "source_location": "L11146",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -55659,7 +55659,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11187",
+      "source_location": "L11192",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55671,7 +55671,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11176",
+      "source_location": "L11181",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55683,7 +55683,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12268",
+      "source_location": "L12273",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55695,7 +55695,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12245",
+      "source_location": "L12250",
       "target": "server_agent_service_test_configurablemodel",
       "weight": 1.0
     },
@@ -55707,7 +55707,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12244",
+      "source_location": "L12249",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -55719,7 +55719,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12284",
+      "source_location": "L12289",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55731,7 +55731,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12269",
+      "source_location": "L12274",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -55743,7 +55743,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_terminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8255",
+      "source_location": "L8260",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -55755,7 +55755,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_terminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8247",
+      "source_location": "L8252",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -55767,7 +55767,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_terminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8269",
+      "source_location": "L8274",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -55779,7 +55779,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_terminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8256",
+      "source_location": "L8261",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -136244,7 +136244,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3626",
+      "source_location": "L3632",
       "target": "server_multi_node_test_deferred",
       "weight": 1.0
     },
@@ -136299,7 +136299,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L838",
+      "source_location": "L839",
       "target": "server_multi_node_test_nextvoicecontrol",
       "weight": 1.0
     },
@@ -136310,7 +136310,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L799",
+      "source_location": "L800",
       "target": "server_multi_node_test_opennodevoicesocket",
       "weight": 1.0
     },
@@ -136321,7 +136321,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3638",
+      "source_location": "L3644",
       "target": "server_multi_node_test_remotesnapshotfixture",
       "weight": 1.0
     },
@@ -136332,7 +136332,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4123",
+      "source_location": "L4129",
       "target": "server_multi_node_test_routingfixture",
       "weight": 1.0
     },
@@ -136354,7 +136354,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3663",
+      "source_location": "L3669",
       "target": "server_multi_node_test_tasksnapshot",
       "weight": 1.0
     },
@@ -136387,7 +136387,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L858",
+      "source_location": "L859",
       "target": "server_multi_node_test_voicebackend",
       "weight": 1.0
     },
@@ -136398,7 +136398,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L829",
+      "source_location": "L830",
       "target": "server_multi_node_test_voicecontrolqueues",
       "weight": 1.0
     },
@@ -136409,7 +136409,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L833",
+      "source_location": "L834",
       "target": "server_multi_node_test_voicecontrolwaiters",
       "weight": 1.0
     },
@@ -138413,7 +138413,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_nextvoicecontrol",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L842",
+      "source_location": "L843",
       "target": "server_session_store_pendingmutation_reject",
       "weight": 1.0
     },
@@ -138425,7 +138425,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_nextvoicecontrol",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L853",
+      "source_location": "L854",
       "target": "src_session_patches_sessionpatchreceiver_receive",
       "weight": 1.0
     },
@@ -138437,7 +138437,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_opennodevoicesocket",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L820",
+      "source_location": "L821",
       "target": "server_session_store_pendingmutation_reject",
       "weight": 1.0
     },
@@ -138449,7 +138449,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3652",
+      "source_location": "L3658",
       "target": "server_computer_manager_computermanager",
       "weight": 1.0
     },
@@ -138461,7 +138461,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3641",
+      "source_location": "L3647",
       "target": "server_computer_registry_computerregistry",
       "weight": 1.0
     },
@@ -138473,7 +138473,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3643",
+      "source_location": "L3649",
       "target": "server_computer_registry_computerregistry_initialize",
       "weight": 1.0
     },
@@ -138485,7 +138485,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3651",
+      "source_location": "L3657",
       "target": "server_computer_registry_computerregistry_upsert",
       "weight": 1.0
     },
@@ -138497,7 +138497,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3652",
+      "source_location": "L3658",
       "target": "server_multi_node_test_fakesessionservice",
       "weight": 1.0
     },
@@ -138509,7 +138509,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3639",
+      "source_location": "L3645",
       "target": "server_multi_node_test_temporarydirectory",
       "weight": 1.0
     },
@@ -138521,7 +138521,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3640",
+      "source_location": "L3646",
       "target": "server_node_identity_nodeidentitystore",
       "weight": 1.0
     },
@@ -138533,7 +138533,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3642",
+      "source_location": "L3648",
       "target": "server_node_identity_nodeidentitystore_initialize",
       "weight": 1.0
     },
@@ -138545,7 +138545,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3653",
+      "source_location": "L3659",
       "target": "server_remote_node_client_remotenodeclient",
       "weight": 1.0
     },
@@ -138557,7 +138557,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4141",
+      "source_location": "L4147",
       "target": "server_app_buildapp",
       "weight": 1.0
     },
@@ -138569,7 +138569,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4135",
+      "source_location": "L4141",
       "target": "server_multi_node_test_claudefakesessionservice_providers",
       "weight": 1.0
     },
@@ -138581,7 +138581,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4131",
+      "source_location": "L4137",
       "target": "server_multi_node_test_fakesessionservice",
       "weight": 1.0
     },
@@ -138593,7 +138593,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4125",
+      "source_location": "L4131",
       "target": "server_multi_node_test_session",
       "weight": 1.0
     },
@@ -138605,7 +138605,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4142",
+      "source_location": "L4148",
       "target": "server_multi_node_test_temporarydirectory",
       "weight": 1.0
     },
@@ -138617,7 +138617,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_voicebackend",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L860",
+      "source_location": "L861",
       "target": "server_oracle_voice_engine_fakevoiceengine",
       "weight": 1.0
     },
@@ -138629,7 +138629,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_voicebackend",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L860",
+      "source_location": "L861",
       "target": "server_oracle_voice_engine_fakevoiceenginefactory",
       "weight": 1.0
     },
@@ -138641,7 +138641,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_voicebackend",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L859",
+      "source_location": "L860",
       "target": "server_oracle_voice_session_localvoicebackend",
       "weight": 1.0
     },
@@ -138653,7 +138653,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_waitforevent",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L784",
+      "source_location": "L785",
       "target": "server_session_store_pendingmutation_reject",
       "weight": 1.0
     },
@@ -295651,7 +295651,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22698",
+      "source_location": "L22703",
       "target": "src_app_test_get",
       "weight": 1.0
     },
@@ -295772,7 +295772,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22454",
+      "source_location": "L22459",
       "target": "src_app_test_mockguideknowledge",
       "weight": 1.0
     },
@@ -295805,7 +295805,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22758",
+      "source_location": "L22763",
       "target": "src_app_test_mocksessiondocuments",
       "weight": 1.0
     },
@@ -295827,7 +295827,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22476",
+      "source_location": "L22481",
       "target": "src_app_test_openknowledgereadme",
       "weight": 1.0
     },
@@ -295838,7 +295838,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22885",
+      "source_location": "L22890",
       "target": "src_app_test_opennote",
       "weight": 1.0
     },
@@ -295860,7 +295860,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22769",
+      "source_location": "L22774",
       "target": "src_app_test_opensessionreadme",
       "weight": 1.0
     },
@@ -295915,7 +295915,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22830",
+      "source_location": "L22835",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -296036,7 +296036,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22701",
+      "source_location": "L22706",
       "target": "src_app_test_set",
       "weight": 1.0
     },
@@ -296508,7 +296508,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22463",
+      "source_location": "L22468",
       "target": "src_api_listknowledgeentries",
       "weight": 1.0
     },
@@ -296520,7 +296520,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22466",
+      "source_location": "L22471",
       "target": "src_api_readknowledgefile",
       "weight": 1.0
     },
@@ -296532,7 +296532,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22463",
+      "source_location": "L22468",
       "target": "src_app_test_knowledgelistings",
       "weight": 1.0
     },
@@ -296544,7 +296544,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22455",
+      "source_location": "L22460",
       "target": "src_app_test_mockknowledgeroots",
       "weight": 1.0
     },
@@ -296601,7 +296601,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mocksessiondocuments",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22759",
+      "source_location": "L22764",
       "target": "src_api_readworkspacefile",
       "weight": 1.0
     },
@@ -296635,7 +296635,7 @@
       "relation": "calls",
       "source": "src_app_test_openknowledgereadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22477",
+      "source_location": "L22482",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -296647,7 +296647,7 @@
       "relation": "calls",
       "source": "src_app_test_opensessionreadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22770",
+      "source_location": "L22775",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -296707,7 +296707,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22528",
+      "source_location": "L22533",
       "target": "src_markdown_document_pipeline_documentparts",
       "weight": 1.0
     },
@@ -296719,7 +296719,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22428",
+      "source_location": "L22433",
       "target": "src_markdown_document_pipeline_documentrenderevents",
       "weight": 1.0
     },
@@ -296731,7 +296731,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22526",
+      "source_location": "L22531",
       "target": "src_markdown_document_pipeline_renderdocumenttree",
       "weight": 1.0
     },
@@ -371316,7 +371316,7 @@
       "label": "busyTerminal()",
       "norm_label": "busyterminal()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8500"
+      "source_location": "L8505"
     },
     {
       "_callable": true,
@@ -371328,7 +371328,7 @@
       "label": "closableService()",
       "norm_label": "closableservice()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14502"
+      "source_location": "L14507"
     },
     {
       "_callable": true,
@@ -371605,7 +371605,7 @@
       "label": "messagesAsEvents()",
       "norm_label": "messagesasevents()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14477"
+      "source_location": "L14482"
     },
     {
       "_origin": "ast",
@@ -371628,7 +371628,7 @@
       "label": "probeService()",
       "norm_label": "probeservice()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8149"
+      "source_location": "L8154"
     },
     {
       "_callable": true,
@@ -371640,7 +371640,7 @@
       "label": "queuedBehindTurn()",
       "norm_label": "queuedbehindturn()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10528"
+      "source_location": "L10533"
     },
     {
       "_callable": true,
@@ -371652,7 +371652,7 @@
       "label": "queuedForPrompt()",
       "norm_label": "queuedforprompt()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L10804"
+      "source_location": "L10809"
     },
     {
       "_callable": true,
@@ -371664,7 +371664,7 @@
       "label": "sendBesideShells()",
       "norm_label": "sendbesideshells()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L11133"
+      "source_location": "L11138"
     },
     {
       "_origin": "ast",
@@ -371687,7 +371687,7 @@
       "label": "sessionState()",
       "norm_label": "sessionstate()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14545"
+      "source_location": "L14550"
     },
     {
       "_callable": true,
@@ -371699,7 +371699,7 @@
       "label": "startupFifoFixture()",
       "norm_label": "startupfifofixture()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L12239"
+      "source_location": "L12244"
     },
     {
       "_callable": true,
@@ -371711,7 +371711,7 @@
       "label": "terminalFake()",
       "norm_label": "terminalfake()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14531"
+      "source_location": "L14536"
     },
     {
       "_callable": true,
@@ -371723,7 +371723,7 @@
       "label": "terminalService()",
       "norm_label": "terminalservice()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L8244"
+      "source_location": "L8249"
     },
     {
       "_callable": true,
@@ -397112,7 +397112,7 @@
       "label": "deferred()",
       "norm_label": "deferred()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3626"
+      "source_location": "L3632"
     },
     {
       "_origin": "ast",
@@ -397748,7 +397748,7 @@
       "label": "nextVoiceControl()",
       "norm_label": "nextvoicecontrol()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L838"
+      "source_location": "L839"
     },
     {
       "_callable": true,
@@ -397760,7 +397760,7 @@
       "label": "openNodeVoiceSocket()",
       "norm_label": "opennodevoicesocket()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L799"
+      "source_location": "L800"
     },
     {
       "_callable": true,
@@ -397772,7 +397772,7 @@
       "label": "remoteSnapshotFixture()",
       "norm_label": "remotesnapshotfixture()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3638"
+      "source_location": "L3644"
     },
     {
       "_callable": true,
@@ -397784,7 +397784,7 @@
       "label": "routingFixture()",
       "norm_label": "routingfixture()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4123"
+      "source_location": "L4129"
     },
     {
       "_callable": true,
@@ -397808,7 +397808,7 @@
       "label": "taskSnapshot()",
       "norm_label": "tasksnapshot()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3663"
+      "source_location": "L3669"
     },
     {
       "_callable": true,
@@ -397844,7 +397844,7 @@
       "label": "voiceBackend()",
       "norm_label": "voicebackend()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L858"
+      "source_location": "L859"
     },
     {
       "_origin": "ast",
@@ -397855,7 +397855,7 @@
       "label": "voiceControlQueues",
       "norm_label": "voicecontrolqueues",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L829"
+      "source_location": "L830"
     },
     {
       "_origin": "ast",
@@ -397866,7 +397866,7 @@
       "label": "voiceControlWaiters",
       "norm_label": "voicecontrolwaiters",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L833"
+      "source_location": "L834"
     },
     {
       "_callable": true,
@@ -455360,7 +455360,7 @@
       "label": "get()",
       "norm_label": "get()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22698"
+      "source_location": "L22703"
     },
     {
       "_origin": "ast",
@@ -455486,7 +455486,7 @@
       "label": "mockGuideKnowledge()",
       "norm_label": "mockguideknowledge()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22454"
+      "source_location": "L22459"
     },
     {
       "_callable": true,
@@ -455559,7 +455559,7 @@
       "label": "mockSessionDocuments()",
       "norm_label": "mocksessiondocuments()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22758"
+      "source_location": "L22763"
     },
     {
       "_callable": true,
@@ -455608,7 +455608,7 @@
       "label": "openKnowledgeReadme()",
       "norm_label": "openknowledgereadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22476"
+      "source_location": "L22481"
     },
     {
       "_callable": true,
@@ -455620,7 +455620,7 @@
       "label": "openNote()",
       "norm_label": "opennote()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22885"
+      "source_location": "L22890"
     },
     {
       "_callable": true,
@@ -455644,7 +455644,7 @@
       "label": "openSessionReadme()",
       "norm_label": "opensessionreadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22769"
+      "source_location": "L22774"
     },
     {
       "_callable": true,
@@ -455705,7 +455705,7 @@
       "label": "render()",
       "norm_label": "render()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22427"
+      "source_location": "L22432"
     },
     {
       "_callable": true,
@@ -455834,7 +455834,7 @@
       "label": "set()",
       "norm_label": "set()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L22701"
+      "source_location": "L22706"
     },
     {
       "_callable": true,

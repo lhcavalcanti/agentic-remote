@@ -1123,7 +1123,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "319830dd32cba477f9f366119fa3c61a9f51097fba00b6406e0bfaa010602438",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
-    "server/agent-service.test.ts": "af077c1f76e94c27fe1a9bba29eada5eb38c2c7c3046d8388f0d679beaa678ee",
+    "server/agent-service.test.ts": "00da4f092d7c9f427ba670a679c86fcbeb472d6a76251c4b6176548b7e7cde0a",
     "server/agent-service.ts": "db236248d4650233a16cfc880afd3d340351cddaf4b12c875c069dcd8dcf4ad3",
     "server/api-origin.test.ts": "1e5012e1e6f5bc98d0558c8d156c6b2c62a90ec93595eb32581706651cb53701",
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
@@ -1257,7 +1257,7 @@
     "server/manager-tools.ts": "0f10def5419d8ae9166e139781cc891dc395270667942954c7ac8eb28bb009d7",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "c79b2a8cd3fad7da181ac159a55346e426258a567692d38134e3b6c8d6c7414c",
+    "server/multi-node.test.ts": "e4b9dd9975e23bab31dad7ef4be0b18ce24bfc23e68f50bc10632af1cfe6402d",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "637cdb20efe3625d36504bd6d375b275d642ef99478a34fb4c3664f7f620f2d0",
@@ -1539,7 +1539,7 @@
     "src/ActivityDetails.tsx": "6d871849962d193ca6894814111c8d0b911c5c1a39a550d8b71447a1a66debf4",
     "src/ActivityRow.test.tsx": "e08ee4c7462b8ff914b4a58afc827a7e7df738b1af2977f91d76cf7359cd8765",
     "src/ActivityRow.tsx": "b46ef2fab57d4351b2017e9c5c1d2a85c5bacbd857e78fbcdd3279410d2cee3e",
-    "src/App.test.tsx": "e3d6ac4f3222ebea1c3c6dac48fcc187ee43a0b9a5d8fbef8e72bad549125d02",
+    "src/App.test.tsx": "7e147eaa0e590d32079b14f9f78bf7ed3122a1ab447dcea53e5c4f90d8aaf17b",
     "src/App.tsx": "221b5e3b5fd41ef7d298f64370cb7e97691cf7b8b5aab9fd99b487e20ffcaa74",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2113,14 +2113,14 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d9591b0b9c526b8742a7c9374bbac069a732b7aa6a2e1cd12671460ca727e301",
+    "GRAPH_REPORT.md": "eedfee80dd414e093080fc57bb57ad6ee8e3d670846375d89efcf711c31a41cc",
     "communities.json": "e2899b044c52600a241176a861dde2ed011ecc8d357134ffcd950b0d0f3e7e5c",
-    "graph.html": "cf512df5f4779b5aee9a85f45cce2196cdf47e21859baa4e440eb933360a223f",
-    "graph.json": "c5beb7ca1399d34863d51dd536a693a8a4c3c07f1a7271e74db7db8d66b6c942"
+    "graph.html": "01d3ac70b5e67e46531385651690a7dedbd20de897d80a5fbc7cf9bc614303f2",
+    "graph.json": "48f7f00ed9a075cc60142933908f5204743d401bde2b7cb7c0ab312aee1f3c83"
   },
   "schema_version": 1,
-  "source_commit": "e84f8cc8a3b20ed6d8dbcc0f241e6bdd65385c50",
-  "source_fingerprint": "bb43bb535718e3a22dc1c6f8a4d3373153446f9d4912d68a851cae548d63066f",
+  "source_commit": "d3712b60c6e95d97c71843447cc234172d4effb6",
+  "source_fingerprint": "f5f5e72e713e468d5b72a2a9a5ed3c0011d4a061f1f0e1b98edd8b80063a6fa0",
   "working_tree_changes": [
     "bin/agentic-remote",
     "docs/app-spec.md",

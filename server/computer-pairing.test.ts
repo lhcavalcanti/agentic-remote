@@ -48,6 +48,47 @@ describe('computer pairing lifecycle', () => {
     client.stop()
   })
 
+  it('reports a failed peer check as definite non-delivery before creating a session', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('Synthetic timeout', 'TimeoutError'))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.createSession({ cwd: '/synthetic' })).rejects.toMatchObject({
+      statusCode: 503, uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    client.stop()
+  })
+
+  it('stops waiting at a caller abort without cancelling the shared peer check', async () => {
+    let provideInfo!: (response: Response) => void
+    const held = new Promise<Response>((resolve) => { provideInfo = resolve })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(held)
+      .mockImplementation(async () => Response.json({ sessions: [] }))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    const controller = new AbortController()
+    let refused: unknown
+    const cancelled = client.listHistory(controller.signal).catch((error: unknown) => { refused = error })
+    const remaining = client.listSessions()
+    const matchingPeer = () => Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+    try {
+      controller.abort()
+      await vi.waitFor(() => expect(refused).toMatchObject({ uncertainDelivery: false }), { timeout: 500 })
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+      provideInfo(matchingPeer())
+      await expect(remaining).resolves.toEqual([])
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        '/node-api/info', '/node-api/sessions',
+      ])
+    } finally {
+      provideInfo(matchingPeer())
+      await Promise.allSettled([cancelled, remaining])
+      client.stop()
+    }
+  })
+
   it('refuses old same-ID Knowledge roots during failed cleanup and after restart', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)

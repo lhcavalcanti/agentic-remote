@@ -274,7 +274,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
 
   /** Opens the node's live dictation socket; a node without it rejects with status 404. */
   async connectDictation(signal?: AbortSignal): Promise<WebSocket> {
-    await this.verifyIdentity()
+    await this.verifyIdentity(signal)
     return openNodeDictationSocket(this.computer, {
       signal,
       registrationSignal: this.resourceLifetime.signal,
@@ -1060,8 +1060,11 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       : 15_000,
     markOnline = true,
   ): Promise<TResult> {
+    const signal = timeoutMs === 0 ? init.signal ?? undefined : init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs)
     if (this.stopped || (path !== '/node-api/info' && this.onIdentityMismatch && !this.identityVerified)) {
-      await this.verifyIdentity()
+      await this.verifyIdentity(signal)
     }
     const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
@@ -1084,9 +1087,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         ...init,
         redirect: 'manual',
         headers,
-        signal: timeoutMs === 0 ? init.signal : init.signal
-          ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs),
+        signal,
       })
       if (REDIRECT_STATUSES.has(response.status)) {
         const refusal = new RemoteNodeRedirectError(this.computer.name, response.status)
@@ -1132,15 +1133,39 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return response.json() as Promise<TResult>
   }
 
-  private async verifyIdentity(): Promise<void> {
+  private async verifyIdentity(signal?: AbortSignal): Promise<void> {
     // HTTP can remain healthy when the events socket is blocked. Verify the
     // saved binding directly before allowing requests to use it again.
-    if (!this.stopped && this.onIdentityMismatch && !this.identityVerified) {
-      this.identityCheck ??= this.getInfo().finally(() => { this.identityCheck = undefined })
-      await this.identityCheck
-    }
-    if (this.stopped || (this.onIdentityMismatch && !this.identityVerified)) {
-      throw new RemoteNodeRequestError('The paired computer identity has not been verified. Reconnect and retry.', 503, undefined, false)
+    let abort: (() => void) | undefined
+    try {
+      signal?.throwIfAborted()
+      if (!this.stopped && this.onIdentityMismatch && !this.identityVerified) {
+        this.identityCheck ??= this.getInfo(AbortSignal.timeout(15_000))
+          .finally(() => { this.identityCheck = undefined })
+        if (signal) {
+          // A caller may stop waiting without cancelling the shared check.
+          const cancelled = new Promise<never>((_resolve, reject) => {
+            abort = () => reject(signal.reason)
+            signal.addEventListener('abort', abort, { once: true })
+            if (signal.aborted) abort()
+          })
+          await Promise.race([this.identityCheck, cancelled])
+        } else {
+          await this.identityCheck
+        }
+      }
+      signal?.throwIfAborted()
+      if (this.stopped || (this.onIdentityMismatch && !this.identityVerified)) {
+        throw new Error('The saved binding is not verified')
+      }
+    } catch (cause) {
+      // Only the identity read could have left this process; the requested
+      // operation was never sent, including schedule creation.
+      throw Object.assign(new RemoteNodeRequestError(
+        'The paired computer identity could not be verified. Reconnect and retry.', 503, undefined, false,
+      ), { cause })
+    } finally {
+      if (abort) signal?.removeEventListener('abort', abort)
     }
   }
 

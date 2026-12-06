@@ -117,6 +117,22 @@ describe('computer pairing lifecycle', () => {
     client.stop()
   })
 
+  it('distinguishes a missing identity endpoint from a missing session', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ error: 'Identity endpoint not found' }, { status: 404 }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.getSession('session')).rejects.toMatchObject({ statusCode: 503, uncertainDelivery: false })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+
+    fetch.mockResolvedValueOnce(Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' }))
+      .mockResolvedValueOnce(Response.json({ error: 'Session not found' }, { status: 404 }))
+    await expect(client.getSession('session')).rejects.toMatchObject({ statusCode: 404, message: 'Session not found' })
+    client.stop()
+  })
+
   it('gives node Stop its full transport budget after peer verification', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     let provideInfo!: (response: Response) => void

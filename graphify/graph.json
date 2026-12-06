@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "5b36633207fd229688f253c45b9d177bb3a99180",
+  "built_at_commit": "f8ea811778db3144756e53b00293d7c2a6c6bb47",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -185269,7 +185269,7 @@
       "relation": "method",
       "source": "server_remote_node_client_remotenodeclient",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1178",
+      "source_location": "L1181",
       "target": "server_remote_node_client_remotenodeclient_setonline",
       "weight": 1.0
     },
@@ -187119,7 +187119,7 @@
       "relation": "calls",
       "source": "server_remote_node_client_remotenodeclient_verifyidentity",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1168",
+      "source_location": "L1171",
       "target": "server_remote_node_errors_remotenoderequesterror",
       "weight": 1.0
     },
@@ -417789,7 +417789,7 @@
       "label": ".setOnline()",
       "norm_label": ".setonline()",
       "source_file": "server/remote-node-client.ts",
-      "source_location": "L1178"
+      "source_location": "L1181"
     },
     {
       "_callable": true,

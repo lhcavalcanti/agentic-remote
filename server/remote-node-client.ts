@@ -1163,7 +1163,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (cause) {
       // Only the identity read could have left this process; the requested
       // operation was never sent, including schedule creation.
-      if (cause instanceof RemoteNodeRequestError) {
+      if (cause instanceof RemoteNodeRedirectError) throw cause
+      // Only the credential refusal applies to the operation we did not send.
+      // A probe's 404, for example, says nothing about a particular session.
+      if (cause instanceof RemoteNodeRequestError && (cause.statusCode === 401 || cause.statusCode === 403)) {
         if (!cause.uncertainDelivery && !cause.submission) throw cause
         throw Object.assign(new RemoteNodeRequestError(cause.message, cause.statusCode, undefined, false), { cause })
       }

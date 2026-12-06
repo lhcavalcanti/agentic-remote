@@ -5242,6 +5242,33 @@ describe('App', () => {
     expect(run).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('keeps open call details when a carried call joins the untouched anchor run', async () => {
+    const carried = pagedCall(39, { activityStatus: 'running' })
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, status: 'running', messages: [pagedCall(40), pagedCall(41), pagedLine(42)],
+      messagesStart: 40, messagesTotal: 43, carriedMessages: [carried],
+    })
+    vi.mocked(readSessionMessages).mockResolvedValue({
+      messages: [...pagedLines(0, 39), carried], messagesStart: 0, messagesTotal: 43,
+    })
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'paged-39', toolName: 'bash', kind: 'tool', status: 'running',
+      arguments: { format: 'command', text: 'pnpm verify', truncated: false, originalBytes: 11 },
+    })
+    render(<App />)
+    const run = await screen.findByRole('button', { name: /^Activity: ran 2 commands/ })
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: /^Running: Bash/ }))
+    expect(await screen.findByText('pnpm verify')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 39 earlier messages' }))
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    expect(run).toHaveAccessibleName(/^Activity: ran 3 commands/)
+    expect(run).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText('pnpm verify')).toBeInTheDocument()
+  })
+
   it('keeps the reader on a call that earlier calls fold into a run as they are read', async () => {
     backScrollTop()
     const held = [pagedCall(40), ...pagedLines(41, 300)]

@@ -23,7 +23,15 @@ export type TranscriptItem =
   | { kind: 'call'; node: ActivityNode; index: number }
   | { kind: 'run'; key: string; nodes: ActivityNode[]; index: number }
 
-export type ActivityFoldState = 'open' | 'closed' | 'closed-pinned'
+/**
+ * What the reader has done with a fold, by its key: opened it; closed it;
+ * closed it where it is past the rendered history, which keeps it drawn in
+ * place until they move to another session and then counts as closed; or
+ * nothing yet, the key only kept so a run the reader is at keeps its line as
+ * earlier calls of it are read. A fold with no state, or only its key kept,
+ * opens around a call whose row the reader has open.
+ */
+export type ActivityFoldState = 'open' | 'closed' | 'closed-pinned' | 'anchored'
 export type ActivityFoldStates = Readonly<Record<string, ActivityFoldState>>
 
 /** How many calls in a row are drawn as one line. */
@@ -419,6 +427,8 @@ export function activityFoldOpen(
   folds?: ActivityFoldStates,
   rows?: Readonly<Record<string, boolean>>,
 ): boolean {
-  if (folds && Object.hasOwn(folds, key)) return folds[key] === 'open'
+  const state = folds?.[key]
+  if (state === 'open') return true
+  if (state === 'closed' || state === 'closed-pinned') return false
   return rows !== undefined && ids.some((id) => rows[id] === true)
 }

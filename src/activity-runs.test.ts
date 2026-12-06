@@ -327,4 +327,9 @@ describe('activityFoldOpen', () => {
     expect(activityFoldOpen('a', ids, undefined, { b: true })).toBe(true)
     expect(activityFoldOpen('a', ids, undefined, { b: false, z: true })).toBe(false)
   })
+
+  it('reserving the run key for paging does not override an open call', () => {
+    expect(activityFoldOpen('a', ids, { a: 'anchored' }, { b: true })).toBe(true)
+    expect(activityFoldOpen('a', ids, { a: 'anchored' }, undefined)).toBe(false)
+  })
 })

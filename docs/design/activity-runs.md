@@ -38,7 +38,10 @@ calls into one line (**● Ran 2 commands · 1 failed**) that opens on request.
   can grow as earlier ones are read. It keeps the key the reader turned it
   by, and with it its open state, closed again there included; the run the
   reader is at when they ask for earlier messages keeps its key too, so the
-  line they were reading stays where it was. **Show earlier** anchors on
+  line they were reading stays where it was. Keeping that key is not a
+  choice of the reader's: the line still opens around a call they have open,
+  as when a running call the hub carried joins it once it is read.
+  **Show earlier** anchors on
   whatever holds the first row drawn in order, a fold that started before it
   included; when that row is drawn anew, as a single call is once earlier
   calls fold it into a run, the line that stands for it now takes its place.

@@ -777,12 +777,13 @@ function multipartAudio(
 function waitForEvent(
   socket: WebSocket,
   predicate: (event: HubEvent) => boolean,
+  timeout = 5_000,
 ): Promise<HubEvent> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.off('message', handleMessage)
       reject(new Error('Timed out waiting for hub event'))
-    }, 5_000)
+    }, timeout)
     const handleMessage = (raw: WebSocket.RawData) => {
       const event = JSON.parse(raw.toString()) as HubEvent
       if (!predicate(event)) {
@@ -2713,21 +2714,18 @@ describe('multi-node hub', () => {
       })
       expect(registered.statusCode).toBe(201)
       const remoteComputerId = registered.json().computer.id as string
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      await vi.waitFor(async () => {
         const status = await hub.app.inject({
           method: 'GET',
           url: '/api/computers',
         })
-        const online = status
-          .json()
-          .computers.find(
-            (entry: { id: string }) => entry.id === remoteComputerId,
-          )?.online
-        if (online) {
-          break
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
+        expect(status.json().computers).toContainEqual(expect.objectContaining({
+          id: remoteComputerId, online: true,
+        }))
+        // HTTP can report the node online before it can forward live events.
+        expect([...remote.app.websocketServer.clients].some((socket) => socket.readyState === WebSocket.OPEN))
+          .toBe(true)
+      }, { timeout: 10_000 })
 
       hubSocket = new WebSocket(
         `ws://127.0.0.1:${hubAddress.port}/api/events`,
@@ -2986,7 +2984,7 @@ describe('multi-node hub', () => {
             }),
           }))
         }
-      })
+      }, { timeout: 10_000 })
       for (const payload of [{ pinned: false, idleDays: 0 }, {}, { pinned: true, extra: true }]) {
         const invalidRetention = await hub.app.inject({
           method: 'PATCH',
@@ -3122,6 +3120,7 @@ describe('multi-node hub', () => {
           event.type === 'session.upserted' &&
           event.session.computerId === remoteComputerId &&
           event.session.id === 'remote-session',
+        10_000,
       )
       const sent = await hub.app.inject({
         method: 'POST',
@@ -3138,25 +3137,22 @@ describe('multi-node hub', () => {
         session: { computerName: 'worker-node' },
       })
 
-      const removed = waitForEvent(
-        hubSocket,
+      const removed = Promise.all([hubSocket, patchSocket].map((socket) => waitForEvent(
+        socket,
         (event) =>
           event.type === 'session.removed' &&
           event.computerId === remoteComputerId &&
           event.sessionId === 'remote-session',
-      )
+        10_000,
+      )))
       const deleted = await hub.app.inject({
         method: 'DELETE',
         url: `/api/computers/${remoteComputerId}/sessions/remote-session`,
       })
       expect(deleted.statusCode, deleted.body).toBe(204)
       expect(remoteService.getSession('remote-session')).toBeUndefined()
-      await expect(removed).resolves.toMatchObject({
-        type: 'session.removed',
-        computerId: remoteComputerId,
-      })
-      // Both sockets are sent each event in turn, so both have it by now.
-      await vi.waitFor(() => expect(rebuiltUpserts.length).toBe(plainUpserts.length))
+      // Receipt of the removal on each stream bounds the earlier upserts.
+      await removed
       expect(rebuiltUpserts).toEqual(plainUpserts)
       expect(patchFrames.length).toBeGreaterThan(0)
       expect(patchFrames.some((frame) => frame.includes(remoteComputerId))).toBe(true)

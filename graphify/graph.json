@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "43b32fd01d7f46d955858980a8f0bd3ab63b1870",
+  "built_at_commit": "618ac293b82e8b237f065c5935091ff9b8a957ed",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -165,7 +165,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2106",
+      "source_location": "L2113",
       "target": "bin_agentic_remote_enable_linger",
       "weight": 1.0
     },
@@ -209,7 +209,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2282",
+      "source_location": "L2289",
       "target": "bin_agentic_remote_pair_info",
       "weight": 1.0
     },
@@ -286,7 +286,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2308",
+      "source_location": "L2315",
       "target": "bin_agentic_remote_rollback_service",
       "weight": 1.0
     },
@@ -341,7 +341,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2119",
+      "source_location": "L2126",
       "target": "bin_agentic_remote_setup_service",
       "weight": 1.0
     },
@@ -385,7 +385,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2340",
+      "source_location": "L2347",
       "target": "bin_agentic_remote_uninstall_service",
       "weight": 1.0
     },
@@ -396,7 +396,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2302",
+      "source_location": "L2309",
       "target": "bin_agentic_remote_update_service",
       "weight": 1.0
     },
@@ -584,7 +584,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2360",
+      "source_location": "L2367",
       "target": "bin_agentic_remote_die",
       "weight": 1.0
     },
@@ -596,7 +596,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2368",
+      "source_location": "L2375",
       "target": "bin_agentic_remote_doctor",
       "weight": 1.0
     },
@@ -608,7 +608,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2371",
+      "source_location": "L2378",
       "target": "bin_agentic_remote_logs",
       "weight": 1.0
     },
@@ -620,7 +620,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2375",
+      "source_location": "L2382",
       "target": "bin_agentic_remote_pair_info",
       "weight": 1.0
     },
@@ -632,7 +632,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2383",
+      "source_location": "L2390",
       "target": "bin_agentic_remote_rollback_service",
       "weight": 1.0
     },
@@ -644,7 +644,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2357",
+      "source_location": "L2364",
       "target": "bin_agentic_remote_setup_service",
       "weight": 1.0
     },
@@ -656,7 +656,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2390",
+      "source_location": "L2397",
       "target": "bin_agentic_remote_uninstall_service",
       "weight": 1.0
     },
@@ -668,7 +668,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2379",
+      "source_location": "L2386",
       "target": "bin_agentic_remote_update_service",
       "weight": 1.0
     },
@@ -680,7 +680,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2393",
+      "source_location": "L2400",
       "target": "bin_agentic_remote_usage",
       "weight": 1.0
     },
@@ -692,7 +692,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote__entry",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2386",
+      "source_location": "L2393",
       "target": "bin_agentic_remote_voice_install",
       "weight": 1.0
     },
@@ -2028,7 +2028,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_pair_info",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2285",
+      "source_location": "L2292",
       "target": "bin_agentic_remote_config_value",
       "weight": 1.0
     },
@@ -2040,7 +2040,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_pair_info",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2290",
+      "source_location": "L2297",
       "target": "bin_agentic_remote_die",
       "weight": 1.0
     },
@@ -2052,7 +2052,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_pair_info",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2283",
+      "source_location": "L2290",
       "target": "bin_agentic_remote_require_command",
       "weight": 1.0
     },
@@ -2966,7 +2966,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_promotion_monitor__entry",
       "source_file": "bin/agentic-remote-promotion-monitor",
-      "source_location": "L1403",
+      "source_location": "L1405",
       "target": "bin_agentic_remote_promotion_monitor_die",
       "weight": 1.0
     },
@@ -2990,7 +2990,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_promotion_monitor__entry",
       "source_file": "bin/agentic-remote-promotion-monitor",
-      "source_location": "L1404",
+      "source_location": "L1406",
       "target": "bin_agentic_remote_promotion_monitor_run",
       "weight": 1.0
     },
@@ -3794,7 +3794,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_promotion_monitor_run",
       "source_file": "bin/agentic-remote-promotion-monitor",
-      "source_location": "L1397",
+      "source_location": "L1399",
       "target": "bin_agentic_remote_promotion_monitor_complete_pending_promotion",
       "weight": 1.0
     },
@@ -3842,7 +3842,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_promotion_monitor_run",
       "source_file": "bin/agentic-remote-promotion-monitor",
-      "source_location": "L1389",
+      "source_location": "L1391",
       "target": "bin_agentic_remote_promotion_monitor_promote_downstream",
       "weight": 1.0
     },
@@ -3926,7 +3926,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_promotion_monitor_run",
       "source_file": "bin/agentic-remote-promotion-monitor",
-      "source_location": "L1373",
+      "source_location": "L1375",
       "target": "bin_agentic_remote_promotion_monitor_verify_local_promotion",
       "weight": 1.0
     },
@@ -5052,7 +5052,7 @@
       "relation": "defines",
       "source": "bin_agentic_remote_publish_release",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2031",
+      "source_location": "L2038",
       "target": "bin_agentic_remote_cleanup_publication",
       "weight": 1.0
     },
@@ -5088,7 +5088,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_publish_release",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2064",
+      "source_location": "L2071",
       "target": "bin_agentic_remote_sync_release_paths",
       "weight": 1.0
     },
@@ -5148,7 +5148,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_rollback_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2312",
+      "source_location": "L2319",
       "target": "bin_agentic_remote_acquire_release_lock",
       "weight": 1.0
     },
@@ -5160,7 +5160,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_rollback_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2311",
+      "source_location": "L2318",
       "target": "bin_agentic_remote_die",
       "weight": 1.0
     },
@@ -5172,7 +5172,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_rollback_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2313",
+      "source_location": "L2320",
       "target": "bin_agentic_remote_quarantine_inactive_rejected_releases",
       "weight": 1.0
     },
@@ -5184,7 +5184,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_rollback_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2333",
+      "source_location": "L2340",
       "target": "bin_agentic_remote_sync_release_paths",
       "weight": 1.0
     },
@@ -5196,7 +5196,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2256",
+      "source_location": "L2263",
       "target": "bin_agentic_remote_append_preserved_voice_configuration",
       "weight": 1.0
     },
@@ -5208,7 +5208,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2170",
+      "source_location": "L2177",
       "target": "bin_agentic_remote_config_value",
       "weight": 1.0
     },
@@ -5220,7 +5220,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2206",
+      "source_location": "L2213",
       "target": "bin_agentic_remote_derived_origins",
       "weight": 1.0
     },
@@ -5232,7 +5232,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2129",
+      "source_location": "L2136",
       "target": "bin_agentic_remote_die",
       "weight": 1.0
     },
@@ -5244,7 +5244,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2270",
+      "source_location": "L2277",
       "target": "bin_agentic_remote_enable_linger",
       "weight": 1.0
     },
@@ -5256,7 +5256,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2261",
+      "source_location": "L2268",
       "target": "bin_agentic_remote_install_default_voice_model",
       "weight": 1.0
     },
@@ -5268,7 +5268,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2215",
+      "source_location": "L2222",
       "target": "bin_agentic_remote_publish_release",
       "weight": 1.0
     },
@@ -5280,7 +5280,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2271",
+      "source_location": "L2278",
       "target": "bin_agentic_remote_quarantine_inactive_rejected_releases",
       "weight": 1.0
     },
@@ -5292,7 +5292,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2268",
+      "source_location": "L2275",
       "target": "bin_agentic_remote_refresh_promotion_lifecycle_if_installed",
       "weight": 1.0
     },
@@ -5304,7 +5304,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2164",
+      "source_location": "L2171",
       "target": "bin_agentic_remote_require_command",
       "weight": 1.0
     },
@@ -5316,7 +5316,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2191",
+      "source_location": "L2198",
       "target": "bin_agentic_remote_validate_host",
       "weight": 1.0
     },
@@ -5328,7 +5328,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2194",
+      "source_location": "L2201",
       "target": "bin_agentic_remote_validate_name",
       "weight": 1.0
     },
@@ -5340,7 +5340,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2192",
+      "source_location": "L2199",
       "target": "bin_agentic_remote_validate_port",
       "weight": 1.0
     },
@@ -5352,7 +5352,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2151",
+      "source_location": "L2158",
       "target": "bin_agentic_remote_validate_release_id",
       "weight": 1.0
     },
@@ -5364,7 +5364,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2193",
+      "source_location": "L2200",
       "target": "bin_agentic_remote_validate_role",
       "weight": 1.0
     },
@@ -5376,7 +5376,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_setup_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2264",
+      "source_location": "L2271",
       "target": "bin_agentic_remote_write_service",
       "weight": 1.0
     },
@@ -5388,7 +5388,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_update_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2303",
+      "source_location": "L2310",
       "target": "bin_agentic_remote_require_command",
       "weight": 1.0
     },
@@ -5400,7 +5400,7 @@
       "relation": "calls",
       "source": "bin_agentic_remote_update_service",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2305",
+      "source_location": "L2312",
       "target": "bin_agentic_remote_setup_service",
       "weight": 1.0
     },
@@ -172226,7 +172226,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L351",
+      "source_location": "L356",
       "target": "server_promotion_monitor_test_adddownstream",
       "weight": 1.0
     },
@@ -172237,7 +172237,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L390",
+      "source_location": "L395",
       "target": "server_promotion_monitor_test_advancemain",
       "weight": 1.0
     },
@@ -172248,7 +172248,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L386",
+      "source_location": "L391",
       "target": "server_promotion_monitor_test_calls",
       "weight": 1.0
     },
@@ -172259,7 +172259,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L1905",
+      "source_location": "L1917",
       "target": "server_promotion_monitor_test_canaryruns",
       "weight": 1.0
     },
@@ -172303,7 +172303,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L398",
+      "source_location": "L403",
       "target": "server_promotion_monitor_test_healthyreleasefixture",
       "weight": 1.0
     },
@@ -172314,7 +172314,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L314",
+      "source_location": "L319",
       "target": "server_promotion_monitor_test_holdtestlock",
       "weight": 1.0
     },
@@ -172325,7 +172325,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L299",
+      "source_location": "L304",
       "target": "server_promotion_monitor_test_installvitest",
       "weight": 1.0
     },
@@ -172336,7 +172336,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2042",
+      "source_location": "L2054",
       "target": "server_promotion_monitor_test_interruptedatlocalverified",
       "weight": 1.0
     },
@@ -172347,7 +172347,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L338",
+      "source_location": "L343",
       "target": "server_promotion_monitor_test_lockfree",
       "weight": 1.0
     },
@@ -172358,7 +172358,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L361",
+      "source_location": "L366",
       "target": "server_promotion_monitor_test_monitor",
       "weight": 1.0
     },
@@ -172369,7 +172369,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2243",
+      "source_location": "L2255",
       "target": "server_promotion_monitor_test_pause",
       "weight": 1.0
     },
@@ -172380,7 +172380,7 @@
       "relation": "contains",
       "source": "server_promotion_monitor_test",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L380",
+      "source_location": "L385",
       "target": "server_promotion_monitor_test_remotescripts",
       "weight": 1.0
     },
@@ -172414,7 +172414,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_advancemain",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L392",
+      "source_location": "L397",
       "target": "server_promotion_monitor_test_git",
       "weight": 1.0
     },
@@ -172426,7 +172426,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_canaryruns",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L1906",
+      "source_location": "L1918",
       "target": "server_promotion_monitor_test_calls",
       "weight": 1.0
     },
@@ -172450,7 +172450,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_fixture",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L128",
+      "source_location": "L133",
       "target": "server_promotion_monitor_test_installvitest",
       "weight": 1.0
     },
@@ -172474,7 +172474,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_fixture",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L131",
+      "source_location": "L136",
       "target": "server_promotion_monitor_test_stub",
       "weight": 1.0
     },
@@ -172498,7 +172498,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_healthyreleasefixture",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L478",
+      "source_location": "L483",
       "target": "server_promotion_monitor_test_advancemain",
       "weight": 1.0
     },
@@ -172510,7 +172510,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_healthyreleasefixture",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L454",
+      "source_location": "L459",
       "target": "server_promotion_monitor_test_git",
       "weight": 1.0
     },
@@ -172522,7 +172522,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_installvitest",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L302",
+      "source_location": "L307",
       "target": "server_promotion_monitor_test_stub",
       "weight": 1.0
     },
@@ -172534,7 +172534,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2045",
+      "source_location": "L2057",
       "target": "server_promotion_monitor_test_adddownstream",
       "weight": 1.0
     },
@@ -172546,7 +172546,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2067",
+      "source_location": "L2079",
       "target": "server_promotion_monitor_test_calls",
       "weight": 1.0
     },
@@ -172558,7 +172558,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2059",
+      "source_location": "L2071",
       "target": "server_promotion_monitor_test_git",
       "weight": 1.0
     },
@@ -172570,7 +172570,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2043",
+      "source_location": "L2055",
       "target": "server_promotion_monitor_test_healthyreleasefixture",
       "weight": 1.0
     },
@@ -172582,7 +172582,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2062",
+      "source_location": "L2074",
       "target": "server_promotion_monitor_test_monitor",
       "weight": 1.0
     },
@@ -172594,7 +172594,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_interruptedatlocalverified",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2050",
+      "source_location": "L2062",
       "target": "server_promotion_monitor_test_stub",
       "weight": 1.0
     },
@@ -172606,7 +172606,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_lockfree",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L342",
+      "source_location": "L347",
       "target": "server_promotion_monitor_test_run",
       "weight": 1.0
     },
@@ -172618,7 +172618,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_monitor",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L366",
+      "source_location": "L371",
       "target": "server_promotion_monitor_test_run",
       "weight": 1.0
     },
@@ -172630,7 +172630,7 @@
       "relation": "calls",
       "source": "server_promotion_monitor_test_remotescripts",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L381",
+      "source_location": "L386",
       "target": "server_promotion_monitor_test_calls",
       "weight": 1.0
     },
@@ -352418,7 +352418,7 @@
       },
       "norm_label": "cleanup_publication()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2031"
+      "source_location": "L2038"
     },
     {
       "_origin": "ast",
@@ -352583,7 +352583,7 @@
       },
       "norm_label": "enable_linger()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2106"
+      "source_location": "L2113"
     },
     {
       "_origin": "ast",
@@ -353318,7 +353318,7 @@
       },
       "norm_label": "pair_info()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2282"
+      "source_location": "L2289"
     },
     {
       "_origin": "ast",
@@ -355238,7 +355238,7 @@
       },
       "norm_label": "rollback_service()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2308"
+      "source_location": "L2315"
     },
     {
       "_origin": "ast",
@@ -355313,7 +355313,7 @@
       },
       "norm_label": "setup_service()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2119"
+      "source_location": "L2126"
     },
     {
       "_origin": "ast",
@@ -355373,7 +355373,7 @@
       },
       "norm_label": "uninstall_service()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2340"
+      "source_location": "L2347"
     },
     {
       "_origin": "ast",
@@ -355388,7 +355388,7 @@
       },
       "norm_label": "update_service()",
       "source_file": "bin/agentic-remote",
-      "source_location": "L2302"
+      "source_location": "L2309"
     },
     {
       "_origin": "ast",
@@ -410405,7 +410405,7 @@
       "label": "addDownstream()",
       "norm_label": "adddownstream()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L351"
+      "source_location": "L356"
     },
     {
       "_callable": true,
@@ -410417,7 +410417,7 @@
       "label": "advanceMain()",
       "norm_label": "advancemain()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L390"
+      "source_location": "L395"
     },
     {
       "_callable": true,
@@ -410429,7 +410429,7 @@
       "label": "calls()",
       "norm_label": "calls()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L386"
+      "source_location": "L391"
     },
     {
       "_callable": true,
@@ -410441,7 +410441,7 @@
       "label": "canaryRuns()",
       "norm_label": "canaryruns()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L1905"
+      "source_location": "L1917"
     },
     {
       "_callable": true,
@@ -410489,7 +410489,7 @@
       "label": "healthyReleaseFixture()",
       "norm_label": "healthyreleasefixture()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L398"
+      "source_location": "L403"
     },
     {
       "_callable": true,
@@ -410501,7 +410501,7 @@
       "label": "holdTestLock()",
       "norm_label": "holdtestlock()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L314"
+      "source_location": "L319"
     },
     {
       "_callable": true,
@@ -410513,7 +410513,7 @@
       "label": "installVitest()",
       "norm_label": "installvitest()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L299"
+      "source_location": "L304"
     },
     {
       "_callable": true,
@@ -410525,7 +410525,7 @@
       "label": "interruptedAtLocalVerified()",
       "norm_label": "interruptedatlocalverified()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2042"
+      "source_location": "L2054"
     },
     {
       "_callable": true,
@@ -410537,7 +410537,7 @@
       "label": "lockFree()",
       "norm_label": "lockfree()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L338"
+      "source_location": "L343"
     },
     {
       "_callable": true,
@@ -410549,7 +410549,7 @@
       "label": "monitor()",
       "norm_label": "monitor()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L361"
+      "source_location": "L366"
     },
     {
       "_callable": true,
@@ -410561,7 +410561,7 @@
       "label": "pause()",
       "norm_label": "pause()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L2243"
+      "source_location": "L2255"
     },
     {
       "_callable": true,
@@ -410573,7 +410573,7 @@
       "label": "remoteScripts()",
       "norm_label": "remotescripts()",
       "source_file": "server/promotion-monitor.test.ts",
-      "source_location": "L380"
+      "source_location": "L385"
     },
     {
       "_origin": "ast",

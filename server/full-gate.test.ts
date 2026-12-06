@@ -41,7 +41,11 @@ afterEach(async () => {
 // injects through the environment (some agents disable core.fsmonitor that
 // way), so the gate is tested without hardening it did not provide.
 const operatorEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)/.test(name)),
+  // The operator's own worker override (a serial run of this suite sets it)
+  // must not leak into the gate under test; tests that need it pass it.
+  Object.entries(process.env).filter(
+    ([name]) => !/^GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)/.test(name) && name !== 'AGENTIC_REMOTE_TEST_WORKERS',
+  ),
 )
 
 const gitEnv = {

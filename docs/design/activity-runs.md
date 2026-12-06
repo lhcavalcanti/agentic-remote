@@ -20,15 +20,24 @@ calls into one line (**● Ran 2 commands · 1 failed**) that opens on request.
   session. The calls made inside one fold into a line of the same kind under
   it, closed by default (they were always open before). An agent or a skill
   therefore also ends a run.
-- **Across the rendered history's cut** (its latest 250 rows), a fold comes
-  along whole. Runs are found over the whole held transcript, so a run the
-  cut goes through keeps its first call as its key and is drawn with every
-  call, and an agent's or a skill's calls before the cut come with its row.
-  A fold wholly before the cut stays drawn while the reader has it open, as
-  an open row does; closed there, it stays in place until it is back inside
-  the history or the reader moves to another session. Any other row carried
-  from before the cut, because it runs or is open, folds only with calls it
-  ran beside.
+- **Across the rendered history's cut** (its latest 250 rows), rows nest and
+  fold as they do in everything held, in order, with the rows the hub
+  carries before the window (running calls, and the agents and skills held
+  calls belong to) in front: a call that came after an answer stays outside
+  its agent even when the answer is cut. A fold the cut goes through comes
+  along whole: a run is drawn with every call under its first held call's
+  key, and an agent's or a skill's calls before the cut come with its row. A
+  fold wholly before the cut stays drawn while the reader has it open, as an
+  open row does; closed there, it stays in place until it is back inside the
+  history or the reader moves to another session. Any other row carried from
+  before the cut, because it runs or is open, nests and folds only with the
+  rows it stood beside.
+- **Reading earlier messages.** A run that starts where the held messages do
+  can grow as earlier ones are read. It keeps the key the reader turned it
+  by, and with it its open state; the run the reader is at when they ask for
+  earlier messages keeps its key too, so the line they were reading stays
+  where it was. **Show earlier** anchors on whatever holds the first row
+  drawn in order, a fold that started before it included.
 
 Grouping, wording, and state rules live in `src/activity-runs.ts`, a pure
 module with unit tests; `src/ActivityFold.tsx` draws the line.
@@ -68,12 +77,13 @@ module with unit tests; `src/ActivityFold.tsx` draws the line.
   A folded line holding the current call carries its highlight (undimmed).
 - The running time, in whole seconds, starts from the newest time the owning
   computer logged for the calls (a start or a finish) and moves on once a
-  second by however far this page's clock has moved since. Only the page
-  clock's progress counts, never its reading against the owning computer's
-  timestamps, so skew cannot make it negative or move it backwards; it never
-  drops below what was logged. A page opened during a long call starts from
-  the time logged so far and counts on from there, so it can trail the real
-  time until the next timestamp arrives.
+  second by however far this page's monotonic clock has run since. No
+  clock's reading is set against the owning computer's timestamps, so skew
+  cannot shift it and correcting the wall clock cannot move it; it never
+  goes back, nor below what was logged. A page opened during a long call
+  starts from the time logged so far and counts on from there, so it can
+  trail the real time until the next timestamp arrives. A page whose wall
+  clock stands still, as a test fixture's does, shows no time passing.
 
 ## Opening
 

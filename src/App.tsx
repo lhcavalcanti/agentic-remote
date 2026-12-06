@@ -171,8 +171,9 @@ import { ActivityFocusHandoff } from './activity-focus'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
 import {
-  activityFoldMembers,
   activityFoldOpen,
+  activityLayout,
+  itemCovering,
   summarizeActivity,
   transcriptItems,
   type ActivityNode,
@@ -2001,31 +2002,34 @@ const ConversationMessages = memo(function ConversationMessages({
   // work of its own. Rows from before the held ones are looked for too, among
   // those the hub carried with them. A fold comes along whole: one the cut
   // goes through, so it is never drawn in part, and one wholly before it that
-  // the reader opened, or closed there, as a row is.
+  // the reader opened, or closed there, as a row is. How rows nest and fold
+  // is worked out over everything held, in order, so a row drawn without
+  // what stood between it and its neighbours still nests and folds as it
+  // did beside them.
   const before = carriedMessages?.length
     ? [...carriedMessages, ...allMessages.slice(0, cut)]
     : cut ? allMessages.slice(0, cut) : []
-  const folds = activityFoldMembers(allMessages)
+  const layout = activityLayout(allMessages, { carried: carriedMessages, keys: activityFolds })
   const foldCarried = new Set<string>()
   const pastWindowFolds = new Set<string>()
-  if (cut > 0) {
-    const earlier = new Set(allMessages.slice(0, cut).map((message) => message.id))
-    for (const [key, ids] of folds.members) {
-      const cutOff = ids.filter((id) => earlier.has(id))
-      if (cutOff.length === 0) continue
-      const whole = cutOff.length === ids.length
+  if (before.length > 0) {
+    const earlier = new Set(before.map((message) => message.id))
+    const drawnInOrder = new Set(tail.map((message) => message.id))
+    for (const [key, ids] of layout.members) {
+      const cutOff = ids.some((id) => earlier.has(id))
+      if (!cutOff) continue
+      const goesOn = ids.some((id) => drawnInOrder.has(id))
       const kept = activityFolds !== undefined && Object.hasOwn(activityFolds, key)
-      if (!whole || kept) for (const id of cutOff) foldCarried.add(id)
-      if (whole && kept) pastWindowFolds.add(key)
+      if (goesOn || kept) for (const id of ids) foldCarried.add(id)
+      if (!goesOn && kept) pastWindowFolds.add(key)
     }
   }
   const carried: ChatMessage[] = []
   if (before.length > 0) {
     const wanted = new Set<string>()
     for (const message of tail) {
-      if (message.role === 'activity' && message.activityGroupId) {
-        wanted.add(message.activityGroupId)
-      }
+      const parent = layout.parents.get(message.id)
+      if (parent !== undefined) wanted.add(parent)
     }
     for (let index = before.length - 1; index >= 0; index -= 1) {
       const message = before[index]
@@ -2040,9 +2044,8 @@ const ConversationMessages = memo(function ConversationMessages({
       ) {
         carried.unshift(message)
         // Groups nest, so the parent's own parent is needed as well.
-        if (message.activityGroupId) {
-          wanted.add(message.activityGroupId)
-        }
+        const parent = layout.parents.get(message.id)
+        if (parent !== undefined) wanted.add(parent)
       }
     }
   }
@@ -2089,6 +2092,7 @@ const ConversationMessages = memo(function ConversationMessages({
   // rows above it turn out to be and however late a page arrives.
   const stackRef = useRef<HTMLDivElement>(null)
   const anchorIndexRef = useRef<number | undefined>(undefined)
+  const anchorRunRef = useRef<{ key: string; open: boolean } | undefined>(undefined)
   const scrollAnchorRef = useRef<{
     element: Element
     top: number
@@ -2119,8 +2123,15 @@ const ConversationMessages = memo(function ConversationMessages({
       timeline.addEventListener('scroll', follow, { passive: true })
       scrollAnchorRef.current = remembered
     }
-    if (revealsHeld) onShowAll()
-    else onLoadEarlier?.()
+    if (revealsHeld) {
+      onShowAll()
+      return
+    }
+    const run = anchorRunRef.current
+    if (run && !(activityFolds && Object.hasOwn(activityFolds, run.key))) {
+      onToggleActivityFold(run.key, run.open, true)
+    }
+    onLoadEarlier?.()
   }
   useLayoutEffect(() => {
     const remembered = scrollAnchorRef.current
@@ -2148,9 +2159,10 @@ const ConversationMessages = memo(function ConversationMessages({
   // Calls in a row fold into one line, and so do the calls inside an agent or
   // a skill, under its row. Runs are found over the whole held transcript, so
   // a row carried from before the cut folds only with the calls it ran beside.
-  const items = transcriptItems(messages, { runKeys: folds.runKeys })
+  const items = transcriptItems(messages, layout)
   const heldOpen = new Map<string, string[]>()
   const closeKept = new Set<string>()
+  const foldsOpen = new Map<string, boolean>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2170,6 +2182,7 @@ const ConversationMessages = memo(function ConversationMessages({
   ): ReactNode => {
     const summary = summarizeActivity(nodes)
     const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
+    foldsOpen.set(key, open)
     if (open && !(activityFolds && Object.hasOwn(activityFolds, key))) {
       for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
     }
@@ -2234,11 +2247,14 @@ const ConversationMessages = memo(function ConversationMessages({
       </button>,
     )
   }
-  // The first row drawn in order, rather than one carried along: it is where
-  // the reader is when earlier rows go in above it.
+  // What holds the first row drawn in order, rather than one carried along,
+  // a fold that started before it included: it is where the reader is when
+  // earlier rows go in above it.
+  const anchorItem = carried.length < messages.length ? itemCovering(items, carried.length) : undefined
   let anchor: number | undefined
-  for (const item of items) {
-    if (anchor === undefined && item.index >= carried.length) anchor = rendered.length
+  let anchorRun: { key: string; open: boolean } | undefined
+  for (const [position, item] of items.entries()) {
+    if (position === anchorItem) anchor = rendered.length
     if (item.kind === 'message') {
       rendered.push(
         <TranscriptMessage key={item.message.id} message={item.message} />,
@@ -2247,6 +2263,11 @@ const ConversationMessages = memo(function ConversationMessages({
       rendered.push(renderActivity(item.node))
     } else {
       rendered.push(activityFold(item.key, item.nodes, 'Activity', false))
+      // A run starting where the held messages do grows as earlier ones are
+      // read; it keeps its key, and so its place, if the reader is at it.
+      if (position === anchorItem && layout.members.get(item.key)?.[0] === allMessages[0]?.id) {
+        anchorRun = { key: item.key, open: foldsOpen.get(item.key) === true }
+      }
     }
   }
   for (const echo of pendingEchoes) {
@@ -2256,6 +2277,7 @@ const ConversationMessages = memo(function ConversationMessages({
   }
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
+    anchorRunRef.current = anchorRun
     heldOpenRef.current = heldOpen
     closeKeptRef.current = closeKept
   })

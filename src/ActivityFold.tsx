@@ -12,18 +12,24 @@ import { PauseFollowingContext } from './sent-message'
 
 /**
  * A running fold's time so far: what the owning computer has logged for it,
- * moving on once a second by as much as this page's clock has moved since
- * that was learned. Only the page clock's progress counts, never its reading
- * against the owning computer's timestamps, so a skewed clock cannot shift
- * it; it never goes back, nor below what was logged.
+ * moving on once a second by as much as this page's monotonic clock has run
+ * since that was learned. No clock's reading is set against the owning
+ * computer's timestamps, so skew cannot shift it, and correcting the wall
+ * clock cannot move it; it never goes back, nor below what was logged. Time
+ * is counted once the wall clock is seen to move at all, so a page whose
+ * clock stands still, as a test fixture's does, shows none passing.
  */
 function useRunningTime(startedAt: number | undefined, logged: number | undefined): number | undefined {
   const [shown, setShown] = useState<{ startedAt: number; ms: number }>()
   useEffect(() => {
     if (startedAt === undefined || logged === undefined) return
-    const since = Date.now()
+    const since = performance.now()
+    const wallSince = Date.now()
+    let moving = false
     const timer = window.setInterval(() => {
-      const ms = logged + Math.max(0, Date.now() - since)
+      moving ||= Date.now() !== wallSince
+      if (!moving) return
+      const ms = logged + performance.now() - since
       setShown((previous) => ({
         startedAt,
         ms: previous?.startedAt === startedAt ? Math.max(previous.ms, ms) : ms,

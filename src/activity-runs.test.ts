@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '../shared/contracts'
 import {
   activityDurationText,
-  activityFoldMembers,
   activityFoldOpen,
+  activityLayout,
+  itemCovering,
   activitySummaryLabel,
   runningActivityTitle,
   spokenActivityDuration,
@@ -82,21 +83,26 @@ describe('transcriptItems', () => {
     expect(shape(items)).toEqual(['call:skill', 'run:read,child'])
   })
 
-  it('folds only calls of one run, under that run’s key, when the runs are given', () => {
-    // A call carried from elsewhere, then the end of a run the cut went
-    // through and the call that follows it in the same run.
-    const runKeys = new Map([['b', 'a'], ['c', 'a'], ['x', 'w'], ['y', 'w']])
-    const items = transcriptItems([
-      call('lone', 'Bash\n$ ls'), call('x', 'View\nREADME.md'), call('b', 'Bash\n$ pwd'), call('c', 'Bash\n$ pnpm test'),
-    ], { runKeys })
-    expect(shape(items)).toEqual(['call:lone', 'call:x', 'run:b,c'])
-    expect(items[2]).toMatchObject({ kind: 'run', key: 'a' })
+  it('draws part of the transcript as it nests and folds in the whole', () => {
+    const whole = [
+      call('a', 'Bash\n$ ls'), call('b', 'Bash\n$ pwd'), call('c', 'Bash\n$ pnpm test'),
+      call('agent', 'Agent (explore) · Find the links', { activityKind: 'agent' }),
+      call('a1', 'Grep\nlinks', { activityGroupId: 'agent' }),
+      said('meanwhile'),
+      call('late', 'View\ndocs/guide.md', { activityGroupId: 'agent' }),
+    ]
+    const layout = activityLayout(whole)
+    // Drawn without `a` or the answer: `b` and `c` are still one run under
+    // its key, and the call that came after the answer is still not nested.
+    const items = transcriptItems(whole.filter((message) => !['a', 'meanwhile'].includes(message.id)), layout)
+    expect(shape(items)).toEqual(['run:b,c', 'call:agent[a1]', 'call:late'])
+    expect(items[0]).toMatchObject({ kind: 'run', key: 'a' })
   })
 })
 
-describe('activityFoldMembers', () => {
+describe('activityLayout', () => {
   it('lists each run by its first call, and each agent or skill with every call inside it', () => {
-    const { runKeys, members } = activityFoldMembers([
+    const { runKeys, members, parents } = activityLayout([
       call('a', 'Bash\n$ ls'), call('b', 'View\nREADME.md'), said('reply'),
       call('agent', 'Agent (explore) · Find the links', { activityKind: 'agent' }),
       call('skill', 'Skill (field-guide)', { activityKind: 'skill', activityGroupId: 'agent' }),
@@ -105,11 +111,45 @@ describe('activityFoldMembers', () => {
       call('c', 'Bash\n$ pnpm test'),
     ])
     expect(Object.fromEntries(runKeys)).toEqual({ a: 'a', b: 'a' })
+    expect(Object.fromEntries(parents)).toEqual({ skill: 'agent', view: 'skill', grep: 'agent' })
     expect(Object.fromEntries(members)).toEqual({
       a: ['a', 'b'],
       agent: ['agent', 'skill', 'view', 'grep'],
       skill: ['skill', 'view'],
     })
+  })
+
+  it('keeps the key the reader turned a run by as earlier calls of it are read', () => {
+    const later = [call('c', 'Bash\n$ ls'), call('d', 'Bash\n$ pwd')]
+    const keys = { c: true }
+    expect(activityLayout(later, { keys }).runKeys.get('d')).toBe('c')
+    const earlier = [call('a', 'View\nREADME.md'), call('b', 'Bash\n$ pnpm test')]
+    const { runKeys, members } = activityLayout([...earlier, ...later], { keys })
+    expect([...runKeys.values()]).toEqual(['c', 'c', 'c', 'c'])
+    expect(members.get('c')).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('nests held calls under a row carried from before them, which never joins a run', () => {
+    const { parents, runKeys } = activityLayout([
+      call('a1', 'Bash\n$ ls', { activityGroupId: 'agent' }), call('a2', 'View\nREADME.md', { activityGroupId: 'agent' }),
+      said('reply'), call('x', 'Bash\n$ pwd'), call('y', 'Bash\n$ pnpm test'),
+    ], {
+      carried: [
+        call('running', 'Bash\n$ pnpm dev', { activityStatus: 'running' }),
+        call('agent', 'Agent (explore) · Find the links', { activityKind: 'agent' }),
+      ],
+    })
+    expect(Object.fromEntries(parents)).toEqual({ a1: 'agent', a2: 'agent' })
+    expect(Object.fromEntries(runKeys)).toEqual({ x: 'x', y: 'x' })
+  })
+})
+
+describe('itemCovering', () => {
+  it('finds the item a message is drawn in, a fold that started before it included', () => {
+    const items = transcriptItems([said('ask', 'user'), call('a', 'Bash\n$ ls'), call('b', 'Bash\n$ pwd'), said('done')])
+    expect(itemCovering(items, 0)).toBe(0)
+    expect(itemCovering(items, 2)).toBe(1)
+    expect(itemCovering(items, 3)).toBe(2)
   })
 })
 

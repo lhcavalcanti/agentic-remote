@@ -1408,9 +1408,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   calls made inside it under it. While a call inside one runs, the line MUST
   show the running indicator and the time so far, name the newest running
   call on a second line, and stand for the current call. The time so far MUST
-  start from what the owning computer logged and move on only by the page
-  clock's progress, never by its reading, so a skewed clock can neither make
-  it negative nor move it backwards.
+  start from what the owning computer logged and move on only by the page's
+  monotonic clock, never by a clock's reading, so neither skew nor a corrected
+  wall clock can make it negative or move it backwards.
 - A fold MUST start closed and be a disclosure button (`aria-expanded`,
   `aria-controls`, Enter/Space, a visible focus ring, at least 40px tall on
   touch) that opens onto the calls as rows, each opening as below; its text
@@ -1422,11 +1422,15 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   a call whose row they have open, and stay open when they close that call.
   Opening and closing a fold MUST behave as a tool row's does, and keyboard
   focus on a row an update folds away MUST move to the line standing for it.
-- A fold the rendered history's cut goes through MUST be drawn whole. One
-  wholly before the cut that the reader opened MUST stay rendered, as an open
-  row does; closed there, it MUST stay in place until it is back inside the
-  rendered history or the reader moves to another session. Other rows carried
-  from before the cut MUST fold only with calls they ran beside.
+- Rows MUST nest and fold as they do in everything held, the rows the hub
+  carries with the window included, however the rendered history cuts it: a
+  fold the cut goes through MUST be drawn whole, and other rows carried from
+  before the cut MUST nest and fold only with the rows they stood beside. A
+  fold wholly before the cut that the reader opened MUST stay rendered, as an
+  open row does; closed there, it MUST stay in place until it is back inside
+  the rendered history or the reader moves to another session. A run that
+  grows as earlier messages are read MUST keep its key, its open state, and
+  the reader's place.
 - A tool row for a call its session logged MUST be a disclosure button
   (`aria-expanded`, `aria-controls`, Enter/Space, a visible focus ring) that
   opens in place onto the complete call: the command as a shell line or the

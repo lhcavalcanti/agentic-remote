@@ -5149,6 +5149,78 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).not.toBeInTheDocument()
   })
 
+  /** A tool row at `index` of a long transcript, done. */
+  const pagedCall = (index: number, change: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: `tool:paged-${index}`, role: 'activity', content: `Bash\n$ step ${index}`,
+    createdAt: new Date(Date.UTC(2026, 6, 22, 0, 0, index)).toISOString(), activityStatus: 'completed', ...change,
+  })
+  const pagedLine = (index: number): ChatMessage => ({
+    id: `paged-line-${index}`, role: 'assistant', content: `paged line ${index}`,
+    createdAt: new Date(Date.UTC(2026, 6, 22, 0, 0, index)).toISOString(),
+  })
+  const pagedLines = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => pagedLine(from + index))
+
+  /**
+   * Rows 40-299 held, starting with a run's last three calls; its first four
+   * end the page before them.
+   */
+  function sessionWithRunAtHeldStart() {
+    const held = [pagedCall(40), pagedCall(41), pagedCall(42), ...pagedLines(43, 300)]
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, messages: held, messagesStart: 40, messagesTotal: 300, carriedMessages: [],
+    })
+    vi.mocked(readSessionMessages).mockResolvedValue({
+      messages: [...pagedLines(0, 36), pagedCall(36), pagedCall(37), pagedCall(38), pagedCall(39)],
+      messagesStart: 0, messagesTotal: 300,
+    })
+  }
+
+  it('keeps a run open, under the key it was opened by, as earlier calls of it are read', async () => {
+    sessionWithRunAtHeldStart()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 3 commands/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    const run = screen.getByRole('button', { name: /^Activity: ran 7 commands/ })
+    expect(run).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getAllByRole('button', { name: /^Completed: Bash/ })).toHaveLength(7)
+  })
+
+  it('keeps the run the reader is at in place as earlier calls of it are read', async () => {
+    sessionWithRunAtHeldStart()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    const run = await screen.findByRole('button', { name: /^Activity: ran 3 commands/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    // The same line, grown, so the reader's place is kept by it.
+    expect(run).toBeInTheDocument()
+    expect(run).toHaveAccessibleName(/^Activity: ran 7 commands/)
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('counts the calls an agent made before the rendered window when the hub carries its row', async () => {
+    const agent: ChatMessage = {
+      id: 'tool:hub-agent', role: 'activity', content: 'Agent (explore) · Find the links',
+      createdAt: '2026-07-22T00:00:00.000Z', activityStatus: 'completed', activityKind: 'agent',
+    }
+    const held = [
+      ...Array.from({ length: 60 }, (_, index) => pagedCall(index, { activityGroupId: agent.id })),
+      ...pagedLines(60, 300),
+    ]
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, messages: held, messagesStart: 10, messagesTotal: 310, carriedMessages: [agent],
+    })
+    render(<App />)
+    expect(await screen.findByRole('button', { name: /^Activity in agent\(explore\): ran 60 commands/ }))
+      .toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('draws a run the rendered window cuts through whole, under one key', async () => {
     const filler = (from: number, count: number) => Array.from({ length: count }, (_, index): ChatMessage => ({
       id: `filler-${from + index}`, role: 'assistant', content: `Line ${from + index}`, createdAt: '2026-07-22T00:00:01.000Z',

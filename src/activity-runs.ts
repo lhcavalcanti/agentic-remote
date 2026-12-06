@@ -26,24 +26,53 @@ export type TranscriptItem =
 /** How many calls in a row are drawn as one line. */
 const RUN_MINIMUM = 2
 
-/** Which activity rows go under an agent's or a skill's row. */
-function groupActivity(messages: readonly ChatMessage[]): {
-  children: Map<string, ChatMessage[]>
-  grouped: Set<string>
-} {
+/**
+ * How a stretch of the transcript nests and folds, worked out in its own
+ * order, so a row drawn without what stood between it and its neighbours
+ * still nests and folds as it did beside them.
+ */
+export interface ActivityLayout {
+  /** The calls under each agent's or skill's row. */
+  children: ReadonlyMap<string, readonly ChatMessage[]>
+  /** The row each nested call goes under. */
+  parents: ReadonlyMap<string, string>
+  /** Each call of a run, by the run's key. */
+  runKeys: ReadonlyMap<string, string>
+  /**
+   * Every fold's rows, by its key: a run's calls; an agent's or a skill's own
+   * row and every call made inside it, nested ones included.
+   */
+  members: ReadonlyMap<string, readonly string[]>
+}
+
+/**
+ * Where each row goes. A call made inside an agent or a skill goes under it
+ * when it follows it directly, nested calls in between included; otherwise
+ * it stays where it happened. A run is two or more calls in a row with
+ * nothing else between them, outside any agent or skill, keyed by its first
+ * call, or by one of its calls `keys` already names, so a run the reader has
+ * turned keeps its key as earlier calls of it are read. Rows in `carried`
+ * come first, as rows the transcript keeps from before the stretch: calls
+ * may nest under them, but they never join a run.
+ */
+export function activityLayout(
+  messages: readonly ChatMessage[],
+  { carried = [], keys }: { carried?: readonly ChatMessage[]; keys?: Readonly<Record<string, boolean>> } = {},
+): ActivityLayout {
+  const all = carried.length ? [...carried, ...messages] : messages
   const indexes = new Map<string, number>()
-  messages.forEach((message, index) => {
+  all.forEach((message, index) => {
     if (message.role === 'activity') indexes.set(message.id, index)
   })
   const children = new Map<string, ChatMessage[]>()
-  const grouped = new Set<string>()
+  const parents = new Map<string, string>()
   for (const [parentId, parentIndex] of indexes) {
     // A child can own activity of its own, and those entries are grouped under
     // it rather than this parent. Walking over them keeps the parent's later
     // calls in its group instead of stopping at the first nested one.
     const owned = new Set([parentId])
-    for (let index = parentIndex + 1; index < messages.length; index += 1) {
-      const message = messages[index]!
+    for (let index = parentIndex + 1; index < all.length; index += 1) {
+      const message = all[index]!
       if (message.role !== 'activity' || !message.activityGroupId || !owned.has(message.activityGroupId)) {
         break
       }
@@ -52,58 +81,71 @@ function groupActivity(messages: readonly ChatMessage[]): {
       const siblings = children.get(parentId)
       if (siblings) siblings.push(message)
       else children.set(parentId, [message])
-      grouped.add(message.id)
+      parents.set(message.id, parentId)
     }
   }
-  return { children, grouped }
-}
 
-/**
- * Each call of a run, by the run's key, its first call. A run is two or more
- * calls in a row with nothing else between them, outside any agent or skill;
- * an agent's or a skill's own row keeps a line of its own.
- */
-function adjacentRunKeys(messages: readonly ChatMessage[], grouped: ReadonlySet<string>): Map<string, string> {
-  const keys = new Map<string, string>()
+  const carriedIds = new Set(carried.map((message) => message.id))
+  const runs: string[][] = []
   let run: string[] = []
   const settle = () => {
-    if (run.length >= RUN_MINIMUM) for (const id of run) keys.set(id, run[0]!)
+    if (run.length >= RUN_MINIMUM) runs.push(run)
     run = []
   }
-  for (const message of messages) {
+  for (const message of all) {
     if (message.role !== 'activity') {
       settle()
-    } else if (!grouped.has(message.id)) {
-      if (activityKindFromMessage(message) === 'tool') run.push(message.id)
+    } else if (!parents.has(message.id)) {
+      if (activityKindFromMessage(message) === 'tool' && !carriedIds.has(message.id)) run.push(message.id)
       else settle()
     }
   }
   settle()
-  return keys
+  const runKeys = new Map<string, string>()
+  const members = new Map<string, string[]>()
+  for (const calls of runs) {
+    const key = calls.find((id) => keys !== undefined && Object.hasOwn(keys, id)) ?? calls[0]!
+    for (const id of calls) runKeys.set(id, key)
+    members.set(key, calls)
+  }
+  const inside = (id: string, path: ReadonlySet<string>, into: string[]) => {
+    for (const child of children.get(id) ?? []) {
+      if (path.has(child.id)) continue
+      into.push(child.id)
+      inside(child.id, new Set(path).add(child.id), into)
+    }
+    return into
+  }
+  for (const parentId of children.keys()) {
+    members.set(parentId, [
+      ...(members.get(parentId) ?? [parentId]),
+      ...inside(parentId, new Set([parentId]), []),
+    ])
+  }
+  return { children, parents, runKeys, members }
 }
 
 /**
- * The transcript's rows as drawn. A call made inside an agent or a skill goes
- * under it when it follows it directly, nested calls in between included;
- * otherwise it stays where it happened. Calls of one run fold into one line.
- * Runs are found among the rows given unless `runKeys` says which run each
- * call belongs to, as found over the whole held transcript: then only calls
- * of the same run fold together, and a run keeps its key however the drawn
- * history cuts it.
+ * The transcript's rows as drawn: each message, each call or run of calls
+ * folded into one line, and each agent's or skill's row with the calls made
+ * inside it. `layout`, worked out over the whole held transcript, says how
+ * the rows nest and fold when only some of it is drawn; without it, they are
+ * worked out from the rows given.
  */
 export function transcriptItems(
   messages: readonly ChatMessage[],
-  { runKeys }: { runKeys?: ReadonlyMap<string, string> } = {},
+  layout: ActivityLayout = activityLayout(messages),
 ): TranscriptItem[] {
-  const { children, grouped } = groupActivity(messages)
-  const keys = runKeys ?? adjacentRunKeys(messages, grouped)
+  const drawn = new Set(messages.map((message) => message.id))
   // A repeated id must not nest a row inside itself.
   const ancestors = new Set<string>()
   const node = (message: ChatMessage): ActivityNode => {
     ancestors.add(message.id)
     const result = {
       message,
-      children: (children.get(message.id) ?? []).filter((child) => !ancestors.has(child.id)).map(node),
+      children: (layout.children.get(message.id) ?? [])
+        .filter((child) => drawn.has(child.id) && !ancestors.has(child.id))
+        .map(node),
     }
     ancestors.delete(message.id)
     return result
@@ -127,9 +169,11 @@ export function transcriptItems(
       items.push({ kind: 'message', message, index })
       return
     }
-    if (grouped.has(message.id)) return
+    // Drawn under the row it goes under, when that row is drawn.
+    const parent = layout.parents.get(message.id)
+    if (parent !== undefined && drawn.has(parent)) return
     const entry = { node: node(message), index }
-    const key = keys.get(message.id)
+    const key = layout.runKeys.get(message.id)
     if (key === undefined) {
       settle()
       items.push({ kind: 'call', ...entry })
@@ -144,38 +188,16 @@ export function transcriptItems(
 }
 
 /**
- * The folds of a stretch of the transcript held in order, with every row each
- * covers: a run, by its key, with its calls; an agent or a skill, by its own
- * row, with that row and every call made inside it, nested ones included.
- * `runKeys` names each call's run for `transcriptItems`.
+ * Which of `items` holds the message at `index`: the item starting there, or
+ * the fold that started before it and goes on past it.
  */
-export function activityFoldMembers(messages: readonly ChatMessage[]): {
-  runKeys: Map<string, string>
-  members: Map<string, string[]>
-} {
-  const { children, grouped } = groupActivity(messages)
-  const runKeys = adjacentRunKeys(messages, grouped)
-  const members = new Map<string, string[]>()
-  for (const [id, key] of runKeys) {
-    const calls = members.get(key)
-    if (calls) calls.push(id)
-    else members.set(key, [id])
+export function itemCovering(items: readonly TranscriptItem[], index: number): number | undefined {
+  let covering: number | undefined
+  for (const [position, item] of items.entries()) {
+    if (item.index > index) break
+    covering = position
   }
-  const inside = (id: string, path: ReadonlySet<string>, into: string[]) => {
-    for (const child of children.get(id) ?? []) {
-      if (path.has(child.id)) continue
-      into.push(child.id)
-      inside(child.id, new Set(path).add(child.id), into)
-    }
-    return into
-  }
-  for (const parentId of children.keys()) {
-    members.set(parentId, [
-      ...(members.get(parentId) ?? [parentId]),
-      ...inside(parentId, new Set([parentId]), []),
-    ])
-  }
-  return { runKeys, members }
+  return covering
 }
 
 type Category =

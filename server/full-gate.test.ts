@@ -187,6 +187,7 @@ async function fixture(): Promise<Fixture> {
       '      IFS=: read -r kind code reset <<<"${plan[attempt-1]:-ok}"',
       '      case "$kind" in',
       '        ok) exit 0 ;;',
+      '        dns) printf "error connecting to api.github.example\\ncheck your internet connection or https://githubstatus.com\\n" >&2 ;;',
       '        network) printf \'gh: Post "https://api.github.example/statuses": connection reset\\n\' >&2 ;;',
       '        http|rate)',
       '          if ((include)); then',
@@ -1168,7 +1169,7 @@ describe('agentic-remote-gate', () => {
     const f = await fixture()
     await stubStatusClock(f)
     const result = await gate(f, [f.mainSha, '--repo', REPO], {
-      GH_STATUS_PLAN: 'http:502,network,http:503,ok',
+      GH_STATUS_PLAN: 'http:502,dns,network,ok',
     })
     expect(result.code, result.output).toBe(0)
     expect(await statusSleeps(f)).toEqual([1, 2, 4])

@@ -265,7 +265,7 @@ post_status() {
     ((budget > 0)) || return 1
     attempt_timeout=$((budget < STATUS_POST_TIMEOUT ? budget : STATUS_POST_TIMEOUT))
     status=0
-    response="$(NO_COLOR=1 GH_FORCE_TTY= GH_DEBUG= timeout -k 2 "$attempt_timeout" \
+    response="$(NO_COLOR=1 GH_FORCE_TTY= GH_DEBUG= GH_NO_UPDATE_NOTIFIER=1 timeout -k 2 "$attempt_timeout" \
       gh api --include --silent --method POST "repos/$REPO/statuses/$SHA" \
       -f "state=$state" -f "context=$CONTEXT" -f "description=$description" \
       9>&- 2>&1)" || status=$?
@@ -303,7 +303,9 @@ post_status() {
       5??|'')
         # A missing response also covers local gh errors (e.g. no login). Only
         # an HTTP transport error or our own request timeout is retryable.
-        [[ -n "$http" || "$status" == 124 || "$status" == 137 || "$response" == *'Post "http'* ]] ||
+        [[ -n "$http" || "$status" == 124 || "$status" == 137 ||
+          "$response" == *'Post "http'* ||
+          "$response" == *'check your internet connection or https://githubstatus.com'* ]] ||
           return 1
         ((transient_retries < 3)) || return 1
         delay=$((1 << transient_retries))

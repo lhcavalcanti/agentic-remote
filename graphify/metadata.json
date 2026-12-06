@@ -787,7 +787,7 @@
     "README.md": "6bc4e29e642efc7beccaff0d7c50624266e807825ab47ebf568d9d1ce721a514",
     "SECURITY.md": "9ab540cc7b4028f8aea1643ebf09ec2223f3f76a1558b9cc2e90a4b6e59a7326",
     "bin/agentic-remote": "8f0855afcfb65de63c350429ffbda520924a33d01e7d2c829efa66ea95c38fd4",
-    "bin/agentic-remote-gate": "837e6e2257034988e836f9264583ba1e3660706c8102755d4e6ed7ac7efb1015",
+    "bin/agentic-remote-gate": "6123e0470e55eee02147f0161db6304abd9e87a4c2207eebe85e9be5e6052400",
     "bin/agentic-remote-promotion-monitor": "e3b0ccc2e8c99b5e725cc5e85f3b422aac901ce386f8f8ca21023d867497d881",
     "bin/agentic-remote-promotion-setup": "a98d649946727ac53fe1df94ceea5a8dfe3bae83a0ea1f30da343e0699e220aa",
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
@@ -1182,7 +1182,7 @@
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
-    "server/full-gate.test.ts": "64feab002aa192f14e88fb74184df64ccd7245389f49afabacb2c17b2bd06e6d",
+    "server/full-gate.test.ts": "88ad515cd0861edb23ac9c3a0bf27b09ffa48131c6ff9fdaf5a18cf88c73a1fd",
     "server/history-projection.test.ts": "21dafd80c118238e83ae63320993d68fcb62b3a5179b56d0bc114501ba79550f",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
@@ -2113,22 +2113,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b390cc81f86a7b6bbfcfd34a1b94eafd297cfe74122c22d18ba577ee121066d8",
+    "GRAPH_REPORT.md": "1db6935f845f48f5ffa30d877744d9f00183548be003671ffbe3568945be0f85",
     "communities.json": "941882634faaf93245a7ed34f480cffd6f0a88e3dfced6adb6e6bb176900695e",
-    "graph.html": "de3848dfc7fe83ade04236aa416edac616b07b994d1a4e502ec3fbb27e2c27a3",
-    "graph.json": "7255da9a5506fffb38af04d058d090d4171e5aa9b050a36bbddd8a07b42cbd1d"
+    "graph.html": "850fd674927c783e1d0d24963cc6b8f570bb11adced367c1fba2c1dc813b5193",
+    "graph.json": "eb4c025ee04418fb5cb3d53532b4ee95c522996e425ffd93641b03e3d75ba8cf"
   },
   "schema_version": 1,
-  "source_commit": "42d20ffccb8ae549253e895c1f0d2a7e3dabfcd0",
-  "source_fingerprint": "cdb2918ef6463d9b906314a8d542596e6e0fd458e4443f353cf6f4dfddb19990",
+  "source_commit": "30db03f7cc06ec3f81560515ff59ff50e08a3180",
+  "source_fingerprint": "7d2070a8d9d6154f37c1807b4e7ca627c79857c911db17a79516a8b2f3a29af5",
   "working_tree_changes": [
     "bin/agentic-remote-gate",
-    "docs/deployment-promotion.md",
-    "package.json",
-    "server/full-gate.test.ts",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/full-gate.test.ts"
   ]
 }

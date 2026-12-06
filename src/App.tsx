@@ -355,6 +355,8 @@ import {
   subscribeHubSignIn,
 } from './hub-sign-in'
 import { isHubUnreachable } from './hub-reachability'
+import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay, HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
+import { watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -7763,8 +7765,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   useEffect(() => {
     let socket: WebSocket | undefined
+    let watchdog: ReturnType<typeof watchHubEventSocket> | undefined
     let retry: number | undefined
     let stopped = false
+    const visible = () => document.visibilityState === 'visible'
+    let wasVisible = visible()
+    let restartedAt = Number.NEGATIVE_INFINITY
     // Set while reconnects wait for the sign-in to be renewed.
     let paused = false
     let reconnectDelay = 1_000
@@ -8184,7 +8190,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState())
     }
 
+    const clearSocketRetry = () => {
+      if (retry !== undefined) window.clearTimeout(retry)
+      retry = undefined
+    }
+    const releaseSocket = (current: WebSocket) => {
+      if (socket !== current) return false
+      socket = undefined
+      watchdog?.stop()
+      watchdog = undefined
+      if (eventSocketRef.current === current) eventSocketRef.current = undefined
+      setEventSocketOpen(false)
+      return true
+    }
+    const onSocketClosed = (current: WebSocket) => {
+      if (!releaseSocket(current) || stopped) return
+      // A WebSocket the gateway refused fails without saying why.
+      void checkHubSignIn()
+      const delay = eventReconnectDelay(reconnectDelay)
+      reconnectDelay = Math.min(reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
+      retry = window.setTimeout(() => {
+        retry = undefined
+        connect()
+      }, delay)
+    }
     const connect = () => {
+      if (stopped || socket || retry !== undefined) return
       // The gateway would turn every attempt away until the sign-in is renewed.
       if (hubSignInExpired()) {
         paused = true
@@ -8198,14 +8229,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // one is never sent whole to a page that may not even show it. Task
       // lists arrive as summaries, then as the tasks that changed.
       const current = new WebSocket(
-        `${protocol}//${window.location.host}/api/events?patches=1&window=${TRANSCRIPT_WINDOW}&tasks=changes`,
+        `${protocol}//${window.location.host}/api/events?patches=1&window=${TRANSCRIPT_WINDOW}&tasks=changes&keepalive=1`,
       )
       socket = current
       eventSocketRef.current = current
+      const liveness = watchHubEventSocket(() => {
+        onSocketClosed(current)
+        // A half-open socket may never complete the close handshake.
+        current.close(4000, 'Event stream silent')
+      }, visible)
+      watchdog = liveness
+      liveness.activity()
       const patches = new SessionPatchReceiver((request) => {
         if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify(request))
       })
-      socket.onopen = () => {
+      current.onopen = () => {
+        if (socket !== current) return
+        liveness.activity()
         setEventSocketOpen(true)
         publishFeatureEvent({ type: 'hub.connected' })
         reportOraclePresenceRef.current()
@@ -8224,7 +8264,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           if (resumeSince === undefined || !isHubUnreachable(caught)) setSessionLoadError(message)
         }).catch(() => undefined)
       }
-      socket.onmessage = (message) => {
+      current.onmessage = (message) => {
+        if (socket !== current) return
+        liveness.activity()
+        if (message.data === HUB_EVENT_KEEPALIVE) return
         const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
         if (!event) return
         publishFeatureEvent(event)
@@ -8456,19 +8499,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           setError(event.message)
         }
       }
-      socket.onclose = () => {
-        if (eventSocketRef.current === current) {
-          eventSocketRef.current = undefined
-          setEventSocketOpen(false)
-        }
-        if (!stopped) {
-          // A WebSocket the gateway refused fails without saying why.
-          void checkHubSignIn()
-          const delay = reconnectDelay
-          reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
-          retry = window.setTimeout(connect, delay)
-        }
+      current.onclose = () => onSocketClosed(current)
+    }
+    const reconnectNow = () => {
+      if (stopped) return
+      const now = performance.now()
+      // A wake can deliver both online and visibilitychange.
+      if (socket && now - restartedAt < 250) return
+      restartedAt = now
+      clearSocketRetry()
+      reconnectDelay = 1_000
+      if (socket) {
+        const previous = socket
+        releaseSocket(previous)
+        previous.close()
       }
+      connect()
     }
 
     // Session-list failures the hub answered with still show at once, and so
@@ -8490,7 +8536,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const handleVisibility = () => {
       stopResumeRetry()
-      if (document.visibilityState === 'visible') {
+      const isVisible = visible()
+      const returning = isVisible && !wasVisible
+      wasVisible = isVisible
+      if (returning) reconnectNow()
+      else watchdog?.activity()
+      if (isVisible) {
         resumeSince = Date.now()
         resumeRecoveringRef.current = true
         refreshAfterResume()
@@ -8502,6 +8553,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
+      reconnectNow()
       if (resumeRetry === undefined) return
       window.clearTimeout(resumeRetry)
       refreshAfterResume()
@@ -8540,11 +8592,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
       document.removeEventListener('visibilitychange', handleVisibility)
       unsubscribeSignIn()
-      if (retry !== undefined) {
-        window.clearTimeout(retry)
+      clearSocketRetry()
+      if (socket) {
+        const previous = socket
+        releaseSocket(previous)
+        previous.close()
       }
-      socket?.close()
-      setEventSocketOpen(false)
     }
   }, [loadBackgroundTasks, settingsClient, upsertSession])
 

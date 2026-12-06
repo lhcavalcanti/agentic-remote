@@ -1060,11 +1060,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       : 15_000,
     markOnline = true,
   ): Promise<TResult> {
-    const signal = timeoutMs === 0 ? init.signal ?? undefined : init.signal
-      ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
-      : AbortSignal.timeout(timeoutMs)
+    const callerSignal = init.signal ?? undefined
     if (this.stopped || (path !== '/node-api/info' && this.onIdentityMismatch && !this.identityVerified)) {
-      await this.verifyIdentity(signal)
+      await this.verifyIdentity(callerSignal)
     }
     const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
@@ -1081,6 +1079,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (init.body != null && !headers.has('content-type')) {
       headers.set('content-type', 'application/json')
     }
+    // The node's HTTP budget belongs to the operation, not the identity read.
+    const signal = timeoutMs === 0 ? callerSignal : callerSignal
+      ? AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs)
     let response: Response
     try {
       response = await fetch(`${this.computer.baseUrl}${path}`, {
@@ -1161,6 +1163,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (cause) {
       // Only the identity read could have left this process; the requested
       // operation was never sent, including schedule creation.
+      if (cause instanceof RemoteNodeRequestError) {
+        if (!cause.uncertainDelivery && !cause.submission) throw cause
+        throw Object.assign(new RemoteNodeRequestError(cause.message, cause.statusCode, undefined, false), { cause })
+      }
       throw Object.assign(new RemoteNodeRequestError(
         'The paired computer identity could not be verified. Reconnect and retry.', 503, undefined, false,
       ), { cause })

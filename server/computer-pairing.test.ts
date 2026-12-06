@@ -89,6 +89,59 @@ describe('computer pairing lifecycle', () => {
     }
   })
 
+  it.each([401, 403])('preserves a %i credential refusal before dispatching a queued prompt', async (statusCode) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ error: 'Pairing credential refused', uncertainDelivery: true }, { status: statusCode }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).rejects.toMatchObject({
+      statusCode, message: 'Pairing credential refused', uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    client.stop()
+  })
+
+  it('keeps final-URL guidance when the peer check is redirected', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 308, headers: { location: 'https://other.invalid' } }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.createSession({ cwd: '/synthetic' })).rejects.toMatchObject({
+      statusCode: 502, message: expect.stringContaining('Configure the final node URL'), uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    client.stop()
+  })
+
+  it('gives node Stop its full transport budget after peer verification', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    let provideInfo!: (response: Response) => void
+    const held = new Promise<Response>((resolve) => { provideInfo = resolve })
+    const stopAck = { sessionId: 'session', outcome: 'stopped', checkedAt: '2026-12-06T17:00:00Z', scope: 'provider-owned' }
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(held)
+      .mockImplementation(async () => Response.json(stopAck))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    const stopping = client.cancelWithAck('session', 10_000)
+    const matchingPeer = () => Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+    try {
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(timeout.mock.calls).toEqual([[15_000]])
+      provideInfo(matchingPeer())
+      await expect(stopping).resolves.toEqual(stopAck)
+      expect(timeout.mock.calls).toEqual([[15_000], [15_000]])
+    } finally {
+      provideInfo(matchingPeer())
+      await Promise.allSettled([stopping])
+      client.stop()
+    }
+  })
+
   it('refuses old same-ID Knowledge roots during failed cleanup and after restart', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)

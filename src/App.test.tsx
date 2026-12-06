@@ -19073,13 +19073,18 @@ describe('App', () => {
     expect(closeSession).not.toHaveBeenCalled()
   })
 
-  it('reveals a card close failure from the phone session drawer', async () => {
+  it('shows a card close failure from the phone drawer without replacing the prior session in Back', async () => {
     const originalWidth = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
     vi.mocked(closeSession).mockRejectedValueOnce(new Error('Node refused the close'))
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+      id === secondSession.id ? secondSession : session)
+    window.history.replaceState({}, '', '/')
+    window.history.pushState({}, '', `/?computer=${computer.id}&session=${secondSession.id}`)
     try {
       render(<App />)
-      await screen.findAllByText('Project chat')
+      await screen.findAllByText('Second chat')
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close Project chat' }))
       confirmClose()
@@ -19088,6 +19093,13 @@ describe('App', () => {
         'Node refused the close',
       )
       expect(document.querySelector('.sidebar')).not.toHaveClass('sidebar--open')
+      await waitFor(() => expect(window.location.search).toContain(`session=${session.id}`))
+      await act(async () => {
+        const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+        window.history.back()
+        await traversed
+      })
+      await waitFor(() => expect(window.location.search).toContain(`session=${secondSession.id}`))
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
     }
@@ -24177,12 +24189,17 @@ describe('App', () => {
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
 
-      // So does opening it again.
+      // Leaving and reopening it in one render still reads it.
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Project chat as unread' }))
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, true))
-      fireEvent.click(await screen.findByRole('button', { name: /^Project chat, unread,/ }))
+      const reopen = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      const leave = screen.getByRole('button', { name: /^Other work,/ })
+      act(() => {
+        fireEvent.click(leave)
+        fireEvent.click(reopen)
+      })
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
       expect(saveSessionUnread).toHaveBeenCalledTimes(4)

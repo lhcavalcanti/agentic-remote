@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createWorkspaceFixtureState, setupWorkspaceFixture } from './workspace-fixtures'
 
-test('Back visits the clicked session even when Alt+Down moves on before it finishes loading', async ({ page, baseURL }) => {
+test('Back visits the clicked session after a batched Alt+Down while its detail is still pending', async ({ page, baseURL }) => {
   const state = createWorkspaceFixtureState()
   const template = state.sessions[0]!
   const computerId = template.computerId
@@ -26,13 +26,20 @@ test('Back visits the clicked session even when Alt+Down moves on before it fini
   try {
     await page.goto(fixture.url)
     const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
-    const detailRequested = page.waitForRequest((request) =>
-      isMiddleDetail(new URL(request.url())) && !new URL(request.url()).searchParams.has('passive'))
-    await list.getByRole('button', { name: /^History middle,/ }).click()
-    await detailRequested
-    await page.keyboard.press('Alt+ArrowDown')
+    await expect(list.getByRole('button', { name: /^History origin,/ })).toHaveAttribute('aria-current', 'page')
+    await list.getByRole('button', { name: /^History middle,/ }).evaluate((row) => {
+      (row as HTMLButtonElement).click()
+      window.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ArrowDown', code: 'ArrowDown', altKey: true, bubbles: true, cancelable: true,
+      }))
+    })
     await expect(page).toHaveURL(/session=history-next$/)
+    const detailRequested = page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return isMiddleDetail(url) && !url.searchParams.has('passive')
+    })
     await page.goBack()
+    await detailRequested
     await expect(page).toHaveURL(/session=history-middle$/)
     await expect(list.getByRole('button', { name: /^History middle,/ })).toHaveAttribute('aria-current', 'page')
     await page.goBack()

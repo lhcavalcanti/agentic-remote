@@ -10944,16 +10944,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
     const key = sessionKey(session)
-    const sameSession = key === selectedKeyStateRef.current
-    historyIntentRef.current = opened && sameSession ? 'push' : 'replace'
-    if (opened && !sameSession) {
+    const alreadyChosen = key === selectedKeyStateRef.current
+    historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
+    if (opened && !alreadyChosen) {
       const history = readerHistory.current
       history.steps.push({ computer: session.computerId, session: session.id })
       setReaderHistoryRevision(++history.revision)
     }
     setLocationKnowledgeTarget(undefined)
-    if (sameSession) {
-      // Opening the open session again reads it, even one you marked unread.
+    if (key === selectedKey) {
+      // Reopening the rendered session reads it even if another choice has not painted yet.
       unreadHoldRef.current = undefined
       requestReadRef.current(key)
     }

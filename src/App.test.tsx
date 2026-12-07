@@ -4374,6 +4374,26 @@ describe('App', () => {
     await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
   })
 
+  it('starts recovery for a late gateway failure after a startup listing refusal', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    let rejectComputers!: (error: Error) => void
+    vi.mocked(listComputers).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectComputers = reject
+    }))
+    vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub refused the startup listing'))
+    render(<App />)
+    expect(await screen.findByText('The hub refused the startup listing')).toBeVisible()
+
+    await act(async () => {
+      rejectComputers(Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }))
+    })
+    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(2), { timeout: 4_000 })
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toBeVisible()
+  })
+
   it('keeps retrying after a snapshot timeout while Oracle is still pending', async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
@@ -4400,6 +4420,33 @@ describe('App', () => {
     }
   })
 
+  it('retries again and shows restart guidance even when a recovery attempt hangs', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
+    vi.mocked(getManager).mockResolvedValue(oracle)
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await act(async () => undefined)
+    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
+    let finishOracle!: (value: typeof oracle) => void
+    const stalled = new Promise<typeof oracle>((resolve) => { finishOracle = resolve })
+    vi.mocked(getManager).mockResolvedValueOnce(oracle).mockReturnValue(stalled)
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+      expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThanOrEqual(listingCalls + 3)
+      expect(screen.getAllByText(/hub may be restarting.*retrying automatically/i).length).toBeGreaterThan(0)
+    } finally {
+      unmount()
+      finishOracle(oracle)
+      vi.useRealTimers()
+    }
+  })
+
   it('shows a session-detail refusal without stopping retries after a Dreamer gateway failure', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
@@ -4408,16 +4455,53 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     const listingCalls = vi.mocked(listSessionListing).mock.calls.length
-    vi.mocked(getSession).mockRejectedValueOnce(new SubmissionError('The hub refused the session detail', 403))
+    let finishDetail!: (value: ManagedSession) => void
+    vi.mocked(getSession)
+      .mockRejectedValueOnce(new SubmissionError('The hub refused the session detail', 403))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishDetail = resolve }))
+    const dreamer = { available: true, revision: 3, settings: { enabled: false, timeZone: 'UTC' } }
+    let finishDreamer!: (value: typeof dreamer) => void
     vi.mocked(getDreamer).mockRejectedValueOnce(
       Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
+    ).mockImplementationOnce(() => new Promise((resolve) => { finishDreamer = resolve }))
+
+    const freshness = () => screen.getByRole('status', { name: 'Session data freshness' })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await waitFor(() => expect(freshness()).toHaveTextContent('The hub refused the session detail'))
+      expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
+      await waitFor(() => expect(finishDetail).toBeDefined(), { timeout: 4_000 })
+      expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2)
+      expect(freshness()).toHaveTextContent('The hub refused the session detail')
+
+      await act(async () => { finishDetail(session) })
+      expect(freshness()).not.toHaveTextContent('The hub refused the session detail')
+    } finally {
+      await act(async () => {
+        finishDetail?.(session)
+        finishDreamer?.(dreamer)
+      })
+    }
+  })
+
+  it('retries a mute-settings gateway failure without marking the session listing failed', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    const readsBefore = vi.mocked(getPushSettings).mock.calls.length
+    vi.mocked(getPushSettings).mockRejectedValueOnce(
+      Object.assign(new Error('Mute settings gateway unavailable'), { hubReadUnavailable: true }),
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
     await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
-      .toHaveTextContent('The hub refused the session detail'))
+      .toHaveTextContent('reconnecting to the hub'))
     expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
-    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
+    await waitFor(() => expect(getPushSettings).toHaveBeenCalledTimes(readsBefore + 2), { timeout: 4_000 })
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument())
   })
 
   it('keeps a background-task request that cannot reach the hub on returning out of the error banner', async () => {

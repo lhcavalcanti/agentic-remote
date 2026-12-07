@@ -277,8 +277,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   restarting and that retries continue. Other errors still show at once and
   MUST NOT be cleared by that recovery. Each retryable read failure MUST
   trigger recovery without waiting for sibling reads. An actionable refusal in
-  the same refresh MUST NOT prevent retries. Writes MUST NOT be retried. Outside
-  recovery, including while hidden, an unreachable hub is reported at once.
+  the same refresh MUST remain visible until its read succeeds, without
+  preventing retries. A stuck attempt MUST NOT delay another retry or the
+  grace-period notice. A gateway failure reading notification mute settings
+  MUST also retry without reporting a failed session listing. Writes MUST NOT
+  be retried. Outside recovery, including while hidden, an unreachable hub
+  is reported at once.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.

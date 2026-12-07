@@ -368,6 +368,7 @@ import {
 } from './hub-sign-in'
 import {
   hubReadErrorMessage,
+  hubUnreachable,
   hubReadRecoveryRequested,
   isHubReadUnavailable,
   isHubUnreachable,
@@ -3945,9 +3946,13 @@ function startupSessionKey(
 
 // Wake and release-time outages start quiet recovery before any app-wide error.
 const HUB_UNREACHABLE_GRACE_MS = 30_000
+const HUB_RECOVERY_ATTEMPT_MS = 15_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
+
+type RefreshRead = 'sessions' | 'computers' | 'detail' | 'mutes' | 'tasks' | 'related' | 'snapshot'
+type ObserveRefreshRead = (source: RefreshRead, failure?: { reason: unknown }) => void
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
@@ -7612,7 +7617,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // applies last and reinstates whatever the newer one already replaced.
     const asked = ++snapshotGeneration.current
     const startedAtSequence = eventSequenceRef.current
-    void Promise.all([listSessionListing(), listComputers()])
+    const observed = new Set<unknown>()
+    const reportStartupFailure = (caught: unknown) => {
+      if (!active || observed.has(caught)) return
+      observed.add(caught)
+      if (isHubReadUnavailable(caught) && asked <= snapshotApplied.current) return
+      if (!requestHubReadRecovery(caught)) setSessionLoadError(hubReadErrorMessage(caught))
+    }
+    const watchStartupRead = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
+      reportStartupFailure(caught)
+      throw caught
+    })
+    void Promise.all([watchStartupRead(listSessionListing()), watchStartupRead(listComputers())])
       .then(([listing, loadedComputers]) => {
         if (!active) {
           return
@@ -7703,12 +7719,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           new Set(listing.answeredComputerIds),
         )
       })
-      .catch((caught: unknown) => {
-        if (active) {
-          if (isHubReadUnavailable(caught) && asked <= snapshotApplied.current) return
-          if (!requestHubReadRecovery(caught)) setSessionLoadError(hubReadErrorMessage(caught))
-        }
-      })
+      .catch(reportStartupFailure)
       .finally(() => {
         if (active) {
           setLoading(false)
@@ -7925,13 +7936,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A visible page retries reads after wake or a transient gateway failure.
     let resumeSince: number | undefined
     let resumeRetry: number | undefined
+    let resumeAttempt: number | undefined
+    let resumeNotice: number | undefined
     let resumeDelay = 1_000
     let resumeMayBeRestarting = false
+    // Starting another attempt does not answer a previously refused read.
+    const refusals = new Map<RefreshRead, string>()
     // The error this recovery showed; it only ever replaces nothing or itself.
     let resumeError: string | undefined
+    const clearResumeAttempt = () => {
+      if (resumeAttempt !== undefined) window.clearTimeout(resumeAttempt)
+      resumeAttempt = undefined
+    }
     const stopResumeRetry = () => {
       if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
+      if (resumeNotice !== undefined) window.clearTimeout(resumeNotice)
+      clearResumeAttempt()
       resumeRetry = undefined
+      resumeNotice = undefined
       resumeDelay = 1_000
     }
     const showResumeError = (message: string) => {
@@ -7952,6 +7974,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
 
     const refreshSnapshot = async (
+      observeRead: ObserveRefreshRead,
       onListingFailed?: (caught: unknown) => void,
     ): Promise<ManagedSession[]> => {
       // Refreshes overlap: a reconnect and a tab becoming visible can each
@@ -7991,15 +8014,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const startedAtSequence = eventSequenceRef.current
       const startedAtMuteRevision = muteRevisionRef.current
       // Either listing can start recovery before its sibling answers.
-      const watchListing = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
-        onListingFailed?.(caught)
-        throw caught
-      })
+      const watchListing = <T,>(source: 'sessions' | 'computers', read: Promise<T>) => read.then(
+        (value) => { observeRead(source); return value },
+        (caught: unknown) => {
+          observeRead(source, { reason: caught })
+          onListingFailed?.(caught)
+          throw caught
+        },
+      )
       const listings = Promise.allSettled([
-        watchListing(listSessionListing()),
-        watchListing(listComputers()),
+        watchListing('sessions', listSessionListing()),
+        watchListing('computers', listComputers()),
       ])
       const pushSettingsRead = getPushSettings().catch((caught: unknown) => {
+        observeRead('mutes', { reason: caught })
         console.warn('Unable to refresh notification mute settings:', caught)
         return undefined
       })
@@ -8207,6 +8235,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const followedSelection = selectedAtRefresh
         ? followReplacements(sessionKey(selectedAtRefresh))
         : undefined
+      if (!selectedStillExists || (followedSelection && selectedAtRefresh &&
+          followedSelection !== sessionKey(selectedAtRefresh))) observeRead('detail')
       if (
         selectedAtRefresh &&
         followedSelection &&
@@ -8226,6 +8256,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             undefined,
             { passive: true },
           )
+          observeRead('detail')
         } catch (caught) {
           const goneKey = sessionKey(selectedAtRefresh)
           if (
@@ -8233,8 +8264,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !selectedAtRefresh.archivedAt ||
             snapshotSessions.some((session) => sessionKey(session) === goneKey)
           ) {
+            observeRead('detail', { reason: caught })
             throw caught
           }
+          observeRead('detail')
           if (
             generation < snapshotApplied.current ||
             (sessionEventSequenceRef.current.get(goneKey) || 0) > detailStartedAtSequence
@@ -8318,38 +8351,67 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const seen = new Set<unknown>()
       const failures: { retrying: boolean; actionable?: { reason: unknown } } = { retrying: false }
       const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
-      const seeReadFailure = (caught: unknown) => {
-        if (!isCurrent() || seen.has(caught)) return
+      const showReadMessage = () => setRefreshMessage(
+        refusals.values().next().value ?? (resumeSince === undefined ? undefined : HUB_RECONNECTING_MESSAGE),
+      )
+      const observeRead: ObserveRefreshRead = (source, failure) => {
+        if (!isCurrent()) return
+        if (!failure) {
+          if (refusals.delete(source)) showReadMessage()
+          return
+        }
+        const caught = failure.reason
+        if (source === 'mutes') {
+          if (isHubReadUnavailable(caught) && recoverRead(caught)) failures.retrying = true
+          return
+        }
+        if (seen.has(caught)) return
         seen.add(caught)
         if (recoverRead(caught)) {
           failures.retrying = true
-        } else if (!failures.actionable) {
-          failures.actionable = { reason: caught }
+        } else {
+          failures.actionable ??= failure
+          refusals.set(source, hubReadErrorMessage(caught))
           setRefreshState('stale')
-          setRefreshMessage(hubReadErrorMessage(caught))
+          showReadMessage()
         }
       }
-      const watchRead = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
-        seeReadFailure(caught)
-        throw caught
-      })
-      setRefreshState('refreshing')
-      setRefreshMessage(undefined)
+      const watchRead = <T,>(source: RefreshRead, read: Promise<T>) => read.then(
+        (value) => { observeRead(source); return value },
+        (caught: unknown) => { observeRead(source, { reason: caught }); throw caught },
+      )
+      clearResumeAttempt()
+      if (resumeSince !== undefined && document.visibilityState === 'visible') {
+        resumeAttempt = window.setTimeout(() => {
+          if (!isCurrent()) return
+          resumeAttempt = undefined
+          recoverRead(hubUnreachable(new Error('Authoritative refresh timed out')))
+        }, HUB_RECOVERY_ATTEMPT_MS)
+      }
+      if (refusals.size === 0) {
+        setRefreshState('refreshing')
+        setRefreshMessage(undefined)
+      }
       // Beside the snapshot, not part of it: an unreadable list of closed
       // sessions must not mark the open ones stale.
       void recentlyClosedRef.current.refresh()
       await Promise.allSettled([
-        watchRead(refreshSnapshot((caught) => {
-          seeReadFailure(caught)
+        watchRead('snapshot', refreshSnapshot(observeRead, (caught) => {
           if (isCurrent() && !shouldRetryRead(caught)) {
             onSessionListFailed?.(hubReadErrorMessage(caught), caught)
           }
-        }).then((refreshedSessions) =>
-          Promise.allSettled(refreshedSessions.map((session) =>
-            watchRead(loadBackgroundTasks(session, true)))))),
-        watchRead(dispatchAuthoritativeRefresh(seeReadFailure)),
+        }).then(async (refreshedSessions) => {
+          const tasks = await Promise.allSettled(refreshedSessions.map((session) =>
+            loadBackgroundTasks(session, true).catch((caught: unknown) => {
+              observeRead('tasks', { reason: caught })
+              throw caught
+            })))
+          if (tasks.every(({ status }) => status === 'fulfilled')) observeRead('tasks')
+        })),
+        watchRead('related', dispatchAuthoritativeRefresh((reason) => observeRead('related', { reason }))),
       ])
       if (!isCurrent()) return
+      clearResumeAttempt()
       if (failures.actionable) {
         const { reason } = failures.actionable
         // A refusal proves reachability only if no sibling read still needs recovery.
@@ -8357,6 +8419,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         throw reason
       }
       if (failures.retrying) return
+      refusals.clear()
+      setRefreshMessage(undefined)
       setRefreshState('fresh')
       endResume()
     }
@@ -8655,8 +8719,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     function continueResume() {
       if (resumeSince === undefined || stopped || document.visibilityState !== 'visible') return
-      if (Date.now() - resumeSince >= HUB_UNREACHABLE_GRACE_MS) {
-        showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
+      const warn = () => {
+        if (resumeSince !== undefined && !stopped && document.visibilityState === 'visible') {
+          showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
+        }
+      }
+      const noticeIn = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
+      if (noticeIn <= 0) {
+        warn()
+      } else if (resumeNotice === undefined) {
+        resumeNotice = window.setTimeout(() => {
+          resumeNotice = undefined
+          warn()
+        }, noticeIn)
       }
       if (resumeRetry !== undefined) return
       resumeRetry = window.setTimeout(refreshAfterResume, resumeDelay)
@@ -8677,8 +8752,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
-      if (resumeRetry === undefined) return
-      window.clearTimeout(resumeRetry)
+      if (resumeRetry === undefined && resumeAttempt === undefined) return
+      if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
       refreshAfterResume()
     }
     // Renewed, perhaps in another tab: catch up on what was refused meanwhile.

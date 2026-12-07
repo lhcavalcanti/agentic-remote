@@ -7494,7 +7494,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (whole) {
           snapshotApplied.current = asked
         }
-        const loadedSessions = listing.sessions
+        const retired = whole ? applyComputerSnapshot(loadedComputers, startedAtSequence, asked) : new Set<string>()
+        const loadedSessions = listing.sessions.filter((session) => !retired.has(session.computerId))
         latestListing.current = Math.max(latestListing.current, asked)
         for (const id of listing.answeredComputerIds) {
           if (asked > (authoritativeNow.current.get(id) || 0)) {
@@ -7551,7 +7552,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // without it a deep link to its ancestor has no way through.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(reconciled)
-        applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
         // A live removal can arrive before this list does, so the address may
         // name a session that has already been replaced, possibly more than
         // once. Falling through to `sessions[0]` would open something the
@@ -7562,7 +7562,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // list finds nothing and falls through to an unrelated conversation.
         applyInitialSelection(
           reconciled,
-          new Set(listing.answeredComputerIds),
+          new Set(listing.answeredComputerIds.filter((id) => !retired.has(id))),
         )
       })
       .catch((caught: unknown) => {
@@ -7870,7 +7870,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return []
       }
       const generation = claim.generation
-      const loadedSessions = listing.sessions
+      // The computers and sessions requests can straddle a pairing swap.
+      // Retire that pairing before any roster, lineage, or detail can win.
+      const retired = claim.whole ? applyComputerSnapshot(loadedComputers, startedAtSequence, asked) : new Set<string>()
+      const loadedSessions = listing.sessions.filter((session) => !retired.has(session.computerId))
       const snapshotSessions = loadedSessions.filter(
         (session) =>
           (sessionEventSequenceRef.current.get(sessionKey(session)) || 0) <=
@@ -7878,7 +7881,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           (computerEventSequenceRef.current.get(session.computerId) || 0) <=
             startedAtSequence,
       )
-      const answeredFor = new Set(listing.answeredComputerIds)
+      const answeredFor = new Set(listing.answeredComputerIds.filter((id) => !retired.has(id)))
       // Archived records are not listed. Only the one being read stays, and
       // only until its detail is checked below: a deletion event this browser
       // missed would otherwise leave it forever.
@@ -8025,7 +8028,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // first. Selection is only set when nothing has been chosen yet, so
       // this never moves a reader who is already somewhere.
       applyInitialSelection(reconciledForClaim, answeredFor)
-      applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
       // A session that changed while the refresh was in flight is described
       // more recently by the event than by the snapshot, exactly as the two
       // reconciliations above assume. A clear moves the mute to a replacement
@@ -8040,8 +8042,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // Removed while this refresh ran (for example, its computer was found
       // unpaired by the snapshot above): it is gone, not newly changed.
       const selectedRemovedSinceRefresh = Boolean(selectedAtRefresh &&
-        removedSessions.current.has(sessionKey(selectedAtRefresh)) &&
-        changedSinceRefresh(sessionKey(selectedAtRefresh)))
+        (retired.has(selectedAtRefresh.computerId) ||
+          (removedSessions.current.has(sessionKey(selectedAtRefresh)) && changedSinceRefresh(sessionKey(selectedAtRefresh)))))
       const selectedStillExists =
         selectedAtRefresh && !selectedRemovedSinceRefresh &&
         (snapshotSessions.some(
@@ -8412,6 +8414,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           },
           }))
         } else if (event.type === 'computer.updated') {
+          if (pairingChanged(event.computer)) computerRemoved(event.computer.id)
           setResourcesView((view) => view?.computerId === event.computer.id &&
             view.registrationId !== event.computer.registrationId ? undefined : view)
           // The hub filters retired clients before publishing this event.
@@ -10858,9 +10861,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const accepted = loaded.filter((computer) =>
       changedAt(computer.id) <= startedAtSequence,
     )
-    for (const computer of accepted) {
-      forgottenComputers.current.delete(computer.id)
-      liftUnpairedTombstones(computer.id)
+    const replaced = new Set(accepted.filter(pairingChanged).map(({ id }) => id))
+    for (const id of replaced) {
+      forgotten.add(id)
+      forgetComputerKnowledge(id)
     }
     const listedIds = new Set(loaded.map((computer) => computer.id))
     const knownIds = new Set([
@@ -10879,13 +10883,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     let reconciled = accepted
     for (const computer of computersRef.current) {
-      if (changedAt(computer.id) > startedAtSequence) {
+      if (!replaced.has(computer.id) && changedAt(computer.id) > startedAtSequence) {
         reconciled = upsertComputer(reconciled, computer)
       }
     }
     computersRef.current = reconciled
     setComputers(reconciled)
     discardUnpairedComputers(forgotten)
+    for (const computer of accepted) {
+      forgottenComputers.current.delete(computer.id)
+      liftUnpairedTombstones(computer.id)
+    }
+    if (replaced.size) {
+      // The concurrent roster could have come from either pairing. Read it
+      // again now that the new generation owns the browser's computer state.
+      queueMicrotask(() => { void authoritativeRefreshRef.current().catch(() => undefined) })
+    }
     return forgotten
   }
 
@@ -14409,6 +14422,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     discardUnpairedComputers(new Set([computerId]))
   }
 
+  function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
+    const previous = computersRef.current.find(({ id }) => id === previousComputerId)
+    if (previous && (previous.id !== computer.id || previous.lifecycleGeneration !== computer.lifecycleGeneration)) {
+      computerRemoved(previousComputerId)
+    }
+    computerAdded(computer)
+  }
+
+  function pairingChanged(computer: ComputerSummary): boolean {
+    const previous = computersRef.current.find(({ id }) => id === computer.id)
+    return !computer.isLocal && previous?.lifecycleGeneration !== undefined && computer.lifecycleGeneration !== undefined &&
+      previous.lifecycleGeneration !== computer.lifecycleGeneration
+  }
+
 
   /**
    * Browser-held state for a computer that is no longer paired: its sessions
@@ -14429,6 +14456,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (const key of acceptedSubmissionTokens.current.keys()) {
       if (owned(key)) acceptedSubmissionTokens.current.delete(key)
+    }
+    for (const key of replacedInto.current.keys()) {
+      if (owned(key)) replacedInto.current.delete(key)
+    }
+    for (const key of adoptedReplacements.current) {
+      if (owned(key)) adoptedReplacements.current.delete(key)
     }
     setSideQuestions(withoutSideQuestions(owned))
     // Nothing on a computer that has gone is still on its way.
@@ -16012,6 +16045,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <AppSettingsDialog
         onDisplayNameChange={(name) => saveSetting('displayName', name)}
         onComputerAdded={computerAdded}
+        onComputerReplaced={computerReplaced}
         onComputerRemoved={computerRemoved}
         onCheckComputerConnections={checkComputerConnections}
         onOpenHostMonitor={hostMonitorView ? () => {

@@ -131,6 +131,14 @@ agentic-remote pair-info
 Then open **Sessions → Manage computers** on the hub and enter the node URL and
 pairing token.
 
+Adding an already paired node is refused without changing its binding. Use
+**Reconnect** to use the saved URL and token, or **Replace** to authenticate a
+new endpoint and explicitly rotate the pairing generation. If the saved
+endpoint identifies as another computer, Reconnect disables its route without
+changing the saved binding. Replace leaves started work on its old owner;
+saved schedules require an explicit retarget, and old Knowledge roots do not
+open on the new pairing.
+
 ```mermaid
 flowchart TB
     Hub["agent-hub<br/>192.168.1.10:4317<br/>serves UI"]

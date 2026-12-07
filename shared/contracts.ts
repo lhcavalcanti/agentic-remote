@@ -877,6 +877,10 @@ export interface AddComputerInput {
   name?: string
 }
 
+export interface ReplaceComputerInput extends AddComputerInput {
+  confirm: true
+}
+
 export interface SlashCommand {
   name: string
   aliases?: string[]
@@ -1009,6 +1013,7 @@ export interface KnowledgeRoot {
   id: string
   computerId: string
   computerName: string
+  lifecycleGeneration?: string
   /** Absolute path on the owning computer. */
   path: string
   name: string

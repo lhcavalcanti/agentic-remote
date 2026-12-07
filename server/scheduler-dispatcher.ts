@@ -9,7 +9,7 @@ export const SCHEDULER_POLL_MS = 30_000
 
 export interface ScheduleReconciliation {
   /** absent proves no accepted/in-progress launch, not merely a missing session entry or an offline/error response. */
-  state: 'absent' | 'unknown' | 'launching' | 'running' | 'needs-input' | 'stopping' | 'terminated'
+  state: 'deferred' | 'absent' | 'unknown' | 'launching' | 'running' | 'needs-input' | 'stopping' | 'terminated'
   sessionId?: string
   rootPromptReceipt?: string
   rootPromptAcceptance?: ScheduleRun['rootPromptAcceptance']
@@ -46,6 +46,8 @@ export class NoopScheduleLauncher implements ScheduleLauncher {
 export interface SchedulerDispatcherOptions {
   now?: () => number
   targetOnline?: (computerId: string) => boolean
+  /** Returns the current durable pairing generation for a target. */
+  targetGeneration?: (computerId: string) => string | undefined
   warn?: (message: string) => void
 }
 
@@ -121,6 +123,7 @@ export class SchedulerDispatcher {
         }
       }
       if (!this.active) throw Object.assign(new Error('Scheduler is not started'), { statusCode: 503 })
+      await this.settleStalePending()
       const schedule = this.store.get(scheduleId)
       if (schedule.archived) throw Object.assign(new Error('Archived schedules cannot run'), { statusCode: 409 })
       // Manual triggers have unique sub-millisecond instants, disjoint from the
@@ -165,6 +168,7 @@ export class SchedulerDispatcher {
 
   private async cycle(reconcile: boolean): Promise<void> {
     await this.store.expireProposals()
+    await this.settleStalePending()
     if (reconcile) {
       for (const run of this.store.allRuns().filter(isInFlight)) {
         if (run.status !== 'pending') await this.reconcile(run)
@@ -223,7 +227,13 @@ export class SchedulerDispatcher {
   }
 
   private async overlap(run: ScheduleRun): Promise<void> {
-    for (const other of await this.store.applyOverlap(run.id)) await this.requestStop(other)
+    if (!this.targetMatches(run)) {
+      await this.fencePending(run)
+      return
+    }
+    for (const other of await this.store.applyOverlap(run.id, (candidate) => this.targetMatches(candidate))) {
+      await this.requestStop(other)
+    }
   }
 
   private async drain(): Promise<void> {
@@ -233,6 +243,10 @@ export class SchedulerDispatcher {
       if (run.status !== 'pending') continue
       if (this.store.get(run.scheduleId).archived) {
         await this.finish(run, 'stopped', 'Schedule was archived before launch')
+        continue
+      }
+      if (!this.targetMatches(run)) {
+        await this.fencePending(run)
         continue
       }
       const schedule = this.store.scheduleForRun(run.id)
@@ -250,7 +264,7 @@ export class SchedulerDispatcher {
       // even when an earlier pending run does not hold a concurrency slot.
       if (runs.filter(holdsSlot).length >= SCHEDULER_CONCURRENCY ||
           runs.some((other, index) => other.id !== run.id && other.scheduleId === run.scheduleId &&
-            (holdsSlot(other) || (other.status === 'pending' && index < position)))) continue
+            (holdsSlot(other) || (other.status === 'pending' && index < position && this.targetMatches(other))))) continue
       const launching = await this.store.beginLaunch(run.id, this.at())
       if (launching.status !== 'launching') continue
       // The write above is the uncertainty boundary. Never call launch twice
@@ -293,9 +307,21 @@ export class SchedulerDispatcher {
   }
 
   private async reconcile(run: ScheduleRun): Promise<void> {
+    if (!this.targetMatches(run)) {
+      if (run.status === 'pending') {
+        await this.fencePending(run)
+        return
+      }
+      await this.store.changeRun(run.id, {
+        outcomeUnknown: true,
+        error: 'Target pairing changed; retarget the schedule before recovery',
+      })
+      return
+    }
     let result: ScheduleReconciliation
     try { result = await this.launcher.reconcile(run) }
     catch { result = { state: 'unknown' } }
+    if (result.state === 'deferred') return
     if (this.store.isRunAbandoned(run.id)) return
     const details = {
       outcomeUnknown: result.state === 'unknown' || (run.status === 'stopping' && !['terminated', 'absent'].includes(result.state)) ? true : undefined,
@@ -334,6 +360,13 @@ export class SchedulerDispatcher {
       return
     }
     const stopping = run.status === 'stopping' ? run : await this.store.changeRun(run.id, { status: 'stopping', outcomeUnknown: true })
+    if (!this.targetMatches(stopping)) {
+      await this.store.changeRun(stopping.id, {
+        outcomeUnknown: true,
+        error: 'Target pairing changed; stopping requires the pinned pairing',
+      })
+      return
+    }
     if (this.launches.has(run.id) && !stopping.sessionId) return
     let ack: ScheduleStopAcknowledgement
     try { ack = await this.launcher.stop(stopping) }
@@ -346,6 +379,30 @@ export class SchedulerDispatcher {
 
   private async finish(run: ScheduleRun, status: ScheduleRun['status'], error?: string): Promise<void> {
     await this.store.changeRun(run.id, { status, endedAt: this.at(), outcomeUnknown: undefined, ...(error ? { error } : {}) })
+  }
+
+  private targetMatches(run: ScheduleRun): boolean {
+    if (!this.options.targetGeneration) return true
+    const current = this.options.targetGeneration(run.computerId)
+    return current !== undefined && run.lifecycleGeneration === current
+  }
+
+  private async fencePending(run: ScheduleRun): Promise<void> {
+    if (run.status !== 'pending') return
+    const error = 'Target pairing changed; retarget the schedule before delivery'
+    if (!run.startedAt && !run.sessionId && !run.rootPromptReceipt && !run.rootPromptAcceptance &&
+        !run.worktree && !run.worktreeIntent && !run.outcomeUnknown) {
+      await this.store.changeRun(run.id, { status: 'missed', endedAt: this.at(), error, retryUntil: undefined })
+    } else if (run.error !== error || !run.outcomeUnknown) {
+      await this.store.changeRun(run.id, { error, outcomeUnknown: true })
+    }
+  }
+
+  private async settleStalePending(): Promise<void> {
+    if (!this.options.targetGeneration) return
+    for (const run of this.store.allRuns()) {
+      if (run.status === 'pending' && !this.targetMatches(run)) await this.fencePending(run)
+    }
   }
 
   private wake(): void {

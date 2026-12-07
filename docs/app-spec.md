@@ -437,6 +437,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   runtime advertises task support. The UI MUST show queued, running,
   completed, failed, and cancelled task states, including task progress and
   timestamps where available.
+- Automatic SDK queue delivery MUST wait for a running background agent even
+  when it falls outside the task sheet's display limit. The queue checks the
+  final full task list, even if a separate progress read fails; the published
+  task list stays capped at 100 entries.
 - The status line MUST show background work as one item, "N tasks", followed
   by "· M subagents" while subagents run, singular for one. N is the
   runtime's count of running background work plus any synchronous subagent it

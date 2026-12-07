@@ -7,10 +7,7 @@ import {
   SubmissionError,
   terminalDraftConflictFromError,
 } from '../shared/submission-error.js'
-import {
-  hasActiveBackgroundTasks,
-  hasRunningBackgroundAgent,
-} from '../shared/background-tasks.js'
+import { hasActiveBackgroundTasks } from '../shared/background-tasks.js'
 import { isDeepStrictEqual } from 'node:util'
 import {
   CopilotClient,
@@ -2697,6 +2694,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     idleTimer?: ReturnType<typeof setTimeout>
   }
   private readonly backgroundTaskTracker = new BackgroundTaskTracker()
+  // The panel is capped; queue decisions use the full SDK roster for its owner.
+  private readonly runningSdkBackgroundAgents = new WeakSet<CopilotSessionLike>()
   private readonly backgroundTaskSyncs = new Map<
     string,
     Promise<BackgroundTaskSnapshot>
@@ -6021,7 +6020,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (answerDelivery) throw terminalAnswerRefused()
     const sdkBackgroundAgentRunning =
       !terminalBacked &&
-      hasRunningBackgroundAgent(this.backgroundTaskTracker.get(sessionId))
+      this.hasRunningSdkBackgroundAgent(sessionId)
     if (
       !terminalBacked &&
       current.status === 'error' &&
@@ -10708,6 +10707,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  private hasRunningSdkBackgroundAgent(sessionId: string): boolean {
+    const owner = this.sessions.get(sessionId)
+    return owner !== undefined && this.runningSdkBackgroundAgents.has(owner)
+  }
+
   private syncBackgroundTasks(
     sessionId: string,
     sdkSession = this.sessions.get(sessionId),
@@ -10718,39 +10722,40 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.backgroundTaskResyncNeeded.add(sessionId)
       return existing
     }
-    const previous = this.backgroundTaskTracker.get(sessionId)
     const generation = this.backgroundTaskGenerations.get(sessionId) ?? 0
+    const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
     let sync: Promise<BackgroundTaskSnapshot>
     sync = (async () => {
-      let snapshot: BackgroundTaskSnapshot
+      let read: Awaited<ReturnType<typeof this.readBackgroundTasks>>
       // Reads are coalesced, so a whole run of an agent can begin and end
       // inside one sync. Whether anything was seen running is carried across
       // the loop: judging it by the state this sync opened on missed a turn
       // that started and finished within it, and the prompt queued behind
       // that agent was never woken.
-      let sawRunning = hasRunningBackgroundAgent(previous)
+      let sawRunning = this.hasRunningSdkBackgroundAgent(sessionId)
       // Everything this sync does belongs to the runtime it opened on. Once
       // that runtime is replaced it stops reading, stops answering, and stops
       // taking the resync request the sync that replaced it is waiting on.
       const owns = () =>
-        (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation
+        (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation &&
+        this.sessions.get(sessionId) === sdkSession &&
+        this.sdkOwnerGenerations.get(sessionId) === ownerGeneration
       do {
         if (owns()) {
           this.backgroundTaskResyncNeeded.delete(sessionId)
         }
-        snapshot = await this.readBackgroundTasks(sessionId, sdkSession, generation)
-        sawRunning = sawRunning || hasRunningBackgroundAgent(snapshot)
+        read = await this.readBackgroundTasks(sessionId, sdkSession, owns)
+        sawRunning = sawRunning || read.runningAgent
       } while (owns() && this.backgroundTaskResyncNeeded.has(sessionId))
-      if (
-        !this.externalSessionIds.has(sessionId) &&
-        wakeQueue &&
-        owns() &&
-        sawRunning &&
-        !hasRunningBackgroundAgent(snapshot)
-      ) {
-        this.wakeSdkQueue(sessionId)
+      // An empty interim answer says nothing about the pending resync.
+      if (owns() && !read.runningAgent) {
+        if (sdkSession) this.runningSdkBackgroundAgents.delete(sdkSession)
+        if (!this.externalSessionIds.has(sessionId) && wakeQueue && sawRunning) {
+          this.wakeSdkQueue(sessionId)
+        }
       }
-      return snapshot
+      if ('error' in read.panel) throw read.panel.error
+      return read.panel.snapshot
     })().finally(() => {
       if (this.backgroundTaskSyncs.get(sessionId) === sync) {
         this.backgroundTaskSyncs.delete(sessionId)
@@ -10763,13 +10768,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async readBackgroundTasks(
     sessionId: string,
-    sdkSession = this.sessions.get(sessionId),
-    generation = this.backgroundTaskGenerations.get(sessionId) ?? 0,
-  ): Promise<BackgroundTaskSnapshot> {
-    const install = (tasks: BackgroundTask[], supported: boolean) =>
-      (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation
-        ? this.replaceBackgroundTasks(sessionId, tasks, supported)
-        : this.backgroundTaskTracker.get(sessionId)
+    sdkSession: CopilotSessionLike | undefined,
+    owns: () => boolean,
+  ) {
+    const install = (tasks: BackgroundTask[], supported: boolean, runningAgent = false) => ({
+      panel: {
+        snapshot: owns()
+          ? this.replaceBackgroundTasks(sessionId, tasks, supported)
+          : this.backgroundTaskTracker.get(sessionId),
+      },
+      runningAgent,
+    })
     const tasks = sdkSession?.rpc.tasks
     if (!tasks?.list) {
       return install([], false)
@@ -10793,6 +10802,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
 
+    const runningAgent = listed.some((task) =>
+      task.type === 'agent' && task.status === 'running' && task.executionMode === 'background')
+    // Panel progress can stall or fail after the roster has found active work.
+    if (runningAgent && sdkSession && owns()) this.runningSdkBackgroundAgents.add(sdkSession)
     const entries = [...listed]
       .sort(
         (left, right) =>
@@ -10809,7 +10822,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           right.startedAt.localeCompare(left.startedAt),
       )
       .slice(0, MAX_BACKGROUND_TASKS)
-    const normalized = await Promise.all(
+    return Promise.all(
       entries.map(async (task) => {
         let progress: CopilotTaskProgress | null | undefined
         if (tasks.getProgress) {
@@ -10828,8 +10841,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           typeof tasks.cancel === 'function',
         )
       }),
+    ).then(
+      (normalized) => install(normalized, true, runningAgent),
+      // The panel may fail to read progress, but the SDK roster did answer.
+      (error: unknown) => ({ runningAgent, panel: { error } }),
     )
-    return install(normalized, true)
   }
 
   /**
@@ -11031,6 +11047,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId = session.sessionId,
     generation = 0,
   ): void {
+    this.runningSdkBackgroundAgents.delete(session)
     this.sessions.set(sessionId, session)
     this.sdkOwnerGenerations.set(sessionId, generation)
     this.attachSession(session, sessionId, generation)
@@ -11632,7 +11649,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             current.pendingPermission || current.pendingUserInput || current.failedPrompt ||
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
-            hasRunningBackgroundAgent(this.backgroundTaskTracker.get(sessionId)) ||
+            this.hasRunningSdkBackgroundAgent(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
         const assertIdle = (session: SessionDetail) => {
           if (

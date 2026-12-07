@@ -249,6 +249,141 @@ describe('hub notification center', () => {
     expect(passive).toHaveBeenCalledWith(active.computerId, active.id)
   })
 
+  it('delivers an eligible completion if mute changes while its record is saving', async () => {
+    const { runtime, sender, emit, list } = await hub('on')
+    const push = runtime.pushService!
+    const center = runtime.notificationCenter!
+    await push.subscribe({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
+    const active = session('saving-completion')
+    emit({ type: 'session.upserted', session: active })
+    await center.flush()
+    let started!: () => void
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { started = resolve })
+    const release = new Promise<void>((resolve) => { finish = resolve })
+    const ingest = center.store.ingest.bind(center.store)
+    vi.spyOn(center.store, 'ingest').mockImplementationOnce(async (...args) => {
+      started()
+      await release
+      return ingest(...args)
+    })
+    try {
+      emit({ type: 'session.upserted', session: { ...active, status: 'idle' } })
+      await saving
+      await push.setSessionMuted(active.computerId, active.id, true)
+      expect(sender).not.toHaveBeenCalled()
+      finish()
+      expect(await list()).toEqual([expect.objectContaining({ kind: 'session.completed', muted: false })])
+      await vi.waitFor(() => expect(sender).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object), expect.stringContaining('"tag":"agentic-finished-computer-saving-completion"'), expect.any(Object),
+      ))
+    } finally {
+      finish()
+      await center.flush()
+    }
+  })
+
+  it.each([false, true])('records a replacement with its inherited mute before transfer commits (source write queued: %s)', async (queued) => {
+    const { runtime, sender, emit, list } = await hub('on')
+    const push = runtime.pushService!
+    await push.subscribe({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
+    const mute = push.setSessionMuted('computer', 'before-clear', true)
+    if (!queued) await mute
+    emit({ type: 'session.removed', computerId: 'computer', sessionId: 'before-clear', replacedBy: 'after-clear' })
+    expect(push.settings().mutedSessions).not.toContain('computer:after-clear')
+    emit({
+      type: 'session.upserted',
+      session: {
+        ...session('after-clear'), status: 'waiting',
+        pendingPermission: { requestId: 'permission-after-clear', title: 'Run?', options: [] },
+      },
+    })
+    await mute
+
+    expect(await list()).toEqual([expect.objectContaining({
+      kind: 'session.needs-input', sessionId: 'after-clear', muted: true,
+    })])
+    await push.sendTestNotification()
+    expect(sender).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object), expect.stringContaining('"tag":"agentic-remote-test"'), expect.any(Object),
+    )
+  })
+
+  it('admits records and socket events without waiting for unrelated writes on either side of a mute', async () => {
+    const { runtime, emit } = await hub('on')
+    await runtime.app.ready()
+    const push = runtime.pushService!
+    const center = runtime.notificationCenter!
+    const socket = await runtime.app.injectWS('/api/events', { headers: trusted })
+    const published: HubEvent[] = []
+    socket.on('message', (raw) => published.push(JSON.parse(String(raw)) as HubEvent))
+    let started!: () => void
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { started = resolve })
+    const release = new Promise<void>((resolve) => { finish = resolve })
+    let startedDeviceWrite!: () => void
+    let finishDeviceWrite!: () => void
+    const savingDevice = new Promise<void>((resolve) => { startedDeviceWrite = resolve })
+    const releaseDevice = new Promise<void>((resolve) => { finishDeviceWrite = resolve })
+    const writer = push as unknown as { persistSnapshot(state: unknown): Promise<void> }
+    const persist = writer.persistSnapshot.bind(writer)
+    vi.spyOn(writer, 'persistSnapshot')
+      .mockImplementationOnce(async (state) => {
+        started()
+        await release
+        await persist(state)
+      })
+      .mockImplementationOnce(async (state) => {
+        startedDeviceWrite()
+        await releaseDevice
+        await persist(state)
+      })
+    const active = session('held-mute')
+    const mute = push.setSessionMuted(active.computerId, active.id, true)
+    const subscription = push.subscribe({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
+    const statuses = (id: string) => published.flatMap((event) =>
+      event.type === 'session.upserted' && !event.summary && event.session.id === id ? [event.session.status] : [])
+    try {
+      await saving
+      emit({ type: 'session.upserted', session: active })
+      emit({ type: 'session.upserted', session: { ...active, status: 'idle' } })
+      const unrelated = session('unrelated-mute')
+      emit({ type: 'session.upserted', session: unrelated })
+      emit({ type: 'session.upserted', session: { ...unrelated, status: 'idle' } })
+      emit({ type: 'error', notify: true, computerId: 'computer', message: 'Health alert' })
+      await vi.waitFor(() => {
+        expect(statuses(unrelated.id)).toEqual(['running', 'idle'])
+        expect(published.some((event) => event.type === 'error' && event.message === 'Health alert')).toBe(true)
+      })
+      expect(statuses(active.id)).toEqual([])
+      expect(await center.store.list()).toContainEqual(expect.objectContaining({
+        kind: 'session.completed', sessionId: unrelated.id, muted: false,
+      }))
+      finish()
+      await mute
+      await savingDevice
+      await vi.waitFor(() => expect(statuses(active.id)).toEqual(['running', 'idle']))
+      expect(await center.store.list()).toContainEqual(expect.objectContaining({
+        kind: 'session.completed', sessionId: active.id, muted: true,
+      }))
+    } finally {
+      finish()
+      finishDeviceWrite()
+      await Promise.all([mute, subscription])
+      await center.flush()
+      socket.terminate()
+    }
+  })
+
   it('continues recording session outcomes and sending pushes after the dedupe cache reaches capacity', async () => {
     const { runtime, sender, emit, list } = await hub('on')
     await runtime.app.ready()

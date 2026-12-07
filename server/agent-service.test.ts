@@ -2718,6 +2718,93 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it.each([false, true])('releases the SDK queue with stalled panel progress (completion read during stall: %s)', async (completionDuringStall) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review, {
+      type: 'shell', id: 'shell-progress', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+    })
+    let releaseProgress!: () => void
+    const progressBarrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    let panel: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    let laterPanel: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    try {
+      await service.listBackgroundTasks(created.id)
+      await service.sendMessage(created.id, 'Continue without shell progress', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      const readProgress = client.session.rpc.tasks.getProgress
+      const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementationOnce(async (options) => {
+        await progressBarrier
+        return readProgress(options)
+      })
+      const complete = () => { client.session.backgroundTasks[0] = { ...review, status: 'completed' } }
+      if (!completionDuringStall) complete()
+      panel = service.listBackgroundTasks(created.id)
+      await vi.waitFor(() => expect(progress).toHaveBeenCalledWith({ id: 'shell-progress' }))
+      if (completionDuringStall) {
+        complete()
+        laterPanel = service.listBackgroundTasks(created.id)
+      }
+
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue without shell progress']))
+      expect(service.store.get(created.id)?.queuedCount).toBe(0)
+      if (laterPanel) await laterPanel
+      releaseProgress()
+      expect((await panel).tasks).toContainEqual(expect.objectContaining({ id: 'review', status: 'completed' }))
+    } finally {
+      releaseProgress()
+      await Promise.all([panel, laterPanel])
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('retries a failed completion roster when the first SDK prompt is queued afterward', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review)
+    try {
+      await service.listBackgroundTasks(created.id)
+      review.status = 'completed'
+      const failure = new Error('SDK completion roster temporarily unavailable')
+      const list = vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(failure)
+      await expect(service.listBackgroundTasks(created.id)).rejects.toBe(failure)
+      expect(list).toHaveBeenCalledOnce()
+
+      await service.sendMessage(created.id, 'Continue after the failed completion read', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Continue after the failed completion read',
+      ]), { timeout: 2_000 })
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
   it.each([
     ['a hidden running agent', true],
     ['no running agent', false],
@@ -5786,22 +5873,192 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('moves an idle Copilot SDK session into tmux', async () => {
+  it.each([
+    ['unset', undefined, false],
+    ['false', false, false],
+    ['true', true, true],
+  ] as const)(
+    'preserves %s SDK tool permissions when moving to tmux and recovering it',
+    async (_name, storedPermission, effectivePermission) => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const stateDirectory = path.join(directory, 'state')
+      const store = new SessionStore(stateDirectory)
+      let activeStore = store
+      let terminalActive = false
+      const terminal = {
+        create: vi.fn(async (id: string) => {
+          expect(activeStore.get(id)?.runtime?.allowAllPermissions).toBe(effectivePermission)
+          terminalActive = true
+          return { sessionName: 'agentic-remote', windowId: '@30' }
+        }),
+        has: vi.fn(async () => terminalActive),
+        send: vi.fn(async () => true),
+        cancel: vi.fn(async () => true),
+      }
+      const service = new AgentService(
+        store,
+        client,
+        async () => [],
+        async () => undefined,
+        async () => [],
+        async () => undefined,
+        terminal,
+      )
+      await service.start()
+      const created = await service.createSession(
+        directory,
+        false,
+        storedPermission ?? false,
+      )
+      if (storedPermission === undefined) {
+        await store.update(created.id, (session) => {
+          if (session.runtime) delete session.runtime.allowAllPermissions
+        })
+      }
+
+      const migrated = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id,
+        directory,
+        path.basename(directory),
+        effectivePermission,
+        expect.objectContaining({ allowAllPermissions: effectivePermission }),
+      )
+      expect(client.session.disconnectCount).toBe(1)
+      expect(migrated).toMatchObject({
+        id: created.id,
+        executionMode: 'tmux',
+        isOpen: true,
+        runtime: { allowAllPermissions: effectivePermission },
+      })
+      await service.stop()
+
+      terminalActive = false
+      terminal.create.mockClear()
+      const recoveredStore = new SessionStore(stateDirectory)
+      activeStore = recoveredStore
+      const recovered = new AgentService(
+        recoveredStore,
+        new FakeCopilotClient(),
+        async () => [],
+        async () => undefined,
+        async () => [],
+        async () => undefined,
+        terminal,
+      )
+
+      await recovered.start()
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id,
+        directory,
+        path.basename(directory),
+        effectivePermission,
+        expect.objectContaining({ allowAllPermissions: effectivePermission }),
+      )
+      expect(recoveredStore.get(created.id)?.runtime?.allowAllPermissions).toBe(effectivePermission)
+      await recovered.stop()
+    },
+  )
+
+  it('keeps an explicit SDK permission update received during the tmux move task check', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
-    let terminalActive = false
+    const store = new SessionStore(path.join(directory, 'state'))
     const terminal = {
-      create: vi.fn(async () => {
-        terminalActive = true
-        return { sessionName: 'agentic-remote', windowId: '@30' }
-      }),
-      has: vi.fn(async () => terminalActive),
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
       send: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
     }
     const service = new AgentService(
-      new SessionStore(path.join(directory, 'state')),
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, false)
+      await store.update(created.id, (session) => {
+        if (session.runtime) delete session.runtime.allowAllPermissions
+      })
+      client.session.rpc.tasks.list = async () => {
+        await store.update(created.id, (session) => {
+          session.runtime = { ...session.runtime, allowAllPermissions: true }
+        })
+        return { tasks: [] }
+      }
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id, directory, path.basename(directory), true,
+        expect.objectContaining({ allowAllPermissions: true }),
+      )
+      expect(moved.runtime?.allowAllPermissions).toBe(true)
+      expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('uses the SDK permission revocation recorded during disconnect when launching tmux', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, true)
+      const disconnect = client.session.disconnect.bind(client.session)
+      vi.spyOn(client.session, 'disconnect').mockImplementationOnce(async () => {
+        await store.update(created.id, (session) => {
+          session.runtime = { ...session.runtime, allowAllPermissions: false }
+        })
+        await disconnect()
+      })
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id, directory, path.basename(directory), false,
+        expect.objectContaining({ allowAllPermissions: false }),
+      )
+      expect(moved.runtime?.allowAllPermissions).toBe(false)
+      expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('restores the SDK owner with the same effective policy when a tmux move fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => {
+        throw new Error('tmux creation failed')
+      }),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store,
       client,
       async () => [],
       async () => undefined,
@@ -5810,23 +6067,16 @@ describe('AgentService deletion', () => {
       terminal,
     )
     await service.start()
-    const created = await service.createSession(directory, false, true)
-
-    const migrated = await service.moveToTerminal(created.id)
-
-    expect(terminal.create).toHaveBeenCalledWith(
-      created.id,
-      directory,
-      path.basename(directory),
-      true,
-      expect.objectContaining({ allowAllPermissions: true }),
-    )
-    expect(client.session.disconnectCount).toBe(1)
-    expect(migrated).toMatchObject({
-      id: created.id,
-      executionMode: 'tmux',
-      isOpen: true,
+    const created = await service.createSession(directory, false, false)
+    await store.update(created.id, (session) => {
+      if (session.runtime) delete session.runtime.allowAllPermissions
     })
+
+    await expect(service.moveToTerminal(created.id)).rejects.toThrow('tmux creation failed')
+
+    expect(client.resumedSessionIds).toEqual([created.id])
+    expect(store.backend(created.id)).toBe('sdk')
+    expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
     await service.stop()
   })
 

@@ -10,6 +10,7 @@ import {
   cleanupRevokedPushDevice,
   enablePushNotifications,
   pushDeviceManagementId,
+  pushSubscription,
   refreshPushDeviceSubscription,
 } from '../pwa'
 import { AppSettingsDialog } from './AppSettingsDialog'
@@ -30,6 +31,7 @@ vi.mock('../pwa', async (importOriginal) => ({
   cleanupRevokedPushDevice: vi.fn(async () => undefined),
   enablePushNotifications: vi.fn(),
   pushDeviceManagementId: vi.fn(),
+  pushSubscription: vi.fn(async () => null),
   refreshPushDeviceSubscription: vi.fn(),
 }))
 
@@ -86,6 +88,7 @@ const subscription: PushSubscription = {
 }
 
 it('allows local opt-out when the hub device inventory cannot be loaded', async () => {
+  vi.mocked(pushSubscription).mockResolvedValue(subscription)
   vi.mocked(activePushSubscription).mockResolvedValue(subscription)
   vi.mocked(getPushDevices).mockRejectedValue(new Error('Hub is unreachable'))
 
@@ -93,6 +96,24 @@ it('allows local opt-out when the hub device inventory cannot be loaded', async 
 
   expect(await screen.findByRole('button', { name: 'Disable notifications' })).toBeEnabled()
   expect(screen.getByText('Hub is unreachable')).toBeInTheDocument()
+})
+
+it('allows local opt-out before the hub inventory and public key have replied', async () => {
+  let releaseInventory!: (devices: PushDeviceSummary[]) => void
+  let releaseKeyCheck!: (value: PushSubscription | null) => void
+  vi.mocked(pushSubscription).mockResolvedValue(subscription)
+  vi.mocked(getPushDevices).mockReturnValue(new Promise((resolve) => { releaseInventory = resolve }))
+  vi.mocked(activePushSubscription).mockReturnValue(new Promise((resolve) => { releaseKeyCheck = resolve }))
+  try {
+    render(<AppSettingsDialog {...props} />)
+
+    expect(await screen.findByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+  } finally {
+    await act(async () => {
+      releaseInventory([])
+      releaseKeyCheck(null)
+    })
+  }
 })
 
 it.each(['other device', 'this device'] as const)(

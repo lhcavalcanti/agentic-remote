@@ -658,6 +658,28 @@ describe('push subscriptions across a hub change', () => {
     }
   })
 
+  it('does not store a delayed legacy claim after explicit local Disable', async () => {
+    const { existing, getSubscription, unsubscribe } = install(NEW_KEY, NEW_KEY)
+    let releaseClaim!: (response: Response) => void
+    const fetch = vi.mocked(globalThis.fetch)
+    fetch.mockReturnValueOnce(new Promise((resolve) => { releaseClaim = resolve }))
+    unsubscribe.mockImplementation(async () => {
+      getSubscription.mockResolvedValue(null)
+      return true
+    })
+    const claiming = claimPushDeviceSubscription(existing!)
+    try {
+      await vi.waitFor(() => expect(fetch.mock.calls[0]?.[0]).toBe('/api/push/devices/claim'))
+      await disablePushNotifications()
+      releaseClaim(Response.json({ enrollment: claimed }))
+      await expect(claiming).resolves.toBeUndefined()
+      expect(pushDeviceManagementId()).toBeUndefined()
+    } finally {
+      releaseClaim(Response.json({ enrollment: null }))
+      await claiming.catch(() => undefined)
+    }
+  })
+
   it('reuses the same legacy grant when another tab saved it first', async () => {
     const { existing } = install(NEW_KEY, NEW_KEY)
     let releaseClaim!: (response: Response) => void
@@ -774,6 +796,19 @@ describe('push subscriptions across a hub change', () => {
       releaseRevoke(new Response(null, { status: 204 }))
       await disabling
     }
+  })
+
+  it('revokes the saved device even if native subscription lookup fails', async () => {
+    const { getSubscription } = install(NEW_KEY, NEW_KEY)
+    localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    getSubscription.mockRejectedValueOnce(new Error('Native subscription lookup failed'))
+
+    await expect(disablePushNotifications()).rejects.toThrow('Native subscription lookup failed')
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining(`/api/push/devices/${enrollment.managementId}`),
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    expect(pushDeviceManagementId()).toBeUndefined()
   })
 
   it('lets an in-flight Enable finish storing its grant before another tab can Disable', async () => {

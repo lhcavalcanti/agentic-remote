@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -553,10 +554,11 @@ describe('PushNotificationService', () => {
     service.stop()
   })
 
-  it('does not deliver a muted completion after its session mute is removed on close', async () => {
+  it.each(['already muted', 'late mute then close', 'late mute then clear'])(
+    'does not deliver a queued completion after cleanup (%s)', async (mode) => {
     const { sender, service } = await pushFixture()
     await service.subscribe(pushSubscriptionFor('finished'))
-    await service.setSessionMuted('computer', 'session', true)
+    if (mode === 'already muted') await service.setSessionMuted('computer', 'session', true)
     const hub = new EventEmitter<{ event: [HubEvent] }>()
     service.attach(hub)
     const session: ManagedSession = {
@@ -575,8 +577,11 @@ describe('PushNotificationService', () => {
     try {
       hub.emit('event', { type: 'session.upserted', session })
       hub.emit('event', { type: 'session.upserted', session: { ...session, status: 'idle' } })
-      hub.emit('event', { type: 'session.removed', computerId: 'computer', sessionId: 'session' })
-      await vi.waitFor(() => expect(service.settings().mutedSessions).toEqual([]))
+      if (mode !== 'already muted') await service.setSessionMuted('computer', 'session', true)
+      const replacedBy = mode === 'late mute then clear' ? 'replacement' : undefined
+      hub.emit('event', { type: 'session.removed', computerId: 'computer', sessionId: 'session', replacedBy })
+      await vi.waitFor(() => expect(service.settings().mutedSessions)
+        .toEqual(replacedBy ? ['computer:replacement'] : []))
       finishRecording()
       await service.sendTestNotification()
       expect(sender).toHaveBeenCalledExactlyOnceWith(
@@ -653,6 +658,33 @@ describe('PushNotificationService', () => {
     await expect(migrated.sendTestNotification()).resolves.toEqual({ sent: 1 })
     service.stop()
     migrated.stop()
+  })
+
+  it('does not retain delivery from v2 state with an opaque retirement identity', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const original = pushSubscriptionFor('phone')
+    await service.enrollDevice(original, 'Phone')
+    const revoked = await service.enrollDevice(pushSubscriptionFor('retired'), 'Retired entry')
+    await service.revokeDevice(revoked.managementId)
+    const current = path.join(directory, 'push-notifications-v2.json')
+    const old = JSON.parse(await readFile(current, 'utf8')) as {
+      endpointIdentity?: string
+      devices: { managementId: string; endpointHash: string; retiredEndpointHashes: string[] }[]
+    }
+    delete old.endpointIdentity
+    const tombstone = old.devices.find((device) => device.managementId === revoked.managementId)!
+    const opaque = createHash('sha256').update('https://PUSH.example.test:443/phone?#obsolete').digest('hex')
+    tombstone.endpointHash = opaque
+    tombstone.retiredEndpointHashes = [opaque]
+    await writeFile(current, JSON.stringify(old))
+
+    const upgraded = new PushNotificationService(directory, sender)
+    await upgraded.initialize()
+    expect(upgraded.devices()).toEqual([])
+    await expect(upgraded.sendTestNotification()).resolves.toEqual({ sent: 0 })
+    expect((await legacySnapshot(directory)).subscriptions).toEqual([])
+    await expect(upgraded.enrollDevice(original)).rejects.toMatchObject({ statusCode: 410 })
+    upgraded.stop()
   })
 
   it('does not acknowledge revoke retries until the rollback snapshot also excludes the device', async () => {

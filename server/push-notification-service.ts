@@ -70,6 +70,7 @@ export interface PushPolicy {
 
 interface PushState {
   version: 2
+  endpointIdentity?: 'transport'
   publicKey: string
   privateKey: string
   devices: PushDevice[]
@@ -109,6 +110,7 @@ interface DeviceAdmission {
 interface SessionDelivery {
   key: string
   mutedAtEvent: Promise<boolean>
+  mutedAtRemoval?: boolean
   admit?: () => boolean
 }
 
@@ -133,6 +135,7 @@ export class PushNotificationService {
   private readonly actions = new Map<string, { notified: boolean }>()
   private readonly sessionStatuses = new Map<string, ManagedSession['status']>()
   private readonly pendingMutedSessions = new Map<string, symbol>()
+  private readonly pendingSessionDeliveries = new Map<string, Set<SessionDelivery>>()
 
   constructor(
     dataDirectory: string,
@@ -154,9 +157,21 @@ export class PushNotificationService {
       : legacy ? migrateLegacyState(legacy)
         : previous ? parseCurrentState(previous)
           : { version: 2, ...this.keyGenerator(), devices: [], mutedSessions: [] }
+    const oldIdentities = state.endpointIdentity !== 'transport'
+    const opaqueRetirements = oldIdentities && state.devices.some((device) =>
+      device.revokedAt || device.retiredEndpointHashes.length > 0,
+    )
     const normalized = normalizeDeviceIdentities(state)
     const reconciled = current && legacy && reconcileLegacyState(state, legacy)
-    if (!current || normalized || reconciled) {
+    if (opaqueRetirements) {
+      // Old raw hashes do not identify their canonical destination. Existing
+      // grants cannot be carried forward safely when any may be an alias.
+      for (const device of state.devices) {
+        if (!device.revokedAt) revoke(device)
+      }
+    }
+    state.endpointIdentity = 'transport'
+    if (!current || normalized || reconciled || oldIdentities) {
       await this.persistSnapshot(state)
     }
     await this.persistLegacySnapshot(state)
@@ -603,9 +618,11 @@ export class PushNotificationService {
   }
 
   private moveMutedSession(fromKey: string, toKey: string): void {
+    const sealDeliveries = this.sealPendingDeliveries((key) => key === fromKey)
     const transfer = Symbol()
     if (this.isSessionMuted(fromKey)) this.pendingMutedSessions.set(toKey, transfer)
     void this.updateState((state) => {
+      sealDeliveries()
       // Earlier writes may not have installed the source mute when the
       // removal event arrived. Decide against the state at the queue head.
       if (!state.mutedSessions.includes(fromKey) && !this.pendingMutedSessions.has(fromKey)) {
@@ -634,9 +651,34 @@ export class PushNotificationService {
     return { key, mutedAtEvent: this.writeQueue.then(() => this.isSessionMuted(key)), admit }
   }
 
+  private trackSessionDelivery(delivery: SessionDelivery): () => void {
+    const deliveries = this.pendingSessionDeliveries.get(delivery.key) ?? new Set()
+    deliveries.add(delivery)
+    this.pendingSessionDeliveries.set(delivery.key, deliveries)
+    return () => {
+      deliveries.delete(delivery)
+      if (!deliveries.size && this.pendingSessionDeliveries.get(delivery.key) === deliveries) {
+        this.pendingSessionDeliveries.delete(delivery.key)
+      }
+    }
+  }
+
+  private sealPendingDeliveries(matches: (key: string) => boolean): () => void {
+    const closed = [...this.pendingSessionDeliveries].filter(([key]) => matches(key))
+    for (const [key] of closed) this.pendingSessionDeliveries.delete(key)
+    return () => {
+      for (const [key, deliveries] of closed) {
+        if (!this.isSessionMuted(key)) continue
+        for (const delivery of deliveries) delivery.mutedAtRemoval = true
+      }
+    }
+  }
+
   private removeMutedSessions(value: string, exact: boolean): void {
+    const matches = (key: string) => exact ? key === value : key.startsWith(value)
+    const sealDeliveries = this.sealPendingDeliveries(matches)
     void this.updateState((state) => {
-      const matches = (key: string) => exact ? key === value : key.startsWith(value)
+      sealDeliveries()
       for (const key of this.pendingMutedSessions.keys()) {
         if (matches(key)) this.pendingMutedSessions.delete(key)
       }
@@ -693,7 +735,18 @@ export class PushNotificationService {
   }
 
   /** Without a category, as for a test, the scope does not apply. */
-  private async sendPayload(
+  private sendPayload(
+    payload: NotificationPayload,
+    category?: NotificationCategory,
+    persisted?: Promise<void>,
+    delivery?: SessionDelivery,
+  ): Promise<number> {
+    const untrack = delivery ? this.trackSessionDelivery(delivery) : undefined
+    const send = this.sendToDevices(payload, category, persisted, delivery)
+    return untrack ? send.finally(untrack) : send
+  }
+
+  private async sendToDevices(
     payload: NotificationPayload,
     category?: NotificationCategory,
     persisted?: Promise<void>,
@@ -714,7 +767,7 @@ export class PushNotificationService {
     if (delivery && await delivery.mutedAtEvent) return 0
     if (persisted) await persisted
     await this.writeQueue
-    if (delivery && this.isSessionMuted(delivery.key)) return 0
+    if (delivery && (delivery.mutedAtRemoval || this.isSessionMuted(delivery.key))) return 0
     const expired: { candidate: DeviceAdmission; subscription: PushSubscription }[] = []
     const failures: unknown[] = []
     let sent = 0
@@ -928,6 +981,7 @@ function migrateLegacyState(legacy: LegacyPushState): PushState {
   const endpoints = new Set<string>()
   return {
     version: 2,
+    endpointIdentity: 'transport',
     publicKey: legacy.publicKey,
     privateKey: legacy.privateKey,
     mutedSessions: legacy.mutedSessions,
@@ -1007,6 +1061,7 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
 function parseCurrentState(record: Record<string, unknown>): PushState {
   if (
     record.version !== 2 ||
+    (record.endpointIdentity !== undefined && record.endpointIdentity !== 'transport') ||
     typeof record.publicKey !== 'string' || !record.publicKey ||
     typeof record.privateKey !== 'string' || !record.privateKey ||
     !Array.isArray(record.devices) ||
@@ -1017,6 +1072,7 @@ function parseCurrentState(record: Record<string, unknown>): PushState {
   }
   return {
     version: 2,
+    endpointIdentity: record.endpointIdentity as PushState['endpointIdentity'],
     publicKey: record.publicKey,
     privateKey: record.privateKey,
     devices: record.devices.map((value) => {

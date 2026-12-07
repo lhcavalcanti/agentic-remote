@@ -159,13 +159,16 @@ export async function claimPushDeviceSubscription(
   if (storedPushDevice()) return undefined
   const enrollment = await claimPushDevice(subscription.toJSON())
   if (!enrollment) return undefined
-  const saved = storedPushDevice()
-  if (saved) {
-    return saved.managementId === enrollment.managementId && saved.grant === enrollment.grant
-      ? saved.managementId : undefined
-  }
-  storePushDevice(enrollment)
-  return enrollment.managementId
+  return withPushSubscriptionLock(async () => {
+    if ((await pushSubscription())?.endpoint !== subscription.endpoint) return undefined
+    const saved = storedPushDevice()
+    if (saved) {
+      return saved.managementId === enrollment.managementId && saved.grant === enrollment.grant
+        ? saved.managementId : undefined
+    }
+    storePushDevice(enrollment)
+    return enrollment.managementId
+  })
 }
 
 function storePushDevice({ managementId, grant }: PushDeviceEnrollment): void {
@@ -201,8 +204,10 @@ function forgetPushDevice(managementId: string): void {
 // A subscription is bound to the VAPID key of the hub that minted it, so one
 // left over from a different hub can never receive a push. Treat it as absent
 // rather than reporting notifications as enabled.
-export async function activePushSubscription(): Promise<PushSubscription | null> {
-  const subscription = await pushSubscription()
+export async function activePushSubscription(
+  subscription?: PushSubscription | null,
+): Promise<PushSubscription | null> {
+  if (subscription === undefined) subscription = await pushSubscription()
   if (!subscription) {
     return null
   }
@@ -274,17 +279,19 @@ export function disablePushNotifications(): Promise<void> {
 
 async function disableBrowserPush(): Promise<void> {
   const device = storedPushDevice()
-  const subscription = await pushSubscription()
-  const saved = storedPushDevice()
-  const replaced = saved &&
-    (saved.managementId !== device?.managementId || saved.grant !== device?.grant)
+  let legacyEndpoint: string | undefined
   try {
-    if (subscription && !replaced) await subscription.unsubscribe()
+    const subscription = await pushSubscription()
+    const saved = storedPushDevice()
+    const replaced = saved &&
+      (saved.managementId !== device?.managementId || saved.grant !== device?.grant)
+    if (subscription && !replaced) {
+      if (!device) legacyEndpoint = subscription.endpoint
+      await subscription.unsubscribe()
+    }
   } finally {
     if (device) await revokePushDeviceForBrowser(device.managementId)
-    else if (subscription && !replaced) {
-      await deletePushSubscription(subscription.endpoint)
-    }
+    else if (legacyEndpoint) await deletePushSubscription(legacyEndpoint)
   }
 }
 

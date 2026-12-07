@@ -22,6 +22,7 @@ import {
   installedAsApp,
   pushDeviceManagementId,
   pushNotificationsSupported,
+  pushSubscription,
   refreshPushDeviceSubscription,
 } from '../pwa'
 import { providerName } from '../session-presentation'
@@ -130,7 +131,13 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         }).finally(() => {
           if (active) setPushDevicesLoading(false)
         })
-        const subscription = supported && !requiresInstall ? await activePushSubscription() : null
+        const browserSubscription = supported && !requiresInstall ? await pushSubscription() : null
+        if (!statusIsCurrent()) return
+        if (browserSubscription) {
+          // Local opt-out must not wait on the hub's inventory or VAPID key.
+          setEnabled(true)
+          setLoading(false)
+        }
         let devices = await inventory
         if (!statusIsCurrent()) return
         let currentId: string | undefined
@@ -143,9 +150,13 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         }
         if (!devices) {
           setCurrentPushDeviceId(currentId)
-          setEnabled(Boolean(subscription))
+          setEnabled(Boolean(browserSubscription))
           return
         }
+        const subscription = supported && !requiresInstall
+          ? await activePushSubscription(browserSubscription)
+          : null
+        if (!statusIsCurrent()) return
         if (subscription && !currentId) {
           try {
             currentId = await claimPushDeviceSubscription(subscription)
@@ -359,6 +370,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   }
 
   async function toggle() {
+    pushBrowserStatusRequest.current += 1
     setSubmitting(true)
     setError(undefined)
     setPushDeviceError(undefined)

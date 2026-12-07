@@ -32,10 +32,10 @@ beforeEach(() => {
     throw new Error('No background discovery in this fixture')
   })
   vi.spyOn(RemoteNodeClient.prototype, 'listSessions').mockImplementation(function (this: RemoteNodeClient) {
-    return remote.get(this.computer.id)!.active()
+    return remote.get(this.expectedNodeId)!.active()
   })
   vi.spyOn(RemoteNodeClient.prototype, 'listHistory').mockImplementation(function (this: RemoteNodeClient) {
-    return remote.get(this.computer.id)!.history()
+    return remote.get(this.expectedNodeId)!.history()
   })
   vi.spyOn(RemoteNodeClient.prototype, 'getSession').mockRejectedValue(new Error('Must not open an agent'))
   vi.spyOn(RemoteNodeClient.prototype, 'activateSession').mockRejectedValue(new Error('Must not activate an agent'))
@@ -76,6 +76,8 @@ async function fixture() {
     {
       initialize: async () => undefined,
       list: () => [...registered.values()],
+      get: (id: string) => registered.get(id),
+      isRetired: () => false,
       upsert: async (computer: RegisteredComputer) => { registered.set(computer.id, computer) },
       replace: async (id: string, computer: RegisteredComputer, install: () => void) => {
         registered.delete(id)
@@ -204,10 +206,11 @@ describe('ComputerManager passive session metadata', () => {
     const { manager, worker } = await fixture()
     worker.active.mockResolvedValue([session('old')])
     await manager.lookupSessionMetadata('worker', 'old')
-    await replaceWorker(manager)
+    const replacement = await replaceWorker(manager)
     worker.active.mockRejectedValue(new Error('New node unavailable'))
     worker.history.mockRejectedValue(new Error('New history unavailable'))
-    expect(await manager.lookupSessionMetadata('worker', 'old')).toEqual({
+    await expect(manager.lookupSessionMetadata('worker', 'old')).rejects.toMatchObject({ statusCode: 404 })
+    expect(await manager.lookupSessionMetadata(replacement.id, 'old')).toEqual({
       session: undefined, relatedSessions: [], activeAuthoritative: false, historyAuthoritative: false,
     })
   })
@@ -224,12 +227,11 @@ describe('ComputerManager passive session metadata', () => {
       await gate
       return [session('old')]
     })
-    const reading = manager.lookupSessionMetadata('worker', 'old')
-    const refused = expect(reading).rejects.toMatchObject({ statusCode: 409 })
+    const reading = manager.lookupSessionMetadata('worker', 'old').catch((error: unknown) => error)
     await entered
     await replaceWorker(manager)
     finish()
-    await refused
+    expect(await reading).toMatchObject({ statusCode: 409 })
   })
 
   it('rejects unregistered computer identities without contacting a provider', async () => {

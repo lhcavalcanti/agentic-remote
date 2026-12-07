@@ -125,7 +125,7 @@ export class SessionPatchReceiver {
       return updated
     }
     if (event.type === 'session.tasks.patched') {
-      const { computerId, sessionId, runningCount, supported, patch } = event
+      const { computerId, sessionId, runningCount, supported, hasRunningBackgroundAgent, patch } = event
       const key = `${computerId}:${sessionId}`
       const base = this.taskBases.get(key)
       const tasks = base?.version === patch.from ? applyTaskPatch(base.tasks, patch) : undefined
@@ -140,6 +140,7 @@ export class SessionPatchReceiver {
       this.taskBases.set(key, { version: patch.to, tasks })
       return {
         type: 'session.tasks.updated', computerId, sessionId, tasks, runningCount, supported, summary: true,
+        ...(hasRunningBackgroundAgent === undefined ? {} : { hasRunningBackgroundAgent }),
       }
     }
     if (event.type === 'session.removed') {

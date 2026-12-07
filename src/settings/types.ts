@@ -33,6 +33,7 @@ export type AppSettingsDialogProps = {
   open: boolean
   computers: ComputerSummary[]
   onComputerAdded?: (computer: ComputerSummary) => void
+  onComputerReplaced?: (previousComputerId: string, computer: ComputerSummary) => void
   onComputerRemoved?: (computerId: string) => void
   onCheckComputerConnections?: () => Promise<ComputerSummary[]>
   onOpenHostMonitor?: () => void

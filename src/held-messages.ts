@@ -1,8 +1,15 @@
 import type { ComposerContent } from './composer/composer-state'
 
+export type CapturedPairing = {
+  computerId: string
+  lifecycleGeneration?: string
+  intakeSequence: number
+}
+
 /** A message sent before its session could take it, waiting to go to it in order. */
 export type HeldMessage = ComposerContent & {
   id: string
+  pairing: CapturedPairing
   /** Sent with Queue rather than Send. */
   enqueue: boolean
 }
@@ -15,6 +22,8 @@ export type HeldQueue = {
   delivered: number
   /** Why handing them over stopped. Nothing more goes until it is resumed. */
   failure?: { message: string; uncertain: boolean }
+  /** Its pending start can no longer run on the original pairing. */
+  parked?: boolean
   /**
    * Where a message taken back to be edited returns when it is held again:
    * before this message, which waits for it with those after it, or last when null.

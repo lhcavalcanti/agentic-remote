@@ -128,6 +128,59 @@ describe('session publications', () => {
     expect(legacy.sent).toEqual([JSON.stringify(event), JSON.stringify(event)])
   })
 
+  it('preserves the owner pairing in full, summary, windowed, patch and resync frames', () => {
+    const publications = new SessionPublications()
+    const legacy = new Browser(false)
+    const patching = new Browser(true)
+    const windowed = new Browser(true, 1)
+    const browsers = [legacy, patching, windowed]
+    for (const browser of browsers) publications.add(browser.socket)
+    const lifecycleGeneration = 'original-pairing'
+    const first = { id: 'm1', role: 'user' as const, content: 'first', createdAt: at }
+    const second = { ...first, id: 'm2', content: 'second' }
+    const lastWireFrame = (browser: Browser) => JSON.parse(browser.sent.at(-1)!) as HubWireEvent
+    const expectPairing = (browser: Browser, type: HubWireEvent['type']) =>
+      expect(lastWireFrame(browser)).toMatchObject({ type, lifecycleGeneration })
+
+    publications.broadcast({ type: 'session.upserted', session: session('a', [first]), lifecycleGeneration })
+    for (const browser of browsers) expectPairing(browser, 'session.upserted')
+    publications.broadcast({ type: 'session.upserted', session: session('a', [first, second]), lifecycleGeneration })
+    expectPairing(legacy, 'session.upserted')
+    expectPairing(patching, 'session.patched')
+    expectPairing(windowed, 'session.patched')
+
+    publications.broadcast({ type: 'session.upserted', session: session('a', [], { title: 'Updated' }), summary: true, lifecycleGeneration })
+    expectPairing(legacy, 'session.upserted')
+    for (const browser of [patching, windowed]) {
+      publications.resync(browser.socket, 'local', 'a')
+      expectPairing(browser, 'session.upserted')
+    }
+
+    publications.broadcast({ type: 'session.upserted', session: session('summary', []), summary: true, lifecycleGeneration })
+    expect(lastWireFrame(windowed)).toMatchObject({ type: 'session.upserted', summary: true, lifecycleGeneration })
+    publications.resync(windowed.socket, 'local', 'summary')
+    expect(lastWireFrame(windowed)).toMatchObject({ type: 'session.upserted', summary: true, lifecycleGeneration })
+  })
+
+  it('does not merge old transcripts or forget a new publication on a different pairing', () => {
+    const publications = new SessionPublications()
+    const browser = new Browser(true, 3)
+    publications.add(browser.socket)
+    const old = { id: 'old', role: 'user' as const, content: 'Retired transcript', createdAt: at }
+    publications.broadcast({ type: 'session.upserted', session: session('a', [old]), lifecycleGeneration: 'old' })
+    publications.broadcast({ type: 'session.upserted', session: session('a', []), summary: true, lifecycleGeneration: 'new' })
+    expect(JSON.parse(browser.sent.at(-1)!)).toMatchObject({
+      type: 'session.upserted', summary: true, lifecycleGeneration: 'new', session: { messages: [] },
+    })
+
+    publications.broadcast({ type: 'session.removed', computerId: 'local', sessionId: 'a', lifecycleGeneration: 'old' })
+    publications.broadcast({ type: 'computer.removed', computerId: 'local', lifecycleGeneration: 'old' })
+    publications.resync(browser.socket, 'local', 'a')
+    expect(JSON.parse(browser.sent.at(-1)!)).toMatchObject({
+      type: 'session.upserted', lifecycleGeneration: 'new', session: { messages: [] },
+    })
+  })
+
   it('serializes each payload once however many sockets receive it', () => {
     const publications = new SessionPublications()
     const browsers = [new Browser(true), new Browser(true), new Browser(false)]
@@ -576,6 +629,26 @@ describe('task publications', () => {
     expect(browser.resyncCount).toBe(0)
   })
 
+  it('publishes a hidden SDK agent finishing without resending the visible tasks', () => {
+    const publications = new SessionPublications()
+    const browser = new Browser(true, 500, true)
+    publications.add(browser.socket)
+    const first = { ...listed(hundred()), hasRunningBackgroundAgent: true }
+    publications.broadcast(first)
+    expect(browser.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', true)
+    const reconnect = new Browser(true, 500, true)
+    publications.add(reconnect.socket)
+    publications.broadcast(first)
+    expect(browser.sent).toHaveLength(1)
+    expect(reconnect.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', true)
+    publications.broadcast({ ...first, hasRunningBackgroundAgent: false })
+    expect(frames(browser)[1]).toMatchObject({
+      type: 'session.tasks.patched',
+      patch: { tasks: [], removed: [] },
+    })
+    expect(browser.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', false)
+  })
+
   it('sends a task whose whole changed though its summary did not, and nothing when nothing changed', () => {
     const publications = new SessionPublications()
     const browser = new Browser(false, undefined, true)
@@ -655,6 +728,24 @@ describe('task publications', () => {
     publications.resyncTasks(legacy.socket, 'local', 'a')
     expect(browser.sent).toHaveLength(4)
     expect(legacy.sent).toHaveLength(0)
+  })
+
+  it('keeps task patch and resync frames within their pairing generation', () => {
+    const publications = new SessionPublications()
+    const browser = new Browser(true, 500, true)
+    publications.add(browser.socket)
+    publications.broadcast({ ...listed([running('a'), task('b')]), lifecycleGeneration: 'old' })
+    publications.broadcast({ ...listed([running('a'), task('b')]), lifecycleGeneration: 'new' })
+    publications.broadcast({ ...listed([running('a', { pid: 7 }), task('b')]), lifecycleGeneration: 'new' })
+    publications.broadcast({ type: 'computer.removed', computerId: 'local', lifecycleGeneration: 'old' })
+    publications.resyncTasks(browser.socket, 'local', 'a')
+    expect(frames(browser).map((frame) => [frame.type, 'lifecycleGeneration' in frame ? frame.lifecycleGeneration : undefined])).toEqual([
+      ['session.tasks.updated', 'old'],
+      ['session.tasks.updated', 'new'],
+      ['session.tasks.patched', 'new'],
+      ['computer.removed', 'old'],
+      ['session.tasks.updated', 'new'],
+    ])
   })
 
   it('forgets task lists with their session, their computer, and the last socket that asked', () => {
@@ -785,11 +876,11 @@ describe('task patch receiver', () => {
   const task = (id: string, change: Partial<BackgroundTask> = {}): BackgroundTask => ({
     id, type: 'shell', description: id, status: 'running', startedAt: at, canCancel: false, ...change,
   })
-  const whole = (tasks: BackgroundTask[], patchVersion?: number): HubWireEvent => ({
+  const whole = (tasks: BackgroundTask[], patchVersion?: number): Extract<HubWireEvent, { type: 'session.tasks.updated' }> => ({
     type: 'session.tasks.updated', computerId: 'local', sessionId: 'a', tasks, runningCount: tasks.length,
     supported: true, summary: true, ...(patchVersion === undefined ? {} : { patchVersion }),
   })
-  const patch = (from: number, to: number, change: Partial<{ count: number; tasks: BackgroundTask[]; removed: string[] }> = {}): HubWireEvent => ({
+  const patch = (from: number, to: number, change: Partial<{ count: number; tasks: BackgroundTask[]; removed: string[] }> = {}): Extract<HubWireEvent, { type: 'session.tasks.patched' }> => ({
     type: 'session.tasks.patched', computerId: 'local', sessionId: 'a', runningCount: 1, supported: true,
     patch: { from, to, count: 2, tasks: [], removed: [], ...change },
   })
@@ -828,6 +919,18 @@ describe('task patch receiver', () => {
     expect(requests).toEqual([{ type: 'session.tasks.resync', computerId: 'local', sessionId: 'a' }])
   })
 
+  it('rejects a task patch for another pairing even when its version matches', () => {
+    const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
+    const receiver = new SessionPatchReceiver((request) => requests.push(request))
+    const tasks = [task('a'), task('b')]
+    receiver.receive({ ...whole(tasks, 4), lifecycleGeneration: 'current' })
+    expect(receiver.receive({ ...patch(4, 5), lifecycleGeneration: 'retired' })).toBeUndefined()
+    expect(requests).toEqual([{ type: 'session.tasks.resync', computerId: 'local', sessionId: 'a' }])
+    receiver.receive({ ...whole(tasks, 6), lifecycleGeneration: 'current' })
+    expect(receiver.receive({ ...patch(6, 7), lifecycleGeneration: 'current' }))
+      .toMatchObject({ type: 'session.tasks.updated', lifecycleGeneration: 'current' })
+  })
+
   it('passes a whole list without a version through, and holds no base for it', () => {
     const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
     const receiver = new SessionPatchReceiver((request) => requests.push(request))
@@ -855,6 +958,30 @@ describe('task patch receiver', () => {
 })
 
 describe('session patch receiver', () => {
+  it('keeps the generation on an upsert reconstructed from a stamped patch', () => {
+    const receiver = new SessionPatchReceiver(() => { throw new Error('Unexpected resync') })
+    const lifecycleGeneration = 'current-pairing'
+    const whole = session('a', [])
+    const { messages: _messages, ...summary } = whole
+    receiver.receive({ type: 'session.upserted', session: whole, patchVersion: 1, lifecycleGeneration })
+    expect(receiver.receive({
+      type: 'session.patched', session: summary, lifecycleGeneration,
+      patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+    })).toEqual({ type: 'session.upserted', session: whole, lifecycleGeneration })
+  })
+
+  it('requests a fresh base instead of patching a transcript from another pairing', () => {
+    const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
+    const receiver = new SessionPatchReceiver((request) => requests.push(request))
+    const { messages: _messages, ...summary } = session('a', [])
+    receiver.receive({ type: 'session.upserted', session: session('a', []), patchVersion: 1, lifecycleGeneration: 'old' })
+    expect(receiver.receive({
+      type: 'session.patched', session: summary, lifecycleGeneration: 'new',
+      patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+    })).toBeUndefined()
+    expect(requests).toEqual([{ type: 'session.resync', computerId: 'local', sessionId: 'a' }])
+  })
+
   it('asks once for a session whose patch does not apply, and drops patches until it arrives', () => {
     const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
     const receiver = new SessionPatchReceiver((request) => requests.push(request))

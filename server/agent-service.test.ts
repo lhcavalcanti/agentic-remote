@@ -14,6 +14,7 @@ import type {
   SessionMetadata,
 } from '@github/copilot-sdk'
 import type { ServerEvent, SessionDetail, UserInputForm } from '../shared/contracts.js'
+import { hasRunningBackgroundAgent } from '../shared/background-tasks.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentService,
@@ -2566,7 +2567,10 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('holds an SDK queue behind a running background agent', async () => {
+  it.each([
+    ['visible background agent', 0],
+    ['hidden background agent', 101],
+  ] as const)('holds an SDK queue behind a %s', async (_placement, newerTaskCount) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -2588,43 +2592,611 @@ describe('AgentService deletion', () => {
       agentType: 'general-purpose',
       executionMode: 'background' as const,
     }
-    client.session.backgroundTasks.push(backgroundAgent)
-    await service.listBackgroundTasks(created.id)
-
-    const queued = await service.sendMessage(
-      created.id,
-      'Continue after the review',
-      true,
-    )
-    expect(queued.queuedPrompts).toEqual([
-      expect.objectContaining({ content: 'Continue after the review' }),
-    ])
-    expect(client.session.sentPrompts).toEqual([])
-
-    Object.assign(backgroundAgent, {
-      status: 'completed',
-      completedAt: '2026-09-07T20:01:00.000Z',
+    const newerTasks = Array.from({ length: newerTaskCount }, (_, index): CopilotTaskInfo => ({
+      type: 'shell',
+      id: `shell-${index}`,
+      command: 'Synthetic shell work',
+      status: 'running',
+      startedAt: new Date(Date.parse('2026-09-07T20:02:00.000Z') + index * 1000).toISOString(),
+    }))
+    client.session.backgroundTasks.push(backgroundAgent, ...newerTasks)
+    const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress')
+    const taskUpdates: ServerEvent[] = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated') taskUpdates.push(event)
     })
-    client.session.emit({
-      type: 'session.background_tasks_changed',
-      id: 'tasks-changed',
-      parentId: null,
-      timestamp: '2026-09-07T20:01:00.000Z',
-      data: {},
-    } as SessionEvent)
+    try {
+      const displayed = await service.listBackgroundTasks(created.id)
+      const expected = newerTaskCount
+        ? newerTasks.slice(-MAX_BACKGROUND_TASKS).reverse().map(({ id }) => id)
+        : [backgroundAgent.id]
+      expect(displayed.tasks.map(({ id }) => id)).toEqual(expected)
+      expect(progress).toHaveBeenCalledTimes(expected.length)
+      expect(displayed).toHaveProperty('hasRunningBackgroundAgent', true)
 
-    await vi.waitFor(() =>
-      expect(client.session.sentPrompts).toEqual([
+      const queued = await service.sendMessage(
+        created.id,
         'Continue after the review',
-      ]),
-    )
-    expect(service.store.get(created.id)?.queuedCount).toBe(0)
+        true,
+      )
+      expect(queued.queuedPrompts).toEqual([
+        expect.objectContaining({ content: 'Continue after the review' }),
+      ])
+      expect(client.session.sentPrompts).toEqual([])
 
-    client.session.resolvePrompt()
-    await service.stop()
+      Object.assign(backgroundAgent, {
+        status: 'completed',
+        completedAt: '2026-09-07T20:04:00.000Z',
+      })
+      client.session.emit({
+        type: 'session.background_tasks_changed',
+        id: 'tasks-changed',
+        parentId: null,
+        timestamp: '2026-09-07T20:04:00.000Z',
+        data: {},
+      } as SessionEvent)
+
+      await vi.waitFor(() =>
+        expect(client.session.sentPrompts).toEqual([
+          'Continue after the review',
+        ]),
+      )
+      expect(service.store.get(created.id)?.queuedCount).toBe(0)
+      expect(await service.listBackgroundTasks(created.id)).toHaveProperty('hasRunningBackgroundAgent', false)
+      expect(taskUpdates.at(-1)).toMatchObject({ hasRunningBackgroundAgent: false })
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
   })
 
-  it('waits for the final task resync before waking an SDK queue', async () => {
+  it('publishes the hidden SDK agent to current and reconnecting readers while shell progress stalls and fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    client.session.backgroundTasks.push({
+      type: 'shell', id: 'previous-shell', status: 'running', startedAt: '2026-09-08T13:59:00.000Z',
+    })
+    const previous = await service.listBackgroundTasks(created.id)
+    const agent: CopilotTaskInfo = {
+      type: 'agent', id: 'hidden-review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(agent, ...Array.from({ length: 101 }, (_, index): CopilotTaskInfo => ({
+      type: 'shell', id: `shell-${index}`, status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+    })))
+
+    type TaskEvent = Extract<ServerEvent, { type: 'session.tasks.updated' }>
+    function listen() {
+      const events: TaskEvent[] = []
+      service.on('event', (event) => {
+        if (event.type === 'session.tasks.updated') events.push(event)
+      })
+      return events
+    }
+    const events = listen()
+    const failed = new Error('Synthetic progress failure')
+    let releaseProgress!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    const readProgress = client.session.rpc.tasks.getProgress
+    const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async (options) => {
+      if (options.id !== 'shell-0') return readProgress(options)
+      await barrier
+      throw failed
+    })
+    const listing = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+    let reconnect: Promise<unknown> | undefined
+    try {
+      await vi.waitFor(() => expect(progress).toHaveBeenCalledWith({ id: 'shell-0' }))
+      expect(events.at(-1)).toMatchObject({ tasks: previous.tasks, hasRunningBackgroundAgent: true })
+      expect(hasRunningBackgroundAgent(events.at(-1))).toBe(true)
+
+      const reconnected = listen()
+      reconnect = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(reconnected.at(-1)).toMatchObject({
+        tasks: previous.tasks, hasRunningBackgroundAgent: true,
+      }))
+      await service.sendMessage(created.id, 'Queue while progress waits', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      releaseProgress()
+      expect(await listing).toBe(failed)
+      expect(await reconnect).toBe(failed)
+      expect(hasRunningBackgroundAgent(events.at(-1))).toBe(true)
+
+      agent.status = 'completed'
+      await expect(service.listBackgroundTasks(created.id)).rejects.toBe(failed)
+      expect(events.at(-1)).toMatchObject({ tasks: previous.tasks, hasRunningBackgroundAgent: false })
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Queue while progress waits']))
+
+      progress.mockRestore()
+      const recovered = await service.listBackgroundTasks(created.id)
+      expect(recovered.hasRunningBackgroundAgent).toBe(false)
+      expect(recovered.tasks).toHaveLength(MAX_BACKGROUND_TASKS)
+      expect(recovered.tasks.every((task) => task.id.startsWith('shell-'))).toBe(true)
+    } finally {
+      releaseProgress()
+      await Promise.all([listing, reconnect])
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('releases the SDK queue after the final agent finishes even if unrelated task progress fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review, {
+      type: 'shell', id: 'shell-progress', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+    })
+    try {
+      await service.listBackgroundTasks(created.id)
+      await service.sendMessage(created.id, 'Continue after the final review', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      review.status = 'completed'
+      const readProgress = client.session.rpc.tasks.getProgress
+      vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async (options) => {
+        if (options.id === 'shell-progress') throw new Error('Unrelated shell progress could not be read')
+        return readProgress(options)
+      })
+      await expect(service.listBackgroundTasks(created.id)).rejects.toThrow('Unrelated shell progress could not be read')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue after the final review']))
+      expect(service.store.get(created.id)?.queuedCount).toBe(0)
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['before progress stalls', false, false],
+    ['during stalled progress', true, false],
+    ['after a concurrent progress failure', true, true],
+  ] as const)('releases the SDK queue when the final roster answers %s', async (_name, completionDuringStall, progressFails) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review, {
+      type: 'shell', id: 'shell-progress', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+    })
+    let releaseProgress!: () => void
+    const progressBarrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    let panel: Promise<unknown> | undefined
+    let laterPanel: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    try {
+      await service.listBackgroundTasks(created.id)
+      await service.sendMessage(created.id, 'Continue without shell progress', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      const readProgress = client.session.rpc.tasks.getProgress
+      const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementationOnce(async (options) => {
+        await progressBarrier
+        return readProgress(options)
+      })
+      if (progressFails) progress.mockRejectedValueOnce(new Error('Unrelated progress failed'))
+      const complete = () => { client.session.backgroundTasks[0] = { ...review, status: 'completed' } }
+      if (!completionDuringStall) complete()
+      panel = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(progress).toHaveBeenCalledTimes(2))
+      if (completionDuringStall) {
+        complete()
+        laterPanel = service.listBackgroundTasks(created.id)
+      }
+
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue without shell progress']))
+      expect(service.store.get(created.id)?.queuedCount).toBe(0)
+      expect(progress.mock.calls.filter(([{ id }]) => id === 'shell-progress')).toHaveLength(1)
+      releaseProgress()
+      expect(await panel).toHaveProperty('tasks', expect.arrayContaining([
+        expect.objectContaining({ id: 'review', status: 'completed' }),
+      ]))
+      if (laterPanel) expect((await laterPanel).tasks).toContainEqual(expect.objectContaining({ id: 'review', status: 'completed' }))
+    } finally {
+      releaseProgress()
+      await Promise.all([panel, laterPanel])
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('retries a failed completion roster when the first SDK prompt is queued afterward', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review)
+    try {
+      await service.listBackgroundTasks(created.id)
+      review.status = 'completed'
+      const failure = new Error('SDK completion roster temporarily unavailable')
+      const list = vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(failure)
+      await expect(service.listBackgroundTasks(created.id)).rejects.toBe(failure)
+      expect(list).toHaveBeenCalledOnce()
+
+      await service.sendMessage(created.id, 'Continue after the failed completion read', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Continue after the failed completion read',
+      ]), { timeout: 2_000 })
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it.each(['pending', 'failed'])('enqueues the first SDK prompt behind a %s initial roster', async (state) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const failed = new Error('SDK roster temporarily unavailable')
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      if (state === 'failed') throw failed
+      return { tasks: [] }
+    })
+    const roster = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+      if (state === 'failed') {
+        releaseRoster()
+        expect(await roster).toBe(failed)
+      }
+
+      await service.sendMessage(created.id, 'Queue behind the first roster', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      releaseRoster()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Queue behind the first roster']), { timeout: 2_000 })
+    } finally {
+      releaseRoster()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['a hidden running agent', true],
+    ['no running agent', false],
+  ] as const)('waits when foreground ends before the first roster reports %s', async (_name, hasAgent) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'hidden-review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    if (hasAgent) {
+      client.session.backgroundTasks.push(review, ...Array.from({ length: 101 }, (_, index): CopilotTaskInfo => ({
+        type: 'shell', id: `shell-${index}`, status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+      })))
+    }
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      return { tasks: client.session.backgroundTasks }
+    })
+    let roster: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await service.sendMessage(created.id, 'Continue after the roster', true)
+      roster = service.listBackgroundTasks(created.id)
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+
+      const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+
+      releaseRoster()
+      const snapshot = await roster
+      if (hasAgent) {
+        expect(snapshot.tasks.map(({ id }) => id)).not.toContain(review.id)
+        expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+        review.status = 'completed'
+        await service.listBackgroundTasks(created.id)
+      }
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after the roster',
+      ]))
+    } finally {
+      releaseRoster()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['the queue claim', false],
+    ['prompt preparation', true],
+  ] as const)('rechecks the roster at SDK submission when it starts during %s', async (_name, prepared) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseRoster!: () => void
+    const rosterBarrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await rosterBarrier
+      return { tasks: [] }
+    })
+    let roster: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await service.sendMessage(created.id, 'Continue after claim', true)
+      const update = store.update.bind(store)
+      vi.spyOn(store, 'update').mockImplementation(async (...args) => {
+        const updated = await update(...args)
+        if (!roster && updated.queuedDispatch && Boolean(updated.queuedDispatch.prepared) === prepared) {
+          roster = service['syncBackgroundTasks'](created.id, client.session)
+        }
+        return updated
+      })
+
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(roster).toBeDefined())
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(store.get(created.id)?.queuedPrompts?.map(({ content }) => content)).toEqual(['Continue after claim'])
+      expect(store.get(created.id)?.failedPrompt).toBeUndefined()
+
+      releaseRoster()
+      await roster
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt', 'Continue after claim']))
+    } finally {
+      releaseRoster()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['has a coalesced resync', true],
+    ['does not have a new event', false],
+  ] as const)('retries a transient roster failure while a queue waits and %s', async (_name, coalesced) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const failure = new Error('SDK roster temporarily unavailable')
+    let failRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { failRoster = resolve })
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      throw failure
+    })
+    let roster: Promise<unknown> | undefined
+    let resync: Promise<unknown> | undefined
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await service.sendMessage(created.id, 'Continue after roster retry', true)
+      roster = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+      if (coalesced) {
+        resync = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+        await vi.waitFor(() => expect(service['backgroundTaskResyncNeeded'].has(created.id)).toBe(true))
+      }
+
+      const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+
+      failRoster()
+      const result = await roster
+      if (coalesced) {
+        expect(result).toMatchObject({ tasks: [] })
+        expect(await resync).toMatchObject({ tasks: [] })
+      } else {
+        expect(result).toBe(failure)
+      }
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after roster retry',
+      ]), { timeout: 2_000 })
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      failRoster()
+      await Promise.all([roster, resync])
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('retries a roster failure while the only queue item is held by a dispatch claim', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const failure = new Error('SDK roster temporarily unavailable')
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(failure)
+    let releaseClaim!: () => void
+    const claimBarrier = new Promise<void>((resolve) => { releaseClaim = resolve })
+    let roster: Promise<unknown> | undefined
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await service.sendMessage(created.id, 'Continue after claim retry', true)
+      const update = store.update.bind(store)
+      vi.spyOn(store, 'update').mockImplementation(async (...args) => {
+        const updated = await update(...args)
+        if (!roster && updated.queuedDispatch) {
+          roster = service['syncBackgroundTasks'](created.id, client.session).catch((error: unknown) => error)
+          await claimBarrier
+        }
+        return updated
+      })
+
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(roster).toBeDefined())
+      expect(await roster).toBe(failure)
+      expect(store.get(created.id)?.queuedCount).toBe(0)
+      expect(store.get(created.id)?.queuedDispatch?.state).toBe('dispatching')
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2), { timeout: 2_000 })
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+
+      releaseClaim()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after claim retry',
+      ]))
+    } finally {
+      releaseClaim()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('does not retry a roster failure for an abandoned dispatch claim alone', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await store.update(created.id, (session) => {
+      session.queuedDispatch = {
+        attemptId: 'abandoned-attempt', promptId: 'abandoned-prompt', content: 'Do not replay',
+        startedAt: '2026-09-08T14:00:00.000Z', state: 'dispatching',
+      }
+    })
+    const failure = new Error('SDK roster temporarily unavailable')
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(failure)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await expect(service.listBackgroundTasks(created.id)).rejects.toBe(failure)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(list).toHaveBeenCalledOnce()
+      expect(client.session.sentPrompts).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      await service.stop()
+    }
+  })
+
+  it('defers an accepted queued slash command’s generated prompt without replaying the command', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      return { tasks: [] }
+    })
+    let roster: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    const invoke = client.session.rpc.commands.invoke
+    vi.spyOn(client.session.rpc.commands, 'invoke').mockImplementationOnce(async (input) => {
+      const command = await invoke(input)
+      roster = service['syncBackgroundTasks'](created.id, client.session)
+      return command
+    })
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await store.enqueuePrompt(created.id, {
+        id: 'plan-command', content: '/plan', command: true, createdAt: '2026-09-08T14:00:00.000Z',
+      })
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(roster).toBeDefined())
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(client.session.invokedCommands).toEqual(['plan'])
+      const deferred = store.get(created.id)
+      expect(deferred?.queuedDispatch).toBeUndefined()
+      expect(deferred?.failedPrompt).toBeUndefined()
+      expect(deferred?.queuedPrompts).toEqual([
+        expect.objectContaining({ id: 'plan-command', content: 'Create the requested plan' }),
+      ])
+      expect(deferred?.queuedPrompts?.[0]?.command).toBeUndefined()
+
+      releaseRoster()
+      await roster
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Create the requested plan',
+      ]))
+      expect(client.session.invokedCommands).toEqual(['plan'])
+    } finally {
+      releaseRoster()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('waits for the final task resync even when the SDK foreground turn ends mid-sync', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -2646,11 +3218,17 @@ describe('AgentService deletion', () => {
       executionMode: 'background',
     })
     await service.listBackgroundTasks(created.id)
+    await service.sendMessage(created.id, 'Foreground prompt')
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
     await service.sendMessage(created.id, 'Continue after every review', true)
 
     let releaseFirst!: () => void
+    let releaseFinal!: () => void
     const firstRead = new Promise<void>((resolve) => {
       releaseFirst = resolve
+    })
+    const finalRead = new Promise<void>((resolve) => {
+      releaseFinal = resolve
     })
     let reads = 0
     const replacementAgent = {
@@ -2667,6 +3245,7 @@ describe('AgentService deletion', () => {
         await firstRead
         return { tasks: [] }
       }
+      await finalRead
       return { tasks: [replacementAgent] }
     }
 
@@ -2674,32 +3253,40 @@ describe('AgentService deletion', () => {
       created.id,
       client.session,
     )
-    await vi.waitFor(() => expect(reads).toBe(1))
-    void service['syncBackgroundTasks'](created.id, client.session)
-    releaseFirst()
-    await completionSync
+    try {
+      await vi.waitFor(() => expect(reads).toBe(1))
+      void service['syncBackgroundTasks'](created.id, client.session)
+      releaseFirst()
+      await vi.waitFor(() => expect(reads).toBe(2))
+      const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
 
-    expect(client.session.sentPrompts).toEqual([])
-    expect(service.store.get(created.id)?.queuedCount).toBe(1)
-    expect(
-      service['backgroundTaskTracker'].get(created.id).tasks,
-    ).toEqual([
-      expect.objectContaining({ id: 'task-new', status: 'running' }),
-    ])
+      releaseFinal()
+      await completionSync
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(service['backgroundTaskTracker'].get(created.id).tasks).toEqual([
+        expect.objectContaining({ id: 'task-new', status: 'running' }),
+      ])
 
-    Object.assign(replacementAgent, {
-      status: 'completed',
-      completedAt: '2026-09-08T14:02:00.000Z',
-    })
-    await service['syncBackgroundTasks'](created.id, client.session)
-    await vi.waitFor(() =>
-      expect(client.session.sentPrompts).toEqual([
-        'Continue after every review',
-      ]),
-    )
-
-    client.session.resolvePrompt()
-    await service.stop()
+      Object.assign(replacementAgent, {
+        status: 'completed',
+        completedAt: '2026-09-08T14:02:00.000Z',
+      })
+      await service['syncBackgroundTasks'](created.id, client.session)
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after every review',
+      ]))
+    } finally {
+      releaseFirst()
+      releaseFinal()
+      await completionSync
+      client.session.resolvePrompt()
+      await service.stop()
+    }
   })
 
   it('wakes a queue when a coalesced task sync began idle and ended idle', async () => {
@@ -2847,6 +3434,62 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it.each([false, true])('drains a restarted SDK queue independently of shell progress (live agent=%s)', async (hasAgent) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review)
+    await service.listBackgroundTasks(created.id)
+    await service.sendMessage(created.id, 'Continue after restart', true)
+    await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+
+    const owner = new DeferredSession(created.id)
+    owner.backgroundTasks.push({
+      type: 'shell', id: 'stalled-shell', status: 'running',
+      startedAt: '2026-09-08T14:01:00.000Z',
+    })
+    if (hasAgent) owner.backgroundTasks.push(review)
+    vi.spyOn(client, 'resumeSession').mockResolvedValueOnce(owner)
+    let releaseProgress!: () => void
+    const progressBarrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    const progress = vi.spyOn(owner.rpc.tasks, 'getProgress').mockImplementation(async ({ id }) => {
+      if (id === 'stalled-shell') await progressBarrier
+      return { progress: undefined }
+    })
+    let restarted: SessionDetail | undefined
+    const restart = service.restartSession(created.id).then((session) => { restarted = session })
+    try {
+      await vi.waitFor(() => expect(progress).toHaveBeenCalledWith({ id: 'stalled-shell' }))
+      await vi.waitFor(() => expect(restarted).toMatchObject({ id: created.id, executionMode: 'sdk' }))
+      if (hasAgent) {
+        await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+        expect(owner.sentPrompts).toEqual([])
+        expect(store.get(created.id)?.queuedCount).toBe(1)
+        review.status = 'completed'
+        owner.emit({
+          type: 'session.background_tasks_changed', id: 'review-completed', parentId: null,
+          timestamp: '2026-09-08T14:02:00.000Z', data: {},
+        } as SessionEvent)
+      }
+      await vi.waitFor(() => expect(owner.sentPrompts).toEqual(['Continue after restart']))
+      expect(store.get(created.id)?.queuedCount).toBe(0)
+      expect(client.session.sentPrompts).toEqual([])
+    } finally {
+      releaseProgress()
+      await restart
+      owner.resolvePrompt()
+      await service.stop()
+    }
+  })
+
   it('drops a task read that a restart has already overtaken', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-stale-tasks-'))
     directories.push(directory)
@@ -2859,6 +3502,10 @@ describe('AgentService deletion', () => {
     )
     await service.start()
     const created = await service.createSession(directory, false)
+    const reportedAgents: Array<boolean | undefined> = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated') reportedAgents.push(event.hasRunningBackgroundAgent)
+    })
 
     // Only the first read is held: it is the one already in flight when the
     // runtime is replaced, and it still answers for the agent running in it.
@@ -2886,6 +3533,7 @@ describe('AgentService deletion', () => {
     // The restarted runtime has no agent, so the retired answer must not put
     // one back and hold the queue closed again.
     expect(service['backgroundTaskTracker'].get(created.id).tasks).toEqual([])
+    expect(reportedAgents).not.toContain(true)
     await service.stop()
   })
 
@@ -2987,12 +3635,12 @@ describe('AgentService deletion', () => {
     const created = await service.createSession(directory, false)
     // Something was running when this read began, so its answer would look
     // like a release if it were still allowed to speak.
-    service['backgroundTaskTracker'].replace(created.id, [{
+    client.session.backgroundTasks.push({
       id: 'task-disconnecting', type: 'agent',
       description: 'Review in the old runtime', status: 'running',
       startedAt: '2026-09-08T14:00:00.000Z', executionMode: 'background',
-      canCancel: false,
-    }], true)
+    })
+    await service.listBackgroundTasks(created.id)
 
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })
@@ -5059,7 +5707,7 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('resumes a persisted SDK queue after service restart', async () => {
+  it.each([false, true])('waits for the first roster before releasing a persisted SDK queue (live agent=%s)', async (hasAgent) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const stateDirectory = path.join(directory, 'state')
@@ -5093,14 +5741,122 @@ describe('AgentService deletion', () => {
       async () => undefined,
     )
 
-    await service.start()
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'reattached-review', status: 'running', executionMode: 'background',
+      startedAt: '2026-07-25T01:00:00.000Z',
+    }
+    if (hasAgent) client.session.backgroundTasks.push(review)
+    let releaseRoster!: () => void
+    const rosterBarrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await rosterBarrier
+      return { tasks: client.session.backgroundTasks }
+    })
+    const reports: boolean[] = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated' && event.hasRunningBackgroundAgent !== undefined) {
+        reports.push(event.hasRunningBackgroundAgent)
+      }
+    })
+    try {
+      await service.start()
+      expect(client.resumedSessionIds).toContain(client.session.sessionId)
+      expect(client.session.sentPrompts).toEqual([])
+      expect(service.store.get(client.session.sessionId)?.queuedCount).toBe(1)
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+      releaseRoster()
+      if (hasAgent) {
+        await vi.waitFor(() => expect(reports).toContain(true))
+        expect(client.session.sentPrompts).toEqual([])
+        expect(service.store.get(client.session.sessionId)?.queuedCount).toBe(1)
+        review.status = 'completed'
+        client.session.emit({
+          type: 'session.background_tasks_changed', id: 'reattached-review-completed', parentId: null,
+          timestamp: '2026-07-25T01:01:00.000Z', data: {},
+        } as SessionEvent)
+      }
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Resume after restart']))
+      expect(service.store.get(client.session.sessionId)?.queuedCount ?? 0).toBe(0)
+    } finally {
+      releaseRoster()
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
 
-    expect(client.session.sentPrompts).toEqual(['Resume after restart'])
-    expect(
-      service.store.get(client.session.sessionId)?.queuedCount ?? 0,
-    ).toBe(0)
-    client.session.resolvePrompt()
-    await service.stop()
+  it.each([false, true])('starts with the queue intact and drains after SDK reattachment exceeds the dispatch deadline (slash command=%s)', async (command) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const stateDirectory = path.join(directory, 'state')
+    const client = new FakeCopilotClient()
+    const id = client.session.sessionId
+    const store = new SessionStore(stateDirectory)
+    const prompt = {
+      id: 'persisted-queue', content: command ? '/plan' : 'Keep this queued',
+      createdAt: '2026-07-25T01:00:01.000Z', ...(command ? { command: true } : {}),
+    }
+    await store.initialize()
+    await store.create({
+      id, cwd: directory, title: 'Queued SDK session', updatedAt: prompt.createdAt,
+      status: 'idle', isOpen: true, queuedCount: 1, queuedPrompts: [prompt], messages: [],
+    }, { managedOpen: true })
+    const service = new AgentService(new SessionStore(stateDirectory), client, async () => [], async () => undefined)
+    let attach!: (owner: DeferredSession) => void
+    const attachment = new Promise<DeferredSession>((resolve) => { attach = resolve })
+    const resume = vi.spyOn(client, 'resumeSession').mockReturnValueOnce(attachment)
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    let started = false
+    const startup = service.start().then(() => { started = true })
+    try {
+      await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce())
+      await vi.advanceTimersByTimeAsync(20_000)
+      await vi.waitFor(() => expect(started).toBe(true))
+      expect(service.store.get(id)?.queuedPrompts).toEqual([prompt])
+      expect(service.store.get(id)?.queuedDispatch).toBeUndefined()
+      expect(client.session.sentPrompts).toEqual([])
+
+      attach(client.session)
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        command ? 'Create the requested plan' : prompt.content,
+      ]), { timeout: 2_000 })
+      expect(client.session.invokedCommands).toEqual(command ? ['plan'] : [])
+      expect(service.store.get(id)?.queuedCount).toBe(0)
+    } finally {
+      attach(client.session)
+      await startup
+      client.session.resolvePrompt()
+      vi.useRealTimers()
+      await service.stop()
+    }
+  })
+
+  it('does not retry a refused queued prompt after an on-time SDK reattach without tasks', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const stateDirectory = path.join(directory, 'state')
+    const client = new FakeCopilotClient()
+    const id = client.session.sessionId
+    Reflect.deleteProperty(client.session.rpc, 'tasks')
+    const send = vi.spyOn(client.session, 'send').mockRejectedValueOnce(
+      Object.assign(new Error('SDK refused the prompt'), { uncertainDelivery: false }),
+    )
+    const store = new SessionStore(stateDirectory)
+    const prompt = { id: 'persisted-queue', content: 'Keep this queued', createdAt: '2026-07-25T01:00:01.000Z' }
+    await store.initialize()
+    await store.create({
+      id, cwd: directory, title: 'Queued SDK session', updatedAt: prompt.createdAt,
+      status: 'idle', isOpen: true, queuedCount: 1, queuedPrompts: [prompt], messages: [],
+    }, { managedOpen: true })
+    const service = new AgentService(new SessionStore(stateDirectory), client, async () => [], async () => undefined)
+    try {
+      await service.start()
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(id)).toBe(false))
+      expect(send).toHaveBeenCalledOnce()
+      expect(service.store.get(id)?.queuedPrompts).toEqual([prompt])
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
   })
 
   it('creates terminal-backed sessions without starting an SDK session', async () => {
@@ -5380,22 +6136,344 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('moves an idle Copilot SDK session into tmux', async () => {
+  it.each([
+    ['unset', undefined, false],
+    ['false', false, false],
+    ['true', true, true],
+  ] as const)(
+    'preserves %s SDK tool permissions when moving to tmux and recovering it',
+    async (_name, storedPermission, effectivePermission) => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const stateDirectory = path.join(directory, 'state')
+      const store = new SessionStore(stateDirectory)
+      let activeStore = store
+      let terminalActive = false
+      const terminal = {
+        create: vi.fn(async (id: string) => {
+          expect(activeStore.get(id)?.runtime?.allowAllPermissions).toBe(effectivePermission)
+          terminalActive = true
+          return { sessionName: 'agentic-remote', windowId: '@30' }
+        }),
+        has: vi.fn(async () => terminalActive),
+        send: vi.fn(async () => true),
+        cancel: vi.fn(async () => true),
+      }
+      const service = new AgentService(
+        store,
+        client,
+        async () => [],
+        async () => undefined,
+        async () => [],
+        async () => undefined,
+        terminal,
+      )
+      await service.start()
+      const created = await service.createSession(
+        directory,
+        false,
+        storedPermission ?? false,
+      )
+      if (storedPermission === undefined) {
+        await store.update(created.id, (session) => {
+          if (session.runtime) delete session.runtime.allowAllPermissions
+        })
+      }
+
+      const migrated = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id,
+        directory,
+        path.basename(directory),
+        effectivePermission,
+        expect.objectContaining({ allowAllPermissions: effectivePermission }),
+      )
+      expect(client.session.disconnectCount).toBe(1)
+      expect(migrated).toMatchObject({
+        id: created.id,
+        executionMode: 'tmux',
+        isOpen: true,
+        runtime: { allowAllPermissions: effectivePermission },
+      })
+      await service.stop()
+
+      terminalActive = false
+      terminal.create.mockClear()
+      const recoveredStore = new SessionStore(stateDirectory)
+      activeStore = recoveredStore
+      const recovered = new AgentService(
+        recoveredStore,
+        new FakeCopilotClient(),
+        async () => [],
+        async () => undefined,
+        async () => [],
+        async () => undefined,
+        terminal,
+      )
+
+      await recovered.start()
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id,
+        directory,
+        path.basename(directory),
+        effectivePermission,
+        expect.objectContaining({ allowAllPermissions: effectivePermission }),
+      )
+      expect(recoveredStore.get(created.id)?.runtime?.allowAllPermissions).toBe(effectivePermission)
+      await recovered.stop()
+    },
+  )
+
+  it('keeps an explicit SDK permission update received during the tmux move task check', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
-    let terminalActive = false
+    const store = new SessionStore(path.join(directory, 'state'))
     const terminal = {
-      create: vi.fn(async () => {
-        terminalActive = true
-        return { sessionName: 'agentic-remote', windowId: '@30' }
-      }),
-      has: vi.fn(async () => terminalActive),
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
       send: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
     }
     const service = new AgentService(
-      new SessionStore(path.join(directory, 'state')),
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, false)
+      await store.update(created.id, (session) => {
+        if (session.runtime) delete session.runtime.allowAllPermissions
+      })
+      client.session.rpc.tasks.list = async () => {
+        await store.update(created.id, (session) => {
+          session.runtime = { ...session.runtime, allowAllPermissions: true }
+        })
+        return { tasks: [] }
+      }
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id, directory, path.basename(directory), true,
+        expect.objectContaining({ allowAllPermissions: true }),
+      )
+      expect(moved.runtime?.allowAllPermissions).toBe(true)
+      expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('uses the SDK permission revocation recorded during disconnect when launching tmux', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, true)
+      const disconnect = client.session.disconnect.bind(client.session)
+      vi.spyOn(client.session, 'disconnect').mockImplementationOnce(async () => {
+        await store.update(created.id, (session) => {
+          session.runtime = { ...session.runtime, allowAllPermissions: false }
+        })
+        await disconnect()
+      })
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id, directory, path.basename(directory), false,
+        expect.objectContaining({ allowAllPermissions: false }),
+      )
+      expect(moved.runtime?.allowAllPermissions).toBe(false)
+      expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['a running task', 'running'],
+    ['an SDK idle task', 'idle'],
+    ['an SDK pending task', 'pending'],
+    ['an SDK waiting task', 'waiting'],
+    ['an unreadable task roster', 'unreadable'],
+    ['an absent task roster method', 'absent'],
+    ['an unsupported task roster method', 'unsupported'],
+  ] as const)('refuses to move to tmux with %s and no cached tasks', async (_scenario, state) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseProgress!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    let panel: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    let move: Promise<void> | undefined
+    try {
+      const unavailable = state === 'absent' || state === 'unsupported' || state === 'unreadable'
+      if (state === 'absent') {
+        Reflect.deleteProperty(client.session.rpc.tasks, 'list')
+      } else if (unavailable) {
+        const error = state === 'unsupported'
+          ? Object.assign(new Error('Method not found'), { code: -32601 })
+          : new Error('SDK task read failed')
+        vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValue(error)
+      } else {
+        client.session.backgroundTasks.push({
+          type: 'shell', id: 'unreported-task', status: state, startedAt: '2026-09-08T14:01:00.000Z',
+        })
+        const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async () => {
+          await barrier
+          return { progress: undefined }
+        })
+        panel = service.listBackgroundTasks(created.id)
+        await vi.waitFor(() => expect(progress).toHaveBeenCalledOnce())
+      }
+
+      let outcome: unknown
+      move = service.moveToTerminal(created.id).then(
+        (session) => { outcome = session },
+        (error: unknown) => { outcome = error },
+      )
+      await vi.waitFor(() => expect(outcome).toBeDefined())
+      expect(outcome).toBeInstanceOf(Error)
+      expect(outcome).toHaveProperty('message', expect.stringContaining(unavailable
+        ? 'verify that background tasks have finished'
+        : 'once its background tasks finish'))
+      if (unavailable) expect(outcome).toHaveProperty('statusCode', 409)
+      expect(client.session.disconnectCount).toBe(0)
+      expect(terminal.create).not.toHaveBeenCalled()
+      expect(store.backend(created.id)).toBe('sdk')
+    } finally {
+      releaseProgress()
+      await Promise.all([panel, move])
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['is refused by a running shell', 'refused'],
+    ['succeeds', 'migrated'],
+    ['restores the SDK owner after a launch failure', 'restored'],
+  ] as const)('keeps targeted dispatch out of a tmux move that %s, then drains on the settled owner', async (_name, outcome) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    let terminalActive = false
+    const terminalPrompts: string[] = []
+    const terminal = {
+      create: vi.fn(async () => {
+        if (outcome === 'restored') throw new Error('Synthetic tmux launch failure')
+        terminalActive = true
+        return { sessionName: 'agentic-remote', windowId: '@30' }
+      }),
+      has: vi.fn(async () => terminalActive),
+      send: async (_id: string, prompt: string) => {
+        if (terminalActive) terminalPrompts.push(prompt)
+        return terminalActive
+      },
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    if (outcome === 'refused') {
+      client.session.backgroundTasks.push({
+        type: 'shell', id: 'detached-shell', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+      })
+    }
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      return { tasks: client.session.backgroundTasks }
+    })
+    const move = service.moveToTerminal(created.id).catch((error: unknown) => error)
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+      const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      const queued = await service.sendMessage(created.id, 'Original queued prompt', true)
+      const prompt = queued.queuedPrompts![0]
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      await expect(service.dispatchQueuedPrompt(created.id, prompt.id, 'Attempted Send now rewrite'))
+        .rejects.toMatchObject({ statusCode: 409 })
+      expect(client.session.sentPrompts).toEqual([])
+      expect(terminalPrompts).toEqual([])
+      expect(store.get(created.id)?.queuedPrompts).toEqual([prompt])
+      expect(store.get(created.id)?.queuedDispatch).toBeUndefined()
+      await service.updateQueuedPrompt(created.id, prompt.id, 'Saved rewrite')
+
+      releaseRoster()
+      const result = await move
+      if (outcome === 'migrated') {
+        expect(result).toHaveProperty('executionMode', 'tmux')
+        await vi.waitFor(() => expect(terminalPrompts).toEqual(['Saved rewrite']))
+        expect(client.session.sentPrompts).toEqual([])
+        expect(store.backend(created.id)).toBe('terminal')
+      } else {
+        const reason = outcome === 'refused' ? 'once its background tasks finish' : 'Synthetic tmux launch failure'
+        expect(result).toHaveProperty('message', expect.stringContaining(reason))
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Saved rewrite']))
+        expect(terminalPrompts).toEqual([])
+        expect(store.backend(created.id)).toBe('sdk')
+        expect(client.session.disconnectCount).toBe(outcome === 'refused' ? 0 : 1)
+      }
+      await vi.waitFor(() => expect(store.get(created.id)?.queuedCount).toBe(0))
+    } finally {
+      releaseRoster()
+      await move
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('restores the SDK owner with the same effective policy when a tmux move fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => {
+        throw new Error('tmux creation failed')
+      }),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store,
       client,
       async () => [],
       async () => undefined,
@@ -5404,23 +6482,16 @@ describe('AgentService deletion', () => {
       terminal,
     )
     await service.start()
-    const created = await service.createSession(directory, false, true)
-
-    const migrated = await service.moveToTerminal(created.id)
-
-    expect(terminal.create).toHaveBeenCalledWith(
-      created.id,
-      directory,
-      path.basename(directory),
-      true,
-      expect.objectContaining({ allowAllPermissions: true }),
-    )
-    expect(client.session.disconnectCount).toBe(1)
-    expect(migrated).toMatchObject({
-      id: created.id,
-      executionMode: 'tmux',
-      isOpen: true,
+    const created = await service.createSession(directory, false, false)
+    await store.update(created.id, (session) => {
+      if (session.runtime) delete session.runtime.allowAllPermissions
     })
+
+    await expect(service.moveToTerminal(created.id)).rejects.toThrow('tmux creation failed')
+
+    expect(client.resumedSessionIds).toEqual([created.id])
+    expect(store.backend(created.id)).toBe('sdk')
+    expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
     await service.stop()
   })
 
@@ -6696,6 +7767,9 @@ describe('AgentService deletion', () => {
     const sessionId = randomUUID()
     let events: SessionEvent[] = []
     let reads = 0
+    // Measure the fixture's declared cost, not how long CI takes to run a read.
+    let elapsed = 0
+    const monotonicClock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
     const store = new SessionStore(path.join(directory, 'state'))
     const service = new AgentService(
       store,
@@ -6704,7 +7778,7 @@ describe('AgentService deletion', () => {
       async () => undefined,
       async () => {
         reads += 1
-        if (cost) await new Promise((resolve) => setTimeout(resolve, cost))
+        elapsed += cost
         return events
       },
       async () => `events-${events.length}`,
@@ -6725,15 +7799,17 @@ describe('AgentService deletion', () => {
       for (let step = 1; step <= 45; step += 1) {
         append(step)
         await vi.advanceTimersByTimeAsync(50)
-        await new Promise((resolve) => setTimeout(resolve, 5))
+        // Let real I/O finish before another fake tick can skip this wake.
+        await Promise.all([service['transcriptWake'], service['transcriptInFlight']])
       }
       expect(reads).toBeGreaterThanOrEqual(fewest)
       expect(reads).toBeLessThanOrEqual(most)
     } finally {
       await service.stop()
+      monotonicClock.mockRestore()
       vi.useRealTimers()
     }
-  })
+  }, 10_000)
 
   it('synchronizes external workspace metadata without transcript events', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))

@@ -94,4 +94,24 @@ describe('audio owner initialization', () => {
       lifecycleGeneration: 'hub-generation',
     })
   })
+
+  it('does not migrate a legacy name to a replacement with a fresh routing ID', async () => {
+    const store = await profile()
+    const replacement = {
+      ...transcription,
+      id: 'replacement-id',
+      lifecycleGeneration: 'replacement-generation',
+      requiresExplicitAudioSelection: true,
+    }
+
+    await initializeAudioOwners(store, [hub, replacement, conversation], {
+      transcription: 'Transcription',
+      conversation: 'conversation-id',
+    })
+
+    expect(store.snapshot().values).toMatchObject({
+      transcriptionOwner: { unavailable: true, legacyValue: 'Transcription' },
+      conversationOwner: { computerId: 'conversation-id' },
+    })
+  })
 })

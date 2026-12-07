@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -777,12 +777,13 @@ function multipartAudio(
 function waitForEvent(
   socket: WebSocket,
   predicate: (event: HubEvent) => boolean,
+  timeout = 5_000,
 ): Promise<HubEvent> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.off('message', handleMessage)
       reject(new Error('Timed out waiting for hub event'))
-    }, 5_000)
+    }, timeout)
     const handleMessage = (raw: WebSocket.RawData) => {
       const event = JSON.parse(raw.toString()) as HubEvent
       if (!predicate(event)) {
@@ -943,9 +944,12 @@ describe('multi-node hub', () => {
       await vi.waitFor(() => expect(hub.manager!.listComputers().find((computer) => computer.id === computerId)?.online).toBe(true))
       await vi.waitFor(() => expect(hub.manager!['clients'].get(computerId)!['socket']?.readyState).toBe(1))
       const observed = vi.spyOn(hub.notificationCenter!, 'hub')
-      remoteService.emit('event', { type: 'session.upserted', session: pending })
-      await vi.waitFor(() => expect(observed).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'session.upserted', session: expect.objectContaining({ id: pending.id }),
+      // Distinguish the live replay from resync without changing the request identity.
+      const replay = { ...pending, title: 'Replayed node review' }
+      remoteService.emit('event', { type: 'session.upserted', session: replay })
+      await vi.waitFor(() => expect(observed.mock.calls.map(([event]) => event)).toContainEqual(expect.objectContaining({
+        type: 'session.upserted',
+        session: expect.objectContaining({ computerId, id: replay.id, title: replay.title }),
       })))
       await hub.notificationCenter!.flush()
       expect(await hub.notificationCenter!.store.list({ kind: 'session.needs-input' })).toEqual([])
@@ -2702,6 +2706,27 @@ describe('multi-node hub', () => {
       })
       expect(unauthorized.statusCode).toBe(401)
 
+      // Pairing can publish the node's baseline as soon as it connects.
+      hubSocket = new WebSocket(
+        `ws://127.0.0.1:${hubAddress.port}/api/events`,
+      )
+      hubSocket.on('message', (data) => {
+        const event = JSON.parse(data.toString()) as { type: string }
+        if (event.type === 'session.upserted') plainUpserts.push(event)
+      })
+      const receiver = new SessionPatchReceiver(() => { resyncs += 1 })
+      patchSocket = new WebSocket(
+        `ws://127.0.0.1:${hubAddress.port}/api/events?patches=1`,
+      )
+      patchSocket.on('message', (data) => {
+        const wire = JSON.parse(data.toString()) as Parameters<typeof receiver.receive>[0]
+        if (wire.type === 'session.patched') patchFrames.push(data.toString())
+        const event = receiver.receive(wire)
+        if (event?.type === 'session.upserted') rebuiltUpserts.push(event)
+      })
+      await Promise.all([hubSocket, patchSocket].map((socket) =>
+        once(socket, 'open', { signal: AbortSignal.timeout(10_000) })))
+
       const registered = await hub.app.inject({
         method: 'POST',
         url: '/api/computers',
@@ -2713,44 +2738,24 @@ describe('multi-node hub', () => {
       })
       expect(registered.statusCode).toBe(201)
       const remoteComputerId = registered.json().computer.id as string
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      await vi.waitFor(async () => {
         const status = await hub.app.inject({
           method: 'GET',
           url: '/api/computers',
         })
-        const online = status
-          .json()
-          .computers.find(
-            (entry: { id: string }) => entry.id === remoteComputerId,
-          )?.online
-        if (online) {
-          break
+        expect(status.json().computers).toContainEqual(expect.objectContaining({
+          id: remoteComputerId, online: true,
+        }))
+        // HTTP can report the node online before it can forward live events.
+        expect([...remote.app.websocketServer.clients].some((socket) => socket.readyState === WebSocket.OPEN))
+          .toBe(true)
+        for (const device of [plainUpserts, rebuiltUpserts]) {
+          expect(device).toContainEqual(expect.objectContaining({
+            type: 'session.upserted',
+            session: expect.objectContaining({ computerId: remoteComputerId, id: remoteSession.id }),
+          }))
         }
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-
-      hubSocket = new WebSocket(
-        `ws://127.0.0.1:${hubAddress.port}/api/events`,
-      )
-      patchSocket = new WebSocket(
-        `ws://127.0.0.1:${hubAddress.port}/api/events?patches=1`,
-      )
-      await Promise.all([hubSocket, patchSocket].map((socket) =>
-        new Promise<void>((resolve, reject) => {
-          socket.once('open', resolve)
-          socket.once('error', reject)
-        })))
-      hubSocket.on('message', (data) => {
-        const event = JSON.parse(data.toString()) as { type: string }
-        if (event.type === 'session.upserted') plainUpserts.push(event)
-      })
-      const receiver = new SessionPatchReceiver(() => { resyncs += 1 })
-      patchSocket.on('message', (data) => {
-        const wire = JSON.parse(data.toString()) as Parameters<typeof receiver.receive>[0]
-        if (wire.type === 'session.patched') patchFrames.push(data.toString())
-        const event = receiver.receive(wire)
-        if (event?.type === 'session.upserted') rebuiltUpserts.push(event)
-      })
+      }, { timeout: 10_000 })
 
       const computers = await hub.app.inject({
         method: 'GET',
@@ -2986,7 +2991,7 @@ describe('multi-node hub', () => {
             }),
           }))
         }
-      })
+      }, { timeout: 10_000 })
       for (const payload of [{ pinned: false, idleDays: 0 }, {}, { pinned: true, extra: true }]) {
         const invalidRetention = await hub.app.inject({
           method: 'PATCH',
@@ -3122,48 +3127,52 @@ describe('multi-node hub', () => {
           event.type === 'session.upserted' &&
           event.session.computerId === remoteComputerId &&
           event.session.id === 'remote-session',
+        10_000,
       )
-      const sent = await hub.app.inject({
+      const sending = hub.app.inject({
         method: 'POST',
         url: `/api/computers/${remoteComputerId}/sessions/remote-session/messages`,
         payload: { content: '\nhello remote\n' },
+      }).then((sent) => {
+        expect(sent.statusCode, sent.body).toBe(202)
+        expect(sent.json().session.messages.at(-1)).toMatchObject({
+          role: 'user',
+          content: '\nhello remote\n',
+        })
       })
-      expect(sent.statusCode, sent.body).toBe(202)
-      expect(sent.json().session.messages.at(-1)).toMatchObject({
-        role: 'user',
-        content: '\nhello remote\n',
-      })
-      await expect(upserted).resolves.toMatchObject({
+      const [received] = await Promise.all([upserted, sending])
+      expect(received).toMatchObject({
         type: 'session.upserted',
         session: { computerName: 'worker-node' },
       })
 
-      const removed = waitForEvent(
-        hubSocket,
+      const removed = Promise.all([hubSocket, patchSocket].map((socket) => waitForEvent(
+        socket,
         (event) =>
           event.type === 'session.removed' &&
           event.computerId === remoteComputerId &&
           event.sessionId === 'remote-session',
-      )
-      const deleted = await hub.app.inject({
+        10_000,
+      )))
+      const deleting = hub.app.inject({
         method: 'DELETE',
         url: `/api/computers/${remoteComputerId}/sessions/remote-session`,
+      }).then((deleted) => {
+        expect(deleted.statusCode, deleted.body).toBe(204)
+        expect(remoteService.getSession('remote-session')).toBeUndefined()
       })
-      expect(deleted.statusCode, deleted.body).toBe(204)
-      expect(remoteService.getSession('remote-session')).toBeUndefined()
-      await expect(removed).resolves.toMatchObject({
-        type: 'session.removed',
-        computerId: remoteComputerId,
-      })
-      // Both sockets are sent each event in turn, so both have it by now.
-      await vi.waitFor(() => expect(rebuiltUpserts.length).toBe(plainUpserts.length))
+      // Receipt of the removal on each stream bounds the earlier upserts.
+      await Promise.all([deleting, removed])
       expect(rebuiltUpserts).toEqual(plainUpserts)
       expect(patchFrames.length).toBeGreaterThan(0)
       expect(patchFrames.some((frame) => frame.includes(remoteComputerId))).toBe(true)
       expect(resyncs).toBe(0)
     } finally {
-      hubSocket?.close()
-      patchSocket?.close()
+      for (const socket of [hubSocket, patchSocket]) {
+        // Closing an incomplete upgrade emits an error after its open wait ends.
+        if (socket?.readyState === WebSocket.CONNECTING) socket.once('error', () => {})
+        socket?.close()
+      }
       await hub.app.close()
       await remote.app.close()
     }
@@ -3304,7 +3313,7 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('does not reuse Knowledge validation from an earlier pairing of the same node', async () => {
+  it.each(['remove and add', 'replace'] as const)('does not reuse Knowledge validation from an earlier pairing (%s)', async (mode) => {
     const remoteService = new FakeSessionService(session('remote-session', 'Remote'))
     const remote = await buildApp({
       dataDirectory: await temporaryDirectory('agentic-remote-knowledge-lifetime-node'),
@@ -3348,26 +3357,39 @@ describe('multi-node hub', () => {
         payload: { computerId, path: '/home/tester/docs', name: 'Old validation' },
       }).then((response) => response)
       await validating
-      expect((await hub.app.inject({
-        method: 'DELETE', url: `/api/computers/${computerId}`,
-      })).statusCode).toBe(204)
-      const repaired = await hub.app.inject({
-        method: 'POST', url: '/api/computers',
-        payload: { ...pairing, name: 'Current pairing' },
-      })
-      expect(repaired.statusCode).toBe(201)
-      expect(repaired.json().computer.id).toBe(computerId)
+      const currentPairing = { ...pairing, name: 'Current pairing' }
+      if (mode === 'remove and add') {
+        expect((await hub.app.inject({
+          method: 'DELETE', url: `/api/computers/${computerId}`,
+        })).statusCode).toBe(204)
+        releaseValidation()
+        const stale = await oldCreation
+        expect(stale.statusCode).toBe(404)
+        expect(stale.json().error).toContain('not registered')
+      }
+      const repaired = mode === 'replace'
+        ? await hub.app.inject({
+          method: 'POST', url: `/api/computers/${computerId}/replace`,
+          payload: { ...currentPairing, confirm: true, expectedLifecycleGeneration: firstLifecycleGeneration },
+        })
+        : await hub.app.inject({ method: 'POST', url: '/api/computers', payload: currentPairing })
+      expect(repaired.statusCode).toBe(mode === 'replace' ? 200 : 201)
+      const currentId = repaired.json().computer.id as string
+      if (mode === 'replace') expect(currentId).not.toBe(computerId)
+      else expect(currentId).toBe(computerId)
       expect(repaired.json().computer.lifecycleGeneration)
         .not.toBe(firstLifecycleGeneration)
       const fresh = await hub.app.inject({
         method: 'POST', url: '/api/knowledge/roots',
-        payload: { computerId, path: '/home/tester/docs', name: 'Fresh validation' },
+        payload: { computerId: currentId, path: '/home/tester/docs', name: 'Fresh validation' },
       })
       expect(fresh.statusCode).toBe(201)
       releaseValidation()
-      const stale = await oldCreation
-      expect(stale.statusCode).toBe(409)
-      expect(stale.json().error).toContain('pairing changed')
+      if (mode === 'replace') {
+        const stale = await oldCreation
+        expect(stale.statusCode).toBe(404)
+        expect(stale.json().error).toContain('not registered')
+      }
       const roots = (await hub.app.inject({
         method: 'GET', url: '/api/knowledge/roots',
       })).json().roots
@@ -4089,6 +4111,52 @@ describe('remote snapshot consistency', () => {
     expect(updates).toHaveLength(1)
     expect(updates[0]).toMatchObject({ runningCount: 0 })
     manager.stop()
+  })
+
+  it.each([true, false])('bounds a slow session-list read while other computers answer (cached: %s)', async (hasCache) => {
+    const { manager, client, computer } = await remoteSnapshotFixture()
+    const other = { ...computer, id: 'node-2', name: 'Responsive' }
+    await manager['registry'].upsert(other)
+    const responsive = new RemoteNodeClient(other)
+    manager['clients'].set(other.id, responsive)
+    const hubId = manager['localComputer']().id
+    vi.spyOn(manager['localService'], 'listSessions').mockReturnValue([session('local', 'Hub session')])
+    vi.spyOn(responsive, 'listSessions').mockResolvedValue([session('responsive', 'Current')])
+    const read = vi.spyOn(client, 'listSessions')
+    if (hasCache) {
+      read.mockResolvedValueOnce([session('cached', 'Last known')])
+      expect((await manager.listSessionsWithAuthority()).answeredComputerIds).toContain(computer.id)
+    }
+
+    vi.useFakeTimers()
+    const late = deferred<SessionDetail[]>()
+    read.mockReturnValue(late.promise)
+    try {
+      let completed: Awaited<ReturnType<typeof manager.listSessionsWithAuthority>> | undefined
+      const listing = manager.listSessionsWithAuthority().then((result) => { completed = result })
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(completed).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+
+      const expectedSessions = ['local', 'responsive', ...(hasCache ? ['cached'] : [])].sort()
+      expect(completed?.sessions.map((row) => row.id).sort()).toEqual(expectedSessions)
+      expect(completed?.answeredComputerIds).toEqual([hubId, other.id])
+      await listing
+
+      const next = manager.listSessionsWithAuthority()
+      late.resolve([session('late', 'Now current')])
+      const updated = await next
+      expect(updated.sessions.map((row) => row.id).sort()).toEqual(['late', 'local', 'responsive'])
+      expect(updated.answeredComputerIds).toContain(computer.id)
+      expect(read).toHaveBeenCalledTimes(hasCache ? 2 : 1)
+      expect(completed?.sessions.map((row) => row.id).sort()).toEqual(expectedSessions)
+      expect(completed?.answeredComputerIds).not.toContain(computer.id)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      late.resolve([])
+      vi.useRealTimers()
+      manager.stop()
+    }
   })
 
   it('keeps offline fallback non-authoritative after a failed shared read', async () => {

@@ -3,11 +3,15 @@ import {
   cancelBackgroundTask,
   checkHubSignIn,
   createOracleVoiceTicket,
+  createSession,
   dispatchQueuedPrompt,
+  executeCommand,
   fetchSettingsProfile,
   fetchHubFeatureFlags,
+  fetchLastOpenedSession,
   getOracleVoiceCapabilities,
   importSettingsProfile,
+  saveLastOpenedSession,
   saveSettingsChanges,
   getProviderRuntimeOptions,
   getActivityDetail,
@@ -32,9 +36,12 @@ import {
   removeManagerFile,
   readKnowledgeFile,
   request,
+  refreshPushDevice,
   sendMessage,
   sendTestPushNotification,
   transcribeAudio,
+  updatePushDevice,
+  uploadManagerFile,
   uploadSessionFile,
   validateSessionDirectory,
 } from './api'
@@ -55,6 +62,28 @@ afterEach(() => {
 })
 
 describe('API request headers', () => {
+  it('pins session creation, held messages and held commands without changing their JSON bodies', async () => {
+    const fetchMock = vi.fn((_path: string, _init?: RequestInit) =>
+      Promise.resolve(Response.json({ session: {} })))
+    vi.stubGlobal('fetch', fetchMock)
+    const create = { cwd: '/fictional/project' }
+    const message = { content: 'Fictional held prompt', enqueue: true }
+    const command = { command: '/fictional' }
+    const generation = 'previous-pairing'
+    await createSession('node', create, generation)
+    await sendMessage('node', 'session', message, generation)
+    await executeCommand('node', 'session', command, generation)
+    await sendMessage('node', 'session', message)
+    expect(fetchMock.mock.calls.map(([path, init]) => [
+      path, new Headers(init?.headers).get('x-agentic-remote-pairing-generation'), JSON.parse(String(init?.body)),
+    ])).toEqual([
+      ['/api/computers/node/sessions', generation, create],
+      ['/api/computers/node/sessions/session/messages', generation, message],
+      ['/api/computers/node/sessions/session/commands', generation, command],
+      ['/api/computers/node/sessions/session/messages', null, message],
+    ])
+  })
+
   it('reads authoritative hub feature booleans without caching', async () => {
     const flags = { notificationCenter: true, hostMonitor: false, scheduler: false }
     const fetchMock = vi.fn(async () => Response.json({ hubFlags: flags }))
@@ -80,6 +109,38 @@ describe('API request headers', () => {
       '/api/manager/files/upload-id',
       expect.objectContaining({ method: 'DELETE' }),
     )
+  })
+
+  it('sends JSON content types for void push-management requests', async () => {
+    const fetchMock = vi.fn(async (
+      _input: RequestInfo | URL,
+      _init?: RequestInit,
+    ) => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const subscription = {
+      endpoint: 'https://push.example.test/device',
+      expirationTime: null,
+      keys: { p256dh: 'public-key', auth: 'auth-key' },
+    }
+
+    await updatePushDevice('management-id', { label: 'Desk browser' })
+    await updatePushDevice('management-id', { generic: true })
+    await refreshPushDevice('management-id', 'a'.repeat(43), subscription)
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+    }
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'PATCH',
+      body: JSON.stringify({ label: 'Desk browser' }),
+    })
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: 'PATCH', body: JSON.stringify({ generic: true }),
+    })
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      method: 'POST', body: JSON.stringify({ grant: 'a'.repeat(43), subscription }),
+    })
   })
 
   it('bounds a stalled Oracle upload DELETE while preserving sign-in expiry errors', async () => {
@@ -207,16 +268,54 @@ describe('API request headers', () => {
     )
   })
 
-  it('turns a non-JSON gateway response into an actionable hub error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('upstream unavailable', { status: 502 })),
-    )
+  it.each([502, 503, 504])('marks a gateway %i as retryable for hub reads only', async (status) => {
+    const fetch = vi.fn(async () => new Response('upstream unavailable', { status }))
+    vi.stubGlobal('fetch', fetch)
 
     await expect(listComputers()).rejects.toMatchObject({
-      statusCode: 502,
-      message: 'The gateway could not reach Agentic Remote (502). Check the hub service and tunnel, then retry.',
+      statusCode: status,
+      hubReadUnavailable: true,
     })
+    await expect(sendMessage('computer', 'session', { content: 'Do not replay this' }))
+      .rejects.toMatchObject({ statusCode: status, uncertainDelivery: true })
+    const write = await request('/api/computers', { method: 'POST' }).catch((error: unknown) => error)
+    expect(write).not.toHaveProperty('hubReadUnavailable')
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([502, 503, 504])('recognizes a JSON gateway %i as retryable on refresh', async (status) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: 'Upstream unavailable',
+    }, { status })))
+    await expect(listComputers()).rejects.toMatchObject({ statusCode: status, hubReadUnavailable: true })
+  })
+
+  it('keeps actionable errors from a healthy hub out of restart recovery', async () => {
+    const message = 'Workshop returned an HTTP 301 redirect. Configure the final node URL; redirects are not followed.'
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: message, uncertainDelivery: false,
+    }, { status: 502 })))
+    const redirect = await listComputers().catch((error: unknown) => error)
+    expect(redirect).toMatchObject({ statusCode: 502, message, uncertainDelivery: false })
+    expect(redirect).not.toHaveProperty('hubReadUnavailable')
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Session is unavailable.' }, {
+      status: 503, headers: { 'x-agentic-remote-hub-error': '1' },
+    })))
+    const unavailable = await listComputers().catch((error: unknown) => error)
+    expect(unavailable).toMatchObject({ statusCode: 503, message: 'Session is unavailable.' })
+    expect(unavailable).not.toHaveProperty('hubReadUnavailable')
+  })
+
+  it('does not classify other read errors as a restarting hub', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ error: 'Ordinary refusal' }, { status: 500 })),
+    )
+
+    const failure = await listComputers().catch((error: unknown) => error)
+    expect(failure).toMatchObject({ statusCode: 500, message: 'Ordinary refusal' })
+    expect(failure).not.toHaveProperty('hubReadUnavailable')
   })
 
   it.each([
@@ -555,6 +654,21 @@ describe('API request headers', () => {
     })
   })
 
+  it('aborts a hung background-task listing within the snapshot deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let signal: AbortSignal | undefined
+    vi.stubGlobal('fetch', vi.fn((_path: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      })
+    }))
+    const listing = listBackgroundTasks('computer', 'session').catch((caught: unknown) => caught)
+    await vi.advanceTimersByTimeAsync(HUB_SNAPSHOT_TIMEOUT_MS)
+    expect(signal?.aborted).toBe(true)
+    expect(await listing).toMatchObject({ hubUnreachable: true })
+  })
+
   it('reads one background task whole from its owning session without caching it', async () => {
     const task = {
       id: 'task/id', type: 'agent', description: 'Review', status: 'running',
@@ -674,6 +788,47 @@ describe('API request headers', () => {
     })
   })
 
+  it.each([
+    ['session attachment', (file: File) => uploadSessionFile('computer', 'session', file)],
+    ['Oracle attachment', uploadManagerFile],
+    ['audio transcription', transcribeAudio],
+  ] as const)('rejects an oversized %s before it reaches Dev Tunnels', async (_label, upload) => {
+    vi.stubGlobal('location', new URL('https://fixture-4317.usw2.devtunnels.ms'))
+    const fetchMock = vi.fn(async () => Response.json({
+      file: { name: 'large.dat' }, transcript: 'Synthetic transcription',
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    for (const size of [16_000_001, 15_999_999]) {
+      const file = new File([new Uint8Array(size)], 'large.dat')
+      await expect(upload(file)).rejects.toThrow(/Microsoft Dev Tunnels.*16 MB/)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('counts UTF-8 filenames in the Dev Tunnels multipart size allowance', async () => {
+    vi.stubGlobal('location', new URL('https://fixture-4317.usw2.devtunnels.ms'))
+    const fetchMock = vi.fn(async () => Response.json({ file: { name: 'large.pdf' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File([new Uint8Array(15_999_400)], `${'é'.repeat(320)}.pdf`, { type: 'application/pdf' })
+    await expect(uploadSessionFile('computer', 'session', file)).rejects.toThrow(/Microsoft Dev Tunnels.*16 MB/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['https://fixture-4317.usw2.devtunnels.ms', 15_999_500],
+    ['http://localhost:4317', 25 * 1024 * 1024],
+    ['https://access.example.test', 16_000_001],
+    ['https://devtunnels.ms.example.test', 16_000_001],
+    ['https://notdevtunnels.ms', 16_000_001],
+  ])('allows an attachment via %s at %i bytes within the file limit', async (origin, size) => {
+    vi.stubGlobal('location', new URL(origin))
+    const uploaded = { name: 'attachment.pdf', path: '/private/attachment.pdf', size }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ file: uploaded })))
+
+    const file = new File([new Uint8Array(size)], uploaded.name, { type: 'application/pdf' })
+    await expect(uploadSessionFile('computer', 'session', file)).resolves.toEqual(uploaded)
+  })
+
   it('requires a JSON confirmation for push test requests', async () => {
     const fetchMock = vi.fn(async (_path: string, init?: RequestInit) => {
       expect(init?.method).toBe('POST')
@@ -703,6 +858,32 @@ describe('API request headers', () => {
     await expect(
       validateSessionDirectory('computer', '~/src'),
     ).resolves.toBe('/home/tester/src')
+  })
+})
+
+describe('The last opened session', () => {
+  const lastOpened = { computerId: 'hub', sessionId: 'session-b', openedAt: '2026-12-05T12:00:00.000Z' }
+
+  it('reads the session last opened in any browser, and none from a hub that does not keep it', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ lastOpened }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchLastOpenedSession()).resolves.toEqual(lastOpened)
+    expect(fetchMock).toHaveBeenCalledWith('/api/last-opened-session', expect.objectContaining({ cache: 'no-store' }))
+
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ lastOpened: { ...lastOpened, sessionId: '' } })))
+    await expect(fetchLastOpenedSession()).resolves.toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Not found' }, { status: 404 })))
+    await expect(fetchLastOpenedSession()).resolves.toBeNull()
+  })
+
+  it('records a session the reader opened', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ lastOpened }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(saveLastOpenedSession('hub', 'session-b')).resolves.toEqual(lastOpened)
+    expect(fetchMock).toHaveBeenCalledWith('/api/last-opened-session', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ computerId: 'hub', sessionId: 'session-b' }),
+    }))
   })
 })
 

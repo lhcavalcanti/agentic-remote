@@ -24,14 +24,14 @@ export interface DelegatedTranscriptionOptions {
 
 /**
  * The assigned computer admits as many as its engine allows (Parakeet queues
- * one recording behind the active one; Whisper takes one) and refuses the
+ * one recording behind the active one) and refuses the
  * rest with 429, so the hub forwards no more than the larger of the two.
  */
 const MAX_FORWARDED_RECORDINGS = 2
 
 /**
  * Runs transcription on a paired computer instead of the hub, so the computer
- * that owns the microphone-facing UI does not have to own Whisper, its model,
+ * that owns the microphone-facing UI does not have to own Parakeet, its model,
  * or the hardware that makes it fast.
  */
 export class DelegatedTranscriptionService implements TranscriptionService {

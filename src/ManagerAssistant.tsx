@@ -56,6 +56,7 @@ import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
   authoritativeRefresh,
   DreamerMorningPlan,
@@ -76,6 +77,9 @@ type StoredOracleDraft = {
   editing?: { id: string; text: string }
   attachments?: ManagerAttachment[]
 }
+
+/** A send asked for while dictating: its text (the draft when absent) and its mode. */
+type DeferredOracleSend = { content?: string; onlyOracle: boolean }
 
 function readStoredOracleDraft(): {
   value: StoredOracleDraft
@@ -896,6 +900,10 @@ export function ManagerAssistant({
     onFinalTranscript: returnFinalTranscript,
     onError: announce,
   })
+  // Enter, Send or a suggestion while listening stops dictation; what was asked
+  // for is then sent as asked, the draft once it holds the final words.
+  const dictationSendRef = useRef<DeferredOracleSend | undefined>(undefined)
+  const [sendAfterDictation, setSendAfterDictation] = useState<DeferredOracleSend>()
   const dictation = useLiveDictation({
     textarea: () => inputRef.current,
     getDraft: () => draftRef.current,
@@ -911,10 +919,24 @@ export function ManagerAssistant({
     startFallback: () => void voice.start(),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
+    onEnd: (outcome) => {
+      const pending = dictationSendRef.current
+      dictationSendRef.current = undefined
+      if (!pending) return
+      if (outcome === 'finished') setSendAfterDictation(pending)
+      else announce('Not sent: dictation did not finish')
+    },
   })
   const dictating = dictation.status !== 'idle'
-  // The microphone control becomes Stop while dictating, so focus stays on it.
+  // Once dictation has stored its final words, sends what was asked for.
+  useEffect(() => {
+    if (!sendAfterDictation || dictating) return
+    setSendAfterDictation(undefined)
+    void send(sendAfterDictation.content, sendAfterDictation.onlyOracle)
+  }, [sendAfterDictation, dictating, send])
+  // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
+  const dictationKeyboard = useDictationKeyboard(dictation.status, inputRef, phoneEnterCreatesNewline())
   const { recording: voiceRecording, stop: stopVoice } = voice
   const conversationAvailable = conversation.capability?.available === true
   const conversationActive = conversation.state !== 'off'
@@ -938,11 +960,14 @@ export function ManagerAssistant({
     setDraftStorageError(error)
   }, [draft, editing, attachments.uploaded])
 
-  // A closed panel never keeps the microphone on. Dictation keeps what it heard.
+  // A closed panel never keeps the microphone on. Dictation keeps what it
+  // heard, and a send waiting for its final words is dropped with the panel.
   const { status: dictationStatus, stop: stopDictation } = dictation
   useEffect(() => {
-    if (!open && voiceRecording) stopVoice(true)
-    if (!open && (dictationStatus === 'connecting' || dictationStatus === 'listening')) stopDictation()
+    if (open) return
+    dictationSendRef.current = undefined
+    if (voiceRecording) stopVoice(true)
+    if (dictationStatus === 'connecting' || dictationStatus === 'listening') stopDictation()
   }, [open, voiceRecording, stopVoice, dictationStatus, stopDictation])
 
   const editingId = editing?.id
@@ -996,12 +1021,12 @@ export function ManagerAssistant({
   // Opening is reading: a reply waiting for you is seen once the panel shows.
   if (open && unread) setUnread(false)
 
-  const refreshManager = useCallback(async () => {
+  const refreshManager = useCallback(async (signal?: AbortSignal, retryable?: (error: unknown) => boolean) => {
     const generation = managerRefreshGeneration.current + 1
     managerRefreshGeneration.current = generation
     setRefreshing(true)
     try {
-      const next = await getManager()
+      const next = await getManager(signal)
       if (managerRefreshGeneration.current !== generation) return
       if (!next || typeof next !== 'object' || !Array.isArray(next.messages)) {
         throw new Error('Oracle sent an answer this app cannot read.')
@@ -1011,7 +1036,7 @@ export function ManagerAssistant({
       setLoadError(undefined)
       setSnapshotStale(false)
     } catch (caught) {
-      if (managerRefreshGeneration.current === generation) {
+      if (managerRefreshGeneration.current === generation && !retryable?.(caught)) {
         const detail = caught instanceof Error ? caught.message : String(caught)
         setLoadError(snapshotRef.current
           ? `Oracle refresh failed: ${detail}`
@@ -1033,7 +1058,7 @@ export function ManagerAssistant({
 
   useEffect(() => {
     const refresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshManager())
+      waitUntilAuthoritativeRefresh(event, refreshManager)
     }
     window.addEventListener(authoritativeRefresh, refresh)
     return () => window.removeEventListener(authoritativeRefresh, refresh)
@@ -1234,20 +1259,26 @@ export function ManagerAssistant({
     setFollowing(list.scrollHeight - list.scrollTop - list.clientHeight <= followThreshold)
   }
 
-  async function send(content = draft, onlyOracle = answerOnly) {
+  /** Sends `content`, or the draft when none is given, as an Ask-only question when `onlyOracle`. */
+  async function send(content?: string, onlyOracle = answerOnly) {
     if (dictating) {
-      announce('Finish dictation first')
+      // Stops listening; the send runs once the final words are stored, with
+      // the same text, or the draft holding them, and the same mode.
+      dictationSendRef.current = { content, onlyOracle }
+      announce('Sending once dictation finishes')
+      if (dictation.status !== 'finishing') dictation.stop()
       return
     }
-    const text = content.trim()
+    const message = content ?? draft
+    const text = message.trim()
     const files = attachments.forSubmission()
     if (!text || sending || draftStorageError || files === undefined) return
     setSending(true)
     setSendError(undefined)
     try {
-      await sendText(content, onlyOracle, files.map((file) => file.id))
+      await sendText(message, onlyOracle, files.map((file) => file.id))
       setDraft((current) => {
-        const next = current === content ? '' : current
+        const next = current === message ? '' : current
         const storageError = storeOracleDraft(next, editing)
         setDraftStorageError(storageError)
         return storageError ? current : next
@@ -1861,13 +1892,15 @@ export function ManagerAssistant({
                 || voice.recording
                 || voice.starting
               )}
-              onClick={() => {
+              onClick={(event) => {
                 if (!dictating) {
                   // A failure from the last attempt no longer applies.
                   setSendError(undefined)
+                  dictationKeyboard.starting(event)
                   void dictation.start()
                 } else if (dictation.status !== 'finishing') dictation.stop()
               }}
+              onMouseDown={dictationKeyboard.onMouseDown}
               ref={microphoneRef}
               title={dictating
                 ? 'Stop dictation and keep the text'
@@ -1904,8 +1937,10 @@ export function ManagerAssistant({
             <button
               aria-label={working ? 'Queue message' : 'Send message'}
               className="manager-composer__send"
-              disabled={!draft.trim() || sending || tooLong || Boolean(draftStorageError) || attachments.blocked || dictating}
-              title={dictating ? 'Finish dictation first' : working ? 'Queue (answered after the current reply)' : 'Send'}
+              disabled={!(dictation.draft ?? draft).trim() || sending || tooLong || Boolean(draftStorageError) ||
+                attachments.blocked || dictation.status === 'finishing'}
+              title={dictation.status === 'finishing' ? 'Finishing dictation'
+                : dictating ? 'Stop dictation and send' : working ? 'Queue (answered after the current reply)' : 'Send'}
               type="submit"
             >
               {sending ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} /> : <ArrowUp aria-hidden="true" size={18} />}

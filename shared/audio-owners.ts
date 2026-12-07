@@ -70,7 +70,7 @@ export function validateAudioOwner(
 
 /**
  * A legacy name or ID migrates only when all matching fields identify one
- * computer. A name colliding with another computer's ID is ambiguous.
+ * computer that does not require explicit selection.
  */
 export function migrateLegacyAudioOwner(
   legacyValue: string,
@@ -82,6 +82,7 @@ export function migrateLegacyAudioOwner(
   if (
     matches.length !== 1
     || !matches[0].lifecycleGeneration
+    || matches[0].requiresExplicitAudioSelection
   ) {
     return { unavailable: true, legacyValue: legacyValue.trim() }
   }

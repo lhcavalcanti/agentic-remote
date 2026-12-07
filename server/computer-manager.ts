@@ -3,6 +3,7 @@ import type { SkillSettingsService } from './skill-settings.js'
 import type { SkillSettingsTarget } from './skill-settings-routes.js'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import type { FastifyBaseLogger } from 'fastify'
 import type {
   ActivityDetail,
   AddComputerInput,
@@ -23,6 +24,7 @@ import type {
   ManagedQueuedPromptDispatchResult,
   PermissionReplyInput,
   ProviderRuntimeOptions,
+  ReplaceComputerInput,
   RenameSessionInput,
   SendMessageInput,
   UserInputReplyInput,
@@ -37,6 +39,7 @@ import type {
   WorkspaceSearchResponse,
   SideQuestionExchange,
 } from '../shared/contracts.js'
+import type { ScheduleTarget } from '../shared/schedules.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
 import {
   validateAudioOwner,
@@ -48,12 +51,13 @@ import {
 } from './computer-registry.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { normalizeNodeUrl, RemoteNodeClient } from './remote-node-client.js'
-import { RemoteNodeRequestError } from './remote-node-errors.js'
+import { InvalidRemoteNodeIdentityError, RemoteNodeRequestError } from './remote-node-errors.js'
 import { launchIdentitySchema, cancellationAckSchema, type TerminationAcknowledgement } from '../shared/launch-identity.js'
 import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './launch-identity.js'
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
+import type { MeasureRequest } from '../shared/transcription-models.js'
 import type { SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -119,6 +123,20 @@ function managedSession(
   }
 }
 
+/** Capture before dispatch; assert only once creation may have happened. */
+export function captureSessionCreationPairing(manager: Pick<ComputerManager, 'listComputers'>, computerId: string): () => void {
+  const target = () => manager.listComputers().find((computer) => computer.id === computerId)
+  const creating = target()
+  return () => {
+    const current = target()
+    if (!creating || !current || current.lifecycleGeneration !== creating.lifecycleGeneration) {
+      throw Object.assign(new Error('Computer pairing changed while creating the session. Reload sessions before continuing.'), {
+        statusCode: 409, uncertainDelivery: true,
+      })
+    }
+  }
+}
+
 function sessionAtLeastAsNew(
   incoming: ManagedSession,
   current: ManagedSession | undefined,
@@ -130,11 +148,14 @@ function sessionAtLeastAsNew(
 
 export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private readonly clients = new Map<string, RemoteNodeClient>()
+  private readonly remoteStopFences = new Map<string, { generation?: string; sessions: Set<string> }>()
   private readonly sessionCache = new Map<string, ManagedSession[]>()
   private readonly sessionReads = new Map<string, RemoteSessionRead>()
   private readonly snapshotTokens = new Map<string, symbol>()
   private readonly remoteResyncs = new Map<string, RemoteResync>()
   private readonly metadataClients = new Map<string, RemoteNodeClient>()
+  private pairingWork: Promise<unknown> = Promise.resolve()
+  private readonly computerPairingWork = new Map<string, Promise<unknown>>()
   private resourcesStopped = false
   private resourceEpoch = 0
   private readonly resourceReads = new ResourceReads()
@@ -145,6 +166,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     private readonly identity: NodeIdentityStore,
     private readonly registry: ComputerRegistry,
     private readonly scheduleWorktrees?: ScheduleWorktreeService,
+    private readonly logger?: Pick<FastifyBaseLogger, 'warn'>,
   ) {
     super()
   }
@@ -184,6 +206,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     ]
   }
 
+  computerPairingGeneration(computerId: string): string | undefined {
+    if (computerId === this.identity.info.id) return this.identity.lifecycleGeneration
+    const computer = this.registry.get
+      ? this.registry.get(computerId)
+      : this.registry.list().find(({ id }) => id === computerId)
+    return computer?.lifecycleGeneration
+  }
+
   async skillSettingsTarget(computerId: string, local: SkillSettingsService): Promise<SkillSettingsTarget> {
     this.requireComputer(computerId)
     return computerId === this.identity.info.id ? local : this.requireClient(computerId).skillSettingsTarget()
@@ -196,58 +226,236 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       : this.requireClient(computerId).hostTelemetryTarget()
   }
 
-  async registerComputer(input: AddComputerInput): Promise<ComputerSummary> {
+  bindScheduleTarget(target: ScheduleTarget, explicitRetarget = false): ScheduleTarget {
+    const computer = this.listComputers().find((entry) => entry.id === target.computerId)
+    if (!computer?.lifecycleGeneration) {
+      throw Object.assign(
+        new Error('The target computer is not paired; retarget the schedule to a current pairing'),
+        { statusCode: 409 },
+      )
+    }
+    if (explicitRetarget && !target.lifecycleGeneration) {
+      throw Object.assign(
+        new Error('Retargeting requires the current pairing generation'),
+        { statusCode: 409 },
+      )
+    }
+    if (target.lifecycleGeneration && target.lifecycleGeneration !== computer.lifecycleGeneration) {
+      throw Object.assign(
+        new Error('The schedule targets an older pairing; retarget it before saving'),
+        { statusCode: 409 },
+      )
+    }
+    return { ...target, lifecycleGeneration: computer.lifecycleGeneration }
+  }
+
+  knowledgePairingIsCurrent(computerId: string, generation?: string): boolean {
+    if (computerId === this.identity.info.id) return true
+    const computer = this.registry.get(computerId)
+    return computer !== undefined && (generation === undefined
+      ? !computer.requiresKnowledgePairingPin
+      : generation === computer.lifecycleGeneration)
+  }
+
+  async addComputer(input: AddComputerInput): Promise<ComputerSummary> {
+    return this.pairingExclusive(async () => {
+      const { baseUrl, token, info } = await this.probe(input)
+      if (info.id === this.identity.info.id) {
+        throw new Error('This computer is already the local hub')
+      }
+      if (this.registry.list().some(({ id, nodeId }) => (nodeId ?? id) === info.id)) {
+        throw Object.assign(
+          new Error('This computer is already paired; use Reconnect or Replace'),
+          { statusCode: 409 },
+        )
+      }
+      const id = this.registry.isRetired(info.id) || this.registry.get(info.id)
+        ? this.freshRoutingId(info.id)
+        : info.id
+      const computer: RegisteredComputer = {
+        id,
+        ...(id !== info.id ? { nodeId: info.id } : {}),
+        name: input.name?.trim() || info.name,
+        baseUrl,
+        token,
+        lifecycleGeneration: randomUUID(),
+        requiresKnowledgePairingPin: true,
+      }
+      await this.registry.upsert(computer)
+      this.addClient(computer, info)
+      const summary = this.computerSummary(computer)
+      this.emit('event', { type: 'computer.updated', computer: summary })
+      return summary
+    })
+  }
+
+  /** Kept as a source-compatible alias for integrations using the old name. */
+  registerComputer(input: AddComputerInput): Promise<ComputerSummary> {
+    return this.addComputer(input)
+  }
+
+  async reconnectComputer(id: string): Promise<ComputerSummary> {
+    return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
+      const stored = this.registry.list().find((entry) => entry.id === id)
+      if (!stored) throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
+      const { info } = await this.probe(stored).catch((error: unknown) => {
+        if (error instanceof InvalidRemoteNodeIdentityError) this.disableMismatchedClient(stored)
+        throw error
+      })
+      if (info.id !== (stored.nodeId ?? stored.id)) {
+        this.disableMismatchedClient(stored)
+        throw Object.assign(
+          new Error('The stored pairing endpoint answered as a different computer; use Replace to approve it'),
+          { statusCode: 409 },
+        )
+      }
+      this.swapClient(stored.id, stored, info)
+      const summary = this.computerSummary(stored)
+      this.emit('event', { type: 'computer.updated', computer: summary })
+      return summary
+    }))
+  }
+
+  async replaceComputer(
+    id: string,
+    input: ReplaceComputerInput,
+    beforeSwap?: () => Promise<unknown>,
+  ): Promise<ComputerSummary> {
+    return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
+      if (input.confirm !== true) {
+        throw Object.assign(new Error('Replacement confirmation is required'), { statusCode: 400 })
+      }
+      const previous = this.registry.list().find((entry) => entry.id === id)
+      if (!previous) throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
+      if (previous.lifecycleGeneration !== input.expectedLifecycleGeneration) {
+        throw Object.assign(
+          new Error('This computer pairing has changed. Open Replace again to confirm the current pairing.'),
+          { statusCode: 409 },
+        )
+      }
+      const { baseUrl, token, info } = await this.probe(input)
+      if (info.id === this.identity.info.id) {
+        throw new Error('This computer is already the local hub')
+      }
+      if (this.registry.list().some((entry) => entry.id !== id && (entry.nodeId ?? entry.id) === info.id)) {
+        throw Object.assign(new Error('The replacement computer is already paired'), { statusCode: 409 })
+      }
+      const computer: RegisteredComputer = {
+        id: this.freshRoutingId(info.id),
+        nodeId: info.id,
+        name: input.name?.trim() || info.name,
+        baseUrl,
+        token,
+        lifecycleGeneration: randomUUID(),
+        requiresKnowledgePairingPin: true,
+      }
+      // Authentication completed before this serialized swap. The old client
+      // is never asked to stop its work; only the hub's binding is retired.
+      await this.registry.replace(id, computer, () => this.swapClient(id, computer, info, true), beforeSwap)
+      const summary = this.computerSummary(computer)
+      this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration: previous.lifecycleGeneration })
+      this.emit('event', { type: 'computer.updated', computer: summary })
+      return summary
+    }))
+  }
+
+  private freshRoutingId(nodeId: string): string {
+    let id: string
+    do {
+      id = randomUUID()
+    } while (id === nodeId || id === this.identity.info.id || this.registry.get(id) || this.registry.isRetired(id))
+    return id
+  }
+
+  async removeComputer(id: string): Promise<void> {
+    return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
+      if (id === this.identity.info.id) {
+        throw new Error('The local hub cannot be removed')
+      }
+      const lifecycleGeneration = this.registry.list().find((entry) => entry.id === id)?.lifecycleGeneration
+      await this.registry.remove(id, () => {
+        const client = this.clients.get(id)
+        this.clients.delete(id)
+        this.invalidateRemoteReads(id)
+        client?.stop()
+        this.sessionCache.delete(id)
+        this.metadataClients.delete(id)
+        this.remoteStopFences.delete(id)
+      })
+      this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration })
+    }))
+  }
+
+  private probe(input: AddComputerInput): Promise<{
+    baseUrl: string
+    token: string
+    info: Awaited<ReturnType<RemoteNodeClient['getInfo']>>
+  }> {
     const baseUrl = normalizeNodeUrl(input.baseUrl)
     const token = input.token.trim()
-    if (!token) {
-      throw new Error('Pairing token is required')
-    }
-    const provisional: RegisteredComputer = {
+    if (!token) throw new Error('Pairing token is required')
+    const probe = new RemoteNodeClient({
       id: 'pending',
       name: input.name?.trim() || 'Remote computer',
       baseUrl,
       token,
       lifecycleGeneration: 'pending',
-    }
-    const probe = new RemoteNodeClient(provisional)
-    const info = await probe.getInfo()
-    if (info.id === this.identity.info.id) {
-      throw new Error('This computer is already the local hub')
-    }
-    const previousPairing = this.registry.list().find(({ id }) => id === info.id)
-    const computer: RegisteredComputer = {
-      id: info.id,
-      name: input.name?.trim() || info.name,
-      baseUrl,
-      token,
-      lifecycleGeneration:
-        previousPairing?.baseUrl === baseUrl && previousPairing.token === token
-          ? previousPairing.lifecycleGeneration
-          : randomUUID(),
-    }
-    await this.registry.upsert(computer)
-    const previous = this.clients.get(computer.id)
-    this.clients.delete(computer.id)
-    this.invalidateRemoteReads(computer.id)
-    previous?.stop()
-    this.addClient(computer)
-    const summary = this.computerSummary(computer)
-    this.emit('event', { type: 'computer.updated', computer: summary })
-    return summary
+    })
+    return probe.getInfo().then((info) => ({ baseUrl, token, info })).finally(() => probe.stop())
   }
 
-  async removeComputer(id: string): Promise<void> {
-    if (id === this.identity.info.id) {
-      throw new Error('The local hub cannot be removed')
-    }
-    const client = this.clients.get(id)
-    this.clients.delete(id)
-    this.invalidateRemoteReads(id)
+  private pairingExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const task = this.pairingWork.then(operation)
+    this.pairingWork = task.catch(() => undefined)
+    return task
+  }
+
+  withPairingExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    return this.pairingExclusive(operation)
+  }
+
+  withComputerPairingExclusive<T>(computerId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.computerPairingWork.get(computerId) ?? Promise.resolve()
+    const task = previous.then(operation).finally(() => {
+      if (this.computerPairingWork.get(computerId) === settled) {
+        this.computerPairingWork.delete(computerId)
+      }
+    })
+    const settled = task.then(() => undefined, () => undefined)
+    this.computerPairingWork.set(computerId, settled)
+    return task
+  }
+
+  tryWithComputerPairingExclusive<T>(computerId: string, operation: () => Promise<T>): Promise<T | undefined> {
+    if (this.computerPairingWork.has(computerId)) return Promise.resolve(undefined)
+    return this.withComputerPairingExclusive(computerId, operation)
+  }
+
+  private disableMismatchedClient(computer: RegisteredComputer): void {
+    const client = this.clients.get(computer.id)
+    this.clients.delete(computer.id)
+    this.invalidateRemoteReads(computer.id)
+    this.metadataClients.delete(computer.id)
     client?.stop()
-    this.sessionCache.delete(id)
-    this.metadataClients.delete(id)
-    await this.registry.remove(id)
-    this.emit('event', { type: 'computer.removed', computerId: id })
+    this.emit('event', { type: 'computer.updated', computer: this.computerSummary(computer) })
+  }
+
+  private swapClient(
+    previousId: string,
+    computer: RegisteredComputer,
+    info: Awaited<ReturnType<RemoteNodeClient['getInfo']>>,
+    retireState = false,
+  ): void {
+    const previous = this.clients.get(previousId)
+    this.clients.delete(previousId)
+    if (previousId !== computer.id) this.remoteStopFences.delete(previousId)
+    this.invalidateRemoteReads(previousId)
+    if (retireState || previousId !== computer.id) {
+      this.sessionCache.delete(previousId)
+      this.metadataClients.delete(previousId)
+    }
+    previous?.stop()
+    this.addClient(computer, info)
   }
 
   async listSessions(): Promise<ManagedSession[]> {
@@ -274,34 +482,52 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   async listSessionsWithAuthority(): Promise<{
     sessions: ManagedSession[]
     answeredComputerIds: string[]
+    pairingGenerations: Record<string, string>
   }> {
     const localComputer = this.localComputer()
+    const paired = this.registry.list()
     const local = this.localService
       .listSessions()
       .map((session) => managedSession(session, localComputer))
-    const answered = [localComputer.id]
     const remote = await Promise.all(
-      this.registry.list().map(async (computer) => {
+      paired.map(async (computer): Promise<Pick<RemoteSessionListing, 'sessions' | 'authoritative'>> => {
         const client = this.clients.get(computer.id)
-        if (!client) {
-          return this.sessionCache.get(computer.id) ?? []
-        }
+        const cached = () => ({
+          sessions: this.sessionCache.get(computer.id) ?? [], authoritative: false,
+        })
+        if (!client) return cached()
+
+        // Bound this caller's wait, not the shared read: a late answer can
+        // still update the cache and serve another refresh or node resync.
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        const deadline = new Promise<undefined>((resolve) => {
+          timeout = setTimeout(() => resolve(undefined), REMOTE_SESSION_LIST_WAIT_MS)
+          timeout.unref()
+        })
         try {
-          const listing = await this.readRemoteSessions(computer, client)
-          if (listing.authoritative) {
-            answered.push(computer.id)
-          }
-          return listing.sessions
+          return await Promise.race([this.readRemoteSessions(computer, client), deadline]) ?? cached()
         } catch {
-          return this.sessionCache.get(computer.id) ?? []
+          return cached()
+        } finally {
+          clearTimeout(timeout)
         }
       }),
     )
+    const currentGenerations = new Map(this.registry.list().map(({ id, lifecycleGeneration }) => [id, lifecycleGeneration]))
+    // Never label a replacement's cache with the generation that started
+    // this read. Only a still-current binding can contribute rows or authority.
+    const current = remote.flatMap((listing, index) => {
+      const { id, lifecycleGeneration } = paired[index]!
+      return currentGenerations.has(id) && currentGenerations.get(id) === lifecycleGeneration ? [{ id, ...listing }] : []
+    })
     return {
-      sessions: [...local, ...remote.flat()].filter((session) => session.isOpen !== false).sort((left, right) =>
+      sessions: [...local, ...current.flatMap(({ sessions }) => sessions)].filter((session) => session.isOpen !== false).sort((left, right) =>
         right.updatedAt.localeCompare(left.updatedAt),
       ),
-      answeredComputerIds: answered,
+      answeredComputerIds: [localComputer.id, ...current.filter(({ authoritative }) => authoritative).map(({ id }) => id)],
+      pairingGenerations: Object.fromEntries([localComputer, ...paired].flatMap(({ id, lifecycleGeneration }) =>
+        lifecycleGeneration ? [[id, lifecycleGeneration]] : [],
+      )),
     }
   }
 
@@ -667,7 +893,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       try {
         const info = await client.getInfo(request.signal)
         assertCurrent()
-        if (info.id !== computerId) throw new SessionResourceError('pairing')
+        if (info.id !== client.expectedNodeId) throw new SessionResourceError('pairing')
         // The session detail route hydrates/opens an SDK session. History is a
         // pure identity read and also includes closed sessions.
         const history = await client.listHistory(request.signal)
@@ -706,9 +932,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   async createSession(
     computerId: string,
     input: CreateSessionInput,
+    assertActive?: () => void,
   ): Promise<ManagedSession> {
     return withSessionCreateBoundary(async (beginCreate) => {
       const computer = this.requireComputer(computerId)
+      const assertPairing = captureSessionCreationPairing(this, computerId)
       const provider = input.provider || 'copilot'
       const capability = computer.providers?.find(
         (candidate) => candidate.id === provider,
@@ -724,9 +952,17 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         )
       }
       const client = computerId === this.identity.info.id ? undefined : this.requireClient(computerId)
-      beginCreate()
+      const launchArguments: [launchId?: string, assertActive?: () => void] = assertActive
+        ? [input.launchId, assertActive]
+        : input.launchId !== undefined ? [input.launchId] : []
+      assertActive?.()
+      // A guarded remote launch is still unattempted while the client verifies
+      // its peer. Mark it attempted at the same boundary that rechecks Stop.
+      if (!client || !assertActive) beginCreate()
       const session = client
-        ? await client.createSession(input)
+        ? assertActive
+          ? await client.createSession(input, () => { assertActive(); beginCreate() })
+          : await client.createSession(input)
         : await this.localService.createSession(
             input.cwd,
             input.terminalBacked,
@@ -736,8 +972,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             input.reasoningEffort,
             input.contextTier,
             input.mode,
-            ...(input.launchId !== undefined ? [input.launchId] : []),
+            ...launchArguments,
           )
+      assertPairing()
       return managedSession(session, computer)
     })
   }
@@ -825,6 +1062,22 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw new Error('Local live dictation does not use a remote connection')
     }
     return this.requireClient(computer.id).dictationCapabilities(signal)
+  }
+
+  transcriptionModels(owner: AudioOwnerBinding, signal?: AbortSignal) {
+    const computer = this.requireAudioOwner(owner)
+    if (computer.isLocal) {
+      throw new Error('Local speech-to-text models do not use a remote connection')
+    }
+    return this.requireClient(computer.id).transcriptionModels(signal)
+  }
+
+  measureTranscriptionModel(owner: AudioOwnerBinding, input: MeasureRequest, signal?: AbortSignal) {
+    const computer = this.requireAudioOwner(owner)
+    if (computer.isLocal) {
+      throw new Error('Local speech-to-text models do not use a remote connection')
+    }
+    return this.requireClient(computer.id).measureTranscriptionModel(input, signal)
   }
 
   async transcribeAudio(
@@ -1047,8 +1300,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     computerId: string,
     sessionId: string,
     input: SendMessageInput,
+    assertActive?: () => void,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
+    const client = computer.isLocal ? undefined : this.requireClient(computerId)
     if (input.deliveryId !== undefined) {
       launchIdentitySchema.parse(input.deliveryId)
       if (!computer.providers?.some((provider) => provider.supportsLaunchIdentity)) throw updateComputerForLaunchIdentity()
@@ -1056,17 +1311,17 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (!computer.providers?.some((provider) => provider.id === (owner.provider || 'copilot') &&
           provider.supportsLaunchIdentity)) throw updateComputerForLaunchIdentity()
     }
-    const session =
-      computerId === this.identity.info.id
-        ? await this.localService.sendMessage(
-            sessionId,
-            input.content,
-            input.enqueue,
-            input.acknowledgesFailure,
-            input.replaceTerminalDraft,
-            ...(input.deliveryId !== undefined ? [input.deliveryId] : []),
-          )
-        : await this.requireClient(computerId).sendMessage(sessionId, input)
+    assertActive?.()
+    const session = client
+      ? await client.sendMessage(sessionId, input, assertActive)
+      : await this.localService.sendMessage(
+          sessionId,
+          input.content,
+          input.enqueue,
+          input.acknowledgesFailure,
+          input.replaceTerminalDraft,
+          ...(input.deliveryId !== undefined ? [input.deliveryId] : []),
+        )
     return managedSession(session, computer)
   }
 
@@ -1289,8 +1544,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     sessionId: string,
     requestId: string,
     input: PermissionReplyInput,
+    assertActive?: () => void,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
+    assertActive?.()
     const session =
       computerId === this.identity.info.id
         ? await this.localService.replyPermission(
@@ -1302,6 +1559,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             sessionId,
             requestId,
             input,
+            assertActive,
           )
     return managedSession(session, computer)
   }
@@ -1324,8 +1582,20 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return managedSession(session, computer)
   }
 
-  private addClient(computer: RegisteredComputer): RemoteNodeClient {
-    const client = new RemoteNodeClient(computer)
+  private addClient(computer: RegisteredComputer, verifiedInfo?: Awaited<ReturnType<RemoteNodeClient['getInfo']>>): RemoteNodeClient {
+    const handleMismatch = () => {
+      if (this.clients.get(computer.id) !== client) return
+      this.disableMismatchedClient(computer)
+      this.emit('event', {
+        type: 'error', computerId: computer.id,
+        message: 'The paired endpoint answered as a different computer',
+      })
+    }
+    const previousFence = this.remoteStopFences.get(computer.id)
+    const fence = previousFence && previousFence.generation === computer.lifecycleGeneration
+      ? previousFence : { generation: computer.lifecycleGeneration, sessions: new Set<string>() }
+    this.remoteStopFences.set(computer.id, fence)
+    const client = new RemoteNodeClient(computer, handleMismatch, verifiedInfo, fence.sessions, this.logger)
     this.clients.set(computer.id, client)
     const reportError = (error: unknown) => {
       if (this.clients.get(computer.id) === client) {
@@ -1357,8 +1627,12 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       }
     })
     client.connect()
-    void client.getInfo().then(() => {
+    void client.getInfo().then((info) => {
       if (this.clients.get(computer.id) !== client) {
+        return
+      }
+      if (info.id !== client.expectedNodeId) {
+        handleMismatch()
         return
       }
       this.emit('event', {
@@ -1621,6 +1895,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       version: this.clients.get(computer.id)?.version,
       baseUrl: computer.baseUrl,
       lifecycleGeneration: computer.lifecycleGeneration,
+      ...(computer.nodeId === undefined ? {} : { requiresExplicitAudioSelection: true }),
       registrationId: this.clients.get(computer.id)?.registrationId,
       providers: this.clients.get(computer.id)?.providers,
       voice: this.clients.get(computer.id)?.voice,
@@ -1630,7 +1905,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private requireComputer(id: string): ComputerSummary {
     const computer = this.listComputers().find((entry) => entry.id === id)
     if (!computer) {
-      throw new Error('Computer not found')
+      throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
     }
     return computer
   }
@@ -1652,6 +1927,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   }
 }
 
+const REMOTE_SESSION_LIST_WAIT_MS = 5_000
 const REMOTE_RETENTION_PROBE_CONCURRENCY = 6
 
 export async function mapWithConcurrency<T>(

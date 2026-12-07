@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, within } from '@testing-library/react'
 import { useCallback, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActivityDetail, ActivityStatus, ChatMessage } from '../shared/contracts'
 import { SubmissionError } from '../shared/submission-error'
 import { activityPresentation } from './activity-presentation'
 import { getActivityDetail } from './api'
+import { ActivityFold } from './ActivityFold'
 import { ActivityRow } from './ActivityRow'
+import { summarizeActivity, type ActivityNode } from './activity-runs'
 import { PauseFollowingContext } from './sent-message'
 
 // Every test here renders a transcript and waits for the details read and
@@ -273,11 +275,17 @@ describe('ActivityRow', () => {
     renderTranscript([row('completed')])
     fireEvent.click(toggleFor(/^Completed: Bash/))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy command' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command))
-    expect(await screen.findByRole('button', { name: 'Command copied' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Copy output' }))
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(output))
+    const copyCommand = await screen.findByRole('button', { name: 'Copy command' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { fireEvent.click(copyCommand) })
+      expect(writeText).toHaveBeenCalledWith(command)
+      expect(screen.getByRole('button', { name: 'Command copied' })).toBeInTheDocument()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy output' })) })
+      expect(writeText).toHaveBeenLastCalledWith(output)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('copies over plain HTTP, where browsers withhold the Clipboard API', async () => {
@@ -339,5 +347,58 @@ describe('ActivityRow', () => {
 
     view.rerender([structuredClone(first), { ...second, activityStatus: 'completed' }])
     expect(renders()).toBe(initial + 1)
+  })
+})
+
+describe('a running fold’s time so far', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
+    vi.setSystemTime(Date.parse('2026-09-04T16:05:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const call = (id: string, second: string, change: Partial<ChatMessage> = {}): ActivityNode => ({
+    message: {
+      id, role: 'activity', content: 'Bash\n$ ls', createdAt: `2026-09-04T16:00:${second}.000Z`,
+      activityStatus: 'completed', activityDurationMs: 1_000, ...change,
+    },
+    children: [],
+  })
+  const runningCall = (id: string, second: string) => call(id, second, {
+    activityStatus: 'running', activityDurationMs: undefined,
+  })
+  const fold = (nodes: ActivityNode[]) => (
+    <ActivityFold current={false} foldKey="b" label="Activity" onToggle={() => {}} open={false} summary={summarizeActivity(nodes)}>
+      {null}
+    </ActivityFold>
+  )
+
+  it('keeps counting on when earlier calls join the fold, rather than starting over', () => {
+    const running = runningCall('c', '20')
+    const view = render(fold([call('b', '10'), running]))
+    // Ten seconds logged by the owning computer, then thirty more on this page.
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+    })
+    expect(screen.getByText('40s')).toBeInTheDocument()
+
+    // A call from five seconds earlier is read in: the run is that much longer.
+    view.rerender(fold([call('a', '05'), call('b', '10'), running]))
+    expect(screen.getByText('45s')).toBeInTheDocument()
+  })
+
+  it('keeps ticking when a new log timestamp trails the time already shown', () => {
+    const first = call('b', '10')
+    const view = render(fold([first, runningCall('c', '20')]))
+    act(() => vi.advanceTimersByTime(30_500))
+    expect(screen.getByText('40s')).toBeInTheDocument()
+
+    view.rerender(fold([first, call('c', '20'), runningCall('d', '22')]))
+    expect(screen.getByText('40s')).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(500))
+    expect(screen.getByText('41s')).toBeInTheDocument()
   })
 })

@@ -1,9 +1,14 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Bell, BookOpen, Bot, Clock, Folder, MessageSquare, MonitorCog, Settings, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { AgentProvider, RuntimeModelOption } from '../../shared/contracts'
+import type {
+  AgentProvider,
+  PushDeviceSummary,
+  RuntimeModelOption,
+} from '../../shared/contracts'
 import type { NewSessionBackendSetting, OracleResponseStyle } from '../../shared/settings-profile'
 import { previewFeatureCatalogue, previewFeatureNames } from '../../shared/feature-flags'
+import { SPEECH_MODELS } from '../../shared/transcription-models'
 import type { SettingsProfileState } from '../settings-profile'
 import type { useOracleSettings } from '../use-oracle-settings'
 import { DreamerSettings } from '../OracleDreamer'
@@ -21,6 +26,8 @@ import { DisplayNameSetting } from '../rail/DisplayNameSetting'
 import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
 import { SkillsSettings } from './SkillsSettings'
+import { TranscriptionSettings } from './TranscriptionSettings'
+import { PushDeviceInventory } from './PushDeviceInventory'
 import { providerName } from '../session-presentation'
 import { AudioOwnerSettings } from './AudioOwnerSettings'
 
@@ -43,6 +50,16 @@ export type SettingsSectionProps = AppSettingsDialogProps & {
   testNotification: () => Promise<void>
   testMessage?: string
   error?: string
+  pushDevices: PushDeviceSummary[] | undefined
+  currentPushDeviceId?: string
+  pushDevicesLoading: boolean
+  pushDeviceInventoryFailed: boolean
+  busyPushDeviceId?: string
+  pushDeviceError?: string
+  pushDeviceMessage?: string
+  onPushDeviceRename: (managementId: string, label: string) => Promise<void>
+  onPushDeviceGenericChange: (managementId: string, generic: boolean) => Promise<void>
+  onPushDeviceRevoke: (managementId: string) => Promise<void>
   checkingUpdate: boolean
   checkForUpdate: () => Promise<void>
   updateMessage?: string
@@ -86,6 +103,8 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     scope: 'hub',
     searchLabels: [
       'New sessions', 'Model', 'Reasoning effort', 'Context size', 'Agent mode', 'Start new sessions in', 'How new sessions start',
+      'Speech to text', 'Speech-to-text models', 'Transcription', 'Transcribing computer', 'Transcribes on', 'Engine', 'Live dictation', 'Dictation',
+      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Measure', ...SPEECH_MODELS.map((model) => model.name),
       ...(['copilot', 'claude'] as const).flatMap((provider) =>
         ['model', 'reasoning effort', 'context size', 'agent mode'].map((field) => `${providerName(provider)} default ${field}`)),
     ],
@@ -145,6 +164,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               session. Oracle has its own setting.
             </p>
           </section>
+          <TranscriptionSettings />
         </div>
       </>
     ),
@@ -225,13 +245,13 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     icon: MonitorCog,
     scope: 'hub',
     searchLabels: ({ computers }) => [
-      'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
+      'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Reconnect', 'Replace', 'Confirm replacement', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
       ...computers.map((computer) => `Remove ${computer.name}`),
     ],
-    render: ({ computers, onComputerAdded, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
+    render: ({ computers, onComputerAdded, onComputerReplaced, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
       <>
         {onOpenHostMonitor ? <button className="secondary-button" onClick={onOpenHostMonitor} type="button">Open Host monitor</button> : null}
-        <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)}
+        <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)} onReplaced={onComputerReplaced}
           onRemoved={onComputerRemoved ?? (() => undefined)} onCheckConnection={onCheckComputerConnections} />
       </>
     ),
@@ -341,7 +361,11 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     title: 'Notifications',
     icon: Bell,
     scope: 'device',
-    searchLabels: ['Enable notifications', 'Disable notifications', 'Send test notification', 'This device'],
+    searchLabels: [
+      'Enable notifications', 'Disable notifications', 'Send test notification',
+      'This device', 'Push devices', 'Device label', 'Management ID',
+      'Use generic notification text', 'Revoke', 'Gateway access',
+    ],
     render: ({
       supported,
       requiresInstall,
@@ -354,6 +378,16 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       testNotification,
       testMessage,
       error,
+      pushDevices,
+      currentPushDeviceId,
+      pushDevicesLoading,
+      pushDeviceInventoryFailed,
+      busyPushDeviceId,
+      pushDeviceError,
+      pushDeviceMessage,
+      onPushDeviceRename,
+      onPushDeviceGenericChange,
+      onPushDeviceRevoke,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -379,8 +413,9 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
         ) : (
           <>
             <p className="dialog-message">
-              Let this device receive what you chose above. Individual sessions
-              can be muted from their bell icon.
+              Let this device receive what you chose above. Detailed text is
+              the default; individual sessions can be muted from their bell
+              icon.
             </p>
             <button
               className={
@@ -418,6 +453,18 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
           </>
         )}
         {error ? <p className="form-error">{error}</p> : null}
+        <PushDeviceInventory
+          busyDeviceId={busyPushDeviceId}
+          currentDeviceId={currentPushDeviceId}
+          devices={pushDevices}
+          error={pushDeviceError}
+          inventoryFailed={pushDeviceInventoryFailed}
+          loading={pushDevicesLoading}
+          message={pushDeviceMessage}
+          onGenericChange={onPushDeviceGenericChange}
+          onRename={onPushDeviceRename}
+          onRevoke={onPushDeviceRevoke}
+        />
         </section>
         </div>
       </>

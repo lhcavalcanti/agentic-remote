@@ -1,4 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
 import type {
   CollapsedCategoryShows,
@@ -6,6 +7,13 @@ import type {
   SessionCategoryChange,
 } from '../shared/session-categories'
 import { skillSettingsSchema, type SkillSettingsSnapshot, type SkillToggle } from '../shared/skill-settings'
+import {
+  measurementProgressSchema,
+  transcriptionModelsSchema,
+  type MeasurementProgress,
+  type SpeechModelId,
+  type TranscriptionModels,
+} from '../shared/transcription-models'
 
 export async function listComputerSkills(computerId: string, signal?: AbortSignal): Promise<SkillSettingsSnapshot> {
   return skillSettingsSchema.parse(await request(`/api/computers/${encodeURIComponent(computerId)}/skills`, { signal, cache: 'no-store' }))
@@ -20,10 +28,27 @@ export async function toggleComputerSkill(computerId: string, input: SkillToggle
 export async function getHubHealth(signal?: AbortSignal): Promise<HubHealth> {
   return request('/api/diagnostics/health', { signal, cache: 'no-store' })
 }
+
+/** The speech-to-text models of the computer that transcribes for this hub. */
+export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<TranscriptionModels> {
+  return transcriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
+}
+
+/** Starts measuring a model there; the result arrives in the model list. */
+export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress> {
+  const started = await request<{ measuring?: unknown } | null>('/api/transcription/models/measure', {
+    method: 'POST',
+    body: JSON.stringify({ modelId }),
+  })
+  const measuring = measurementProgressSchema.safeParse(started?.measuring)
+  if (!measuring.success) throw new Error('The hub did not confirm the measurement')
+  return measuring.data
+}
 import type {
   ActivityDetail,
   ActivityDetailText,
   AddComputerInput,
+  ReplaceComputerInput,
   AgentProvider,
   AudioTranscription,
   BackgroundTask,
@@ -36,6 +61,12 @@ import type {
   ManagedSession,
   AddKnowledgeRootInput,
   KnowledgeRoot,
+  LastOpenedSession,
+  LastOpenedSessionInput,
+  LastOpenedSessionResponse,
+  PushDeviceEnrollment,
+  PushDeviceEnrollmentResult,
+  PushDeviceSummary,
   PushSettings,
   SessionOrderSnapshot,
   ProviderRuntimeOptions,
@@ -87,7 +118,8 @@ import type {
   SettingsUpdateResult,
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
-import { hubUnreachable } from './hub-reachability'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
+import { hubReadUnavailable, withinHubSnapshotTimeout } from './hub-reachability'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -136,30 +168,25 @@ async function responseError(
       definiteStatuses,
     ),
   }
-  if (!payload) {
-    return new SubmissionError(fallback, response.status, undefined, options)
-  }
+  const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&
+    !response.headers.has(HUB_ERROR_RESPONSE_HEADER) &&
+    // Older hubs still identify deliberate refusals such as a node redirect.
+    typeof payload?.uncertainDelivery !== 'boolean'
   // Fastify's built-in envelope carries a numeric `statusCode`, a generic
   // `error` label, and the real reason in `message`; the app's own handler
   // sends `{ error }` with optional metadata. `statusText` can be empty over
   // HTTP/2. A 5xx `message` is the raw exception and must not reach the UI.
   const isDefaultEnvelope =
-    typeof payload.statusCode === 'number' &&
-    typeof payload.message === 'string'
-  if (isDefaultEnvelope && response.status < 500) {
-    return new SubmissionError(
-      payload.message || payload.error || fallback,
-      response.status,
-      submission,
-      options,
-    )
-  }
-  return new SubmissionError(
-    payload.error || fallback,
+    typeof payload?.statusCode === 'number' &&
+    typeof payload?.message === 'string'
+  const detail = isDefaultEnvelope && response.status < 500 ? payload?.message : undefined
+  const error = new SubmissionError(
+    detail || payload?.error || fallback,
     response.status,
     submission,
     options,
   )
+  return gatewayRead ? hubReadUnavailable(error) : error
 }
 
 export async function request<TResult>(
@@ -181,42 +208,27 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    throw await responseError(
-      response,
-      undefined,
-      !init?.method || init.method.toUpperCase() === 'GET',
-    )
+    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
 
-export const HUB_SNAPSHOT_TIMEOUT_MS = 15_000
+export { HUB_SNAPSHOT_TIMEOUT_MS } from './hub-reachability'
 
-async function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
-  const controller = new AbortController()
-  let timedOut = false
-  const timeout = globalThis.setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, HUB_SNAPSHOT_TIMEOUT_MS)
-  try {
-    return await request<TResult>(path, {
-      signal: controller.signal,
-    })
-  } catch (error) {
-    if (timedOut) {
-      throw hubUnreachable(new Error(
-        'Agentic Remote did not answer within 15 seconds. Check the hub service and tunnel, then retry.',
-      ))
-    }
-    throw error
-  } finally {
-    globalThis.clearTimeout(timeout)
-  }
+function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
+  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal }))
 }
 
 async function requestVoid(path: string, init: RequestInit): Promise<void> {
-  const response = await hubFetch(path, init)
+  const headers = new Headers(init.headers)
+  if (
+    init.body != null &&
+    !(init.body instanceof FormData) &&
+    !headers.has('content-type')
+  ) {
+    headers.set('content-type', 'application/json')
+  }
+  const response = await hubFetch(path, { ...init, headers })
   if (!response.ok) {
     throw await responseError(response)
   }
@@ -476,6 +488,46 @@ export async function bootstrapSessionOrder(
   return response.sessionOrder
 }
 
+function lastOpenedSessionFrom(value: unknown): LastOpenedSession | null {
+  if (!isRecord(value)) return null
+  const { computerId, sessionId, openedAt } = value
+  return typeof computerId === 'string' && computerId &&
+    typeof sessionId === 'string' && sessionId &&
+    typeof openedAt === 'string'
+    ? { computerId, sessionId, openedAt }
+    : null
+}
+
+/**
+ * The session last opened in any browser of this hub, or null when none has
+ * been, or when the hub predates keeping it.
+ */
+export async function fetchLastOpenedSession(): Promise<LastOpenedSession | null> {
+  try {
+    const response = await request<Partial<LastOpenedSessionResponse>>(
+      '/api/last-opened-session',
+      { cache: 'no-store' },
+    )
+    return lastOpenedSessionFrom(response.lastOpened)
+  } catch (error) {
+    if (error instanceof SubmissionError && error.statusCode === 404) return null
+    throw error
+  }
+}
+
+/** Tells the hub the reader opened a session, for every browser that starts without one. */
+export async function saveLastOpenedSession(
+  computerId: string,
+  sessionId: string,
+): Promise<LastOpenedSession> {
+  const response = await request<{ lastOpened: LastOpenedSession }>('/api/last-opened-session', {
+    method: 'PUT',
+    cache: 'no-store',
+    body: JSON.stringify({ computerId, sessionId } satisfies LastOpenedSessionInput),
+  })
+  return response.lastOpened
+}
+
 /** The hub's session categories, shared by every browser connected to it. */
 export async function fetchSessionCategories(): Promise<SessionCategoriesSnapshot> {
   const response = await request<{ sessionCategories: SessionCategoriesSnapshot }>(
@@ -560,6 +612,28 @@ export async function addComputer(
   return response.computer
 }
 
+export async function reconnectComputer(computerId: string): Promise<ComputerSummary> {
+  const response = await request<{ computer: ComputerSummary }>(
+    `/api/computers/${encodeURIComponent(computerId)}/reconnect`,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return response.computer
+}
+
+export async function replaceComputer(
+  computerId: string,
+  input: Omit<ReplaceComputerInput, 'confirm'>,
+): Promise<ComputerSummary> {
+  const response = await request<{ computer: ComputerSummary }>(
+    `/api/computers/${encodeURIComponent(computerId)}/replace`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...input, confirm: true }),
+    },
+  )
+  return response.computer
+}
+
 export async function removeComputer(computerId: string): Promise<void> {
   await requestVoid(`/api/computers/${encodeURIComponent(computerId)}`, {
     method: 'DELETE',
@@ -576,6 +650,8 @@ export interface SessionListing {
    * for a computer named here.
    */
   answeredComputerIds: string[]
+  /** Durable pairing generations captured with this listing, when the hub supports them. */
+  pairingGenerations?: Record<string, string>
 }
 
 export async function listSessions(): Promise<ManagedSession[]> {
@@ -586,6 +662,7 @@ export async function listSessionListing(): Promise<SessionListing> {
   const response = await hubSnapshotRequest<{
     sessions: ManagedSession[]
     answeredComputerIds?: string[]
+    pairingGenerations?: Record<string, string>
   }>('/api/sessions')
   return {
     sessions: response.sessions,
@@ -597,6 +674,7 @@ export async function listSessionListing(): Promise<SessionListing> {
     // and a replacement is still settled by its own arrival or by an explicit
     // removal.
     answeredComputerIds: response.answeredComputerIds ?? [],
+    ...(response.pairingGenerations !== undefined ? { pairingGenerations: response.pairingGenerations } : {}),
   }
 }
 
@@ -839,15 +917,21 @@ export async function listCommands(
   return response.commands
 }
 
+function pairingGenerationHeader(generation?: string): HeadersInit | undefined {
+  return generation === undefined ? undefined : { 'x-agentic-remote-pairing-generation': generation }
+}
+
 export async function createSession(
   computerId: string,
   input: CreateSessionInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     sessionPath(computerId),
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
@@ -1115,23 +1199,31 @@ export async function sendMessage(
   computerId: string,
   sessionId: string,
   input: SendMessageInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/messages`,
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
 }
 
-export async function transcribeAudio(file: File): Promise<AudioTranscription> {
+function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
+  const error = devTunnelsUploadError(file)
+  if (error) throw new Error(error)
   const body = new FormData()
-  body.append('audio', file, file.name)
+  body.append(field, file, file.name)
+  return body
+}
+
+export async function transcribeAudio(file: File): Promise<AudioTranscription> {
   return request<AudioTranscription>('/api/transcriptions', {
     method: 'POST',
-    body,
+    body: fileUploadBody('audio', file),
   })
 }
 
@@ -1158,13 +1250,11 @@ export async function uploadSessionFile(
   sessionId: string,
   file: File,
 ): Promise<SessionFileUpload> {
-  const body = new FormData()
-  body.append('file', file, file.name)
   const response = await request<{ file: SessionFileUpload }>(
     `${sessionPath(computerId, sessionId)}/files`,
     {
       method: 'POST',
-      body,
+      body: fileUploadBody('file', file),
     },
   )
   return response.file
@@ -1174,12 +1264,14 @@ export async function executeCommand(
   computerId: string,
   sessionId: string,
   input: ExecuteCommandInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/commands`,
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
@@ -1223,7 +1315,7 @@ export async function listBackgroundTasks(
   computerId: string,
   sessionId: string,
 ): Promise<BackgroundTaskSnapshot> {
-  return request<BackgroundTaskSnapshot>(
+  return hubSnapshotRequest<BackgroundTaskSnapshot>(
     `${sessionPath(computerId, sessionId)}/tasks?summary=1`,
   )
 }
@@ -1366,6 +1458,68 @@ export async function savePushSubscription(
   })
 }
 
+export async function getPushDevices(): Promise<PushDeviceSummary[]> {
+  const response = await request<{ devices: PushDeviceSummary[] }>(
+    '/api/push/devices',
+    { cache: 'no-store' },
+  )
+  return response.devices
+}
+
+export async function enrollPushDevice(
+  subscription: PushSubscriptionJSON,
+  label = 'This device',
+): Promise<PushDeviceEnrollmentResult> {
+  return request<PushDeviceEnrollmentResult>('/api/push/devices', {
+    method: 'POST',
+    body: JSON.stringify({ subscription, label }),
+  })
+}
+
+export async function claimPushDevice(
+  subscription: PushSubscriptionJSON,
+  label = 'This device',
+): Promise<PushDeviceEnrollment | null | undefined> {
+  const response = await request<{ enrollment?: PushDeviceEnrollment | null }>(
+    '/api/push/devices/claim',
+    {
+      method: 'POST',
+      body: JSON.stringify({ subscription, label }),
+    },
+  )
+  return response.enrollment
+}
+
+export async function refreshPushDevice(
+  managementId: string,
+  grant: string,
+  subscription: PushSubscriptionJSON,
+): Promise<void> {
+  await requestVoid(
+    `/api/push/devices/${encodeURIComponent(managementId)}/refresh`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ grant, subscription }),
+    },
+  )
+}
+
+export async function updatePushDevice(
+  managementId: string,
+  updates: { label?: string; generic?: boolean },
+): Promise<void> {
+  await requestVoid(`/api/push/devices/${encodeURIComponent(managementId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+}
+
+export async function revokePushDevice(managementId: string): Promise<void> {
+  await requestVoid(`/api/push/devices/${encodeURIComponent(managementId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function deletePushSubscription(endpoint: string): Promise<void> {
   await requestVoid('/api/push/subscriptions', {
     method: 'DELETE',
@@ -1374,8 +1528,8 @@ export async function deletePushSubscription(endpoint: string): Promise<void> {
   })
 }
 
-export async function getPushSettings(): Promise<PushSettings> {
-  return request<PushSettings>('/api/push/settings')
+export async function getPushSettings(signal?: AbortSignal): Promise<PushSettings> {
+  return request<PushSettings>('/api/push/settings', signal ? { signal } : undefined)
 }
 
 export async function setSessionNotificationsMuted(
@@ -1396,14 +1550,15 @@ export async function sendTestPushNotification(): Promise<{ sent: number }> {
   })
 }
 
-export function getManager(): Promise<ManagerSnapshot> {
-  return request<ManagerSnapshot>('/api/manager')
+export function getManager(signal?: AbortSignal): Promise<ManagerSnapshot> {
+  return request<ManagerSnapshot>('/api/manager', signal ? { signal } : undefined)
 }
 
 export async function uploadManagerFile(file: File): Promise<ManagerAttachment> {
-  const body = new FormData()
-  body.append('file', file, file.name)
-  const response = await request<{ file: ManagerAttachment }>('/api/manager/files', { method: 'POST', body })
+  const response = await request<{ file: ManagerAttachment }>('/api/manager/files', {
+    method: 'POST',
+    body: fileUploadBody('file', file),
+  })
   return response.file
 }
 

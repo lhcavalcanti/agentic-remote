@@ -343,6 +343,8 @@ export interface BackgroundTaskSnapshot {
   tasks: BackgroundTask[]
   runningCount: number
   supported: boolean
+  /** From the full SDK roster, even when the running agent is outside `tasks`. */
+  hasRunningBackgroundAgent?: boolean
   /**
    * Set when `tasks` are summaries (`summarizeBackgroundTask`), as a browser
    * that asks is sent: a task's long text is cut or left out, and
@@ -545,6 +547,8 @@ export interface ComputerSummary {
   baseUrl?: string
   /** Durable pairing lifetime; stable across reconnects and process restarts. */
   lifecycleGeneration?: string
+  /** A fresh hub route cannot inherit a legacy, name-based audio selection. */
+  requiresExplicitAudioSelection?: true
   /** Opaque runtime registration lifetime; changes on a same-ID re-pair. */
   registrationId?: string
   providers?: AgentProviderCapability[]
@@ -581,6 +585,21 @@ export interface ManagedQueuedPromptDispatchResult
 
 export interface PushSettings {
   mutedSessions: string[]
+}
+
+export interface PushDeviceSummary {
+  managementId: string
+  label: string
+  generic: boolean
+}
+
+export interface PushDeviceEnrollment {
+  managementId: string
+  grant: string
+}
+
+export interface PushDeviceEnrollmentResult extends PushDeviceEnrollment {
+  created: boolean
 }
 
 export interface NodeInfo {
@@ -623,13 +642,7 @@ export type ServerEvent =
       /** Set when the session was closed and stays reopenable, not deleted. */
       closed?: boolean
     }
-  | {
-      type: 'session.tasks.updated'
-      sessionId: string
-      tasks: BackgroundTask[]
-      runningCount: number
-      supported: boolean
-    }
+  | ({ type: 'session.tasks.updated'; sessionId: string } & BackgroundTaskSnapshot)
   | {
       type: 'error'
       sessionId?: string
@@ -656,6 +669,7 @@ export type HubEvent =
   | {
       type: 'session.upserted'
       session: ManagedSession
+      lifecycleGeneration?: string
       /**
        * A roster summary whose `messages` were never read, as a node resync
        * sends. Its metadata applies; the transcript already held is kept.
@@ -681,26 +695,29 @@ export type HubEvent =
       type: 'session.removed'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       /** See the node event above. */
       replacedBy?: string
       closed?: boolean
     }
-  | {
+  | ({
       type: 'session.tasks.updated'
       computerId: string
       sessionId: string
-      tasks: BackgroundTask[]
-      runningCount: number
-      supported: boolean
-      /** See `BackgroundTaskSnapshot.summary`. */
-      summary?: true
-    }
+      lifecycleGeneration?: string
+    } & BackgroundTaskSnapshot)
   | { type: 'computer.updated'; computer: ComputerSummary }
-  | { type: 'computer.removed'; computerId: string }
+  | {
+      type: 'computer.removed'
+      computerId: string
+      /** The generation of the retired registration. */
+      lifecycleGeneration?: string
+    }
   | {
       type: 'error'
       computerId?: string
       sessionId?: string
+      lifecycleGeneration?: string
       message: string
       /** See the node event above. */
       notify?: boolean
@@ -761,21 +778,21 @@ type SessionTasksUpdated = Extract<HubEvent, { type: 'session.tasks.updated' }>
  */
 export type HubWireEvent =
   | Exclude<HubEvent, { type: 'session.upserted' } | SessionTasksUpdated>
-  | { type: 'session.upserted'; session: ManagedSession; patchVersion?: number; summary?: true }
+  | (Extract<HubEvent, { type: 'session.upserted' }> & { patchVersion?: number })
   | {
       type: 'session.patched'
       session: Omit<ManagedSession, 'messages'>
       patch: SessionMessagesPatch
+      lifecycleGeneration?: string
     }
   | (SessionTasksUpdated & { patchVersion?: number })
-  | {
+  | ({
       type: 'session.tasks.patched'
       computerId: string
       sessionId: string
-      runningCount: number
-      supported: boolean
+      lifecycleGeneration?: string
       patch: BackgroundTasksPatch
-    }
+    } & Pick<BackgroundTaskSnapshot, 'runningCount' | 'supported' | 'hasRunningBackgroundAgent'>)
 
 /** Sent by a socket whose patch did not apply, for the whole session again. */
 export interface HubResyncRequest {
@@ -840,6 +857,7 @@ export interface AudioTranscription {
   transcript: string
   durationSeconds: number
   /** The engine that produced the text; computers before 2.12 omit it. */
+  /** Older paired computers may still report Whisper during rollout. */
   engine?: 'whisper' | 'parakeet'
 }
 
@@ -874,6 +892,11 @@ export interface AddComputerInput {
   baseUrl: string
   token: string
   name?: string
+}
+
+export interface ReplaceComputerInput extends AddComputerInput {
+  confirm: true
+  expectedLifecycleGeneration: string
 }
 
 export interface SlashCommand {
@@ -981,11 +1004,34 @@ export interface SessionOrderSnapshot {
   order: Record<string, string[]>
 }
 
+/**
+ * The session a reader last opened in any browser of a hub, which a browser
+ * starting with no session in its address opens. Only one is kept, with the
+ * hub's time of the open.
+ */
+export interface LastOpenedSession {
+  computerId: string
+  sessionId: string
+  openedAt: string
+}
+
+/** What `PUT /api/last-opened-session` takes: the session the reader opened. */
+export interface LastOpenedSessionInput {
+  computerId: string
+  sessionId: string
+}
+
+/** What `/api/last-opened-session` answers; null before any session was opened. */
+export interface LastOpenedSessionResponse {
+  lastOpened: LastOpenedSession | null
+}
+
 /** A folder on a computer that is browsable without any session existing. */
 export interface KnowledgeRoot {
   id: string
   computerId: string
   computerName: string
+  lifecycleGeneration?: string
   /** Absolute path on the owning computer. */
   path: string
   name: string

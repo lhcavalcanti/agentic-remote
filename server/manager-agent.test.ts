@@ -1,8 +1,9 @@
+import { EventEmitter } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ComputerSummary, ManagedSession, ProviderRuntimeOptions } from '../shared/contracts.js'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { ComputerSummary, ManagedSession, NodeInfo, ProviderRuntimeOptions, SessionDetail } from '../shared/contracts.js'
 import type { NewSessionRuntimesSetting } from '../shared/settings-profile.js'
 import {
   MANAGER_MESSAGE_MAX_LENGTH,
@@ -11,6 +12,8 @@ import {
 } from '../shared/manager.js'
 import type { OracleTask } from '../shared/oracle-task.js'
 import type { SessionCategoriesSnapshot } from '../shared/session-categories.js'
+import { ComputerManager } from './computer-manager.js'
+import { ComputerRegistry } from './computer-registry.js'
 import {
   ManagerAgent,
   type ManagerAgentOptions,
@@ -25,10 +28,13 @@ import { MANAGER_SYSTEM_PROMPT } from './manager-context.js'
 import { ManagerStore, registryKey } from './manager-store.js'
 import { ManagerStructuredMemoryRuntime } from './manager-structured-memory-runtime.js'
 import { ManagerStructuredMemoryStore } from './manager-structured-memory-store.js'
+import type { NodeIdentityStore } from './node-identity.js'
 import { unfinishedOracleTaskSessions } from './oracle-task-store.js'
+import { RemoteNodeClient } from './remote-node-client.js'
 import { sessionCategoryWriter } from './session-category-routes.js'
 import { SessionCategoryStore } from './session-category-store.js'
 import { SessionOrderStore } from './session-order-store.js'
+import type { SessionService } from './session-service.js'
 
 type Behavior = (session: FakeSession, prompt: string) => void | Promise<void>
 
@@ -235,6 +241,62 @@ describe('ManagerAgent', () => {
       .filter((message) => message.role === 'user' && ['queued', 'running'].includes(message.state!))
       .map(({ id, content, state }) => ({ id, content, state }))
     expect(pending).toEqual([])
+  }
+
+  async function pairedOracleWorker() {
+    const worker: NodeInfo = {
+      id: 'oracle-fixture-peer', name: 'Fictional worker', version: 'test',
+      providers: [{ id: 'copilot', name: 'Copilot', available: true, terminalBacked: false, supportsRecoverableClose: true }],
+    }
+    const work: SessionDetail = {
+      id: 'synthetic-shared-id', cwd: '/fictional', title: 'Synthetic worker session',
+      status: 'idle', isOpen: true, updatedAt: '2026-10-15T11:55:00.000Z', messages: [],
+    }
+    const mutations: string[] = []
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { hostname, pathname } = new URL(String(input))
+      if (hostname !== 'old-oracle-worker.test' && hostname !== 'new-oracle-worker.test') {
+        throw new Error('Unexpected non-fixture request')
+      }
+      const method = init?.method ?? 'GET'
+      if (method !== 'GET') {
+        mutations.push(`${hostname} ${method} ${pathname}`)
+        return Response.json({ session: work })
+      }
+      switch (pathname) {
+        case '/node-api/info': return Response.json(worker)
+        case '/node-api/sessions': return Response.json({ sessions: [work] })
+        case `/node-api/sessions/${work.id}`: return Response.json({ session: work })
+        case `/node-api/sessions/${work.id}/tasks`: return Response.json({ supported: true, tasks: [], runningCount: 0 })
+        default: return Response.json({ error: `Unexpected fixture route: ${pathname}` }, { status: 404 })
+      }
+    })
+    const connect = vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const online = vi.spyOn(RemoteNodeClient.prototype, 'online', 'get').mockReturnValue(true)
+    const service = Object.assign(new EventEmitter(), {
+      providers: () => computers[0].providers, listSessions: () => [],
+    }) as unknown as SessionService
+    const identity = {
+      info: { id: 'hub', name: 'development', version: 'test' }, lifecycleGeneration: 'synthetic-hub-generation',
+    } as unknown as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, new ComputerRegistry(root))
+    onTestFinished(() => {
+      manager.stop()
+      connect.mockRestore()
+      online.mockRestore()
+      fetch.mockRestore()
+    })
+    await manager.initialize()
+    hub = manager
+    const original = await manager.addComputer({ baseUrl: 'http://old-oracle-worker.test', token: 'fictional-old' })
+    expect(await manager.listSessions()).toContainEqual(expect.objectContaining({ id: work.id, computerId: original.id }))
+    return {
+      manager, original, work, mutations,
+      replace: () => manager.replaceComputer(original.id, {
+        baseUrl: 'http://new-oracle-worker.test', token: 'fictional-new', confirm: true,
+        expectedLifecycleGeneration: original.lifecycleGeneration!,
+      }),
+    }
   }
 
   it('answers a queued message with the generated context and streams the reply', async () => {
@@ -1458,6 +1520,58 @@ describe('ManagerAgent', () => {
     expect(agent!.snapshot().managedSessions).toEqual(['hub:worker-1'])
   })
 
+  it.each(['model discovery', 'launch preparation'] as const)(
+    'does not dispatch Oracle work to a fresh routing alias after replacement during %s',
+    async (stage) => {
+      const { manager, original, mutations, replace } = await pairedOracleWorker()
+      let pause!: () => void
+      let release!: () => void
+      const paused = new Promise<void>((resolve) => { pause = resolve })
+      const released = new Promise<void>((resolve) => { release = resolve })
+      if (stage === 'model discovery') {
+        vi.spyOn(manager, 'providerRuntimeOptions').mockImplementationOnce(async () => {
+          pause()
+          await released
+          return { models: [{ id: 'model-fixture', name: 'Fictional model', reasoningEfforts: [], contextTiers: ['default'] }] }
+        })
+      } else {
+        const create = manager.createSession.bind(manager)
+        vi.spyOn(manager, 'createSession').mockImplementationOnce(async (...args) => {
+          const created = await create(...args)
+          pause()
+          await released
+          return created
+        })
+      }
+
+      let result: unknown
+      sdk.behaviors.push(async (fakeSession) => {
+        result = await fakeSession.tool('create_session')({
+          computer: original.name, title: 'Synthetic task', prompt: 'Run fictional work.',
+          ...(stage === 'model discovery' ? { model: 'model-fixture' } : {}),
+        })
+        reply('Done.')(fakeSession, '')
+      })
+      await start()
+      await agent!.send('Run the synthetic task on the fictional worker.')
+      let replacement: ComputerSummary
+      try {
+        const reached = await Promise.race([paused.then(() => true), agent!.drained().then(() => false)])
+        expect(reached).toBe(true)
+        replacement = await replace()
+      } finally {
+        release()
+      }
+      await settled()
+
+      expect(mutations).toEqual(stage === 'model discovery' ? [] : ['old-oracle-worker.test POST /node-api/sessions'])
+      expect(JSON.stringify(result)).toMatch(/not delivered|computer.*(?:not found|retired)/i)
+      expect(replacement.id).not.toBe(original.id)
+      expect(manager.findComputer(original.name)?.id).toBe(replacement.id)
+    },
+    20_000,
+  )
+
   it("starts sessions with the hub's configured New-session runtime, not what a browser last sent", async () => {
     let runtimes: NewSessionRuntimesSetting = {
       copilot: { model: 'model-a', reasoningEffort: '', contextTier: 'default', mode: 'autopilot' },
@@ -1725,6 +1839,35 @@ describe('ManagerAgent', () => {
       expect(events.slice(closedAt).some((event) => event.type === 'manager.sessions')).toBe(true)
       await expect(agent!.resolveConfirmation(closed.id, true)).rejects.toMatchObject({ statusCode: 409 })
       expect(store.state().pendingNotes ?? []).toEqual([])
+    })
+
+    it('does not use old Oracle ownership to close a reused session ID on the fresh routing alias', async () => {
+      const { manager, original, work, mutations, replace } = await pairedOracleWorker()
+      await new JournalRecorder(store).markManaged({
+        ...work, computerId: original.id, computerName: original.name,
+      }, 'Fictional task on the original pairing.')
+      store = await openStore()
+      const replacement = await replace()
+      expect(await manager.listSessions()).toContainEqual(expect.objectContaining({ id: work.id, computerId: replacement.id }))
+
+      let result: unknown
+      sdk.behaviors.push(async (fakeSession) => {
+        result = await fakeSession.tool('close_session')({ computer: replacement.id, sessionId: work.id })
+        reply('Done.')(fakeSession, '')
+      })
+      await start({ unfinishedTaskSessions: () => [] })
+      await agent!.updateSettings({ sessionClosePolicy: 'oracle-started' })
+      const message = await agent!.send('Close the fictional worker session.')
+      await settled()
+
+      expect(mutations).toEqual([])
+      expect(String(result)).toContain('because it was not started by Oracle')
+      expect(agent!.snapshot().messages.find(({ confirmation }) => confirmation)).toMatchObject({
+        replyTo: message.id,
+        confirmation: { state: 'pending', computerId: replacement.id, sessionId: work.id },
+      })
+      expect(replacement.id).not.toBe(original.id)
+      expect(store.sessionOrigin(original.id, work.id)).toBe('manager')
     })
 
     it('asks after five closes in one message, even when they run side by side, and counts afresh on the next', async () => {

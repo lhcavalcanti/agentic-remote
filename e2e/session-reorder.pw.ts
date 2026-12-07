@@ -199,7 +199,15 @@ test.describe('reordering with a mouse', () => {
       const studio = list.getByRole('region', { name: 'Studio', exact: true })
       const header = studio.locator('.computer-session-group__header')
       const status = studio.locator('.computer-session-group__status')
-      expect((await status.boundingBox())!.x - (await header.boundingBox())!.x).toBeLessThanOrEqual(8)
+      // The online dot is centred in the rows' gutter, over their unread dots:
+      // no room is kept for the grip.
+      const gutterCentre = await header.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return Number.parseFloat(style.getPropertyValue('--session-bar')) +
+          Number.parseFloat(style.getPropertyValue('--session-gutter')) / 2
+      })
+      const dot = (await status.boundingBox())!
+      expect(Math.abs(dot.x + dot.width / 2 - (await header.boundingBox())!.x - gutterCentre)).toBeLessThanOrEqual(1)
 
       const studioHandle = list.getByRole('button', { name: 'Reorder Studio', exact: true })
       const planHandle = list.getByRole('button', { name: `Reorder ${PLAN}`, exact: true })

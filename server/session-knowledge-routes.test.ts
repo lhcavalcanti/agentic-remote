@@ -47,6 +47,9 @@ class FakeManager extends EventEmitter<{ event: [HubEvent] }> {
   initialize = vi.fn(async () => undefined)
   stop = vi.fn()
   listComputers = vi.fn(() => structuredClone(this.computers))
+  knowledgePairingIsCurrent = (computerId: string, generation?: string) =>
+    this.computers.some((computer) => computer.id === computerId &&
+      (generation === undefined || computer.lifecycleGeneration === generation))
   listSessionsWithAuthority = vi.fn(async () => ({
     sessions: structuredClone(this.sessions),
     answeredComputerIds: [...this.answeredComputerIds],
@@ -226,6 +229,107 @@ async function fixture(options: {
     secondRoot, store, initialize, route, get, put, putPath, updates, errors,
   }
 }
+
+function workerPairing(generation: string): FakeManager {
+  const manager = new FakeManager()
+  manager.computers = manager.computers.map((computer) => computer.id === 'worker'
+    ? { ...computer, lifecycleGeneration: generation }
+    : computer)
+  return manager
+}
+
+it('restarts the hub after a session saves a pinned remote Knowledge root', async () => {
+  const first = await fixture({ manager: workerPairing('worker-pairing') })
+  const saved = await first.putPath('notes', 0, 'worker')
+  expect(saved.statusCode).toBe(200)
+  const rootId = saved.json().binding.rootId
+  await first.app.close()
+
+  const file = path.join(first.directory, 'session-knowledge.json')
+  const state = JSON.parse(await readFile(file, 'utf8'))
+  expect(state.bindings[0].root).not.toHaveProperty('lifecycleGeneration')
+  expect(state.bindings[0]).not.toHaveProperty('ownerGeneration')
+  // Keep the new writer rollback-readable and accept the old buggy snapshot.
+  state.bindings[0].root.lifecycleGeneration = 'worker-pairing'
+  await writeFile(file, JSON.stringify(state))
+  const restarted = await fixture({ directory: first.directory, manager: workerPairing('worker-pairing') })
+  const response = await restarted.get('worker')
+  expect(response.statusCode).toBe(200)
+  expect(response.json().binding).toMatchObject({ rootId, revision: 1, available: true })
+})
+
+it('does not inherit a session Knowledge link after the owner pairing changes without cleanup', async () => {
+  const first = await fixture({ manager: workerPairing('old-pairing') })
+  expect((await first.put(first.secondRoot.id, 0, 'worker')).statusCode).toBe(200)
+  expect((await first.put(first.secondRoot.id)).statusCode).toBe(200)
+  await first.app.close()
+
+  const restarted = await fixture({ directory: first.directory, manager: workerPairing('new-pairing') })
+  expect((await restarted.get('worker')).json().binding).toMatchObject({ rootId: null, revision: 0 })
+  expect((await restarted.get()).json().binding).toMatchObject({ rootId: first.secondRoot.id, revision: 1 })
+
+  restarted.manager.sessions.push(session('worker', 'successor', ['one']))
+  const successor = await restarted.get('worker', 'successor')
+  expect(successor.statusCode).toBe(200)
+  expect(successor.json().binding).toMatchObject({ rootId: null, revision: 0 })
+  const fresh = await restarted.put(first.secondRoot.id, 0, 'worker', 'successor')
+  expect(fresh.statusCode).toBe(200)
+  expect(fresh.json().binding).toMatchObject({ rootId: first.secondRoot.id, available: true })
+})
+
+it('does not link a root to a same-ID session that replaced its owner during root validation', async () => {
+  const ctx = await fixture({ manager: workerPairing('old-pairing') })
+  const held = gate()
+  ctx.manager.listKnowledge.mockImplementationOnce(async (_computer, _path, requested = '.') => {
+    held.start()
+    await held.wait
+    return { path: requested, entries: [] }
+  })
+  const saving = ctx.put(ctx.secondRoot.id, 0, 'worker').then((response) => response)
+  try {
+    await held.started
+    ctx.manager.computers = ctx.manager.computers.map((computer) => computer.id === 'worker'
+      ? { ...computer, lifecycleGeneration: 'new-pairing' }
+      : computer)
+    ctx.manager.rePair('worker')
+    held.finish()
+    const response = await saving
+    expect(response.statusCode).toBe(409)
+    expect(ctx.store.get('worker', 'one')).toMatchObject({ rootId: null, revision: 0 })
+  } finally {
+    held.finish()
+    await saving
+  }
+})
+
+it.each([false, true])('keeps post-replacement confinement after interrupted finalization (late cleanup: %s)', async (lateCleanup) => {
+  const first = await fixture({ manager: workerPairing('old-pairing') })
+  expect((await first.put(first.secondRoot.id, 0, 'worker')).statusCode).toBe(200)
+  await first.app.close()
+
+  const next = await fixture({ directory: first.directory, manager: workerPairing('new-pairing') })
+  const unconfined = await next.knowledge.addRoot({
+    computerId: 'worker', computerName: 'Worker', lifecycleGeneration: 'new-pairing',
+    name: 'Notes', path: '/projects/current/notes',
+  })
+  const reserve = next.knowledge.reserveRoot.bind(next.knowledge)
+  vi.spyOn(next.knowledge, 'reserveRoot').mockImplementationOnce(async (...args) => {
+    const reservation = await reserve(...args)
+    if (lateCleanup) await next.store.removeComputer('worker', true)
+    return {
+      ...reservation,
+      async finalize() { throw new Error('Simulated stop before confinement finalization') },
+    }
+  })
+  const pending = await next.putPath('notes', 0, 'worker')
+  expect(pending.statusCode).toBe(503)
+  expect(pending.json().binding).toMatchObject({ rootId: unconfined.id, revision: 2 })
+  await next.app.close()
+
+  const restarted = await fixture({ directory: first.directory, manager: workerPairing('new-pairing') })
+  expect(restarted.knowledge.getRootConfinement(unconfined.id)).toBe('/projects/current')
+  expect((await restarted.get('worker')).json().binding).toMatchObject({ rootId: unconfined.id, revision: 2, available: true })
+})
 
 function gate() {
   let start!: () => void

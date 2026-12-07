@@ -97,10 +97,9 @@ export class RefusalCounter {
 /**
  * A refusal is a 4xx answer from a matched route, or a 501 a route raised
  * because this computer cannot do what was asked. An unmatched route has no
- * template, and a 401 or 403 that names no reason is a direct reply from the
- * node-token or Host/Origin check: both are mostly scanner noise rather than
- * a user being turned away. A 401 or 403 a route raised, such as a path
- * outside the session folder, names its reason and is counted.
+ * template, and a 401 or 403 that names no reason, such as a direct reply
+ * from the node-token check, is not counted. The hub's Host/Origin checks
+ * and 401 or 403 errors raised by a route name their reason and are counted.
  */
 export function countsAsRefusal(
   status: number,

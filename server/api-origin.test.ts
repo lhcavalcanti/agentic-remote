@@ -59,6 +59,16 @@ afterEach(async () => {
 })
 
 describe('canonical API origin enforcement', () => {
+  it('identifies a hub-generated read failure without changing the response body', async () => {
+    vi.spyOn(runtime.manager!, 'listSessionsWithAuthority').mockRejectedValue(
+      Object.assign(new Error('The paired computer is unavailable.'), { statusCode: 503 }),
+    )
+    const response = await runtime.app.inject({ url: '/api/sessions', headers: trusted })
+    expect(response.statusCode).toBe(503)
+    expect(response.headers['x-agentic-remote-hub-error']).toBe('1')
+    expect(response.json()).toEqual({ error: 'The paired computer is unavailable.' })
+  })
+
   it.each(prefixes)('guards skill discovery and confirmed mutations through %s', async (prefix) => {
     const url = `${prefix}/computers/${runtime.identity.info.id}/skills`
     for (const headers of untrusted) {
@@ -199,6 +209,21 @@ describe('canonical API origin enforcement', () => {
     const trustedRead = await runtime.app.inject({ url: `${prefix}/settings`, headers: trusted })
     expect(trustedRead.statusCode).toBe(200)
     expect(trustedRead.json().settings).toMatchObject({ revision: 0, values: {} })
+  })
+
+  it.each(prefixes)('guards the last-opened session through %s and keeps it for the trusted origin', async (prefix) => {
+    const url = `${prefix}/last-opened-session`
+    const payload = { computerId: runtime.identity.info.id, sessionId: session.id }
+    for (const headers of untrusted) {
+      expect((await runtime.app.inject({ url, headers })).statusCode).toBe(403)
+      expect((await runtime.app.inject({ method: 'PUT', url, headers, payload })).statusCode).toBe(403)
+    }
+    expect(runtime.lastOpenedSessionStore?.current()).toBeNull()
+    const saved = await runtime.app.inject({ method: 'PUT', url, headers: trusted, payload })
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json().lastOpened).toMatchObject(payload)
+    const read = await runtime.app.inject({ url, headers: trusted })
+    expect(read.json()).toEqual(saved.json())
   })
 
   it.each(prefixes)('guards effective feature flags through %s', async (prefix) => {

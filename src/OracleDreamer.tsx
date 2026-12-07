@@ -17,6 +17,8 @@ import {
   updateDreamerPlan,
 } from './dreamer-api'
 import type { DreamerPlanEdit } from './dreamer-api'
+import { createBrowserUuid } from './browser-uuid'
+import { preferredRefreshFailure, withinHubSnapshotTimeout } from './hub-reachability'
 import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
@@ -24,40 +26,66 @@ const reason = (error: unknown) => error instanceof Error ? error.message : 'Dre
 const dreamerChanged = 'oracle-dreamer-changed'
 export const authoritativeRefresh = 'agentic-remote:authoritative-refresh'
 export const coordinatedAuthoritativeRefresh = 'agentic-remote:coordinated-authoritative-refresh'
+export const authoritativeEvidenceRefreshed = 'agentic-remote:authoritative-evidence-refreshed'
 let activeDreamerViews = 0
 
-class AuthoritativeRefreshRequest extends Event {
+type RetryableRead = (error: unknown) => boolean
+type AuthoritativeRead = (signal?: AbortSignal, retryable?: RetryableRead) => Promise<unknown>
+export type EvidenceReadScope = 'listing' | 'tasks'
+type EvidenceRefused = (scope: EvidenceReadScope, message: string) => void
+
+interface AuthoritativeRefreshOptions {
+  retryable?: RetryableRead
+  onReadFailure?: (error: unknown) => void
+  onEvidenceRefused?: EvidenceRefused
+}
+
+export class AuthoritativeRefreshRequest extends Event {
   readonly pending: Promise<unknown>[] = []
+  readonly options: AuthoritativeRefreshOptions
+
+  constructor(type: string, options: AuthoritativeRefreshOptions = {}) {
+    super(type)
+    this.options = options
+  }
 
   waitUntil(work: Promise<unknown>) {
-    this.pending.push(work)
+    const report = this.options.onReadFailure
+    this.pending.push(report ? work.catch((error: unknown) => {
+      report(error)
+      throw error
+    }) : work)
   }
 }
 
-export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknown>) {
-  if (event instanceof AuthoritativeRefreshRequest) {
-    event.waitUntil(work)
-  } else {
-    void work.catch(() => undefined)
-  }
+export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknown> | AuthoritativeRead) {
+  const request = event instanceof AuthoritativeRefreshRequest ? event : undefined
+  const start = typeof work === 'function' ? work : () => work
+  const retryable = request?.options.retryable
+  const pending = retryable
+    ? withinHubSnapshotTimeout((signal) => start(signal, (error) => signal.aborted || retryable(error)))
+    : start()
+  if (request) request.waitUntil(pending)
+  else void pending.catch(() => undefined)
 }
 
 async function settleAuthoritativeRefresh(event: AuthoritativeRefreshRequest): Promise<void> {
   const settled = await Promise.allSettled(event.pending)
-  const failed = settled.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected',
-  )
+  const failed = preferredRefreshFailure(settled, event.options.retryable)
   if (failed) throw failed.reason
 }
 
-export async function dispatchAuthoritativeRefresh(): Promise<void> {
-  const event = new AuthoritativeRefreshRequest(authoritativeRefresh)
+export async function dispatchAuthoritativeRefresh(
+  retryable?: RetryableRead,
+  onReadFailure?: (error: unknown) => void,
+): Promise<void> {
+  const event = new AuthoritativeRefreshRequest(authoritativeRefresh, { retryable, onReadFailure })
   window.dispatchEvent(event)
   await settleAuthoritativeRefresh(event)
 }
 
-export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
-  const event = new AuthoritativeRefreshRequest(coordinatedAuthoritativeRefresh)
+export async function requestCoordinatedAuthoritativeRefresh(onEvidenceRefused?: EvidenceRefused): Promise<void> {
+  const event = new AuthoritativeRefreshRequest(coordinatedAuthoritativeRefresh, { onEvidenceRefused })
   window.dispatchEvent(event)
   if (event.pending.length === 0) {
     await dispatchAuthoritativeRefresh()
@@ -67,9 +95,9 @@ export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
 }
 
 /** A hub without Dreamer answers 503: that is its answer, not a failed refresh. */
-function unlessUnavailable(work: Promise<unknown>): Promise<unknown> {
+function unlessUnavailable(work: Promise<unknown>, retryable?: RetryableRead): Promise<unknown> {
   return work.catch((caught: unknown) => {
-    if (caught instanceof DreamerApiError && caught.status === 503) return undefined
+    if (caught instanceof DreamerApiError && caught.status === 503 && !retryable?.(caught)) return undefined
     throw caught
   })
 }
@@ -78,7 +106,7 @@ export function DreamerRefreshOwner() {
   useEffect(() => {
     const update = (event: Event) => {
       if (activeDreamerViews === 0) {
-        waitUntilAuthoritativeRefresh(event, unlessUnavailable(getDreamer()))
+        waitUntilAuthoritativeRefresh(event, (signal, retryable) => unlessUnavailable(getDreamer(signal), retryable))
       }
     }
     window.addEventListener(authoritativeRefresh, update)
@@ -108,22 +136,25 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     current.current += 1
     acceptSnapshot(next)
   }, [acceptSnapshot])
-  const failMutation = useCallback((caught: unknown) => {
+  const failMutation = useCallback((caught: unknown, keepAvailable = false) => {
     current.current += 1
-    if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
+    setRefreshing(false)
+    if (!keepAvailable && (!(caught instanceof DreamerApiError) || caught.status >= 500)) {
+      setUnavailable(true)
+    }
   }, [])
-  const refresh = useCallback(async (rejectOnError = false) => {
+  const refresh = useCallback(async (rejectOnError = false, signal?: AbortSignal, retryable?: RetryableRead) => {
     const request = ++current.current
     setRefreshing(true)
     try {
-      const next = await getDreamer()
+      const next = await getDreamer(signal)
       if (request === current.current) {
         if (acceptSnapshot(next) && next.available) onRefreshed?.()
         return latest.current
       }
       return undefined
     } catch (caught) {
-      if (request === current.current) {
+      if (request === current.current && !retryable?.(caught)) {
         setError(reason(caught))
         setStale(Boolean(latest.current))
         if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
@@ -141,7 +172,9 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     void Promise.resolve().then(() => { if (!disposed) void refresh() })
     const update = () => { if (!disposed) void refresh() }
     const refreshAuthoritative = (event: Event) => {
-      if (!disposed) waitUntilAuthoritativeRefresh(event, unlessUnavailable(refresh(true)))
+      if (!disposed) {
+        waitUntilAuthoritativeRefresh(event, (signal, retryable) => unlessUnavailable(refresh(true, signal, retryable), retryable))
+      }
     }
     const timer = window.setInterval(update, 30_000)
     window.addEventListener(dreamerChanged, update)
@@ -328,7 +361,18 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const [saved, setSaved] = useState(false)
   const [confirmingCompletion, setConfirmingCompletion] = useState<string>()
   const [activeTask, setActiveTask] = useState<string>()
+  const pendingInvestigations = useRef(new Map<string, { planId: string; requestId: string }>())
   const onRefreshed = useCallback(() => setError(undefined), [])
+  const [evidenceError, setEvidenceError] = useState<{ scope: EvidenceReadScope; message: string }>()
+  useEffect(() => {
+    const clearEvidenceError = (event: Event) => {
+      if (event instanceof CustomEvent) {
+        setEvidenceError((current) => current?.scope === event.detail ? undefined : current)
+      }
+    }
+    window.addEventListener(authoritativeEvidenceRefreshed, clearEvidenceError)
+    return () => window.removeEventListener(authoritativeEvidenceRefreshed, clearEvidenceError)
+  }, [])
   const {
     snapshot,
     setSnapshot,
@@ -342,22 +386,27 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const plan = snapshot?.plan
   const readOnly = saving || unavailable || !snapshot?.available
 
-  async function edit(
-    change: Pick<
-      DreamerPlanEdit,
-      'order' | 'item' | 'completion' | 'investigate' | 'taskCompletion'
-    >,
-  ) {
-    if (!snapshot || !plan || readOnly) return
+  useEffect(() => {
+    if (!plan) return
+    for (const [itemId, request] of pendingInvestigations.current) {
+      if (request.planId !== plan.id || !plan.items.some((item) =>
+        item.id === itemId && item.status === 'pending' && !item.taskId,
+      )) pendingInvestigations.current.delete(itemId)
+    }
+  }, [plan])
+
+  // An unanswered request keeps its identity; a definitive reply settles it.
+  async function savePlan(request: DreamerPlanEdit, keepAvailableOnFailure = false): Promise<boolean> {
     setSaving(true)
     setError(undefined)
     setSaved(false)
     try {
-      setSnapshot(await updateDreamerPlan({ revision: snapshot.revision, planId: plan.id, ...change }))
+      setSnapshot(await updateDreamerPlan(request))
       setConfirmingCompletion(undefined)
       setSaved(true)
+      return true
     } catch (caught) {
-      failMutation(caught)
+      failMutation(caught, keepAvailableOnFailure)
       if (caught instanceof DreamerApiError && caught.status === 409) {
         if (await refresh()) {
           setError('The morning plan changed elsewhere. Review the refreshed plan before trying again.')
@@ -365,7 +414,12 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
           setError('Could not refresh the morning plan. Refresh before trying again.')
         }
       } else setError(reason(caught))
+      return caught instanceof DreamerApiError && caught.status >= 400 && caught.status < 500 && caught.status !== 408
     } finally { setSaving(false) }
+  }
+  function edit(change: Pick<DreamerPlanEdit, 'order' | 'item' | 'completion' | 'taskCompletion'>) {
+    if (!snapshot || !plan || readOnly) return
+    return savePlan({ revision: snapshot.revision, planId: plan.id, ...change })
   }
   function move(index: number, direction: number) {
     if (!plan) return
@@ -395,15 +449,27 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     })
   }
   async function investigate(item: DreamerPlanItem) {
-    if (!snapshot || !plan || readOnly) return
+    if (!snapshot || !plan || readOnly || activeTask) return
     setActiveTask(item.id)
-    await edit({
-      investigate: {
-        itemId: item.id,
-        requestId: crypto.randomUUID(),
-      },
-    })
-    setActiveTask(undefined)
+    setError(undefined)
+    setSaved(false)
+    try {
+      const previous = pendingInvestigations.current.get(item.id)
+      const requestId = previous?.planId === plan.id ? previous.requestId : createBrowserUuid()
+      pendingInvestigations.current.set(item.id, { planId: plan.id, requestId })
+      if (await savePlan({
+        revision: snapshot.revision,
+        planId: plan.id,
+        investigate: { itemId: item.id, requestId },
+      }, true)) {
+        pendingInvestigations.current.delete(item.id)
+      }
+    } catch (caught) {
+      failMutation(caught, true)
+      setError(reason(caught))
+    } finally {
+      setActiveTask(undefined)
+    }
   }
   async function dispatchTask(task: OracleTaskView) {
     if (!snapshot || readOnly || activeTask) return
@@ -411,12 +477,13 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     setError(undefined)
     setSaved(false)
     try {
+      const requestId = createBrowserUuid()
       setSnapshot(await dispatchDreamerTask(task.id, {
         revision: task.revision,
-        requestId: crypto.randomUUID(),
+        requestId,
       }))
     } catch (caught) {
-      failMutation(caught)
+      failMutation(caught, true)
       if (caught instanceof DreamerApiError && caught.status === 409) {
         if (await refresh()) {
           setError('This follow-up changed elsewhere. Review its current status before trying again.')
@@ -507,6 +574,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
           durable and completes only from verified execution evidence.
         </p>
         {error || loadError || snapshot?.lastError ? <p className="form-error" role="alert">{error ?? loadError ?? snapshot?.lastError}</p> : null}
+        {evidenceError ? <p className="form-error" role="alert">{evidenceError.message}</p> : null}
         {plan || snapshot?.tasks?.length ? (
           <>
             {snapshot.tasks?.length ? (
@@ -720,9 +788,13 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
                       disabled={saving || refreshing}
                       onClick={() => {
                         setSaved(false)
-                        void requestCoordinatedAuthoritativeRefresh()
-                          .then(() => setError(undefined))
-                          .catch((caught) => setError(reason(caught)))
+                        let evidenceRefused = false
+                        void requestCoordinatedAuthoritativeRefresh((scope, message) => {
+                          evidenceRefused = true
+                          setEvidenceError({ scope, message })
+                        }).catch((caught) => {
+                          if (!evidenceRefused) setError((current) => current ?? reason(caught))
+                        })
                       }}
                       type="button"
                     >
@@ -815,7 +887,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
         ) : snapshot ? <p>No morning plan yet. When enabled, Dreamer runs at 02:00 in its saved timezone; same-day catch-up ends at 08:00.</p> : !loadError ? <p>Loading Dreamer...</p> : null}
         <button className="secondary-button" disabled={saving} onClick={() => {
           setSaved(false)
-          void refresh().then((next) => { if (next) setError(undefined) })
+          void refresh()
         }} type="button">Refresh morning plan</button>
         {saved ? <p className="dialog-message" role="status">Plan saved.</p> : null}
       </div>

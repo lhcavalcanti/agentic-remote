@@ -50,13 +50,7 @@ afterEach(() => {
 
 async function fixture() {
   const registered = new Map<string, RegisteredComputer>(['worker', 'unrelated'].map((id) => [
-    id, {
-      id,
-      name: id,
-      baseUrl: `http://${id}.example.test`,
-      token: 'synthetic-test-token',
-      lifecycleGeneration: `${id}-generation`,
-    },
+    id, { id, name: id, baseUrl: `http://${id}.example.test`, token: 'synthetic-test-token', lifecycleGeneration: `${id}-pairing` },
   ]))
   const service = Object.assign(new EventEmitter<{ event: [ServerEvent] }>(), {
     providers: () => [],
@@ -83,12 +77,27 @@ async function fixture() {
       initialize: async () => undefined,
       list: () => [...registered.values()],
       upsert: async (computer: RegisteredComputer) => { registered.set(computer.id, computer) },
-      remove: async (id: string) => registered.delete(id),
+      replace: async (id: string, computer: RegisteredComputer, install: () => void) => {
+        registered.delete(id)
+        registered.set(computer.id, computer)
+        install()
+      },
+      remove: async (id: string, publishClient: () => void) => {
+        registered.delete(id)
+        publishClient()
+      },
     } as unknown as ComputerRegistry,
   )
   managers.push(manager)
   await manager.initialize()
   return { manager, service, worker, unrelated }
+}
+
+function replaceWorker(manager: ComputerManager) {
+  return manager.replaceComputer('worker', {
+    baseUrl: 'http://worker.example.test', token: 'new-synthetic-token', confirm: true,
+    expectedLifecycleGeneration: 'worker-pairing',
+  })
 }
 
 describe('ComputerManager passive session metadata', () => {
@@ -193,34 +202,13 @@ describe('ComputerManager passive session metadata', () => {
 
   it('does not reuse a previous registration’s passive metadata cache', async () => {
     const { manager, worker } = await fixture()
-    const previousGeneration = manager.listComputers()
-      .find((computer) => computer.id === 'worker')?.lifecycleGeneration
     worker.active.mockResolvedValue([session('old')])
     await manager.lookupSessionMetadata('worker', 'old')
-    await manager.registerComputer({ baseUrl: 'http://worker.example.test', token: 'new-synthetic-token' })
-    expect(manager.listComputers().find((computer) => computer.id === 'worker')?.lifecycleGeneration)
-      .not.toBe(previousGeneration)
+    await replaceWorker(manager)
     worker.active.mockRejectedValue(new Error('New node unavailable'))
     worker.history.mockRejectedValue(new Error('New history unavailable'))
     expect(await manager.lookupSessionMetadata('worker', 'old')).toEqual({
       session: undefined, relatedSessions: [], activeAuthoritative: false, historyAuthoritative: false,
-    })
-  })
-
-  it('keeps the durable pairing generation when only its display name changes', async () => {
-    const { manager } = await fixture()
-    const before = manager.listComputers().find((computer) => computer.id === 'worker')!
-
-    const renamed = await manager.registerComputer({
-      baseUrl: 'http://worker.example.test',
-      token: 'synthetic-test-token',
-      name: 'Recording room',
-    })
-
-    expect(renamed).toMatchObject({
-      id: 'worker',
-      name: 'Recording room',
-      lifecycleGeneration: before.lifecycleGeneration,
     })
   })
 
@@ -239,7 +227,7 @@ describe('ComputerManager passive session metadata', () => {
     const reading = manager.lookupSessionMetadata('worker', 'old')
     const refused = expect(reading).rejects.toMatchObject({ statusCode: 409 })
     await entered
-    await manager.registerComputer({ baseUrl: 'http://worker.example.test', token: 'new-synthetic-token' })
+    await replaceWorker(manager)
     finish()
     await refused
   })

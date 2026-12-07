@@ -4,11 +4,16 @@ import type { BackgroundTask, BackgroundTaskSnapshot, ChatMessage, ManagedSessio
 import { oracleHostStatusFixture } from './oracle-host-status-fixture'
 import { fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules } from './shell-fixtures'
 import {
+  ACTIVITY_RUNS_REPLY,
+  FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
+  KNOWLEDGE_DOCUMENT_TITLE,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
   fixtureActivityMessages,
+  fixtureActivityRunConversation,
+  fixtureActivityRunDetails,
   fixtureBaseUrl,
   fixtureSchedules as provenanceSchedules,
   fixtureScheduleRuns as provenanceRuns,
@@ -35,6 +40,8 @@ export const uiContextOptions = {
 export const uiSceneNames = [
   'conversation',
   'conversation-tool-rows',
+  'activity-runs',
+  'activity-runs-open',
   'composer-busy-queue',
   'composer-busy-queue-light',
   'composer-family-claude',
@@ -66,6 +73,8 @@ export const uiSceneNames = [
   'settings-health-search',
   'settings-remote-machines',
   'settings-health',
+  'settings-speech-models',
+  'settings-speech-models-measuring',
   'settings-skills',
   'settings-skill-confirmation',
   'settings-invalid-skill',
@@ -85,6 +94,7 @@ export const uiSceneNames = [
   'scheduler-unpaired-target',
   'recently-closed',
   'recently-closed-expanded',
+  'workspace-overview',
 ] as const
 
 export type UISceneName = typeof uiSceneNames[number]
@@ -213,11 +223,23 @@ export function createUIScenes(
       const originTasks = name === 'session-origin-tasks' || name === 'session-origin-tasks-short'
       const origins = name === 'session-origins' || originTasks || name === 'session-origin-run' || name === 'session-subagents'
       // Tool rows are the most numerous rows in a real transcript; this scene
-      // keeps their collapsed density locked on every viewport.
+      // opens the run they fold into and keeps their collapsed density locked
+      // on every viewport.
       const toolRows = name === 'conversation-tool-rows'
       if (toolRows) {
         state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
           .messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+      }
+      // Calls in runs and inside an agent, the last run still going: what a
+      // busy session looks like, folded.
+      const activityRuns = name === 'activity-runs' || name === 'activity-runs-open'
+      if (activityRuns) {
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        session.status = 'running'
+        session.messages[0]!.createdAt = '2026-09-04T16:05:00.000Z'
+        session.messages[1]!.createdAt = '2026-09-04T16:06:00.000Z'
+        session.messages.push(...fixtureActivityRunConversation())
+        session.updatedAt = '2026-09-04T16:19:31.000Z'
       }
       if (origins) {
         state.settings = {
@@ -304,6 +326,10 @@ export function createUIScenes(
         }
         state.hubFlags = { ...state.hubFlags, hostMonitor: true, scheduler: true }
       }
+      if (name.startsWith('settings-speech-models')) {
+        state.settings.values = { displayName: 'Alex Morgan' }
+        state.dictationCapabilities = { live: true, computerName: 'Studio' }
+      }
       if (name === 'settings-health') {
         state.settings.values = {
           previewFeatures: { desktopRail: true, hostMonitorView: true, schedulerView: true },
@@ -345,6 +371,23 @@ export function createUIScenes(
           ],
         }
       }
+      if (name === 'workspace-overview') {
+        // The README's first picture: a category holding two unread sessions,
+        // one of them waiting on a question, around the open one, with
+        // Knowledge open beside the conversation where it fits.
+        const key = (computerId: string, id: string) => `${computerId}:${id}`
+        state.sessionOrder.unread = [key('fixture-studio', 'fixture-review-recovery'), key('fixture-studio', 'fixture-draft-summary')]
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{
+            id: 'reviews', name: 'Reviews', collapsed: false,
+            sessions: [
+              key('fixture-studio', 'fixture-review-recovery'), key('fixture-studio', SELECTED_SESSION_ID),
+              key('fixture-studio', 'fixture-draft-summary'),
+            ],
+          }],
+        }
+      }
       const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light'
       if (busyQueue) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
@@ -356,13 +399,15 @@ export function createUIScenes(
         ]
         session.queuedCount = session.queuedPrompts.length
       }
+      // Knowledge docks beside the conversation only where both fit.
+      const docked = name === 'workspace-overview' && page.viewportSize()!.width > 960
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: origin,
-        knowledgeMode: 'hidden',
+        knowledgeMode: docked ? 'docked' : 'hidden',
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
-        activityDetails: toolRows ? fixtureActivityDetails : undefined,
+        activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
         hostMonitor: Boolean(hostStatus) || name === 'host-monitor' || name === 'host-processes' || name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-health' || name === 'settings-skills' || name === 'settings-skill-confirmation',
         hostMonitorWsl: name === 'host-monitor' || name === 'host-processes',
         scheduler: name === 'oracle-schedule-approval' ? {
@@ -402,7 +447,42 @@ export function createUIScenes(
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
       if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
+      } else if (activityRuns) {
+        await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()
+        if (name === 'activity-runs-open') {
+          // Clicked in the page, which scrolls nothing: Playwright's clicks
+          // scroll fixed-height ancestors too, and rows painted while those
+          // moved leave stray pixels in the capture.
+          const run = page.getByRole('button', { name: /^Activity: ran 4 commands, read 3 files, and edited 2 files/ })
+          await run.evaluate((element: HTMLElement) => element.click())
+          const links = page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+          await links.evaluate((element: HTMLElement) => element.click())
+          await expect(page.locator(`[id="${await links.getAttribute('aria-controls')}"]`))
+            .toContainText('Checked 18 links: 17 ok, 1 redirected')
+          // The run at the top of the timeline, to a whole pixel, once the fonts are in.
+          await page.evaluate(() => document.fonts.ready)
+          await run.evaluate((element) => {
+            const timeline = element.closest('.timeline')!
+            timeline.scrollTop = Math.round(
+              timeline.scrollTop + element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12,
+            )
+          })
+          // Rows painted while the timeline moved can leave a stray pixel behind;
+          // painting everything afresh where it settled leaves none.
+          await page.evaluate(async () => {
+            document.documentElement.style.visibility = 'hidden'
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            document.documentElement.style.visibility = ''
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          })
+        }
       } else if (toolRows) {
+        const run = page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
+        await expect(run).toHaveAttribute('aria-expanded', 'false')
+        // Opening stops following the end, as a row's opening does, so Scroll
+        // to latest shows; clicked in the page, so nothing scrolls under it.
+        await run.evaluate((element: HTMLElement) => element.click())
+        await expect(run).toHaveAttribute('aria-expanded', 'true')
         const rows = page.getByRole('button', { name: /^(Completed|Failed): / })
         await expect(rows).toHaveCount(fixtureActivityMessages.length)
         for (const row of await rows.all()) await expect(row).toHaveAttribute('aria-expanded', 'false')
@@ -477,6 +557,15 @@ export function createUIScenes(
         }
       } else if (name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
+      } else if (name === 'workspace-overview') {
+        if (docked) {
+          const reader = page.locator('.workspace-preview__content.markdown-body')
+          await expect(reader.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE, exact: true })).toBeVisible()
+          await expect(reader.getByRole('link', { name: 'release checklist', exact: true })).toBeVisible()
+        } else {
+          // A narrower screen shows the list and its marks instead.
+          await openSessions(page)
+        }
       } else if (name === 'session-actions') {
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         const actions = page.getByRole('group', { name: 'Session actions', exact: true })
@@ -502,6 +591,29 @@ export function createUIScenes(
           await dialog.getByRole('button', { name: 'Disable review-notes', exact: true }).click()
           await expect(dialog.getByRole('group', { name: 'Confirm skill change' })).toContainText('every session on Build node')
         }
+      } else if (name.startsWith('settings-speech-models')) {
+        await openSessions(page)
+        await page.getByRole('button', { name: 'App settings', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'App settings', exact: true })
+        if (page.viewportSize()!.width < 600) await dialog.getByRole('button', { name: /^Models/ }).click()
+        const speech = dialog.getByRole('region', { name: 'Speech to text', exact: true })
+        const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
+        await expect(parakeet.getByRole('img', { name: /^Speed 5 of 5: 0\.07× real time/ })).toBeVisible()
+        await expect(speech.getByRole('group', { name: 'Transcribing computer' })).toContainText('Available')
+        let shown = speech
+        if (name === 'settings-speech-models-measuring') {
+          await parakeet.getByRole('button', { name: 'Measure on Studio', exact: true }).click()
+          await expect(parakeet).toContainText('Measuring clip 4 of 9 on Studio')
+          shown = parakeet
+        }
+        // Scrolls only the settings pane, so the dialog stays where it opened.
+        await shown.evaluate((element, margin) => {
+          let pane = element.parentElement
+          while (pane && !(pane.scrollHeight > pane.clientHeight && /auto|scroll/.test(getComputedStyle(pane).overflowY))) {
+            pane = pane.parentElement
+          }
+          if (pane) pane.scrollTop += element.getBoundingClientRect().top - pane.getBoundingClientRect().top - margin
+        }, shown === speech ? 0 : 8)
       } else if (name === 'settings-health') {
         await openSessions(page)
         await page.getByRole('button', { name: 'App settings', exact: true }).click()

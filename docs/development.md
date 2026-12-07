@@ -11,8 +11,10 @@ The development server uses Vite plus Fastify. Run the complete checks with:
 pnpm check
 ```
 
-`pnpm test` runs every test file once, serially. Two named Vitest projects run
-a subset:
+`pnpm test` runs every test file once. The `fast` files run in parallel on half
+the cores (`AGENTIC_REMOTE_TEST_WORKERS=N` sets the worker count, `1` runs them
+serially); the real-tmux files always run one at a time. Named Vitest projects
+run a subset:
 
 - `pnpm test:fast` runs every file that needs no tmux, Copilot, or Claude on
   the host.
@@ -50,8 +52,8 @@ pnpm screens -- --output-dir docs/images --scale 2 --viewport phone \
 
 ## Icons
 
-After changing `src/app-icon-design.ts`, regenerate the committed PWA and
-native bundle icons:
+After changing `src/app-icon-design.ts`, regenerate the committed PWA icons and
+the retained compatibility-shell icons:
 
 ```bash
 pnpm icons:pwa

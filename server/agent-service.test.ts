@@ -2718,6 +2718,67 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it.each([
+    ['a hidden running agent', true],
+    ['no running agent', false],
+  ] as const)('waits when foreground ends before the first roster reports %s', async (_name, hasAgent) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'hidden-review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    if (hasAgent) {
+      client.session.backgroundTasks.push(review, ...Array.from({ length: 101 }, (_, index): CopilotTaskInfo => ({
+        type: 'shell', id: `shell-${index}`, status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+      })))
+    }
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      return { tasks: client.session.backgroundTasks }
+    })
+    let roster: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await service.sendMessage(created.id, 'Continue after the roster', true)
+      roster = service.listBackgroundTasks(created.id)
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+
+      const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+
+      releaseRoster()
+      const snapshot = await roster
+      if (hasAgent) {
+        expect(snapshot.tasks.map(({ id }) => id)).not.toContain(review.id)
+        expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+        review.status = 'completed'
+        await service.listBackgroundTasks(created.id)
+      }
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after the roster',
+      ]))
+    } finally {
+      releaseRoster()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
   it('waits for the final task resync even when the SDK foreground turn ends mid-sync', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)

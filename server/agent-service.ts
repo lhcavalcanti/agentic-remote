@@ -2696,6 +2696,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly backgroundTaskTracker = new BackgroundTaskTracker()
   // The panel is capped; queue decisions use the full SDK roster for its owner.
   private readonly runningSdkBackgroundAgents = new WeakSet<CopilotSessionLike>()
+  private readonly unresolvedSdkBackgroundRosters = new WeakSet<CopilotSessionLike>()
+  private readonly sdkQueuesAwaitingRoster = new WeakSet<CopilotSessionLike>()
   private readonly backgroundTaskSyncs = new Map<
     string,
     Promise<BackgroundTaskSnapshot>
@@ -10712,6 +10714,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return owner !== undefined && this.runningSdkBackgroundAgents.has(owner)
   }
 
+  private deferSdkDrainWhileRosterUnresolved(sessionId: string): boolean {
+    const owner = this.sessions.get(sessionId)
+    if (!owner || !this.unresolvedSdkBackgroundRosters.has(owner)) return false
+    this.sdkQueuesAwaitingRoster.add(owner)
+    return true
+  }
+
   private syncBackgroundTasks(
     sessionId: string,
     sdkSession = this.sessions.get(sessionId),
@@ -10724,6 +10733,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const generation = this.backgroundTaskGenerations.get(sessionId) ?? 0
     const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
+    if (sdkSession?.rpc.tasks?.list && this.sessions.get(sessionId) === sdkSession) {
+      this.unresolvedSdkBackgroundRosters.add(sdkSession)
+    }
     let sync: Promise<BackgroundTaskSnapshot>
     sync = (async () => {
       let read: Awaited<ReturnType<typeof this.readBackgroundTasks>>
@@ -10747,11 +10759,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         read = await this.readBackgroundTasks(sessionId, sdkSession, owns)
         sawRunning = sawRunning || read.runningAgent
       } while (owns() && this.backgroundTaskResyncNeeded.has(sessionId))
-      // An empty interim answer says nothing about the pending resync.
-      if (owns() && !read.runningAgent) {
-        if (sdkSession) this.runningSdkBackgroundAgents.delete(sdkSession)
-        if (!this.externalSessionIds.has(sessionId) && wakeQueue && sawRunning) {
-          this.wakeSdkQueue(sessionId)
+      // Neither an empty interim answer nor a failed roster resolves the barrier.
+      if (owns()) {
+        if (sdkSession) this.unresolvedSdkBackgroundRosters.delete(sdkSession)
+        if (!read.runningAgent) {
+          if (sdkSession) this.runningSdkBackgroundAgents.delete(sdkSession)
+          const deferred = sdkSession && this.sdkQueuesAwaitingRoster.delete(sdkSession)
+          if (!this.externalSessionIds.has(sessionId) && wakeQueue && (sawRunning || deferred)) {
+            this.wakeSdkQueue(sessionId)
+          }
         }
       }
       if ('error' in read.panel) throw read.panel.error
@@ -11048,6 +11064,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     generation = 0,
   ): void {
     this.runningSdkBackgroundAgents.delete(session)
+    this.unresolvedSdkBackgroundRosters.delete(session)
+    this.sdkQueuesAwaitingRoster.delete(session)
     this.sessions.set(sessionId, session)
     this.sdkOwnerGenerations.set(sessionId, generation)
     this.attachSession(session, sessionId, generation)
@@ -11651,7 +11669,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.activePrompts.has(sessionId) ||
             this.hasRunningSdkBackgroundAgent(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
+        if (current.queuedPrompts?.length && this.deferSdkDrainWhileRosterUnresolved(sessionId)) return
         const assertIdle = (session: SessionDetail) => {
+          if (session.queuedPrompts?.length && (
+            this.hasRunningSdkBackgroundAgent(sessionId) ||
+            this.deferSdkDrainWhileRosterUnresolved(sessionId)
+          )) {
+            throw new StaleQueuedPromptReservationError()
+          }
           if (
             this.stopped || this.deletingSessions.has(sessionId) ||
             session.interruption || session.archivedAt ||

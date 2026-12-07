@@ -340,7 +340,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
 - Before disconnecting a live SDK owner, moving MUST verify its current task
-  roster. A running or queued task, or an unreadable roster, MUST prevent the move.
+  roster. A running or queued task, or an unreadable roster, MUST prevent the
+  move. SDK tasks reported as idle, pending, or waiting count as queued.
+- While the move is in progress, Send now from the queue editor MUST be
+  refused without removing the original item or discarding the rewrite.
+  Saved edits stay queued, and eligible delivery resumes on the settled owner.
 - Moving MUST use the settled SDK tool permissions after the SDK disconnects,
   including changes recorded during the task check or disconnect. Legacy
   unset permissions MUST resolve to Ask before launch and stay Ask on recovery.
@@ -2831,13 +2835,21 @@ Priority order:
 - Keyboard-open sizing MUST follow `visualViewport.height` and `offsetTop`.
   Detection MUST compare the current visible height with a stable unfocused
   baseline rather than assuming `innerHeight` remains unchanged while the
-  keyboard opens.
+  keyboard opens. A baseline taken at another layout width, before the phone
+  turned, MUST give way to the layout viewport's height until a new one can
+  be taken with no editor focused.
 - In browser and split-size modes, the entire mobile shell MUST follow the
   current visual viewport height and offset even when the keyboard is closed;
   it MUST NOT assume full-screen dimensions.
-- In installed standalone mode with the keyboard closed, the shell MUST use
-  the full window height rather than leaving a browser-chrome-sized empty band
-  when iOS reports a shorter idle visual viewport.
+- In installed standalone mode with the keyboard closed, the shell and the
+  phone Oracle panel MUST fill the window by pinning to its top and bottom
+  edges, not take a height from `innerHeight` or `visualViewport`. iOS can
+  report a standalone window shorter by a safe area until it settles, and a
+  height read at launch or before a resume can be stale; either left an empty
+  band below the composer or pushed it off the screen.
+- Showing the page again (`pageshow`, `visibilitychange`) and an orientation
+  change MUST re-evaluate keyboard state and viewport geometry, because the
+  window can change across them without a resize event.
 - Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon, and
   manifest icon. App settings MUST NOT expose icon style or icon color
   controls.

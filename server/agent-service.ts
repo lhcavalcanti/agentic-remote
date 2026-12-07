@@ -89,6 +89,7 @@ import {
   isBackgroundTaskProgress,
   MAX_BACKGROUND_TASKS,
   normalizeBackgroundTask,
+  normalizeBackgroundTaskStatus,
   type CopilotTaskInfo,
   type CopilotTaskProgress,
   type CopilotTasksApi,
@@ -4709,7 +4710,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
         throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
       }
-      if (roster.listed?.some((task) => task.status === 'running' || task.status === 'queued')) {
+      if (roster.listed?.some((task) => {
+        const status = normalizeBackgroundTaskStatus(task.status)
+        return status === 'running' || status === 'queued'
+      })) {
         throw new Error('Session can only move to tmux once its background tasks finish')
       }
       await active.disconnect()
@@ -11914,6 +11918,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw queueConflict('The session is no longer available.')
     }
     this.assertNotRetained(sessionId, 'dispatching its queue')
+    // Refuse before marking a drain; the move wakes the settled owner.
+    if (this.movingSdkToTerminal.has(sessionId)) {
+      throw queueConflict('The session is moving to tmux. Your rewrite was not sent.')
+    }
     if (this.drainingSessions.has(sessionId)) {
       throw queueConflict('This queue is already dispatching. Your rewrite was not sent.')
     }

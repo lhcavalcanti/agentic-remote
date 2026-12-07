@@ -6092,9 +6092,12 @@ describe('AgentService deletion', () => {
   })
 
   it.each([
-    ['a running task with stalled panel progress', 'once its background tasks finish'],
-    ['an unreadable task roster', 'verify that background tasks have finished'],
-  ] as const)('refuses to move to tmux with %s and no cached tasks', async (scenario, reason) => {
+    ['a running task', 'running'],
+    ['an SDK idle task', 'idle'],
+    ['an SDK pending task', 'pending'],
+    ['an SDK waiting task', 'waiting'],
+    ['an unreadable task roster', undefined],
+  ] as const)('refuses to move to tmux with %s and no cached tasks', async (_scenario, status) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -6116,11 +6119,11 @@ describe('AgentService deletion', () => {
     let panel: ReturnType<AgentService['listBackgroundTasks']> | undefined
     let move: Promise<void> | undefined
     try {
-      if (scenario === 'an unreadable task roster') {
+      if (status === undefined) {
         vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(new Error('SDK task read failed'))
       } else {
         client.session.backgroundTasks.push({
-          type: 'shell', id: 'unreported-task', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+          type: 'shell', id: 'unreported-task', status, startedAt: '2026-09-08T14:01:00.000Z',
         })
         const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async () => {
           await barrier
@@ -6135,8 +6138,11 @@ describe('AgentService deletion', () => {
         (session) => { outcome = session },
         (error: unknown) => { outcome = error },
       )
-      await vi.waitFor(() => expect(outcome).toBeInstanceOf(Error))
-      expect(outcome).toHaveProperty('message', expect.stringContaining(reason))
+      await vi.waitFor(() => expect(outcome).toBeDefined())
+      expect(outcome).toBeInstanceOf(Error)
+      expect(outcome).toHaveProperty('message', expect.stringContaining(status === undefined
+        ? 'verify that background tasks have finished'
+        : 'once its background tasks finish'))
       expect(client.session.disconnectCount).toBe(0)
       expect(terminal.create).not.toHaveBeenCalled()
       expect(store.backend(created.id)).toBe('sdk')
@@ -6151,7 +6157,7 @@ describe('AgentService deletion', () => {
     ['is refused by a running shell', 'refused'],
     ['succeeds', 'migrated'],
     ['restores the SDK owner after a launch failure', 'restored'],
-  ] as const)('drains a prompt queued during a tmux move that %s', async (_name, outcome) => {
+  ] as const)('keeps targeted dispatch out of a tmux move that %s, then drains on the settled owner', async (_name, outcome) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -6192,26 +6198,34 @@ describe('AgentService deletion', () => {
     try {
       await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
       const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
-      await service.sendMessage(created.id, 'Continue on the settled owner', true)
+      const queued = await service.sendMessage(created.id, 'Original queued prompt', true)
+      const prompt = queued.queuedPrompts![0]
       await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
       await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      await expect(service.dispatchQueuedPrompt(created.id, prompt.id, 'Attempted Send now rewrite'))
+        .rejects.toMatchObject({ statusCode: 409 })
       expect(client.session.sentPrompts).toEqual([])
-      expect(store.get(created.id)?.queuedCount).toBe(1)
+      expect(terminalPrompts).toEqual([])
+      expect(store.get(created.id)?.queuedPrompts).toEqual([prompt])
+      expect(store.get(created.id)?.queuedDispatch).toBeUndefined()
+      await service.updateQueuedPrompt(created.id, prompt.id, 'Saved rewrite')
 
       releaseRoster()
       const result = await move
       if (outcome === 'migrated') {
         expect(result).toHaveProperty('executionMode', 'tmux')
-        await vi.waitFor(() => expect(terminalPrompts).toEqual(['Continue on the settled owner']))
+        await vi.waitFor(() => expect(terminalPrompts).toEqual(['Saved rewrite']))
         expect(client.session.sentPrompts).toEqual([])
         expect(store.backend(created.id)).toBe('terminal')
       } else {
         const reason = outcome === 'refused' ? 'once its background tasks finish' : 'Synthetic tmux launch failure'
         expect(result).toHaveProperty('message', expect.stringContaining(reason))
-        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue on the settled owner']))
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Saved rewrite']))
+        expect(terminalPrompts).toEqual([])
         expect(store.backend(created.id)).toBe('sdk')
         expect(client.session.disconnectCount).toBe(outcome === 'refused' ? 0 : 1)
       }
+      await vi.waitFor(() => expect(store.get(created.id)?.queuedCount).toBe(0))
     } finally {
       releaseRoster()
       await move

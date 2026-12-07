@@ -97,7 +97,7 @@ describe('audio owner initialization', () => {
 
   it('does not migrate a legacy name to a replacement with a fresh routing ID', async () => {
     const store = await profile()
-    const replacement = {
+    const replacement: ComputerSummary = {
       ...transcription,
       id: 'replacement-id',
       lifecycleGeneration: 'replacement-generation',

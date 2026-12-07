@@ -1176,7 +1176,7 @@
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
     "server/app-provenance.test.ts": "6698943be1ec6fe6f59e714c4330463a69dd8bf396566327d0fe34b6676a1496",
     "server/app.ts": "1708be6b11a1d8184dbe4e80970c7b3d5093ea4b86cb5e349660e7804a04e32f",
-    "server/audio-owners.test.ts": "139f945f296782334cc82de6a6219dd8b2a66126aa1e39713efa8ca7960257ae",
+    "server/audio-owners.test.ts": "62bcdf57d5fe0ea6b4a497537038051bb032096ad72fc68eed4197de7543baa7",
     "server/audio-owners.ts": "3af357a100b9e1771b21a4237b922143eff57b43515f51217504ecb05c59ad15",
     "server/background-task-adapter.test.ts": "fbde847eb45823cd722c6b413f4937d4ca091bc6733d22f7bad6c9ce5cbf51e9",
     "server/background-task-adapter.ts": "42c90158d4ac6a153266a9b8027e2875b2cc628fe472dfd2055b46445211a5bb",
@@ -1824,7 +1824,7 @@
     "src/session-transcript.ts": "c35003d3cc128a54ed2b7529005fb877dc03c269afdd0a5b50a3134e99a91d85",
     "src/settings-profile.test.ts": "924462183efbf7b00dc81750882a4106d15e0a2fa8ad260cc7ec95842206b178",
     "src/settings-profile.ts": "b980e3077240c22c5dc6d9e209256af615e719d6b8efa42ad25e6e5cb486bf5b",
-    "src/settings/AppSettingsDialog.test.tsx": "d404fe496afc44ebc7d4e3aeb77962fe469a4b81841c3703a9e933481be4d6e5",
+    "src/settings/AppSettingsDialog.test.tsx": "948a32f09b74b0455c79a24e343f511172b438e6b0b3096c5cb39531a15252f1",
     "src/settings/AppSettingsDialog.tsx": "24ec0e27e9691ec766cfc766a80f56817fe02e38330e979e4cb3cda3ee737580",
     "src/settings/AppUpdatesSettings.test.tsx": "2ece7971100a39a8d7d9a6320b8ccaadd85ffd8d76b7311268adbc116c7565c3",
     "src/settings/AudioOwnerSettings.test.tsx": "b336059ef264d21a20252145afd90daa97292f440846c71bf91b08d051534fed",
@@ -2189,20 +2189,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "522fbb43b4fbd2cf09f3040610c4c3a028aa6b59336af533b4b6998a45d3a3cf",
+    "GRAPH_REPORT.md": "c74cc520110d64105d084594ba3ee795ba1fd3d25e921647be379dde83ebfc72",
     "communities.json": "050a3ba90ab0dd8a0702e6d54281e89a04323f82b88fdffafd624c1d72a12ace",
-    "graph.html": "5d6c92a85255feb5e11249629e775da7a5e35efaeca656dbd963d5a1d2716a8f",
-    "graph.json": "2161c826f6d26940f9346673b5a1b0802152d425faa2bfd3594aa56a9a8521cd"
+    "graph.html": "8d44421c0953b2542af28af4bfa52a79306f2255fd93d80f996889d56e8af687",
+    "graph.json": "9e1fe35330028cd03d28e317391cdbb7c43111ae750543ae68460a8af0b082b7"
   },
   "schema_version": 1,
-  "source_commit": "c0ecd262a7e83955ee22be051ae720e5bcaf69fa",
-  "source_fingerprint": "a17fd3d1d2e68b1a9aa0f170fd93f574cf30b587e87f9e25060e799bbc7d30be",
+  "source_commit": "bf9d3dcfba67d39960882c1cd548f58a025f5177",
+  "source_fingerprint": "74b162009a348faede41fc4b07f6176d9672e1b3f32324de2b6d6efcb87c7eb5",
   "working_tree_changes": [
-    "server/computer-manager-metadata.test.ts",
-    "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/computer-registry.ts",
-    "server/session-launcher.test.ts",
-    "src/App.tsx"
+    "server/audio-owners.test.ts",
+    "src/settings/AppSettingsDialog.test.tsx"
   ]
 }

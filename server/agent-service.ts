@@ -4681,15 +4681,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (active) {
       // Disconnection would abandon live SDK work. Only a fresh full roster
       // can clear the owner, not the capped and possibly stale task panel.
-      const sync = this.syncSdkBackgroundRoster(id, active, false)
-      const requested = sync.roster
-      const roster = await requested.catch(() => undefined)
-      const current = this.backgroundTaskSyncs.get(id)
-      if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
-        throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
-      }
-      if (roster.listed?.some((task) => task.status === 'running' || task.status === 'queued')) {
-        throw new Error('Session can only move to tmux once its background tasks finish')
+      try {
+        const sync = this.syncSdkBackgroundRoster(id, active, false)
+        const requested = sync.roster
+        const roster = await requested.catch(() => undefined)
+        const current = this.backgroundTaskSyncs.get(id)
+        if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
+          throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
+        }
+        if (roster.listed?.some((task) => task.status === 'running' || task.status === 'queued')) {
+          throw new Error('Session can only move to tmux once its background tasks finish')
+        }
+      } catch (error) {
+        if (this.sessions.get(id) === active && this.store.inspect(id, (session) => Boolean(session.queuedPrompts?.length))) {
+          this.wakeSdkQueue(id)
+        }
+        throw error
       }
       await active.disconnect()
       this.removeSdkOwner(id, active)
@@ -10974,7 +10981,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           right.startedAt.localeCompare(left.startedAt),
       )
       .slice(0, MAX_BACKGROUND_TASKS)
-    const normalized = await Promise.all(
+    const progressReads = await Promise.allSettled(
       entries.map(async (task) => {
         let progress: CopilotTaskProgress | null | undefined
         if (tasks.getProgress) {
@@ -10994,6 +11001,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }),
     )
+    const normalized = progressReads.map((result) => {
+      if (result.status === 'rejected') throw result.reason
+      return result.value
+    })
     return install(normalized, true)
   }
 

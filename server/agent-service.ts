@@ -4635,7 +4635,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async moveToTerminalSerialized(id: string): Promise<SessionDetail> {
-    let stored = await this.store.readAfterWrites(id)
+    const stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'moving it to tmux')
@@ -4672,18 +4672,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (loading) {
       await loading
     }
-    // The task check or hydration can finish after a permission update.
-    stored = await this.store.readAfterWrites(id)
-    if (stored.runtime?.allowAllPermissions === undefined) {
-      stored = await this.store.update(id, (session) => {
-        if (session.runtime?.allowAllPermissions !== undefined) return
-        session.runtime = {
-          ...session.runtime,
-          allowAllPermissions: false,
-        }
-      })
-    }
-    const allowAllPermissions = stored.runtime?.allowAllPermissions === true
     const active = this.sessions.get(id)
     if (active) {
       await active.disconnect()
@@ -4695,12 +4683,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.launchingTerminalSessionIds.add(id)
     this.discoveryGeneration += 1
     try {
+      // The retiring SDK can still record permission changes during disconnect.
+      let launch = await this.store.readAfterWrites(id)
+      if (launch.runtime?.allowAllPermissions === undefined) {
+        launch = await this.store.update(id, (session) => {
+          if (session.runtime?.allowAllPermissions !== undefined) return
+          session.runtime = {
+            ...session.runtime,
+            allowAllPermissions: false,
+          }
+        })
+      }
       await this.terminalController.create(
         id,
-        stored.cwd,
-        stored.title,
-        allowAllPermissions,
-        stored.runtime,
+        launch.cwd,
+        launch.title,
+        launch.runtime?.allowAllPermissions === true,
+        launch.runtime,
       )
       const migrated = await this.store.setBackend(id, 'terminal')
       this.externalSessionIds.add(id)

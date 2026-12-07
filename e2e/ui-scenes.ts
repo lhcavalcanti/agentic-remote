@@ -4,12 +4,16 @@ import type { BackgroundTask, BackgroundTaskSnapshot, ChatMessage, ManagedSessio
 import { oracleHostStatusFixture } from './oracle-host-status-fixture'
 import { fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules } from './shell-fixtures'
 import {
+  ACTIVITY_RUNS_REPLY,
+  FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
   KNOWLEDGE_DOCUMENT_TITLE,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
   fixtureActivityMessages,
+  fixtureActivityRunConversation,
+  fixtureActivityRunDetails,
   fixtureBaseUrl,
   fixtureSchedules as provenanceSchedules,
   fixtureScheduleRuns as provenanceRuns,
@@ -36,6 +40,8 @@ export const uiContextOptions = {
 export const uiSceneNames = [
   'conversation',
   'conversation-tool-rows',
+  'activity-runs',
+  'activity-runs-open',
   'composer-busy-queue',
   'composer-busy-queue-light',
   'composer-family-claude',
@@ -217,11 +223,23 @@ export function createUIScenes(
       const originTasks = name === 'session-origin-tasks' || name === 'session-origin-tasks-short'
       const origins = name === 'session-origins' || originTasks || name === 'session-origin-run' || name === 'session-subagents'
       // Tool rows are the most numerous rows in a real transcript; this scene
-      // keeps their collapsed density locked on every viewport.
+      // opens the run they fold into and keeps their collapsed density locked
+      // on every viewport.
       const toolRows = name === 'conversation-tool-rows'
       if (toolRows) {
         state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
           .messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+      }
+      // Calls in runs and inside an agent, the last run still going: what a
+      // busy session looks like, folded.
+      const activityRuns = name === 'activity-runs' || name === 'activity-runs-open'
+      if (activityRuns) {
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        session.status = 'running'
+        session.messages[0]!.createdAt = '2026-09-04T16:05:00.000Z'
+        session.messages[1]!.createdAt = '2026-09-04T16:06:00.000Z'
+        session.messages.push(...fixtureActivityRunConversation())
+        session.updatedAt = '2026-09-04T16:19:31.000Z'
       }
       if (origins) {
         state.settings = {
@@ -389,7 +407,7 @@ export function createUIScenes(
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
-        activityDetails: toolRows ? fixtureActivityDetails : undefined,
+        activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
         hostMonitor: Boolean(hostStatus) || name === 'host-monitor' || name === 'host-processes' || name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-health' || name === 'settings-skills' || name === 'settings-skill-confirmation',
         hostMonitorWsl: name === 'host-monitor' || name === 'host-processes',
         scheduler: name === 'oracle-schedule-approval' ? {
@@ -429,7 +447,42 @@ export function createUIScenes(
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
       if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
+      } else if (activityRuns) {
+        await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()
+        if (name === 'activity-runs-open') {
+          // Clicked in the page, which scrolls nothing: Playwright's clicks
+          // scroll fixed-height ancestors too, and rows painted while those
+          // moved leave stray pixels in the capture.
+          const run = page.getByRole('button', { name: /^Activity: ran 4 commands, read 3 files, and edited 2 files/ })
+          await run.evaluate((element: HTMLElement) => element.click())
+          const links = page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+          await links.evaluate((element: HTMLElement) => element.click())
+          await expect(page.locator(`[id="${await links.getAttribute('aria-controls')}"]`))
+            .toContainText('Checked 18 links: 17 ok, 1 redirected')
+          // The run at the top of the timeline, to a whole pixel, once the fonts are in.
+          await page.evaluate(() => document.fonts.ready)
+          await run.evaluate((element) => {
+            const timeline = element.closest('.timeline')!
+            timeline.scrollTop = Math.round(
+              timeline.scrollTop + element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12,
+            )
+          })
+          // Rows painted while the timeline moved can leave a stray pixel behind;
+          // painting everything afresh where it settled leaves none.
+          await page.evaluate(async () => {
+            document.documentElement.style.visibility = 'hidden'
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            document.documentElement.style.visibility = ''
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          })
+        }
       } else if (toolRows) {
+        const run = page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
+        await expect(run).toHaveAttribute('aria-expanded', 'false')
+        // Opening stops following the end, as a row's opening does, so Scroll
+        // to latest shows; clicked in the page, so nothing scrolls under it.
+        await run.evaluate((element: HTMLElement) => element.click())
+        await expect(run).toHaveAttribute('aria-expanded', 'true')
         const rows = page.getByRole('button', { name: /^(Completed|Failed): / })
         await expect(rows).toHaveCount(fixtureActivityMessages.length)
         for (const row of await rows.all()) await expect(row).toHaveAttribute('aria-expanded', 'false')

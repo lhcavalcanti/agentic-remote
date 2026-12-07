@@ -5512,6 +5512,45 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('uses the SDK permission revocation recorded during disconnect when launching tmux', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, true)
+      const disconnect = client.session.disconnect.bind(client.session)
+      vi.spyOn(client.session, 'disconnect').mockImplementationOnce(async () => {
+        await store.update(created.id, (session) => {
+          session.runtime = { ...session.runtime, allowAllPermissions: false }
+        })
+        await disconnect()
+      })
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(terminal.create).toHaveBeenCalledWith(
+        created.id, directory, path.basename(directory), false,
+        expect.objectContaining({ allowAllPermissions: false }),
+      )
+      expect(moved.runtime?.allowAllPermissions).toBe(false)
+      expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('restores the SDK owner with the same effective policy when a tmux move fails', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

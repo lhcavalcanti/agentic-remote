@@ -63,6 +63,9 @@ import type {
   LastOpenedSession,
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
+  PushDeviceEnrollment,
+  PushDeviceEnrollmentResult,
+  PushDeviceSummary,
   PushSettings,
   SessionOrderSnapshot,
   ProviderRuntimeOptions,
@@ -114,7 +117,8 @@ import type {
   SettingsUpdateResult,
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
-import { hubUnreachable } from './hub-reachability'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
+import { hubReadUnavailable, withinHubSnapshotTimeout } from './hub-reachability'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -163,30 +167,25 @@ async function responseError(
       definiteStatuses,
     ),
   }
-  if (!payload) {
-    return new SubmissionError(fallback, response.status, undefined, options)
-  }
+  const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&
+    !response.headers.has(HUB_ERROR_RESPONSE_HEADER) &&
+    // Older hubs still identify deliberate refusals such as a node redirect.
+    typeof payload?.uncertainDelivery !== 'boolean'
   // Fastify's built-in envelope carries a numeric `statusCode`, a generic
   // `error` label, and the real reason in `message`; the app's own handler
   // sends `{ error }` with optional metadata. `statusText` can be empty over
   // HTTP/2. A 5xx `message` is the raw exception and must not reach the UI.
   const isDefaultEnvelope =
-    typeof payload.statusCode === 'number' &&
-    typeof payload.message === 'string'
-  if (isDefaultEnvelope && response.status < 500) {
-    return new SubmissionError(
-      payload.message || payload.error || fallback,
-      response.status,
-      submission,
-      options,
-    )
-  }
-  return new SubmissionError(
-    payload.error || fallback,
+    typeof payload?.statusCode === 'number' &&
+    typeof payload?.message === 'string'
+  const detail = isDefaultEnvelope && response.status < 500 ? payload?.message : undefined
+  const error = new SubmissionError(
+    detail || payload?.error || fallback,
     response.status,
     submission,
     options,
   )
+  return gatewayRead ? hubReadUnavailable(error) : error
 }
 
 export async function request<TResult>(
@@ -208,42 +207,27 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    throw await responseError(
-      response,
-      undefined,
-      !init?.method || init.method.toUpperCase() === 'GET',
-    )
+    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
 
-export const HUB_SNAPSHOT_TIMEOUT_MS = 15_000
+export { HUB_SNAPSHOT_TIMEOUT_MS } from './hub-reachability'
 
-async function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
-  const controller = new AbortController()
-  let timedOut = false
-  const timeout = globalThis.setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, HUB_SNAPSHOT_TIMEOUT_MS)
-  try {
-    return await request<TResult>(path, {
-      signal: controller.signal,
-    })
-  } catch (error) {
-    if (timedOut) {
-      throw hubUnreachable(new Error(
-        'Agentic Remote did not answer within 15 seconds. Check the hub service and tunnel, then retry.',
-      ))
-    }
-    throw error
-  } finally {
-    globalThis.clearTimeout(timeout)
-  }
+function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
+  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal }))
 }
 
 async function requestVoid(path: string, init: RequestInit): Promise<void> {
-  const response = await hubFetch(path, init)
+  const headers = new Headers(init.headers)
+  if (
+    init.body != null &&
+    !(init.body instanceof FormData) &&
+    !headers.has('content-type')
+  ) {
+    headers.set('content-type', 'application/json')
+  }
+  const response = await hubFetch(path, { ...init, headers })
   if (!response.ok) {
     throw await responseError(response)
   }
@@ -1294,7 +1278,7 @@ export async function listBackgroundTasks(
   computerId: string,
   sessionId: string,
 ): Promise<BackgroundTaskSnapshot> {
-  return request<BackgroundTaskSnapshot>(
+  return hubSnapshotRequest<BackgroundTaskSnapshot>(
     `${sessionPath(computerId, sessionId)}/tasks?summary=1`,
   )
 }
@@ -1437,6 +1421,68 @@ export async function savePushSubscription(
   })
 }
 
+export async function getPushDevices(): Promise<PushDeviceSummary[]> {
+  const response = await request<{ devices: PushDeviceSummary[] }>(
+    '/api/push/devices',
+    { cache: 'no-store' },
+  )
+  return response.devices
+}
+
+export async function enrollPushDevice(
+  subscription: PushSubscriptionJSON,
+  label = 'This device',
+): Promise<PushDeviceEnrollmentResult> {
+  return request<PushDeviceEnrollmentResult>('/api/push/devices', {
+    method: 'POST',
+    body: JSON.stringify({ subscription, label }),
+  })
+}
+
+export async function claimPushDevice(
+  subscription: PushSubscriptionJSON,
+  label = 'This device',
+): Promise<PushDeviceEnrollment | null | undefined> {
+  const response = await request<{ enrollment?: PushDeviceEnrollment | null }>(
+    '/api/push/devices/claim',
+    {
+      method: 'POST',
+      body: JSON.stringify({ subscription, label }),
+    },
+  )
+  return response.enrollment
+}
+
+export async function refreshPushDevice(
+  managementId: string,
+  grant: string,
+  subscription: PushSubscriptionJSON,
+): Promise<void> {
+  await requestVoid(
+    `/api/push/devices/${encodeURIComponent(managementId)}/refresh`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ grant, subscription }),
+    },
+  )
+}
+
+export async function updatePushDevice(
+  managementId: string,
+  updates: { label?: string; generic?: boolean },
+): Promise<void> {
+  await requestVoid(`/api/push/devices/${encodeURIComponent(managementId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+}
+
+export async function revokePushDevice(managementId: string): Promise<void> {
+  await requestVoid(`/api/push/devices/${encodeURIComponent(managementId)}`, {
+    method: 'DELETE',
+  })
+}
+
 export async function deletePushSubscription(endpoint: string): Promise<void> {
   await requestVoid('/api/push/subscriptions', {
     method: 'DELETE',
@@ -1445,8 +1491,8 @@ export async function deletePushSubscription(endpoint: string): Promise<void> {
   })
 }
 
-export async function getPushSettings(): Promise<PushSettings> {
-  return request<PushSettings>('/api/push/settings')
+export async function getPushSettings(signal?: AbortSignal): Promise<PushSettings> {
+  return request<PushSettings>('/api/push/settings', signal ? { signal } : undefined)
 }
 
 export async function setSessionNotificationsMuted(
@@ -1467,8 +1513,8 @@ export async function sendTestPushNotification(): Promise<{ sent: number }> {
   })
 }
 
-export function getManager(): Promise<ManagerSnapshot> {
-  return request<ManagerSnapshot>('/api/manager')
+export function getManager(signal?: AbortSignal): Promise<ManagerSnapshot> {
+  return request<ManagerSnapshot>('/api/manager', signal ? { signal } : undefined)
 }
 
 export async function uploadManagerFile(file: File): Promise<ManagerAttachment> {

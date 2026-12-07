@@ -84,6 +84,9 @@ import {
   dispatchAuthoritativeRefresh,
   DreamerRefreshOwner,
   waitUntilAuthoritativeRefresh,
+  AuthoritativeRefreshRequest,
+  authoritativeEvidenceRefreshed,
+  type EvidenceReadScope,
 } from './OracleDreamer'
 import { isManagerEvent } from '../shared/manager'
 import type { ManagerClientDefaults, ManagerEvent, ManagerSessionRef } from '../shared/manager'
@@ -166,8 +169,20 @@ import {
   useSessionKnowledgeRoot,
 } from './use-session-knowledge-root'
 import { SessionActions } from './SessionActions'
+import { ActivityFold } from './ActivityFold'
+import { ActivityFocusHandoff } from './activity-focus'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
+import {
+  activityFoldOpen,
+  type ActivityFoldState,
+  type ActivityFoldStates,
+  activityLayout,
+  itemCovering,
+  summarizeActivity,
+  transcriptItems,
+  type ActivityNode,
+} from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
 import { SessionRetentionSettings } from './SessionRetentionSettings'
@@ -354,7 +369,16 @@ import {
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
-import { isHubUnreachable } from './hub-reachability'
+import {
+  hubReadErrorMessage,
+  isHubReadTimeout,
+  isHubReadUnavailable,
+  isHubUnreachable,
+  preferredRefreshFailure,
+  withinHubSnapshotTimeout,
+} from './hub-reachability'
+import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay, HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
+import { watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -775,7 +799,7 @@ function settingsNotice(state: SettingsProfileState): string | undefined {
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
   if (typeof window === 'undefined') {
-    return { height: 800, offsetTop: 0 }
+    return { fillsWindow: false, height: 800, offsetTop: 0 }
   }
   const viewport = window.visualViewport
   return appViewportGeometry({
@@ -1919,6 +1943,21 @@ function releaseClosedActivityRows(
   return released
 }
 
+/** Release the pin, not the choice to close a fold around an open call. */
+function releasePinnedActivityFolds(
+  sessions: Record<string, ActivityFoldStates>,
+): Record<string, ActivityFoldStates> {
+  let released = sessions
+  for (const [key, folds] of Object.entries(sessions)) {
+    if (!Object.values(folds).includes('closed-pinned')) continue
+    if (released === sessions) released = { ...sessions }
+    released[key] = Object.fromEntries(
+      Object.entries(folds).map(([id, state]) => [id, state === 'closed-pinned' ? 'closed' : state]),
+    )
+  }
+  return released
+}
+
 const ConversationMessages = memo(function ConversationMessages({
   messages: allMessages,
   messagesStart = 0,
@@ -1934,6 +1973,8 @@ const ConversationMessages = memo(function ConversationMessages({
   sessionId,
   activityRows,
   onToggleActivity,
+  activityFolds,
+  onToggleActivityFold,
 }: {
   // The transcript held, which starts `messagesStart` rows into the whole one.
   messages: ChatMessage[]
@@ -1960,6 +2001,10 @@ const ConversationMessages = memo(function ConversationMessages({
   activityRows?: ActivityRowStates
   // Whether the row came along past the cut, so a closed one can be kept.
   onToggleActivity: (messageId: string, pastWindow: boolean) => void
+  // The folds the reader has opened or closed, held by the conversation for
+  // the same reason as `showAll`.
+  activityFolds?: ActivityFoldStates
+  onToggleActivityFold: (key: string, state: ActivityFoldState) => void
 }) {
   const cut = showAll
     ? 0
@@ -1973,34 +2018,57 @@ const ConversationMessages = memo(function ConversationMessages({
   // it can be brought back into view. The parent of a visible child is a
   // third, or the child is lifted out of the group it belongs to and read as
   // work of its own. Rows from before the held ones are looked for too, among
-  // those the hub carried with them.
+  // those the hub carried with them. A fold comes along whole whenever any of
+  // its rows does, so it is never drawn in part, and so does one wholly
+  // before the cut that the reader opened, or closed there, as a row is. How
+  // rows nest and fold is worked out over everything held, in order, so a row
+  // drawn without what stood between it and its neighbours still nests and
+  // folds as it did beside them.
   const before = carriedMessages?.length
     ? [...carriedMessages, ...allMessages.slice(0, cut)]
     : cut ? allMessages.slice(0, cut) : []
+  const layout = activityLayout(allMessages, { carried: carriedMessages, keys: activityFolds })
+  const pastWindowFolds = new Set<string>()
   const carried: ChatMessage[] = []
   if (before.length > 0) {
-    const wanted = new Set<string>()
-    for (const message of tail) {
-      if (message.role === 'activity' && message.activityGroupId) {
-        wanted.add(message.activityGroupId)
+    const earlier = new Set(before.map((message) => message.id))
+    const inOrder = new Set(tail.map((message) => message.id))
+    const drawn = new Set(inOrder)
+    for (const message of before) {
+      if (
+        message.role === 'activity' &&
+        (message.activityStatus === 'running' ||
+          (activityRows !== undefined && Object.hasOwn(activityRows, message.id)))
+      ) {
+        drawn.add(message.id)
       }
     }
-    for (let index = before.length - 1; index >= 0; index -= 1) {
-      const message = before[index]
-      if (message.role !== 'activity') {
-        continue
-      }
-      if (
-        message.activityStatus === 'running' ||
-        (activityRows !== undefined && Object.hasOwn(activityRows, message.id)) ||
-        wanted.has(message.id)
-      ) {
-        carried.unshift(message)
-        // Groups nest, so the parent's own parent is needed as well.
-        if (message.activityGroupId) {
-          wanted.add(message.activityGroupId)
+    for (let grew = true; grew;) {
+      grew = false
+      // Groups nest, so a row's parent comes with it, and that parent's own;
+      // the set's walk takes in each parent as it is added.
+      for (const id of drawn) {
+        const parent = layout.parents.get(id)
+        if (parent !== undefined && !drawn.has(parent)) {
+          drawn.add(parent)
+          grew = true
         }
       }
+      for (const [key, ids] of layout.members) {
+        if (!ids.some((id) => earlier.has(id))) continue
+        const state = activityFolds?.[key]
+        const kept = state === 'open' || state === 'closed-pinned'
+        if (!kept && !ids.some((id) => drawn.has(id))) continue
+        for (const id of ids) {
+          if (drawn.has(id)) continue
+          drawn.add(id)
+          grew = true
+        }
+        if (kept && !ids.some((id) => inOrder.has(id))) pastWindowFolds.add(key)
+      }
+    }
+    for (const message of before) {
+      if (message.role === 'activity' && drawn.has(message.id)) carried.push(message)
     }
   }
   // The rows that came along as last drawn, read when one is toggled. One
@@ -2009,21 +2077,49 @@ const ConversationMessages = memo(function ConversationMessages({
   useLayoutEffect(() => {
     carriedRef.current = carried
   })
+  // Folds the reader has not touched that are open only around a call they
+  // have open, by each call inside, as last drawn, outermost first. Toggling
+  // one of those calls keeps all of them open, so closing the call does not
+  // fold it from under the reader.
+  const heldOpenRef = useRef(new Map<string, string[]>())
+  // A fold closed past the cut stays pinned until the reader leaves.
+  const pastWindowFoldsRef = useRef(pastWindowFolds)
+  const toggleFold = useCallback(
+    (key: string, open: boolean) =>
+      onToggleActivityFold(key, open ? 'open' : pastWindowFoldsRef.current.has(key) ? 'closed-pinned' : 'closed'),
+    [onToggleActivityFold],
+  )
   const toggleActivity = useCallback(
-    (messageId: string) =>
+    (messageId: string) => {
+      for (const fold of heldOpenRef.current.get(messageId) ?? []) {
+        onToggleActivityFold(fold, 'open')
+      }
       onToggleActivity(
         messageId,
         carriedRef.current.some((message) => message.id === messageId),
-      ),
-    [onToggleActivity],
+      )
+    },
+    [onToggleActivity, onToggleActivityFold],
   )
+  // A line that had keyboard focus and is drawn anew in an update hands it to
+  // what stands for its call now; whatever is not taken goes with the update.
+  const focusHandoffRef = useRef<readonly string[] | undefined>(undefined)
+  useLayoutEffect(() => {
+    focusHandoffRef.current = undefined
+  })
   // Earlier rows go in above the reader, who stays on what they were reading:
   // the row they had at the top keeps its place on screen, however long the
   // rows above it turn out to be and however late a page arrives.
   const stackRef = useRef<HTMLDivElement>(null)
   const anchorIndexRef = useRef<number | undefined>(undefined)
+  const anchorRunKeyRef = useRef<string | undefined>(undefined)
+  // The first row drawn in order, and where each drawn row stands among what
+  // is drawn: a row may come to stand in a fold once earlier rows go in.
+  const anchorIdRef = useRef<string | undefined>(undefined)
+  const drawnAtRef = useRef<ReadonlyMap<string, number>>(new Map())
   const scrollAnchorRef = useRef<{
     element: Element
+    messageId?: string
     top: number
     start: number
     expanded: boolean
@@ -2044,7 +2140,7 @@ const ConversationMessages = memo(function ConversationMessages({
     if (timeline && element) {
       const viewTop = () => element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
       const remembered = {
-        element, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
+        element, messageId: anchorIdRef.current, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
         release: () => timeline.removeEventListener('scroll', follow),
       }
       // The reader may scroll while a page loads; their place then is the one kept.
@@ -2052,70 +2148,25 @@ const ConversationMessages = memo(function ConversationMessages({
       timeline.addEventListener('scroll', follow, { passive: true })
       scrollAnchorRef.current = remembered
     }
-    if (revealsHeld) onShowAll()
-    else onLoadEarlier?.()
-  }
-  useLayoutEffect(() => {
-    const remembered = scrollAnchorRef.current
-    if (!remembered) return
-    const timeline = stackRef.current?.closest('.timeline')
-    if (!timeline || !remembered.element.isConnected) {
-      releaseScrollAnchor()
+    if (revealsHeld) {
+      onShowAll()
       return
     }
-    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
-      const top = remembered.element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
-      timeline.scrollTop += top - remembered.top
-      releaseScrollAnchor()
-    } else if (loadingEarlier) {
-      remembered.loaded = true
-    } else if (remembered.loaded) {
-      // The page did not land: nothing moved.
-      releaseScrollAnchor()
+    const key = anchorRunKeyRef.current
+    if (key && !(activityFolds && Object.hasOwn(activityFolds, key))) {
+      onToggleActivityFold(key, 'anchored')
     }
-  })
+    onLoadEarlier?.()
+  }
   // Everything from the start of the transcript up to the rows drawn in order,
   // less the ones that came along with them.
   const hidden = messagesStart + cut - carried.length
   const messages = carried.length ? [...carried, ...tail] : tail
-  const activityMessages = new Map(
-    messages
-      .filter((message) => message.role === 'activity')
-      .map((message) => [message.id, message]),
-  )
-  const activityIndexes = new Map(
-    messages
-      .map((message, index) => [message.id, index] as const)
-      .filter(([id]) => activityMessages.has(id)),
-  )
-  const activityChildren = new Map<string, ChatMessage[]>()
-  const groupedActivityIds = new Set<string>()
-  for (const [parentId, parentIndex] of activityIndexes) {
-    // A child can own activity of its own, and those entries are grouped under
-    // it rather than this parent. Walking over them keeps the parent's later
-    // tools in its group instead of stopping at the first nested one and
-    // leaving them at the top level.
-    const owned = new Set<string>([parentId])
-    for (let index = parentIndex + 1; index < messages.length; index += 1) {
-      const message = messages[index]
-      if (
-        !message ||
-        message.role !== 'activity' ||
-        !message.activityGroupId ||
-        !owned.has(message.activityGroupId)
-      ) {
-        break
-      }
-      owned.add(message.id)
-      if (message.activityGroupId !== parentId) {
-        continue
-      }
-      const children = activityChildren.get(parentId) || []
-      children.push(message)
-      activityChildren.set(parentId, children)
-      groupedActivityIds.add(message.id)
-    }
-  }
+  // Calls in a row fold into one line, and so do the calls inside an agent or
+  // a skill, under its row. Runs are found over the whole held transcript, so
+  // a row carried from before the cut folds only with the calls it ran beside.
+  const items = transcriptItems(messages, layout)
+  const heldOpen = new Map<string, string[]>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2127,25 +2178,52 @@ const ConversationMessages = memo(function ConversationMessages({
       sessionId={sessionId}
     />
   )
-  const renderActivity = (message: ChatMessage): ReactNode => {
-    const children = activityChildren.get(message.id) || []
+  const activityFold = (
+    key: string,
+    nodes: readonly ActivityNode[],
+    label: string,
+    nested: boolean,
+  ): ReactNode => {
+    const summary = summarizeActivity(nodes)
+    const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
+    const state = activityFolds?.[key]
+    if (open && (state === undefined || state === 'anchored')) {
+      for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
+    }
+    return (
+      <ActivityFold
+        current={!open && currentToolId !== undefined && summary.ids.includes(currentToolId)}
+        foldKey={key}
+        key={key}
+        label={label}
+        nested={nested}
+        onToggle={toggleFold}
+        open={open}
+        summary={summary}
+      >
+        {/* Folded calls are not drawn at all, however many there are. */}
+        {open ? nodes.map((node) => renderActivity(node)) : null}
+      </ActivityFold>
+    )
+  }
+  const renderActivity = (node: ActivityNode): ReactNode => {
+    const { message, children } = node
     if (children.length === 0) {
       return activityRow(message, message.id)
     }
     const kind = activityKindFromMessage(message)
     const groupLabel =
       kind === 'skill' ? 'Skill' : kind === 'agent' ? 'Agent' : 'Activity'
+    const name = activityPresentation(message).name
     return (
       <div
-        aria-label={`${groupLabel} ${
-          activityPresentation(message).name
-        } activity group`}
+        aria-label={`${groupLabel} ${name} activity group`}
         className="activity-group"
         key={message.id}
       >
         {activityRow(message)}
         <div className="activity-group__children">
-          {children.map((child) => renderActivity(child))}
+          {activityFold(message.id, children, `Activity in ${name}`, true)}
         </div>
       </div>
     )
@@ -2170,32 +2248,82 @@ const ConversationMessages = memo(function ConversationMessages({
       </button>,
     )
   }
-  // The first row drawn in order, rather than one carried along: it is where
-  // the reader is when earlier rows go in above it.
+  // What holds the first row drawn in order, rather than one carried along,
+  // a fold that started before it included: it is where the reader is when
+  // earlier rows go in above it.
+  const anchorItem = carried.length < messages.length ? itemCovering(items, carried.length) : undefined
   let anchor: number | undefined
-  for (const [index, message] of messages.entries()) {
-    if (message.role === 'activity') {
-      if (groupedActivityIds.has(message.id)) {
-        continue
+  let anchorRunKey: string | undefined
+  const drawnAt = new Map<string, number>()
+  const standsAt = (node: ActivityNode, at: number) => {
+    drawnAt.set(node.message.id, at)
+    for (const child of node.children) standsAt(child, at)
+  }
+  for (const [position, item] of items.entries()) {
+    if (position === anchorItem) anchor = rendered.length
+    if (item.kind === 'message') {
+      drawnAt.set(item.message.id, rendered.length)
+      rendered.push(
+        <TranscriptMessage key={item.message.id} message={item.message} />,
+      )
+    } else if (item.kind === 'call') {
+      standsAt(item.node, rendered.length)
+      rendered.push(renderActivity(item.node))
+    } else {
+      for (const node of item.nodes) standsAt(node, rendered.length)
+      rendered.push(activityFold(item.key, item.nodes, 'Activity', false))
+      // A run starting where the held messages do grows as earlier ones are
+      // read; keep its key, and so its place, without changing its disclosure.
+      if (position === anchorItem && layout.members.get(item.key)?.[0] === allMessages[0]?.id) {
+        anchorRunKey = item.key
       }
-      if (anchor === undefined && index >= carried.length) anchor = rendered.length
-      rendered.push(renderActivity(message))
-      continue
     }
-    if (anchor === undefined && index >= carried.length) anchor = rendered.length
-    rendered.push(
-      <TranscriptMessage key={message.id} message={message} />,
-    )
   }
   for (const echo of pendingEchoes) {
     rendered.push(
       <PendingEchoMessage content={echo.content} key={echo.id} />,
     )
   }
+  const anchorId = carried.length < messages.length ? messages[carried.length]!.id : undefined
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
+    anchorRunKeyRef.current = anchorRunKey
+    anchorIdRef.current = anchorId
+    drawnAtRef.current = drawnAt
+    heldOpenRef.current = heldOpen
+    pastWindowFoldsRef.current = pastWindowFolds
   })
-  return <div className="message-stack" ref={stackRef}>{rendered}</div>
+  // Once earlier rows are in, the row the reader was at goes back to where it
+  // stood on screen, or what stands for it now if it was drawn anew, as a
+  // call earlier calls fold into a run with is.
+  useLayoutEffect(() => {
+    const remembered = scrollAnchorRef.current
+    if (!remembered) return
+    const timeline = stackRef.current?.closest('.timeline')
+    const at = remembered.messageId === undefined ? undefined : drawnAtRef.current.get(remembered.messageId)
+    const element = remembered.element.isConnected
+      ? remembered.element
+      : at === undefined ? undefined : stackRef.current?.children[at]
+    if (!timeline || !element) {
+      releaseScrollAnchor()
+      return
+    }
+    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
+      const top = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
+      timeline.scrollTop += top - remembered.top
+      releaseScrollAnchor()
+    } else if (loadingEarlier) {
+      remembered.loaded = true
+    } else if (remembered.loaded) {
+      // The page did not land: nothing moved.
+      releaseScrollAnchor()
+    }
+  })
+  return (
+    <ActivityFocusHandoff.Provider value={focusHandoffRef}>
+      <div className="message-stack" ref={stackRef}>{rendered}</div>
+    </ActivityFocusHandoff.Provider>
+  )
 })
 
 function EmptyConversation({ onCreate, onKnowledge }: {
@@ -3826,6 +3954,7 @@ function startupSessionKey(
 // shown only if the hub stays unreachable this long after the page returned.
 const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
+const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
@@ -4097,13 +4226,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [activityRows, setActivityRows] = useState<
     Record<string, ActivityRowStates>
   >({})
-  // Another session opens at its end, so moving to one lets go of every
-  // closed row kept in place. Done while rendering, before anything is drawn
-  // with them.
+  // Which folded runs of calls the reader has opened or closed, by session.
+  const [activityFolds, setActivityFolds] = useState<
+    Record<string, ActivityFoldStates>
+  >({})
+  // Another session opens at its end, so moving to one releases the pins
+  // that kept older closed rows and folds visible. An explicit fold choice
+  // still wins over an open call inside it.
   const [activityRowsSession, setActivityRowsSession] = useState(selectedKey)
   if (activityRowsSession !== selectedKey) {
     setActivityRowsSession(selectedKey)
     setActivityRows((current) => releaseClosedActivityRows(current))
+    setActivityFolds(releasePinnedActivityFolds)
   }
   // Stable per session. A fresh closure on every render defeats the memo the
   // transcript relies on, so every keystroke in the composer would rebuild
@@ -4137,6 +4271,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         return { ...current, [selectedKey]: rows }
       })
+    },
+    [selectedKey],
+  )
+  const toggleSelectedActivityFold = useCallback(
+    (key: string, state: ActivityFoldState) => {
+      if (!selectedKey) {
+        return
+      }
+      setActivityFolds((current) => ({
+        ...current,
+        [selectedKey]: { ...current[selectedKey], [key]: state },
+      }))
     },
     [selectedKey],
   )
@@ -4252,6 +4398,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the next selection change is the user navigating (a new history
   // entry) or the app resolving one for them (the same entry, corrected).
   const historyIntentRef = useRef<'push' | 'replace'>('replace')
+  const readerHistory = useRef<{ revision: number; steps: Array<{ computer: string; session: string }> }>({
+    revision: 0,
+    steps: [],
+  })
+  const [readerHistoryRevision, setReaderHistoryRevision] = useState(0)
   const appShortcutRef = useRef<(event: globalThis.KeyboardEvent) => void>(
     () => {},
   )
@@ -4443,6 +4594,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [shortcutOverrides, setShortcutOverrides] = useState<
     Partial<Record<ShortcutId, ShortcutBinding>>
   >(() => readStoredShortcuts())
+  const [viewportFillsWindow, setViewportFillsWindow] = useState(() =>
+    currentAppViewportGeometry(false).fillsWindow,
+  )
   const [viewportHeight, setViewportHeight] = useState(() =>
     currentAppViewportGeometry(false).height,
   )
@@ -4456,6 +4610,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           window.innerHeight,
           window.visualViewport?.height || 0,
         ),
+  )
+  // The layout width the baseline was taken at; turning the phone changes it.
+  const viewportBaselineWidthRef = useRef(
+    typeof document === 'undefined' ? 0 : document.documentElement.clientWidth,
   )
   // Preferences that follow you to every device on this hub. This device's
   // copy renders at once; the hub's profile and other devices' changes
@@ -4808,7 +4966,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     inFlight: boolean
   }>())
   const newSessionOpenRef = useRef(false)
-  const backgroundTaskRequestsRef = useRef(new Map<string, Promise<void>>())
+  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
   const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
@@ -6138,7 +6296,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   )
 
   const loadBackgroundTasks = useCallback(
-    async (session: ManagedSession, force = false): Promise<void> => {
+    async (session: ManagedSession, force = false, reportFailure = true): Promise<void> => {
       const key = sessionKey(session)
       if (
         !supportsBackgroundTasks(
@@ -6155,12 +6313,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (force) {
           queuedBackgroundTaskRefreshesRef.current.add(key)
         }
-        return active
+        active.reportFailure &&= reportFailure
+        return active.work
       }
       if (!force && backgroundTaskSnapshotsRef.current[key]) {
         return
       }
-      const request = (async () => {
+      const read = async (): Promise<void> => {
         const startedAtSequence = eventSequenceRef.current
         let failure: unknown
         if (
@@ -6180,7 +6339,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         } catch (caught) {
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
-          if (!(resumeRecoveringRef.current && isHubUnreachable(caught))) {
+          if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
             setError(caught instanceof Error ? caught.message : String(caught))
           }
         } finally {
@@ -6192,13 +6351,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             setLoadingBackgroundTasks(false)
           }
         }
-        if (queuedBackgroundTaskRefreshesRef.current.delete(key)) {
-          return loadBackgroundTasks(session, true)
-        }
+        const queued = queuedBackgroundTaskRefreshesRef.current.delete(key)
+        if (queued && (!failure || request.reportFailure)) return loadBackgroundTasks(session, true, request.reportFailure)
         if (failure) throw failure
-      })()
+      }
+      const request = { work: Promise.resolve().then(read), reportFailure }
       backgroundTaskRequestsRef.current.set(key, request)
-      return request
+      return request.work
     },
     [applyBackgroundTaskSnapshot],
   )
@@ -6225,6 +6384,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         activeElement.matches('input, textarea, select, [contenteditable="true"]')
       const visibleHeight = viewport?.height || window.innerHeight
       const viewportOffsetTop = viewport?.offsetTop || 0
+      // A baseline from before the phone turned is the other orientation's
+      // height, which can be shorter than what the keyboard leaves now. The
+      // layout viewport does not give way to the keyboard, so it stands in
+      // until a baseline can be taken with no editor focused.
+      const layoutWidth = document.documentElement.clientWidth
+      if (layoutWidth !== viewportBaselineWidthRef.current) {
+        viewportBaselineWidthRef.current = layoutWidth
+        viewportBaselineHeightRef.current = Math.max(
+          window.innerHeight,
+          visibleHeight,
+          document.documentElement.clientHeight,
+        )
+      }
       const focusGapActive =
         !editorFocused &&
         Date.now() < keyboardFocusGapUntilRef.current
@@ -6244,6 +6416,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       keyboardOpenRef.current = open
       const geometry = currentAppViewportGeometry(open)
       setKeyboardOpen(open)
+      setViewportFillsWindow(geometry.fillsWindow)
       setViewportHeight(geometry.height)
       setViewportOffsetTop(geometry.offsetTop)
     }
@@ -6268,15 +6441,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : 0
       handleViewportChange()
     }
+    // Coming back to the app or turning the phone can change the window,
+    // or put the keyboard away, without a resize event.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleViewportChange()
+    }
     window.visualViewport?.addEventListener('resize', handleViewportChange)
     window.visualViewport?.addEventListener('scroll', handleViewportChange)
     window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('orientationchange', handleViewportChange)
+    window.addEventListener('pageshow', handleViewportChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
     return () => {
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('scroll', handleViewportChange)
       window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('orientationchange', handleViewportChange)
+      window.removeEventListener('pageshow', handleViewportChange)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
       for (const timer of timers) {
@@ -6354,6 +6538,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      const history = readerHistory.current
+      // An older render may synchronize before the click and shortcut commit.
+      // Wait for that selection before appending each of their entries.
+      if (history.steps.length && history.revision !== readerHistoryRevision) return
       const selectedSession = sessions.find(
         (session) => sessionKey(session) === selectedKey,
       )
@@ -6395,6 +6583,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      for (const step of history.steps.splice(0)) {
+        const address = `${window.location.pathname}?${new URLSearchParams(step)}`
+        if (address !== `${window.location.pathname}${window.location.search}`) {
+          window.history.pushState({}, '', address)
+        }
+      }
       const intent = historyIntentRef.current
       historyIntentRef.current = 'replace'
       if (next === `${window.location.pathname}${window.location.search}`) {
@@ -6417,6 +6611,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeMode,
     loading,
     locationKnowledgeTarget,
+    readerHistoryRevision,
     selectedKey,
     sessions,
   ])
@@ -6424,6 +6619,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const followHistory = () => {
       const target = readSelectionFromLocation()
+      readerHistory.current.steps.length = 0
       historyIntentRef.current = 'replace'
       if (!target.selection) {
         setLocationKnowledgeTarget(undefined)
@@ -7763,21 +7959,28 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   useEffect(() => {
     let socket: WebSocket | undefined
+    let watchdog: ReturnType<typeof watchHubEventSocket> | undefined
     let retry: number | undefined
     let stopped = false
+    const visible = () => document.visibilityState === 'visible'
+    let wasVisible = visible()
+    let restartedAt = Number.NEGATIVE_INFINITY
     // Set while reconnects wait for the sign-in to be renewed.
     let paused = false
     let reconnectDelay = 1_000
-    // From the page returning until a refresh gets through to the hub, refreshes
-    // that cannot reach it are retried with backoff, whoever started them.
+    // One recovery loop owns the retry and notice for the whole refresh.
     let resumeSince: number | undefined
     let resumeRetry: number | undefined
+    let resumeNotice: number | undefined
     let resumeDelay = 1_000
+    let resumeMayBeRestarting = false
     // The error this recovery showed; it only ever replaces nothing or itself.
     let resumeError: string | undefined
     const stopResumeRetry = () => {
       if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
+      if (resumeNotice !== undefined) window.clearTimeout(resumeNotice)
       resumeRetry = undefined
+      resumeNotice = undefined
       resumeDelay = 1_000
     }
     const showResumeError = (message: string) => {
@@ -7785,20 +7988,48 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       resumeError = message
       setError((current) => current === undefined || current === previous ? message : current)
     }
-    const endResume = () => {
-      stopResumeRetry()
-      resumeSince = undefined
-      resumeRecoveringRef.current = false
+    const armResumeNotice = () => {
+      if (resumeSince === undefined) return
+      const warn = () => {
+        if (resumeSince !== undefined && !stopped && document.visibilityState === 'visible') {
+          showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
+        }
+      }
+      const remaining = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
+      if (remaining <= 0) warn()
+      else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
+    }
+    const clearResumeError = () => {
       if (resumeError === undefined) return
       const shown = resumeError
       resumeError = undefined
       // Only its own message: anything shown since is newer news.
       setError((current) => current === shown ? undefined : current)
     }
+    const endResume = () => {
+      stopResumeRetry()
+      resumeSince = undefined
+      resumeMayBeRestarting = false
+      resumeRecoveringRef.current = false
+      clearResumeError()
+    }
 
     const refreshSnapshot = async (
-      onListingFailed?: (caught: unknown) => void,
-    ): Promise<ManagedSession[]> => {
+      retryable: (error: unknown) => boolean,
+      observeFailure: (caught: unknown) => void,
+      reportEvidence: (scope: EvidenceReadScope, failure?: PromiseRejectedResult) => void,
+    ): Promise<void> => {
+      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
+        const results = await Promise.allSettled(sessions.map((session) =>
+          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
+            observeFailure(caught)
+            throw caught
+          })))
+        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
+        if (detailFailure) results.unshift(detailFailure)
+        const failed = preferredRefreshFailure(results, retryable)
+        if (failed) throw failed.reason
+      }
       // Refreshes overlap: a reconnect and a tab becoming visible can each
       // start one. Without a generation the slower response applies last and
       // reinstates whatever the newer one already replaced, including a
@@ -7834,23 +8065,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return { generation: asked, whole: false, speaksFor: new Set(mine) }
       }
       const startedAtSequence = eventSequenceRef.current
-      const startedAtMuteRevision = muteRevisionRef.current
-      const [listing, loadedComputers, pushSettings] = await Promise.all([
-        listSessionListing(),
-        listComputers(),
-        getPushSettings().catch((caught: unknown) => {
-          console.warn('Unable to refresh notification mute settings:', caught)
-          return undefined
-        }),
-      ]).catch((caught: unknown) => {
-        onListingFailed?.(caught)
+      const notice = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
+        observeFailure(caught)
+        reportEvidence('listing', { status: 'rejected', reason: caught })
         throw caught
       })
-      setSessionLoadError(undefined)
+      const listings = await Promise.allSettled([notice(listSessionListing()), notice(listComputers())])
+      const [sessionListing, computerListing] = listings
+      if (sessionListing.status === 'rejected' || computerListing.status === 'rejected') {
+        const { reason } = preferredRefreshFailure(listings, retryable)!
+        throw reason
+      }
+      const listing = sessionListing.value
+      const loadedComputers = computerListing.value
+      reportEvidence('listing')
       const claim = claimGeneration(listing.answeredComputerIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
-        return []
+        return
       }
       const generation = claim.generation
       const loadedSessions = listing.sessions
@@ -7915,7 +8147,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // What these sessions say they replaced is true whoever else answered.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(merged)
-        return merged
+        return finish(merged)
       }
       const reconcile = (existingSessions: ManagedSession[]) => {
         // Only rows from computers that were actually asked. A hub answers for
@@ -7990,15 +8222,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // As above: the links a rejected session carries are still the truth
       // about what it replaced, and they are what a deep link follows.
       recordReplacementLinks(loadedSessions)
-      // The silences this answer captured go in before the lineage is claimed.
-      // Claiming first meant migration read a list that did not yet hold the
-      // ancestor's mute, marked it adopted without moving it, and the settings
-      // were then installed under a session that had already been replaced --
-      // the replacement left unmuted, notifying on a conversation the reader
-      // had silenced.
-      if (pushSettings) {
-        applyMutedSessions(pushSettings.mutedSessions, startedAtMuteRevision)
-      }
       claimReplacedSessions(reconciledForClaim)
       // Whichever load arrives first is the one that has to answer the
       // address. The socket opening starts a refresh of its own, and when it
@@ -8057,12 +8280,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const detailStartedAtSequence = eventSequenceRef.current
         let detail: ManagedSession
         try {
-          detail = await getSession(
+          detail = await withinHubSnapshotTimeout((signal) => getSession(
             selectedAtRefresh.computerId,
             selectedAtRefresh.id,
-            undefined,
+            signal,
             { passive: true },
-          )
+          ))
         } catch (caught) {
           const goneKey = sessionKey(selectedAtRefresh)
           if (
@@ -8070,13 +8293,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !selectedAtRefresh.archivedAt ||
             snapshotSessions.some((session) => sessionKey(session) === goneKey)
           ) {
-            throw caught
+            observeFailure(caught)
+            return finish(reconciledForClaim, { status: 'rejected', reason: caught })
           }
           if (
             generation < snapshotApplied.current ||
             (sessionEventSequenceRef.current.get(goneKey) || 0) > detailStartedAtSequence
           ) {
-            return []
+            return
           }
           // The archived record was deleted and its removal event never
           // arrived here; the list and the detail now agree it is gone.
@@ -8088,14 +8312,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               fallbackSessionKey(snapshotSessions, closingSessionsRef.current),
             )
           }
-          return reconciledForClaim.filter((session) => sessionKey(session) !== goneKey)
+          return finish(reconciledForClaim.filter((session) => sessionKey(session) !== goneKey))
         }
         const detailKey = sessionKey(detail)
         if (generation < snapshotApplied.current) {
           // Checked again here, not only before the request: a newer refresh
           // starting while this was in flight has already spoken, and putting
           // this answer in would bring back a session it removed.
-          return []
+          return
         }
         if (
           (sessionEventSequenceRef.current.get(detailKey) || 0) >
@@ -8103,7 +8327,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ) {
           // The socket has the newer selected-session detail, but this list is
           // still the authoritative set whose background tasks need refresh.
-          return reconciledForClaim
+          return finish(reconciledForClaim)
         }
         setSessions((current) => upsertSession(current, detail))
       } else if (
@@ -8124,67 +8348,124 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           fallbackSessionKey(snapshotSessions, closingSessionsRef.current),
         )
       }
-      return reconciledForClaim
+      return finish(reconciledForClaim)
     }
 
     // Only the listing failing is a failure to load sessions. The selected
     // session's detail, Oracle and Dreamer only leave the data stale; Oracle
     // and Dreamer also report their own failures.
     const refreshAllAuthoritativeState = async (
-      onSessionListFailed?: (message: string, caught: unknown) => void,
+      onSessionListFailed?: (message: string) => void,
+      onEvidenceRefused?: (scope: EvidenceReadScope, message: string) => void,
     ) => {
-      const generation = authoritativeRefreshGeneration.current + 1
-      authoritativeRefreshGeneration.current = generation
+      const generation = ++authoritativeRefreshGeneration.current
+      const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
+      const retryable = (caught: unknown) => isHubReadUnavailable(caught) || isHubReadTimeout(caught) ||
+        (resumeSince !== undefined && isHubUnreachable(caught))
+      let refused = false
+      const observeFailure = (caught: unknown) => {
+        if (!isCurrent() || refused || document.visibilityState !== 'visible') return
+        if (!retryable(caught)) {
+          if (!isHubUnreachable(caught)) {
+            refused = true
+            stopResumeRetry()
+            clearResumeError()
+          }
+          return
+        }
+        resumeSince ??= Date.now()
+        resumeMayBeRestarting ||= isHubReadUnavailable(caught) || isHubReadTimeout(caught)
+        resumeRecoveringRef.current = true
+        setRefreshState('stale')
+        setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+        armResumeNotice()
+      }
+      if (resumeRetry !== undefined) {
+        window.clearTimeout(resumeRetry)
+        resumeRetry = undefined
+      }
       setRefreshState('refreshing')
       setRefreshMessage(undefined)
       // Beside the snapshot, not part of it: an unreadable list of closed
       // sessions must not mark the open ones stale.
       void recentlyClosedRef.current.refresh()
-      try {
-        const settled = await Promise.allSettled([
-          refreshSnapshot((caught) => {
-            if (authoritativeRefreshGeneration.current === generation) {
-              onSessionListFailed?.(
-                caught instanceof Error ? caught.message : String(caught),
-                caught,
-              )
-            }
-          }).then((refreshedSessions) =>
-            Promise.all(refreshedSessions.map((session) =>
-              loadBackgroundTasks(session, true)))),
-          dispatchAuthoritativeRefresh(),
-        ])
-        const failed = settled.find(
-          (result): result is PromiseRejectedResult =>
-            result.status === 'rejected',
-        )
-        if (failed) throw failed.reason
-        if (authoritativeRefreshGeneration.current === generation) {
-          setRefreshState('fresh')
-          endResume()
-        }
-      } catch (caught) {
-        if (authoritativeRefreshGeneration.current !== generation) return
-        const message = caught instanceof Error ? caught.message : String(caught)
-        const unreachable = isHubUnreachable(caught)
-        setRefreshState('stale')
-        if (unreachable && resumeSince !== undefined) {
-          setRefreshMessage(HUB_RECONNECTING_MESSAGE)
-          continueResume()
-        } else {
-          setRefreshMessage(message)
-          // The hub answered, so it is reachable again.
-          if (!unreachable) endResume()
-        }
-        throw caught
+      const startedAtMuteRevision = muteRevisionRef.current
+      const settled = await Promise.allSettled([
+        refreshSnapshot(retryable, observeFailure, (scope, failure) => {
+          if (!isCurrent()) return
+          if (failure) {
+            if (retryable(failure.reason) && document.visibilityState === 'visible') return
+            const message = hubReadErrorMessage(failure.reason)
+            if (scope === 'listing') onSessionListFailed?.(message)
+            onEvidenceRefused?.(scope, message)
+          } else {
+            if (scope === 'listing') setSessionLoadError(undefined)
+            window.dispatchEvent(new CustomEvent(authoritativeEvidenceRefreshed, { detail: scope }))
+          }
+        }),
+        dispatchAuthoritativeRefresh(retryable, observeFailure),
+        withinHubSnapshotTimeout(getPushSettings).then((settings) => {
+          if (settings && isCurrent()) {
+            // Mutes may arrive after this refresh has applied replacement links.
+            applyMutedSessions(settings.mutedSessions.map(followReplacements), startedAtMuteRevision)
+          }
+        }).catch((caught: unknown) => {
+          observeFailure(caught)
+          throw caught
+        }),
+      ])
+      if (!isCurrent()) return
+      const failed = preferredRefreshFailure(settled, retryable)
+      if (!failed) {
+        setRefreshState('fresh')
+        endResume()
+        return
       }
+      setRefreshState('stale')
+      if (retryable(failed.reason) && document.visibilityState === 'visible') {
+        observeFailure(failed.reason)
+        continueResume()
+        return
+      }
+      // A refusal ends the automatic loop; it is not a successful refresh.
+      endResume()
+      setRefreshMessage(hubReadErrorMessage(failed.reason))
+      throw failed.reason
     }
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
     const handleCoordinatedAuthoritativeRefresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState())
+      waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState(
+        undefined,
+        event instanceof AuthoritativeRefreshRequest ? event.options.onEvidenceRefused : undefined,
+      ))
     }
 
+    const clearSocketRetry = () => {
+      if (retry !== undefined) window.clearTimeout(retry)
+      retry = undefined
+    }
+    const releaseSocket = (current: WebSocket) => {
+      if (socket !== current) return false
+      socket = undefined
+      watchdog?.stop()
+      watchdog = undefined
+      if (eventSocketRef.current === current) eventSocketRef.current = undefined
+      setEventSocketOpen(false)
+      return true
+    }
+    const onSocketClosed = (current: WebSocket) => {
+      if (!releaseSocket(current) || stopped) return
+      // A WebSocket the gateway refused fails without saying why.
+      void checkHubSignIn()
+      const delay = eventReconnectDelay(reconnectDelay)
+      reconnectDelay = Math.min(reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
+      retry = window.setTimeout(() => {
+        retry = undefined
+        connect()
+      }, delay)
+    }
     const connect = () => {
+      if (stopped || socket || retry !== undefined) return
       // The gateway would turn every attempt away until the sign-in is renewed.
       if (hubSignInExpired()) {
         paused = true
@@ -8198,14 +8479,28 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // one is never sent whole to a page that may not even show it. Task
       // lists arrive as summaries, then as the tasks that changed.
       const current = new WebSocket(
-        `${protocol}//${window.location.host}/api/events?patches=1&window=${TRANSCRIPT_WINDOW}&tasks=changes`,
+        `${protocol}//${window.location.host}/api/events?patches=1&window=${TRANSCRIPT_WINDOW}&tasks=changes&keepalive=1`,
       )
       socket = current
       eventSocketRef.current = current
+      let opened = false
+      let keepaliveConfirmed = false
+      // Older hubs ignore keepalive=1. Bound their opening handshake, but
+      // do not treat silence after opening as a failure without confirmation.
+      const liveness = watchHubEventSocket(() => {
+        onSocketClosed(current)
+        // A half-open socket may never complete the close handshake.
+        current.close(4000, 'Event stream silent')
+      }, visible, () => !opened || keepaliveConfirmed)
+      watchdog = liveness
+      liveness.activity()
       const patches = new SessionPatchReceiver((request) => {
         if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify(request))
       })
-      socket.onopen = () => {
+      current.onopen = () => {
+        if (socket !== current) return
+        opened = true
+        liveness.activity()
         setEventSocketOpen(true)
         publishFeatureEvent({ type: 'hub.connected' })
         reportOraclePresenceRef.current()
@@ -8219,12 +8514,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Settings events are not replayed either.
         void settingsClient.sync()
         setScheduleProposalEpoch((current) => current + 1)
-        void refreshAllAuthoritativeState((message, caught) => {
-          // While the page is recovering from a return, unreachability is retried, not shown.
-          if (resumeSince === undefined || !isHubUnreachable(caught)) setSessionLoadError(message)
-        }).catch(() => undefined)
+        void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
-      socket.onmessage = (message) => {
+      current.onmessage = (message) => {
+        if (socket !== current) return
+        const keepalive = message.data === HUB_EVENT_KEEPALIVE
+        keepaliveConfirmed ||= keepalive
+        liveness.activity()
+        if (keepalive) return
         const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
         if (!event) return
         publishFeatureEvent(event)
@@ -8391,6 +8688,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             tasks: event.tasks,
             runningCount: event.runningCount,
             supported: event.supported,
+            hasRunningBackgroundAgent: event.hasRunningBackgroundAgent,
             ...(event.summary ? { summary: true as const } : {}),
           },
           }))
@@ -8456,41 +8754,46 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           setError(event.message)
         }
       }
-      socket.onclose = () => {
-        if (eventSocketRef.current === current) {
-          eventSocketRef.current = undefined
-          setEventSocketOpen(false)
-        }
-        if (!stopped) {
-          // A WebSocket the gateway refused fails without saying why.
-          void checkHubSignIn()
-          const delay = reconnectDelay
-          reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
-          retry = window.setTimeout(connect, delay)
-        }
+      current.onclose = () => onSocketClosed(current)
+    }
+    const reconnectNow = () => {
+      if (stopped) return
+      const now = performance.now()
+      // A wake can deliver both online and visibilitychange.
+      if (socket && now - restartedAt < 250) {
+        watchdog?.activity()
+        return
       }
+      restartedAt = now
+      clearSocketRetry()
+      reconnectDelay = 1_000
+      if (socket) {
+        const previous = socket
+        releaseSocket(previous)
+        previous.close()
+      }
+      connect()
     }
 
-    // Session-list failures the hub answered with still show at once, and so
-    // does any failure once the page hides again and recovery has stopped.
-    const reportResumeListingFailure = (message: string, caught: unknown) => {
-      if (resumeSince === undefined || !isHubUnreachable(caught)) setError(message)
-    }
     const refreshAfterResume = () => {
       resumeRetry = undefined
-      void refreshAllAuthoritativeState(reportResumeListingFailure).catch(() => undefined)
+      void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
     }
     // Called by any refresh that could not reach the hub during a resume episode.
     function continueResume() {
       if (resumeSince === undefined || stopped || document.visibilityState !== 'visible') return
-      if (Date.now() - resumeSince >= HUB_UNREACHABLE_GRACE_MS) showResumeError(HUB_UNREACHABLE_MESSAGE)
       if (resumeRetry !== undefined) return
       resumeRetry = window.setTimeout(refreshAfterResume, resumeDelay)
       resumeDelay = Math.min(resumeDelay * 2, 10_000)
     }
     const handleVisibility = () => {
       stopResumeRetry()
-      if (document.visibilityState === 'visible') {
+      const isVisible = visible()
+      const returning = isVisible && !wasVisible
+      wasVisible = isVisible
+      if (returning) reconnectNow()
+      else watchdog?.activity()
+      if (isVisible) {
         resumeSince = Date.now()
         resumeRecoveringRef.current = true
         refreshAfterResume()
@@ -8502,6 +8805,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
+      reconnectNow()
       if (resumeRetry === undefined) return
       window.clearTimeout(resumeRetry)
       refreshAfterResume()
@@ -8514,7 +8818,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reconnectDelay = 1_000
         connect()
       } else {
-        void refreshAllAuthoritativeState(setError).catch(() => undefined)
+        void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
@@ -8540,11 +8844,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
       document.removeEventListener('visibilitychange', handleVisibility)
       unsubscribeSignIn()
-      if (retry !== undefined) {
-        window.clearTimeout(retry)
+      clearSocketRetry()
+      if (socket) {
+        const previous = socket
+        releaseSocket(previous)
+        previous.close()
       }
-      socket?.close()
-      setEventSocketOpen(false)
     }
   }, [loadBackgroundTasks, settingsClient, upsertSession])
 
@@ -10312,7 +10617,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function stepSession(direction: -1 | 1) {
-    const next = stepVisibleSession(navigationView.visible, selectedKey, direction)
+    const next = stepVisibleSession(navigationView.visible, selectedKeyStateRef.current, direction)
     if (next) {
       selectSession(next)
     }
@@ -10927,16 +11232,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
-    historyIntentRef.current = 'push'
-    setLocationKnowledgeTarget(undefined)
-    if (sessionKey(session) === selectedKey) {
-      // Opening the open session again reads it, even one you marked unread.
-      unreadHoldRef.current = undefined
-      requestReadRef.current(selectedKey)
+    const key = sessionKey(session)
+    const alreadyChosen = key === selectedKeyStateRef.current
+    historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
+    if (opened && !alreadyChosen) {
+      const history = readerHistory.current
+      history.steps.push({ computer: session.computerId, session: session.id })
+      setReaderHistoryRevision(++history.revision)
     }
-    setSelectedKey(sessionKey(session))
+    setLocationKnowledgeTarget(undefined)
+    if (key === selectedKey) {
+      // Reopening the rendered session reads it even if another choice has not painted yet.
+      unreadHoldRef.current = undefined
+      requestReadRef.current(key)
+    }
+    selectedKeyStateRef.current = key
+    setSelectedKey(key)
     if (opened) {
-      rememberOpenedSession(sessionKey(session))
+      rememberOpenedSession(key)
     }
     setSidebarOpen(false)
     setError(undefined)
@@ -14494,7 +14807,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     <div
       className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
-      } ${signInExpired ? 'app-shell--signed-out' : ''} ${
+      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        signInExpired ? 'app-shell--signed-out' : ''
+      } ${
         oracleOpen &&
         oracleIndicator.available &&
         effectiveOraclePlacement === 'docked'
@@ -14512,8 +14827,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       onTouchStart={sidebarTouchStart}
       style={
         {
-          '--visual-viewport-height': `${viewportHeight}px`,
-          '--visual-viewport-top': `${viewportOffsetTop}px`,
+          // A window the shell fills gets no pixel height: the one it reports
+          // can be wrong, and what reads these falls back to the window's.
+          ...(viewportFillsWindow
+            ? {}
+            : {
+                '--visual-viewport-height': `${viewportHeight}px`,
+                '--visual-viewport-top': `${viewportOffsetTop}px`,
+              }),
           '--sidebar-width': `${sidebarWidth}px`,
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
         } as CSSProperties
@@ -15300,6 +15621,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : (
             <PauseFollowingContext.Provider value={pauseFollowing}>
               <ConversationMessages
+                activityFolds={activityFolds[sessionKey(selected)]}
                 activityRows={activityRows[sessionKey(selected)]}
                 carriedMessages={selected.carriedMessages}
                 computerId={selected.computerId}
@@ -15310,6 +15632,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadEarlier={loadEarlierMessages}
                 onShowAll={expandSelectedTranscript}
                 onToggleActivity={toggleSelectedActivity}
+                onToggleActivityFold={toggleSelectedActivityFold}
                 sessionId={selected.id}
                 showAll={expandedTranscripts[sessionKey(selected)] === true}
                 // Identity is the computer and the session together: two

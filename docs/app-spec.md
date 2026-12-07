@@ -260,16 +260,35 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   predates it leaves each browser its own. An address that names a session
   MUST still win, and an open page MUST NOT change its session because another
   browser opened one.
-- After visibility return (unlock or wake), a refresh whose requests never
-  reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
-  only mark the data stale as reconnecting and retry with backoff while the
-  page stays visible, whichever refresh (return, reconnect or manual) meets
-  that failure, including background-task reads already in flight. An app-wide
-  error MUST appear only if the hub is still unreachable 30 seconds after the
-  return, MUST NOT replace another error, and MUST clear itself once the hub
-  answers. Errors the hub returns still show at once, and other errors MUST NOT
-  be cleared by that recovery. Outside that recovery, including while the page
-  is hidden, an unreachable hub MUST still be reported at once.
+- Each different session the reader selects MUST have its own browser history
+  entry, including selections made by shortcut before an earlier session
+  finishes loading. Startup selection and stale-link correction MUST NOT push
+  an entry, and Back and Forward follow the existing entries.
+- A coordinated read-only refresh (manual, reconnect, or visibility return)
+  MUST bound its requests. A gateway `502`, `503`, or `504` or a read timeout
+  MUST mark the data stale as reconnecting as soon as it arrives on a visible
+  page. Once the round settles, retry the whole refresh with backoff.
+  The same applies to a network failure after visibility return. Only a
+  complete successful refresh is fresh.
+  An actionable refusal MUST be shown at the read that failed and stop
+  automatic retries, even if a sibling read also failed transiently. A refusal
+  MUST NOT skip independently available reads in the current round. If
+  recovery still applies after 30 seconds, its notice MUST say the hub may be
+  restarting for a gateway response or timeout and MUST NOT replace an
+  unrelated error.
+  Standalone startup, mute, and pane reads and all writes keep their existing
+  error handling.
+- The hub MUST ping the browser event stream and paired-computer event streams
+  every 25 seconds and terminate a socket that misses a pong. HTTP success
+  MUST NOT mark a paired computer online without an open event socket.
+  The hub MUST record unexpected node socket closes without pairing tokens.
+  On visible pages, the browser MUST time out a stalled opening handshake
+  after 60 seconds. Once the hub confirms keepalive support, it MUST also
+  reconnect after 60 seconds with no event or transport keepalive. Browser
+  socket retries use jittered backoff
+  capped at 30 seconds; returning online or becoming visible MUST cancel
+  backoff and reconnect immediately. Reconnect still refreshes authoritative
+  state without sending work or discarding drafts.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
@@ -324,6 +343,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   factory.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
+- Before disconnecting a live SDK owner, moving MUST verify its current task
+  roster. A running or queued task, or a roster that is unavailable or cannot
+  be read, MUST prevent the move. SDK tasks reported as idle, pending, or
+  waiting count as queued.
+- While the move is in progress, Send now from the queue editor MUST be
+  refused without removing the original item or discarding the rewrite.
+  Saved edits stay queued, and eligible delivery resumes on the settled owner.
+- Moving MUST use the settled SDK tool permissions after the SDK disconnects,
+  including changes recorded during the task check or disconnect. Legacy
+  unset permissions MUST resolve to Ask before launch and stay Ask on recovery.
 - The move-to-tmux action MUST appear only when the owning computer explicitly
   advertises migration support; legacy nodes MUST fail closed without the
   action.
@@ -422,6 +451,21 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   runtime advertises task support. The UI MUST show queued, running,
   completed, failed, and cancelled task states, including task progress and
   timestamps where available.
+- Automatic SDK queue delivery MUST wait for a running background agent even
+  when it falls outside the task sheet's display limit. A reattached SDK owner
+  with a task API starts with an unresolved roster. Neither reattachment nor
+  the end of a foreground turn MUST allow queued work before that roster answers.
+  Reattachment and provider command-catalog reads for dispatch MUST follow the
+  durable queue claim and share the dispatch deadline. A timeout before
+  submission MUST restore the prompt or keep the durable recovery marker if
+  restoration cannot be recorded. A late successful reattachment MUST wake a
+  fresh drain, still subject to the first-roster check.
+  The queue checks the final full task list before submission without waiting for
+  task-panel progress. A transient roster failure MUST keep delivery paused
+  and trigger a retry when a prompt is waiting, even if it is queued after the
+  failure. The published task list stays capped at 100 entries. If the roster
+  pauses a prompt generated by an already accepted queued command, only the
+  unsent prompt MUST remain queued.
 - The status line MUST show background work as one item, "N tasks", followed
   by "· M subagents" while subagents run, singular for one. N is the
   runtime's count of running background work plus any synchronous subagent it
@@ -454,11 +498,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - A running SDK background agent MUST make the session row read as active even
   when no foreground turn is open. The composer MUST keep immediate Send
   available and MUST offer Queue; queued text waits for the tracked background
-  agent, while detached background shells do not block a new turn. Likewise, a
-  tmux session MUST deliver a queued prompt once its turn ends, even while
-  Copilot still waits for background shells. Copilot's event log, not its
-  cut-to-fit footer, decides that only shells remain; background agents still
-  hold the prompt.
+  agent even when it is outside the task panel's capped list. Queue availability
+  MUST follow the current roster even when panel progress is delayed or fails.
+  Detached background shells do not block a new turn. After an SDK restart,
+  the roster, not the panel's progress reads, MUST determine when eligible
+  queued text can continue. Likewise, a tmux session MUST deliver a queued
+  prompt once its turn ends, even while Copilot still waits for background
+  shells. Copilot's event log, not its cut-to-fit footer, decides that only
+  shells remain; background agents still hold the prompt.
 - Background task reads and cancellation MUST remain scoped to the owning
   computer and session. Task state MUST resynchronize after a reconnect
   instead of relying on a transient event count.
@@ -1279,7 +1326,10 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   The task MUST retain its source plan/item identity, and the suggestion MUST
   persist the linked task ID in the same plan mutation that retires it. Replayed
   investigation requests, including carried session suggestions, MUST reuse
-  that task and attempt.
+  that task and attempt. A retry after a lost response MUST reuse the
+  original investigation request ID with the latest loaded plan revision.
+  A refresh started before an investigation or dispatch failed MUST NOT
+  clear the failure feedback.
 - Durable Oracle tasks MAY be created from the existing proactive lifecycle
   inbox or an explicit Morning Plan investigation. They MUST persist before
   inbox acknowledgement or execution dispatch, use idempotent request IDs, and
@@ -1398,6 +1448,45 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   turn also without **Remove**; an edit saved for one is discarded.
 - Running tools MUST flow with the conversation and MUST NOT remain sticky.
 - Completed and failed root-level tools MUST remain as compact history entries.
+- Two or more root-level calls in a row, with no message between them, MUST
+  fold into one line saying what they did: each kind of work in the order it
+  first came, at most three, then how many calls are left (**Ran 6 commands,
+  read 3 files, and edited 2 files · 1 failed**), with the time from the first
+  start to the last finish, unknown as a row's is when a call's finish was not
+  recorded. A single call MUST stay a row of its own. An agent's or a skill's
+  row MUST keep its own line and title, with the same kind of line for the
+  calls made inside it under it. While a call inside one runs, the line MUST
+  show the running indicator and the time so far, name the newest running
+  call on a second line, and stand for the current call. The time so far MUST
+  start from what the owning computer logged and move on only by the page's
+  monotonic clock, never by a clock's reading, so neither skew, a corrected
+  wall clock, nor earlier calls joining the fold can make it negative or move
+  it backwards. A new log timestamp behind the displayed time MUST NOT
+  interrupt the timer.
+- A fold MUST start closed and be a disclosure button (`aria-expanded`,
+  `aria-controls`, Enter/Space, a visible focus ring, at least 40px tall on
+  touch) that opens onto the calls as rows, each opening as below; its text
+  MUST truncate rather than wrap. Its accessible name MUST say what the calls
+  did, the failures, and the time (**Activity: ran 6 commands …; 1 failed; 1
+  min 12 s**). The reader's choice MUST be kept per session while the page is
+  open, by the run's first held call or by the agent's or skill's row, so a
+  run keeps it as it grows. A fold the reader has not touched MUST open around
+  a call whose row they have open, and stay open when they close that call.
+  Switching sessions MUST NOT reopen an explicitly closed fold around an
+  open call.
+  Opening and closing a fold MUST behave as a tool row's does, and keyboard
+  focus on a row an update folds away MUST move to the line standing for it.
+- Rows MUST nest and fold as they do in everything held, the rows the hub
+  carries with the window included, however the rendered history cuts it: a
+  fold MUST be drawn whole whenever any of its rows is, as when the cut goes
+  through it or a running or open call of it comes from before the cut, and
+  other rows carried from before the cut MUST nest and fold only with the
+  rows they stood beside. A fold wholly before the cut that the reader opened
+  MUST stay rendered, as an open row does; closed there, it MUST stay in
+  place until it is back inside the rendered history or the reader moves to
+  another session. A run that grows as earlier messages are read MUST keep
+  its key and its open state, and the reader MUST stay on the row they were
+  reading, or on the line it has folded into.
 - A tool row for a call its session logged MUST be a disclosure button
   (`aria-expanded`, `aria-controls`, Enter/Space, a visible focus ring) that
   opens in place onto the complete call: the command as a shell line or the
@@ -2319,7 +2408,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - All paths MUST be relative to and confined within that directory.
 - Absolute paths, traversal, hidden path segments, and symlinks escaping the
   root MUST be rejected.
-- Hidden files/directories MUST be omitted by default.
+- Hidden files/directories MUST be omitted by default. Visibility MUST be
+  checked on both the requested path and its canonical target; an alias
+  MUST NOT make a hidden target visible.
 - Markdown and HTML MUST support rendered and raw views labeled Preview and
   Source. HTML MUST be a distinct file kind, not rendered as Markdown.
 - HTML Preview MUST render in an opaque-origin iframe sandbox without scripts,
@@ -2362,6 +2453,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - Search MUST be scoped to the currently viewed folder.
 - Search MUST bound file count, result count, individual text size, and total
   text bytes, and SHOULD skip generated dependency/build directories.
+- Preview and search reads MUST stay bounded if a file grows after its size
+  was checked. Search MUST charge the total budget for bytes actually read,
+  even from files later refused.
 - Insert path and Ask agent about file MUST update the draft without auto-send.
   File references MUST belong to the current online owning computer and session.
   A history preview MUST NOT replace the hidden unsent text or collapsed pastes
@@ -2628,12 +2722,14 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   - **Remote machines**: computer pairing, removal, version, and connection status.
   - **Oracle**: Oracle's model and effort, response style, and which activity
     notifies you.
-  - **Notifications**: this device's notification permission and subscription.
+  - **Notifications**: this device's notification permission and subscription,
+    plus the hub's push-device inventory.
   - **Scheduler**: Oracle's scheduling permission defaults, only while the Scheduler view preview is effective.
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
   - **Skills**: per-computer skill discovery and explicitly confirmed enable/disable changes.
-  - **App**: Display name, Settings sync, Health, Hub connection (native app only), App updates.
+  - **App**: Display name, Settings sync, Health, Hub connection (retained
+    compatibility shell only), App updates.
 - Each section whose scope is not obvious MUST say whether it is **Synced** or
   kept on **This device**.
 - Searchable categories and a content pane MUST provide access to each group. Phones MUST offer a category list and an All settings button on each category page.
@@ -2653,6 +2749,9 @@ people sharing a hub share its profile. See
 | **This device** | Keyboard shortcuts, panel placement and widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription |
 | **Never in the profile** | Drafts, queues, transcripts, credentials, push subscriptions |
 
+- The browser's notification permission and its management ID/grant stay
+  local. The hub owns the redacted inventory and durable revocation records;
+  neither subscriptions nor grants enter the settings profile.
 - A change MUST apply at once, persist on the hub before it is reported, and
   reach other open devices live.
 - The hub MUST keep a newer value another device committed after the change
@@ -2674,7 +2773,7 @@ people sharing a hub share its profile. See
 
 ## 10. Notifications
 
-- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change push or native-shell delivery policy.
+- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change Web Push delivery policy.
 - A notification admission failure MUST be logged without dropping core session, computer, error, or Oracle socket events. A failed write MUST NOT produce a notification invalidation claiming durable success.
 - Failure to persist notification read marks after a successful session open MUST be logged without failing the session access.
 - Notification-center deduplication MUST be bounded to 10,000 identities and 30 days. At capacity it MUST evict the oldest identity fences not needed by retained records, breaking timestamp ties by identity, rather than reject new notifications. Retained read/dismissed records MUST keep their identity fences; deduplication outside the retained horizon is not guaranteed.
@@ -2703,6 +2802,21 @@ people sharing a hub share its profile. See
 - A test notification you ask for MUST be sent whatever the scope.
 - **This device** (its browser permission and push subscription) stays per
   device. A blocked permission MUST NOT block choosing the scope.
+- Notifications settings MUST list enrolled push devices by management ID and
+  editable label, show whether each uses detailed or generic text, and mark the
+  device open in that browser. The inventory MUST NOT expose push endpoints,
+  encryption keys, or grants. Labels MUST be trimmed, non-empty, and at most
+  64 characters.
+- Detailed notification text MUST remain the default. Generic text MUST be an
+  opt-in for one push device only; the hub's notification scope, per-session
+  mutes, and urgency MUST still apply to that device.
+- Revoking a push device MUST be durable and idempotent. A stale browser grant
+  MUST NOT re-enroll it. A send admitted before the durable revocation commit
+  may finish; sends checked after that commit MUST skip it.
+- Browser unsubscribe and cleanup after push-service `404`/`410` responses
+  MUST remain supported. Push revocation MUST be clearly described as separate
+  from gateway access; it MUST NOT change which computers or sessions the
+  browser can access.
 - Each Oracle event MUST notify at most once.
 - While any open app shows Oracle's panel on a visible screen, the hub MUST
   NOT push Oracle notifications. The app MUST report this over its event
@@ -2714,12 +2828,6 @@ people sharing a hub share its profile. See
 - Canonical schedule notifications MUST originate at the hub scheduler. Nodes MUST NOT forward hub-only schedule notification events, including while hub feature flags are disabled.
 - One event MUST belong to one category, so a single event never sends both a
   session and an Oracle notification.
-- The native shell has no Web Push. It MUST apply the same scope and Oracle
-  rules to the notifications it raises itself, hub alerts included.
-  - Its notifications have no click target yet, so tapping one brings the app
-    forward.
-  - Only iOS and Android let it withdraw them; desktop platforms offer no API.
-  - Both limits already apply to its session notifications.
 - There are no quiet hours. Browser permission behaviour is unchanged.
 - Per-session mute MUST persist on the hub and synchronize across devices.
 - Question and permission notifications MUST use high urgency.
@@ -2760,16 +2868,24 @@ Priority order:
 - Keyboard-open sizing MUST follow `visualViewport.height` and `offsetTop`.
   Detection MUST compare the current visible height with a stable unfocused
   baseline rather than assuming `innerHeight` remains unchanged while the
-  keyboard opens.
+  keyboard opens. A baseline taken at another layout width, before the phone
+  turned, MUST give way to the layout viewport's height until a new one can
+  be taken with no editor focused.
 - In browser and split-size modes, the entire mobile shell MUST follow the
   current visual viewport height and offset even when the keyboard is closed;
   it MUST NOT assume full-screen dimensions.
-- In installed standalone mode with the keyboard closed, the shell MUST use
-  the full window height rather than leaving a browser-chrome-sized empty band
-  when iOS reports a shorter idle visual viewport.
-- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon,
-  manifest icon, native icon, and Apple touch icon. App settings MUST NOT
-  expose icon style or icon color controls.
+- In installed standalone mode with the keyboard closed, the shell and the
+  phone Oracle panel MUST fill the window by pinning to its top and bottom
+  edges, not take a height from `innerHeight` or `visualViewport`. iOS can
+  report a standalone window shorter by a safe area until it settles, and a
+  height read at launch or before a resume can be stale; either left an empty
+  band below the composer or pushed it off the screen.
+- Showing the page again (`pageshow`, `visibilitychange`) and an orientation
+  change MUST re-evaluate keyboard state and viewport geometry, because the
+  window can change across them without a resize event.
+- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon, and
+  manifest icon. App settings MUST NOT expose icon style or icon color
+  controls.
 - The credentialed Web App Manifest MUST be the sole Home Screen icon source;
   the HTML head and website root MUST NOT define Apple-touch icons that take
   precedence over it. The manifest MUST declare new opaque full-bleed Relay
@@ -2894,7 +3010,12 @@ fires falsely shows up without a user report:
 - Releases MUST be immutable and activated atomically.
 - The active service MUST serve assets from the release directory, not the
   development `dist/`.
-- The current release plus two rollback candidates SHOULD be retained.
+- After starting the replacement, publication SHOULD retain exactly the
+  rollout and one stable rollback candidate: the healthy release serving before
+  it, or the newest healthy older release when that one is missing or rejected.
+  Setup MUST preserve the serving release across retries before restart.
+  Publication and rollback MUST be serialized so neither activates nor prunes
+  a release the other is using.
 - Hub and node MUST run as systemd user services and start after reboot.
 - Application changes MUST be committed and pushed before deployment.
 - Unrelated dirty worktree changes MUST be preserved and excluded from scoped

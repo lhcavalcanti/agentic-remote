@@ -65,14 +65,23 @@ async function preflight<T>(operation: () => Promise<T>, deadline: number): Prom
   }
 }
 
+export class QueuedSubmissionDeferredError extends Error {
+  readonly uncertainDelivery = false
+
+  constructor(readonly continuation?: string) {
+    super('Queued delivery is waiting for background task status.')
+  }
+}
+
 export class QueuedDelivery {
   closed = false
+  timedOut = false
   submitted = false
   accepted = false
   refused = false
   readonly messageIds = new Set<string>()
 
-  constructor(readonly attemptId: string) {}
+  constructor(readonly attemptId: string, private readonly beforeSubmit?: () => void) {}
 
   submit(): void {
     if (this.closed) {
@@ -80,6 +89,7 @@ export class QueuedDelivery {
         uncertainDelivery: false,
       })
     }
+    this.beforeSubmit?.()
     this.submitted = true
     this.refused = false
   }
@@ -190,7 +200,7 @@ export class QueuedDispatches {
       queuedPrompts,
       queuedCount: queuedPrompts.length,
       failedPrompt: ownsDispatchRecovery(session) ? undefined : session.failedPrompt,
-      queuedDispatch: this.active.get(session.id) === claim.attemptId ? claim : {
+      queuedDispatch: this.isActive(session.id, claim.attemptId) ? claim : {
         ...claim,
         state: 'uncertain',
         message: claim.message ||
@@ -208,8 +218,10 @@ export class QueuedDispatches {
     }
   }
 
-  isActive(sessionId: string): boolean {
-    return this.running.has(sessionId)
+  isActive(sessionId: string, attemptId?: string): boolean {
+    return attemptId === undefined
+      ? this.running.has(sessionId)
+      : this.active.get(sessionId) === attemptId
   }
 
   async discard(
@@ -253,11 +265,12 @@ export class QueuedDispatches {
     normalize: (content: string, command: boolean) => Promise<string>,
     dispatch: (prompt: QueuedPrompt, delivery: QueuedDelivery) => Promise<unknown>,
     assertIdle: (session: SessionDetail) => void,
+    beforeSubmit?: () => void,
   ): Promise<QueuedPromptDispatchResult | undefined> {
     if (this.running.has(sessionId)) throw queueConflict('This queue is already dispatching.')
     this.running.add(sessionId)
     try {
-      return await this.runExclusive(sessionId, target, normalize, dispatch, assertIdle)
+      return await this.runExclusive(sessionId, target, normalize, dispatch, assertIdle, beforeSubmit)
     } finally {
       this.running.delete(sessionId)
     }
@@ -269,6 +282,7 @@ export class QueuedDispatches {
     normalize: (content: string, command: boolean) => Promise<string>,
     dispatch: (prompt: QueuedPrompt, delivery: QueuedDelivery) => Promise<unknown>,
     assertIdle: (session: SessionDetail) => void,
+    beforeSubmit?: () => void,
   ): Promise<QueuedPromptDispatchResult | undefined> {
     const deadline = Date.now() + 20_000
     const before = await this.store.readAfterWrites(sessionId)
@@ -314,7 +328,7 @@ export class QueuedDispatches {
       content,
       command: command || undefined,
     }
-    const delivery = new QueuedDelivery(attemptId)
+    const delivery = new QueuedDelivery(attemptId, beforeSubmit)
     this.active.set(sessionId, attemptId)
     try {
       let claimed: SessionDetail
@@ -373,10 +387,13 @@ export class QueuedDispatches {
           await Promise.race([
             dispatch(prompt, delivery),
             new Promise<never>((_resolve, reject) => {
-              timeout = setTimeout(() => reject(Object.assign(
-                new Error('Timed out waiting for the queued dispatch outcome.'),
-                { uncertainDelivery: true },
-              )), remaining)
+              timeout = setTimeout(() => {
+                delivery.timedOut = true
+                reject(Object.assign(
+                  new Error('Timed out waiting for the queued dispatch outcome.'),
+                  { uncertainDelivery: true },
+                ))
+              }, remaining)
               timeout.unref?.()
             }),
           ])
@@ -406,8 +423,11 @@ export class QueuedDispatches {
         // Stop late preflight continuations before deciding that no provider
         // invocation happened. Already-started work remains uncertain, never retried.
         delivery.closed = true
-        const definite = !delivery.accepted && (
-          !delivery.submitted || delivery.refused || explicitlyRefused(error)
+        const deferred = !target && error instanceof QueuedSubmissionDeferredError ? error : undefined
+        const continuation = delivery.accepted ? deferred?.continuation : undefined
+        const definite = continuation !== undefined || (
+          !delivery.accepted &&
+          (!delivery.submitted || delivery.refused || explicitlyRefused(error))
         )
         if (definite) {
           try {
@@ -422,9 +442,13 @@ export class QueuedDispatches {
               const ownsPreparedStatus = prepared && assistant && !assistant.content &&
                 session.messages.slice(assistantIndex + 1).every((message) => message.role === 'notice')
               const queue = session.queuedPrompts || []
-              if (!session.launchStopping && session.queuedDispatch.original &&
+              const retained = session.queuedDispatch.original
+              if (!session.launchStopping && retained &&
                 !queue.some((entry) => entry.id === original.id)) {
-                queue.splice(Math.min(originalIndex, queue.length), 0, original)
+                // The command already ran; only its unsent prompt may remain queued.
+                queue.splice(Math.min(originalIndex, queue.length), 0, continuation === undefined
+                ? retained
+                : { ...retained, content: continuation, command: undefined })
               }
               session.queuedPrompts = queue
               const receipt = session.promptReceipts?.find((entry) => entry.promptId === original.id)
@@ -435,7 +459,7 @@ export class QueuedDispatches {
                 if (session.launchStopping) receipt.outcome = 'stopped'
               }
               session.queuedCount = queue.length
-              if (previousQueueState &&
+              if (continuation === undefined && previousQueueState &&
                   queue[0]?.id === previousQueueState.promptId) {
                 session.queueState = previousQueueState
               }
@@ -456,6 +480,7 @@ export class QueuedDispatches {
               }
             })
             this.publish(restored)
+            if (deferred) return undefined
             return {
               outcome: 'refused', restored: true, promptId: original.id, attemptId,
               session: this.view(restored),

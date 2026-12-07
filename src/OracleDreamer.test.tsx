@@ -3,11 +3,14 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  authoritativeRefresh,
   dispatchAuthoritativeRefresh,
   DreamerMorningPlan,
   DreamerRefreshOwner,
   DreamerSettings,
+  waitUntilAuthoritativeRefresh,
 } from './OracleDreamer'
+import { HUB_SNAPSHOT_TIMEOUT_MS, isHubReadTimeout, isHubReadUnavailable } from './hub-reachability'
 import {
   completeDreamerTask,
   dispatchDreamerTask,
@@ -52,6 +55,19 @@ const plan = {
   ],
 }
 const ready = { ...initial, settings: { ...initial.settings, enabled: true }, plan }
+const dispatchableTask = {
+  id: 'oracle-task-a',
+  revision: 4,
+  title: 'Run the focused queue test',
+  summary: 'The queue regression needs execution.',
+  nextAction: 'Start the follow-up.',
+  owner: 'oracle' as const,
+  status: 'ready' as const,
+  sourceEventIds: ['a'.repeat(64)],
+  attempts: [],
+  createdAt: '2026-10-29T04:00:00.000Z',
+  updatedAt: '2026-10-29T04:10:00.000Z',
+}
 const completionCandidate = {
   source: 'root-task-complete' as const,
   computerId: 'computer-a',
@@ -251,6 +267,210 @@ describe('Dreamer settings and morning review', () => {
   afterEach(() => {
     cleanup()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('investigates once with a canonical UUID when randomUUID is unavailable', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: (bytes: Uint8Array) => bytes.forEach((_, index) => { bytes[index] = index }),
+    })
+    vi.mocked(getDreamer).mockResolvedValue(ready)
+    vi.mocked(updateDreamerPlan).mockResolvedValue({ ...ready, revision: 4 })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
+
+    await waitFor(() => expect(updateDreamerPlan).toHaveBeenCalledTimes(1))
+    expect(updateDreamerPlan).toHaveBeenCalledWith({
+      revision: 3,
+      planId: 'daily-plan',
+      investigate: {
+        itemId: 'a',
+        requestId: '00010203-0405-4607-8809-0a0b0c0d0e0f',
+      },
+    })
+  })
+
+  it('dispatches once with a canonical UUID when randomUUID is unavailable', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: (bytes: Uint8Array) => bytes.forEach((_, index) => { bytes[index] = index }),
+    })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, tasks: [dispatchableTask] })
+    vi.mocked(dispatchDreamerTask).mockResolvedValue({
+      ...ready,
+      tasks: [{ ...dispatchableTask, revision: 5 }],
+    })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }))
+
+    await waitFor(() => expect(dispatchDreamerTask).toHaveBeenCalledTimes(1))
+    expect(dispatchDreamerTask).toHaveBeenCalledWith('oracle-task-a', {
+      revision: 4,
+      requestId: '00010203-0405-4607-8809-0a0b0c0d0e0f',
+    })
+  })
+
+  it('prefers randomUUID for a successful dispatch on secure origins', async () => {
+    const randomUUID = vi.fn(() => '123e4567-e89b-42d3-a456-426614174000')
+    vi.stubGlobal('crypto', {
+      randomUUID,
+      getRandomValues: vi.fn(() => { throw new Error('fallback should not run') }),
+    })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, tasks: [dispatchableTask] })
+    vi.mocked(dispatchDreamerTask).mockResolvedValue({
+      ...ready,
+      tasks: [{ ...dispatchableTask, revision: 5 }],
+    })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }))
+
+    await waitFor(() => expect(dispatchDreamerTask).toHaveBeenCalledTimes(1))
+    expect(randomUUID).toHaveBeenCalledOnce()
+    expect(dispatchDreamerTask).toHaveBeenCalledWith('oracle-task-a', {
+      revision: 4,
+      requestId: '123e4567-e89b-42d3-a456-426614174000',
+    })
+  })
+
+  it('reports UUID generation failures and unlocks both actions for retry', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: () => { throw new Error('Entropy unavailable.') },
+    })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, tasks: [dispatchableTask] })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    const investigate = screen.getByRole('button', { name: 'Ask Oracle to investigate' })
+    fireEvent.click(investigate)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Secure random request IDs are unavailable in this browser. Check browser support and try again.',
+    )
+    expect(investigate).toBeEnabled()
+    expect(updateDreamerPlan).not.toHaveBeenCalled()
+
+    const dispatch = screen.getByRole('button', { name: 'Start work' })
+    fireEvent.click(dispatch)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Secure random request IDs are unavailable in this browser. Check browser support and try again.',
+    )
+    expect(dispatch).toBeEnabled()
+    expect(dispatchDreamerTask).not.toHaveBeenCalled()
+  })
+
+  it('reports rejected requests once and unlocks both actions for retry', async () => {
+    vi.stubGlobal('crypto', {
+      randomUUID: () => '123e4567-e89b-42d3-a456-426614174000',
+    })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, tasks: [dispatchableTask] })
+    vi.mocked(updateDreamerPlan).mockRejectedValue(new Error('Investigation failed. Try again.'))
+    vi.mocked(dispatchDreamerTask).mockRejectedValue(new Error('Dispatch failed. Try again.'))
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Investigation failed. Try again.')
+    expect(screen.getByRole('button', { name: 'Ask Oracle to investigate' })).toBeEnabled()
+    expect(updateDreamerPlan).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start work' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dispatch failed. Try again.')
+    expect(screen.getByRole('button', { name: 'Start work' })).toBeEnabled()
+    expect(dispatchDreamerTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('replays the original investigation after losing its response from the stale plan', async () => {
+    const firstRequest = '123e4567-e89b-42d3-a456-426614174000'
+    const nextRequest = '123e4567-e89b-42d3-a456-426614174001'
+    vi.stubGlobal('crypto', {
+      randomUUID: vi.fn().mockReturnValueOnce(firstRequest).mockReturnValue(nextRequest),
+    })
+    vi.mocked(getDreamer).mockResolvedValue(ready)
+    vi.mocked(updateDreamerPlan)
+      .mockRejectedValueOnce(new Error('Investigation response lost.'))
+      .mockResolvedValueOnce({
+        ...ready,
+        revision: 4,
+        plan: {
+          ...plan,
+          items: [{ ...plan.items[0], status: 'skipped', taskId: dispatchableTask.id }, plan.items[1]],
+        },
+        tasks: [{ ...dispatchableTask, status: 'failed' }],
+      })
+      .mockResolvedValueOnce({ ...ready, revision: 5 })
+      .mockResolvedValueOnce({ ...ready, revision: 6 })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Investigation response lost.')
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
+    await screen.findByText('Follow-up work')
+
+    const original = {
+      revision: 3, planId: plan.id, investigate: { itemId: 'a', requestId: firstRequest },
+    }
+    expect(updateDreamerPlan).toHaveBeenNthCalledWith(1, original)
+    expect(updateDreamerPlan).toHaveBeenNthCalledWith(2, original)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Review failed session' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask Oracle to investigate' }))
+    await waitFor(() => expect(updateDreamerPlan).toHaveBeenNthCalledWith(4, {
+      revision: 5, planId: plan.id, investigate: { itemId: 'a', requestId: nextRequest },
+    }))
+  })
+
+  it('retries an unconfirmed investigation with its original ID and the refreshed revision', async () => {
+    vi.mocked(getDreamer).mockResolvedValueOnce(ready).mockResolvedValue({ ...ready, revision: 4 })
+    vi.mocked(updateDreamerPlan)
+      .mockRejectedValueOnce(new Error('Investigation response lost.'))
+      .mockResolvedValueOnce({ ...ready, revision: 5 })
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    const investigate = screen.getByRole('button', { name: 'Ask Oracle to investigate' })
+    fireEvent.click(investigate)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Investigation response lost.')
+    const requestId = vi.mocked(updateDreamerPlan).mock.calls[0]?.[0].investigate?.requestId
+    expect(requestId).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+
+    fireEvent.click(investigate)
+    await waitFor(() => expect(updateDreamerPlan).toHaveBeenLastCalledWith({
+      revision: 4, planId: plan.id, investigate: { itemId: 'a', requestId },
+    }))
+  })
+
+  it.each([
+    ['investigation', 'Ask Oracle to investigate'],
+    ['dispatch', 'Start work'],
+  ])('does not let a refresh started before a failed %s erase its error', async (action, button) => {
+    const loaded = { ...ready, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(loaded)
+    const failure = new Error(`${action} failed. Try again.`)
+    vi.mocked(updateDreamerPlan).mockRejectedValue(failure)
+    vi.mocked(dispatchDreamerTask).mockRejectedValue(failure)
+    render(<DreamerMorningPlan />)
+    await openMorningPlan()
+
+    let finish!: (value: typeof loaded) => void
+    vi.mocked(getDreamer).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(failure.message)
+
+    await act(async () => { finish(loaded) })
+    expect(screen.getByRole('alert')).toHaveTextContent(failure.message)
+    expect(screen.getByRole('button', { name: button })).toBeEnabled()
+    expect(screen.queryByRole('status', { name: 'Dreamer data freshness' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 
   it('saves explicit enablement and the edited timezone at the loaded revision', async () => {
@@ -761,6 +981,35 @@ describe('Dreamer settings and morning review', () => {
     expect(screen.getByRole('status', { name: 'Dreamer data freshness' }))
       .toHaveTextContent('Data may be stale')
     expect(screen.getByRole('alert')).toHaveTextContent('Hub offline.')
+  })
+
+  it('bounds a stalled Dreamer participant in a coordinated snapshot', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let readSignal: AbortSignal | undefined
+    vi.mocked(getDreamer).mockImplementationOnce((signal) => {
+      readSignal = signal
+      return new Promise(() => undefined)
+    })
+    render(<DreamerRefreshOwner />)
+    const snapshot = dispatchAuthoritativeRefresh(isHubReadTimeout).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(HUB_SNAPSHOT_TIMEOUT_MS)
+    expect(readSignal?.aborted).toBe(true)
+    expect(await snapshot).toMatchObject({ hubUnreachable: true })
+  })
+
+  it('returns an actionable refusal ahead of a sibling gateway error in a snapshot', async () => {
+    vi.mocked(getDreamer).mockRejectedValueOnce(
+      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
+    )
+    render(<DreamerRefreshOwner />)
+    const refusal = new DreamerApiError('The hub refused refresh', 403)
+    const refuse = (event: Event) => waitUntilAuthoritativeRefresh(event, Promise.reject(refusal))
+    window.addEventListener(authoritativeRefresh, refuse)
+    try {
+      await expect(dispatchAuthoritativeRefresh(isHubReadUnavailable)).rejects.toBe(refusal)
+    } finally {
+      window.removeEventListener(authoritativeRefresh, refuse)
+    }
   })
 
   it('settles the authoritative refresh for a hub without Dreamer but not for a failing one', async () => {

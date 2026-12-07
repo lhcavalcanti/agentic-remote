@@ -1533,20 +1533,24 @@ export async function registerHubRoutes(
     })
   })
   const broadcasts = new Map<string, { computerId?: string; promise: Promise<void> }>()
+  const generationOf = (computerId: string) => manager.computerPairingGeneration
+    ? manager.computerPairingGeneration(computerId)
+    : manager.listComputers?.().find(({ id }) => id === computerId)?.lifecycleGeneration
   const broadcast = (event: HubEvent) => {
-    const outgoing = projection.reply(scheduler && event.type === 'session.upserted'
-      ? { ...event, session: sessionForClient(event.session) } : event)
+    const sessionEvent = event.type === 'session.upserted' || event.type === 'session.removed' ? event : undefined
+    const ownerId = sessionEvent?.type === 'session.upserted' ? sessionEvent.session.computerId : sessionEvent?.computerId
+    // Capture at intake, not after notification admission or an earlier frame.
+    const currentPairing = ownerId === undefined ? undefined : generationOf(ownerId)
+    const pairing = sessionEvent?.lifecycleGeneration ?? currentPairing
+    if (pairing !== undefined && pairing !== currentPairing) return
+    const stamped = sessionEvent && pairing !== undefined ? { ...sessionEvent, lifecycleGeneration: pairing } : event
+    const outgoing = projection.reply(scheduler && stamped.type === 'session.upserted'
+      ? { ...stamped, session: sessionForClient(stamped.session) } : stamped)
     if (!notifications) {
       publications.broadcast(outgoing)
       return
     }
-    const computerId = event.type === 'session.upserted' ? event.session.computerId
-      : event.type === 'computer.updated' ? event.computer.id : 'computerId' in event ? event.computerId : undefined
-    // Both the owner and the create handler can enqueue an upsert before
-    // retirement. Capture its pairing when the original event is emitted.
-    const pairing = event.type === 'session.upserted'
-      ? manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration
-      : undefined
+    const computerId = ownerId ?? (event.type === 'computer.updated' ? event.computer.id : 'computerId' in event ? event.computerId : undefined)
     const admitted = notifications.admission(event)
     const sessionId = event.type === 'session.upserted' ? event.session.id : 'sessionId' in event ? event.sessionId : undefined
     const computerKey = JSON.stringify(['computer', computerId])
@@ -1569,7 +1573,7 @@ export async function registerHubRoutes(
         } catch (error) {
           app.log.error({ err: error }, 'Could not persist the notification for a hub event')
         }
-        if (pairing !== undefined && manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration !== pairing) return
+        if (ownerId !== undefined && pairing !== undefined && generationOf(ownerId) !== pairing) return
         publications.broadcast(outgoing)
       }).catch((error: unknown) => {
         app.log.error({ err: error }, 'Could not broadcast a hub event')

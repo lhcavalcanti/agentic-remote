@@ -128,6 +128,59 @@ describe('session publications', () => {
     expect(legacy.sent).toEqual([JSON.stringify(event), JSON.stringify(event)])
   })
 
+  it('preserves the owner pairing in full, summary, windowed, patch and resync frames', () => {
+    const publications = new SessionPublications()
+    const legacy = new Browser(false)
+    const patching = new Browser(true)
+    const windowed = new Browser(true, 1)
+    const browsers = [legacy, patching, windowed]
+    for (const browser of browsers) publications.add(browser.socket)
+    const lifecycleGeneration = 'original-pairing'
+    const first = { id: 'm1', role: 'user' as const, content: 'first', createdAt: at }
+    const second = { ...first, id: 'm2', content: 'second' }
+    const lastWireFrame = (browser: Browser) => JSON.parse(browser.sent.at(-1)!) as HubWireEvent
+    const expectPairing = (browser: Browser, type: HubWireEvent['type']) =>
+      expect(lastWireFrame(browser)).toMatchObject({ type, lifecycleGeneration })
+
+    publications.broadcast({ type: 'session.upserted', session: session('a', [first]), lifecycleGeneration })
+    for (const browser of browsers) expectPairing(browser, 'session.upserted')
+    publications.broadcast({ type: 'session.upserted', session: session('a', [first, second]), lifecycleGeneration })
+    expectPairing(legacy, 'session.upserted')
+    expectPairing(patching, 'session.patched')
+    expectPairing(windowed, 'session.patched')
+
+    publications.broadcast({ type: 'session.upserted', session: session('a', [], { title: 'Updated' }), summary: true, lifecycleGeneration })
+    expectPairing(legacy, 'session.upserted')
+    for (const browser of [patching, windowed]) {
+      publications.resync(browser.socket, 'local', 'a')
+      expectPairing(browser, 'session.upserted')
+    }
+
+    publications.broadcast({ type: 'session.upserted', session: session('summary', []), summary: true, lifecycleGeneration })
+    expect(lastWireFrame(windowed)).toMatchObject({ type: 'session.upserted', summary: true, lifecycleGeneration })
+    publications.resync(windowed.socket, 'local', 'summary')
+    expect(lastWireFrame(windowed)).toMatchObject({ type: 'session.upserted', summary: true, lifecycleGeneration })
+  })
+
+  it('does not merge old transcripts or forget a new publication on a different pairing', () => {
+    const publications = new SessionPublications()
+    const browser = new Browser(true, 3)
+    publications.add(browser.socket)
+    const old = { id: 'old', role: 'user' as const, content: 'Retired transcript', createdAt: at }
+    publications.broadcast({ type: 'session.upserted', session: session('a', [old]), lifecycleGeneration: 'old' })
+    publications.broadcast({ type: 'session.upserted', session: session('a', []), summary: true, lifecycleGeneration: 'new' })
+    expect(JSON.parse(browser.sent.at(-1)!)).toMatchObject({
+      type: 'session.upserted', summary: true, lifecycleGeneration: 'new', session: { messages: [] },
+    })
+
+    publications.broadcast({ type: 'session.removed', computerId: 'local', sessionId: 'a', lifecycleGeneration: 'old' })
+    publications.broadcast({ type: 'computer.removed', computerId: 'local', lifecycleGeneration: 'old' })
+    publications.resync(browser.socket, 'local', 'a')
+    expect(JSON.parse(browser.sent.at(-1)!)).toMatchObject({
+      type: 'session.upserted', lifecycleGeneration: 'new', session: { messages: [] },
+    })
+  })
+
   it('serializes each payload once however many sockets receive it', () => {
     const publications = new SessionPublications()
     const browsers = [new Browser(true), new Browser(true), new Browser(false)]

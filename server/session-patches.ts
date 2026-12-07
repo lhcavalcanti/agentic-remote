@@ -53,6 +53,7 @@ type SessionTasksUpdated = Extract<HubEvent, { type: 'session.tasks.updated' }>
 interface Publication {
   version: number
   session: ManagedSession
+  lifecycleGeneration?: string
   /** Roster summaries only, so its transcript was never read. */
   unread?: true
 }
@@ -182,9 +183,16 @@ export class SessionPublications {
       return
     }
     if (event.type === 'session.removed') {
-      this.forget((key) => key === sessionKey(event.computerId, event.sessionId))
+      const key = sessionKey(event.computerId, event.sessionId)
+      const pairing = this.publications.get(key)?.lifecycleGeneration
+      if (pairing !== undefined && event.lifecycleGeneration !== undefined && pairing !== event.lifecycleGeneration) return
+      this.forget((candidate) => candidate === key)
     } else if (event.type === 'computer.removed') {
-      this.forget((key) => key.startsWith(`${event.computerId}:`))
+      this.forget((key) => {
+        if (!key.startsWith(`${event.computerId}:`)) return false
+        const pairing = this.publications.get(key)?.lifecycleGeneration
+        return pairing === undefined || event.lifecycleGeneration === undefined || pairing === event.lifecycleGeneration
+      })
     }
     this.sendAll(JSON.stringify(event))
   }
@@ -212,6 +220,7 @@ export class SessionPublications {
     }
     socket.send(JSON.stringify({
       type: 'session.upserted', session: current.session, patchVersion: current.version,
+      lifecycleGeneration: current.lifecycleGeneration,
     }))
   }
 
@@ -360,18 +369,21 @@ export class SessionPublications {
   private upsert(received: SessionUpserted): void {
     const key = sessionKey(received.session.computerId, received.session.id)
     const patching = [...this.sockets].some((socket) => socket.patchVersions && socket.readyState === 1)
-    const previous = this.publications.get(key)
+    const cached = this.publications.get(key)
+    const { lifecycleGeneration } = received
+    const previous = cached?.lifecycleGeneration === lifecycleGeneration ? cached : undefined
     // A roster summary never read the transcript. Publishing its empty list
     // would clear what every browser shows, so the published one is kept.
     const event: SessionUpserted = received.summary && previous
-      ? { type: 'session.upserted', session: { ...received.session, messages: previous.session.messages } }
+      ? { type: 'session.upserted', session: { ...received.session, messages: previous.session.messages }, lifecycleGeneration }
       : received
-    const version = (previous?.version ?? 0) + 1
+    const version = (cached?.version ?? 0) + 1
     // Detached from the event, which other listeners also hold, so a later
     // change to it cannot alter what this socket is known to have.
     const publication: Publication | undefined = patching
       ? {
           version,
+          lifecycleGeneration,
           session: { ...event.session, messages: event.session.messages.map((message) => ({ ...message })) },
           ...(received.summary && !received.session.messages.length && (!previous || previous.unread)
             ? { unread: true as const }
@@ -445,7 +457,7 @@ export class SessionPublications {
       count: messages.length,
       messages: tail,
     }
-    return JSON.stringify({ type: 'session.patched', session: summary, patch })
+    return JSON.stringify({ type: 'session.patched', session: summary, patch, lifecycleGeneration: event.lifecycleGeneration })
   }
 
   /**
@@ -458,12 +470,12 @@ export class SessionPublications {
     size: number,
     changed?: { previous: Publication; keep: number },
   ): { payload: string; start: number } {
-    const { session, version } = publication
+    const { session, version, lifecycleGeneration } = publication
     if (publication.unread) {
       // Its transcript was never read: saying it is empty would blank the
       // browser's copy, so it goes as the summary it is.
       return {
-        payload: JSON.stringify({ type: 'session.upserted', session, summary: true, patchVersion: version }),
+        payload: JSON.stringify({ type: 'session.upserted', session, summary: true, patchVersion: version, lifecycleGeneration }),
         start: 0,
       }
     }
@@ -483,6 +495,7 @@ export class SessionPublications {
         type: 'session.upserted',
         session: { ...session, ...window, carriedMessages: carried },
         patchVersion: version,
+        lifecycleGeneration,
       }),
       start: window.messagesStart,
     }

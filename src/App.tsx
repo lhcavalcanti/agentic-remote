@@ -8401,6 +8401,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           const current = computersRef.current.find(({ id }) => id === wireEvent.computerId)
           if (current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) return
         }
+        if ((wireEvent.type === 'session.upserted' || wireEvent.type === 'session.patched' ||
+          wireEvent.type === 'session.removed') && wireEvent.lifecycleGeneration !== undefined) {
+          const computerId = wireEvent.type === 'session.removed'
+            ? wireEvent.computerId : wireEvent.session.computerId
+          const current = computersRef.current.find(({ id }) => id === computerId)
+          // A frame serialized before Replace can arrive after its HTTP reply.
+          // Reject it before it can populate or invalidate the new patch base.
+          if ((current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) ||
+            (!current && forgottenComputers.current.has(computerId)) ||
+            retiredByReplaceReply.current.get(computerId)?.has(wireEvent.lifecycleGeneration)) return
+        }
         const event = patches.receive(wireEvent)
         if (!event) return
         publishFeatureEvent(event)

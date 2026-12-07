@@ -14824,16 +14824,29 @@ describe('App', () => {
       await startSession(replacement.id)
       send('Held for the new pairing')
       write('Draft for the new pairing')
+      const socket = MockWebSocket.instances[0]!
+      const publish = (event: unknown) => socket.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
       act(() => {
         if (queuedStatus) {
-          MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+          publish({
             type: 'computer.updated', computer: { ...remote, online: false },
-          }) } as MessageEvent)
+          })
         }
-        MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+        const { messages: _messages, ...summary } = old
+        publish({
+          type: 'session.patched', session: summary, lifecycleGeneration: remote.lifecycleGeneration,
+          patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+        })
+        publish({
+          type: 'session.upserted', session: old, lifecycleGeneration: remote.lifecycleGeneration, patchVersion: 3,
+        })
+        publish({
           type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
-        }) } as MessageEvent)
+        })
       })
+      expect(socket.send).not.toHaveBeenCalledWith(
+        expect.stringContaining(`"type":"session.resync","computerId":"${remote.id}","sessionId":"${old.id}"`),
+      )
       const main = screen.getByRole('main')
       expect(within(main).getByRole('status', { name: 'Starting session' })).toBeVisible()
       expect(heldTexts()).toEqual(['Held for the new pairing'])
@@ -14845,6 +14858,13 @@ describe('App', () => {
       expect(sendMessage).toHaveBeenCalledOnce()
       expect(message()).toHaveValue('Draft for the new pairing')
       expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+      act(() => {
+        publish({
+          type: 'session.removed', computerId: replacement.id, sessionId: fresh.id,
+          lifecycleGeneration: remote.lifecycleGeneration,
+        })
+      })
+      expect(screen.getByRole('button', { name: /^New owner chat,/ })).toBeVisible()
     })
 
     it('parks active and queued starts when their computer is replaced', async () => {

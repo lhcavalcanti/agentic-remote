@@ -200,6 +200,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     ]
   }
 
+  computerPairingGeneration(computerId: string): string | undefined {
+    if (computerId === this.identity.info.id) return this.identity.lifecycleGeneration
+    const computer = this.registry.get
+      ? this.registry.get(computerId)
+      : this.registry.list().find(({ id }) => id === computerId)
+    return computer?.lifecycleGeneration
+  }
+
   async skillSettingsTarget(computerId: string, local: SkillSettingsService): Promise<SkillSettingsTarget> {
     this.requireComputer(computerId)
     return computerId === this.identity.info.id ? local : this.requireClient(computerId).skillSettingsTarget()

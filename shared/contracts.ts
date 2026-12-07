@@ -656,6 +656,7 @@ export type HubEvent =
   | {
       type: 'session.upserted'
       session: ManagedSession
+      lifecycleGeneration?: string
       /**
        * A roster summary whose `messages` were never read, as a node resync
        * sends. Its metadata applies; the transcript already held is kept.
@@ -681,6 +682,7 @@ export type HubEvent =
       type: 'session.removed'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       /** See the node event above. */
       replacedBy?: string
       closed?: boolean
@@ -766,11 +768,12 @@ type SessionTasksUpdated = Extract<HubEvent, { type: 'session.tasks.updated' }>
  */
 export type HubWireEvent =
   | Exclude<HubEvent, { type: 'session.upserted' } | SessionTasksUpdated>
-  | { type: 'session.upserted'; session: ManagedSession; patchVersion?: number; summary?: true }
+  | (Extract<HubEvent, { type: 'session.upserted' }> & { patchVersion?: number })
   | {
       type: 'session.patched'
       session: Omit<ManagedSession, 'messages'>
       patch: SessionMessagesPatch
+      lifecycleGeneration?: string
     }
   | (SessionTasksUpdated & { patchVersion?: number })
   | {

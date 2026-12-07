@@ -608,6 +608,14 @@ describe('computer pairing lifecycle', () => {
       await vi.waitFor(() => expect(titles()).toContain(currentSession.title))
       expect(titles()).not.toContain(oldSession.title)
       expect(received).toContainEqual(expect.objectContaining({ type: 'computer.removed', computerId: 'peer' }))
+      expect(received).toContainEqual(expect.objectContaining({
+        type: 'session.upserted', lifecycleGeneration: replacement.lifecycleGeneration,
+        session: expect.objectContaining({ id: currentSession.id }),
+      }))
+      manager['clients'].get('peer')!.emit('event', { type: 'session.removed', sessionId: currentSession.id })
+      await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({
+        type: 'session.removed', computerId: 'peer', sessionId: currentSession.id, lifecycleGeneration: replacement.lifecycleGeneration,
+      })))
     } finally {
       release()
       socket.terminate()

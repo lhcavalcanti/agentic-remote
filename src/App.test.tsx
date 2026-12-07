@@ -21332,6 +21332,36 @@ describe('App', () => {
     expect(within(dialog).getByLabelText('Pairing token')).toHaveValue('')
   })
 
+  it('keeps a same-ID re-pair after the previous Remove reply arrives', async () => {
+    const remote = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-generation' }
+    const current = { ...remote, name: 'Current pairing', lifecycleGeneration: 'new-generation' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    let finishRemove!: () => void
+    vi.mocked(removeComputer).mockReturnValueOnce(new Promise<void>((resolve) => { finishRemove = resolve }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const settings = await screen.findByRole('dialog', { name: 'App settings' })
+    fireEvent.click(within(settings).getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.click(await within(settings).findByRole('button', { name: 'Remove Previous pairing' }))
+    expect(removeComputer).toHaveBeenCalledWith(remote.id)
+
+    act(() => {
+      const socket = MockWebSocket.instances.at(-1)!
+      socket.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+      socket.onmessage?.({ data: JSON.stringify({
+        type: 'computer.updated', computer: current,
+      }) } as MessageEvent)
+    })
+    await within(settings).findByRole('button', { name: 'Remove Current pairing' })
+    await act(async () => { finishRemove() })
+    expect(within(settings).getByRole('button', { name: 'Remove Current pairing' })).toBeVisible()
+  })
+
   it('accepts a same-ID Add reply after an unseen removal without inheriting browser ownership', async () => {
     const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
     const fresh = { ...remote, name: 'Added node', lifecycleGeneration: 'added-pairing' }

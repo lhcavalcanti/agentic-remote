@@ -29,7 +29,7 @@ describe('computer management body', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add computer' }))
     await waitFor(() => expect(addComputer).toHaveBeenCalledWith({ baseUrl: 'https://node.example.test', token: 'fictional-token', name: undefined }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove Build node' }))
-    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith('node'))
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith('node', 'old-generation'))
   })
 
   it('separates reconnect from confirmed replacement', async () => {

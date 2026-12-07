@@ -9,7 +9,7 @@ export type ComputersBodyProps = {
   onAdded: (computer: ComputerSummary) => void
   onReconnected: (computer: ComputerSummary) => void
   onReplaced?: (previousComputerId: string, computer: ComputerSummary) => void
-  onRemoved: (computerId: string) => void
+  onRemoved: (computerId: string, lifecycleGeneration?: string) => void
   onCheckConnection?: () => Promise<ComputerSummary[]>
 }
 
@@ -70,14 +70,14 @@ export function ComputersBody({
     }
   }
 
-  async function remove(id: string) {
+  async function remove(computer: ComputerSummary) {
     if (!window.confirm('Remove this computer from the hub? Its sessions are not deleted.')) {
       return
     }
     setError(undefined)
     try {
-      await removeComputer(id)
-      onRemoved(id)
+      await removeComputer(computer.id)
+      onRemoved(computer.id, computer.lifecycleGeneration)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     }
@@ -167,7 +167,7 @@ export function ComputersBody({
                   aria-label={`Remove ${computer.name}`}
                   className="icon-button icon-button--danger"
                   disabled={submitting}
-                  onClick={() => void remove(computer.id)}
+                  onClick={() => void remove(computer)}
                   type="button"
                 >
                   <Trash2 size={16} />

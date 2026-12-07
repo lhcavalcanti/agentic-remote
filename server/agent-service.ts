@@ -11889,27 +11889,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             (content, command) => command
               ? this.normalizeQueuedContent(sessionId, content, true)
               : Promise.resolve(content),
-            (prompt, delivery) => prompt.command
-              ? this.runCommand(
-                  sessionId, prompt.content, false, undefined, true, delivery,
-                )
-              : this.startMessage(
-                  sessionId, prompt.content, true, undefined, undefined, delivery,
-                ),
+            async (prompt, delivery) => {
+              // Attaching can activate provider work, so it follows the durable claim.
+              const owner = await this.ensureLoaded(sessionId)
+              if (delivery.timedOut) {
+                await drainFinished
+                if (this.sessions.get(sessionId) === owner &&
+                    this.store.inspect(sessionId, (stored) => Boolean(stored.queuedPrompts?.length))) {
+                  this.wakeSdkQueue(sessionId)
+                }
+              }
+              if (delivery.closed || delivery.timedOut) {
+                throw queueConflict('The dispatch attempt ended before delivery.')
+              }
+              if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
+              return prompt.command
+                ? this.runCommand(sessionId, prompt.content, false, undefined, true, delivery)
+                : this.startMessage(sessionId, prompt.content, true, undefined, undefined, delivery)
+            },
             assertIdle,
             () => {
               if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
-            },
-            async (signal) => {
-              const owner = await this.ensureLoaded(sessionId)
-              if (!signal.aborted) return
-              // Only an attach that missed its deadline warrants a new drain.
-              await drainFinished
-              if (this.sessions.get(sessionId) === owner &&
-                  this.store.inspect(sessionId, (stored) => Boolean(stored.queuedPrompts?.length))) {
-                this.wakeSdkQueue(sessionId)
-              }
-              signal.throwIfAborted()
             },
           ),
         )

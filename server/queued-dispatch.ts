@@ -47,21 +47,16 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function preflight<T>(operation: (signal: AbortSignal) => Promise<T>, deadline: number): Promise<T> {
+async function preflight<T>(operation: () => Promise<T>, deadline: number): Promise<T> {
   const remaining = deadline - Date.now()
   const expired = () => queueConflict('Queued dispatch preflight timed out. Nothing was sent.')
   if (remaining <= 0) throw expired()
-  const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      operation(controller.signal),
+      operation(),
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          const error = expired()
-          reject(error)
-          controller.abort(error)
-        }, remaining)
+        timer = setTimeout(() => reject(expired()), remaining)
         timer.unref?.()
       }),
     ])
@@ -80,6 +75,7 @@ export class QueuedSubmissionDeferredError extends Error {
 
 export class QueuedDelivery {
   closed = false
+  timedOut = false
   submitted = false
   accepted = false
   refused = false
@@ -270,12 +266,11 @@ export class QueuedDispatches {
     dispatch: (prompt: QueuedPrompt, delivery: QueuedDelivery) => Promise<unknown>,
     assertIdle: (session: SessionDetail) => void,
     beforeSubmit?: () => void,
-    beforeClaim?: (signal: AbortSignal) => Promise<void>,
   ): Promise<QueuedPromptDispatchResult | undefined> {
     if (this.running.has(sessionId)) throw queueConflict('This queue is already dispatching.')
     this.running.add(sessionId)
     try {
-      return await this.runExclusive(sessionId, target, normalize, dispatch, assertIdle, beforeSubmit, beforeClaim)
+      return await this.runExclusive(sessionId, target, normalize, dispatch, assertIdle, beforeSubmit)
     } finally {
       this.running.delete(sessionId)
     }
@@ -288,7 +283,6 @@ export class QueuedDispatches {
     dispatch: (prompt: QueuedPrompt, delivery: QueuedDelivery) => Promise<unknown>,
     assertIdle: (session: SessionDetail) => void,
     beforeSubmit?: () => void,
-    beforeClaim?: (signal: AbortSignal) => Promise<void>,
   ): Promise<QueuedPromptDispatchResult | undefined> {
     const deadline = Date.now() + 20_000
     const before = await this.store.readAfterWrites(sessionId)
@@ -314,10 +308,7 @@ export class QueuedDispatches {
       ? target.content.trimStart().startsWith('/')
       : original.command === true
     const content = await preflight(
-      async (signal) => {
-        if (beforeClaim) await beforeClaim(signal)
-        return normalize(target?.content ?? original.content, command)
-      }, deadline,
+      () => normalize(target?.content ?? original.content, command), deadline,
     )
     const attemptId = randomUUID()
     const previousRecoveryAt = Math.max(
@@ -396,10 +387,13 @@ export class QueuedDispatches {
           await Promise.race([
             dispatch(prompt, delivery),
             new Promise<never>((_resolve, reject) => {
-              timeout = setTimeout(() => reject(Object.assign(
-                new Error('Timed out waiting for the queued dispatch outcome.'),
-                { uncertainDelivery: true },
-              )), remaining)
+              timeout = setTimeout(() => {
+                delivery.timedOut = true
+                reject(Object.assign(
+                  new Error('Timed out waiting for the queued dispatch outcome.'),
+                  { uncertainDelivery: true },
+                ))
+              }, remaining)
               timeout.unref?.()
             }),
           ])

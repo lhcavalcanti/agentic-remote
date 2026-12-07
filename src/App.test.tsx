@@ -7668,10 +7668,13 @@ describe('App', () => {
       await pause()
       expect(ahead()).toHaveLength(0)
 
+      const previous = MockWebSocket.instances.at(-1)
       visibility.mockReturnValue('visible')
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))
       })
+      expect(MockWebSocket.instances.at(-1)).not.toBe(previous)
+      openSocket()
       await waitFor(() => expect(ahead()).toHaveLength(1))
       act(() => MockWebSocket.instances.at(-1)?.onclose?.())
       expect(ahead()[0].signal?.aborted).toBe(true)
@@ -20214,6 +20217,51 @@ describe('App', () => {
     expect(
       screen.queryByRole('button', { name: 'Move session to tmux' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('arms the event watchdog on visibility return even when reconnect is deduped', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      const before = MockWebSocket.instances.length
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      const connecting = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(connecting, 'close')
+      visibility.mockReturnValue('visible')
+      act(() => document.dispatchEvent(new Event('visibilitychange')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for keepalive support before enforcing an opened event socket deadline', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      visibility.mockReturnValue('visible')
+      act(() => window.dispatchEvent(new Event('online')))
+      const socket = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(socket, 'close')
+      act(() => socket.onopen?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+      expect(close).not.toHaveBeenCalled()
+
+      act(() => socket.onmessage?.({ data: '{"type":"keepalive"}' } as MessageEvent))
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('resynchronizes sessions when the event stream reconnects', async () => {

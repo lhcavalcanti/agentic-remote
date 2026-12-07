@@ -1,4 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
 import type {
   CollapsedCategoryShows,
@@ -1184,12 +1185,18 @@ export async function sendMessage(
   return response.session
 }
 
-export async function transcribeAudio(file: File): Promise<AudioTranscription> {
+function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
+  const error = devTunnelsUploadError(file)
+  if (error) throw new Error(error)
   const body = new FormData()
-  body.append('audio', file, file.name)
+  body.append(field, file, file.name)
+  return body
+}
+
+export async function transcribeAudio(file: File): Promise<AudioTranscription> {
   return request<AudioTranscription>('/api/transcriptions', {
     method: 'POST',
-    body,
+    body: fileUploadBody('audio', file),
   })
 }
 
@@ -1216,13 +1223,11 @@ export async function uploadSessionFile(
   sessionId: string,
   file: File,
 ): Promise<SessionFileUpload> {
-  const body = new FormData()
-  body.append('file', file, file.name)
   const response = await request<{ file: SessionFileUpload }>(
     `${sessionPath(computerId, sessionId)}/files`,
     {
       method: 'POST',
-      body,
+      body: fileUploadBody('file', file),
     },
   )
   return response.file
@@ -1459,9 +1464,10 @@ export function getManager(): Promise<ManagerSnapshot> {
 }
 
 export async function uploadManagerFile(file: File): Promise<ManagerAttachment> {
-  const body = new FormData()
-  body.append('file', file, file.name)
-  const response = await request<{ file: ManagerAttachment }>('/api/manager/files', { method: 'POST', body })
+  const response = await request<{ file: ManagerAttachment }>('/api/manager/files', {
+    method: 'POST',
+    body: fileUploadBody('file', file),
+  })
   return response.file
 }
 

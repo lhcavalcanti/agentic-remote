@@ -166,8 +166,20 @@ import {
   useSessionKnowledgeRoot,
 } from './use-session-knowledge-root'
 import { SessionActions } from './SessionActions'
+import { ActivityFold } from './ActivityFold'
+import { ActivityFocusHandoff } from './activity-focus'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
+import {
+  activityFoldOpen,
+  type ActivityFoldState,
+  type ActivityFoldStates,
+  activityLayout,
+  itemCovering,
+  summarizeActivity,
+  transcriptItems,
+  type ActivityNode,
+} from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
 import { SessionRetentionSettings } from './SessionRetentionSettings'
@@ -289,6 +301,7 @@ import {
   sessionFileValidationError,
   supportsSessionFile,
 } from '../shared/session-files'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import {
   activateSession,
   cancelBackgroundTask,
@@ -1924,6 +1937,21 @@ function releaseClosedActivityRows(
   return released
 }
 
+/** Release the pin, not the choice to close a fold around an open call. */
+function releasePinnedActivityFolds(
+  sessions: Record<string, ActivityFoldStates>,
+): Record<string, ActivityFoldStates> {
+  let released = sessions
+  for (const [key, folds] of Object.entries(sessions)) {
+    if (!Object.values(folds).includes('closed-pinned')) continue
+    if (released === sessions) released = { ...sessions }
+    released[key] = Object.fromEntries(
+      Object.entries(folds).map(([id, state]) => [id, state === 'closed-pinned' ? 'closed' : state]),
+    )
+  }
+  return released
+}
+
 const ConversationMessages = memo(function ConversationMessages({
   messages: allMessages,
   messagesStart = 0,
@@ -1939,6 +1967,8 @@ const ConversationMessages = memo(function ConversationMessages({
   sessionId,
   activityRows,
   onToggleActivity,
+  activityFolds,
+  onToggleActivityFold,
 }: {
   // The transcript held, which starts `messagesStart` rows into the whole one.
   messages: ChatMessage[]
@@ -1965,6 +1995,10 @@ const ConversationMessages = memo(function ConversationMessages({
   activityRows?: ActivityRowStates
   // Whether the row came along past the cut, so a closed one can be kept.
   onToggleActivity: (messageId: string, pastWindow: boolean) => void
+  // The folds the reader has opened or closed, held by the conversation for
+  // the same reason as `showAll`.
+  activityFolds?: ActivityFoldStates
+  onToggleActivityFold: (key: string, state: ActivityFoldState) => void
 }) {
   const cut = showAll
     ? 0
@@ -1978,34 +2012,57 @@ const ConversationMessages = memo(function ConversationMessages({
   // it can be brought back into view. The parent of a visible child is a
   // third, or the child is lifted out of the group it belongs to and read as
   // work of its own. Rows from before the held ones are looked for too, among
-  // those the hub carried with them.
+  // those the hub carried with them. A fold comes along whole whenever any of
+  // its rows does, so it is never drawn in part, and so does one wholly
+  // before the cut that the reader opened, or closed there, as a row is. How
+  // rows nest and fold is worked out over everything held, in order, so a row
+  // drawn without what stood between it and its neighbours still nests and
+  // folds as it did beside them.
   const before = carriedMessages?.length
     ? [...carriedMessages, ...allMessages.slice(0, cut)]
     : cut ? allMessages.slice(0, cut) : []
+  const layout = activityLayout(allMessages, { carried: carriedMessages, keys: activityFolds })
+  const pastWindowFolds = new Set<string>()
   const carried: ChatMessage[] = []
   if (before.length > 0) {
-    const wanted = new Set<string>()
-    for (const message of tail) {
-      if (message.role === 'activity' && message.activityGroupId) {
-        wanted.add(message.activityGroupId)
+    const earlier = new Set(before.map((message) => message.id))
+    const inOrder = new Set(tail.map((message) => message.id))
+    const drawn = new Set(inOrder)
+    for (const message of before) {
+      if (
+        message.role === 'activity' &&
+        (message.activityStatus === 'running' ||
+          (activityRows !== undefined && Object.hasOwn(activityRows, message.id)))
+      ) {
+        drawn.add(message.id)
       }
     }
-    for (let index = before.length - 1; index >= 0; index -= 1) {
-      const message = before[index]
-      if (message.role !== 'activity') {
-        continue
-      }
-      if (
-        message.activityStatus === 'running' ||
-        (activityRows !== undefined && Object.hasOwn(activityRows, message.id)) ||
-        wanted.has(message.id)
-      ) {
-        carried.unshift(message)
-        // Groups nest, so the parent's own parent is needed as well.
-        if (message.activityGroupId) {
-          wanted.add(message.activityGroupId)
+    for (let grew = true; grew;) {
+      grew = false
+      // Groups nest, so a row's parent comes with it, and that parent's own;
+      // the set's walk takes in each parent as it is added.
+      for (const id of drawn) {
+        const parent = layout.parents.get(id)
+        if (parent !== undefined && !drawn.has(parent)) {
+          drawn.add(parent)
+          grew = true
         }
       }
+      for (const [key, ids] of layout.members) {
+        if (!ids.some((id) => earlier.has(id))) continue
+        const state = activityFolds?.[key]
+        const kept = state === 'open' || state === 'closed-pinned'
+        if (!kept && !ids.some((id) => drawn.has(id))) continue
+        for (const id of ids) {
+          if (drawn.has(id)) continue
+          drawn.add(id)
+          grew = true
+        }
+        if (kept && !ids.some((id) => inOrder.has(id))) pastWindowFolds.add(key)
+      }
+    }
+    for (const message of before) {
+      if (message.role === 'activity' && drawn.has(message.id)) carried.push(message)
     }
   }
   // The rows that came along as last drawn, read when one is toggled. One
@@ -2014,21 +2071,49 @@ const ConversationMessages = memo(function ConversationMessages({
   useLayoutEffect(() => {
     carriedRef.current = carried
   })
+  // Folds the reader has not touched that are open only around a call they
+  // have open, by each call inside, as last drawn, outermost first. Toggling
+  // one of those calls keeps all of them open, so closing the call does not
+  // fold it from under the reader.
+  const heldOpenRef = useRef(new Map<string, string[]>())
+  // A fold closed past the cut stays pinned until the reader leaves.
+  const pastWindowFoldsRef = useRef(pastWindowFolds)
+  const toggleFold = useCallback(
+    (key: string, open: boolean) =>
+      onToggleActivityFold(key, open ? 'open' : pastWindowFoldsRef.current.has(key) ? 'closed-pinned' : 'closed'),
+    [onToggleActivityFold],
+  )
   const toggleActivity = useCallback(
-    (messageId: string) =>
+    (messageId: string) => {
+      for (const fold of heldOpenRef.current.get(messageId) ?? []) {
+        onToggleActivityFold(fold, 'open')
+      }
       onToggleActivity(
         messageId,
         carriedRef.current.some((message) => message.id === messageId),
-      ),
-    [onToggleActivity],
+      )
+    },
+    [onToggleActivity, onToggleActivityFold],
   )
+  // A line that had keyboard focus and is drawn anew in an update hands it to
+  // what stands for its call now; whatever is not taken goes with the update.
+  const focusHandoffRef = useRef<readonly string[] | undefined>(undefined)
+  useLayoutEffect(() => {
+    focusHandoffRef.current = undefined
+  })
   // Earlier rows go in above the reader, who stays on what they were reading:
   // the row they had at the top keeps its place on screen, however long the
   // rows above it turn out to be and however late a page arrives.
   const stackRef = useRef<HTMLDivElement>(null)
   const anchorIndexRef = useRef<number | undefined>(undefined)
+  const anchorRunKeyRef = useRef<string | undefined>(undefined)
+  // The first row drawn in order, and where each drawn row stands among what
+  // is drawn: a row may come to stand in a fold once earlier rows go in.
+  const anchorIdRef = useRef<string | undefined>(undefined)
+  const drawnAtRef = useRef<ReadonlyMap<string, number>>(new Map())
   const scrollAnchorRef = useRef<{
     element: Element
+    messageId?: string
     top: number
     start: number
     expanded: boolean
@@ -2049,7 +2134,7 @@ const ConversationMessages = memo(function ConversationMessages({
     if (timeline && element) {
       const viewTop = () => element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
       const remembered = {
-        element, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
+        element, messageId: anchorIdRef.current, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
         release: () => timeline.removeEventListener('scroll', follow),
       }
       // The reader may scroll while a page loads; their place then is the one kept.
@@ -2057,70 +2142,25 @@ const ConversationMessages = memo(function ConversationMessages({
       timeline.addEventListener('scroll', follow, { passive: true })
       scrollAnchorRef.current = remembered
     }
-    if (revealsHeld) onShowAll()
-    else onLoadEarlier?.()
-  }
-  useLayoutEffect(() => {
-    const remembered = scrollAnchorRef.current
-    if (!remembered) return
-    const timeline = stackRef.current?.closest('.timeline')
-    if (!timeline || !remembered.element.isConnected) {
-      releaseScrollAnchor()
+    if (revealsHeld) {
+      onShowAll()
       return
     }
-    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
-      const top = remembered.element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
-      timeline.scrollTop += top - remembered.top
-      releaseScrollAnchor()
-    } else if (loadingEarlier) {
-      remembered.loaded = true
-    } else if (remembered.loaded) {
-      // The page did not land: nothing moved.
-      releaseScrollAnchor()
+    const key = anchorRunKeyRef.current
+    if (key && !(activityFolds && Object.hasOwn(activityFolds, key))) {
+      onToggleActivityFold(key, 'anchored')
     }
-  })
+    onLoadEarlier?.()
+  }
   // Everything from the start of the transcript up to the rows drawn in order,
   // less the ones that came along with them.
   const hidden = messagesStart + cut - carried.length
   const messages = carried.length ? [...carried, ...tail] : tail
-  const activityMessages = new Map(
-    messages
-      .filter((message) => message.role === 'activity')
-      .map((message) => [message.id, message]),
-  )
-  const activityIndexes = new Map(
-    messages
-      .map((message, index) => [message.id, index] as const)
-      .filter(([id]) => activityMessages.has(id)),
-  )
-  const activityChildren = new Map<string, ChatMessage[]>()
-  const groupedActivityIds = new Set<string>()
-  for (const [parentId, parentIndex] of activityIndexes) {
-    // A child can own activity of its own, and those entries are grouped under
-    // it rather than this parent. Walking over them keeps the parent's later
-    // tools in its group instead of stopping at the first nested one and
-    // leaving them at the top level.
-    const owned = new Set<string>([parentId])
-    for (let index = parentIndex + 1; index < messages.length; index += 1) {
-      const message = messages[index]
-      if (
-        !message ||
-        message.role !== 'activity' ||
-        !message.activityGroupId ||
-        !owned.has(message.activityGroupId)
-      ) {
-        break
-      }
-      owned.add(message.id)
-      if (message.activityGroupId !== parentId) {
-        continue
-      }
-      const children = activityChildren.get(parentId) || []
-      children.push(message)
-      activityChildren.set(parentId, children)
-      groupedActivityIds.add(message.id)
-    }
-  }
+  // Calls in a row fold into one line, and so do the calls inside an agent or
+  // a skill, under its row. Runs are found over the whole held transcript, so
+  // a row carried from before the cut folds only with the calls it ran beside.
+  const items = transcriptItems(messages, layout)
+  const heldOpen = new Map<string, string[]>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2132,25 +2172,52 @@ const ConversationMessages = memo(function ConversationMessages({
       sessionId={sessionId}
     />
   )
-  const renderActivity = (message: ChatMessage): ReactNode => {
-    const children = activityChildren.get(message.id) || []
+  const activityFold = (
+    key: string,
+    nodes: readonly ActivityNode[],
+    label: string,
+    nested: boolean,
+  ): ReactNode => {
+    const summary = summarizeActivity(nodes)
+    const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
+    const state = activityFolds?.[key]
+    if (open && (state === undefined || state === 'anchored')) {
+      for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
+    }
+    return (
+      <ActivityFold
+        current={!open && currentToolId !== undefined && summary.ids.includes(currentToolId)}
+        foldKey={key}
+        key={key}
+        label={label}
+        nested={nested}
+        onToggle={toggleFold}
+        open={open}
+        summary={summary}
+      >
+        {/* Folded calls are not drawn at all, however many there are. */}
+        {open ? nodes.map((node) => renderActivity(node)) : null}
+      </ActivityFold>
+    )
+  }
+  const renderActivity = (node: ActivityNode): ReactNode => {
+    const { message, children } = node
     if (children.length === 0) {
       return activityRow(message, message.id)
     }
     const kind = activityKindFromMessage(message)
     const groupLabel =
       kind === 'skill' ? 'Skill' : kind === 'agent' ? 'Agent' : 'Activity'
+    const name = activityPresentation(message).name
     return (
       <div
-        aria-label={`${groupLabel} ${
-          activityPresentation(message).name
-        } activity group`}
+        aria-label={`${groupLabel} ${name} activity group`}
         className="activity-group"
         key={message.id}
       >
         {activityRow(message)}
         <div className="activity-group__children">
-          {children.map((child) => renderActivity(child))}
+          {activityFold(message.id, children, `Activity in ${name}`, true)}
         </div>
       </div>
     )
@@ -2175,32 +2242,82 @@ const ConversationMessages = memo(function ConversationMessages({
       </button>,
     )
   }
-  // The first row drawn in order, rather than one carried along: it is where
-  // the reader is when earlier rows go in above it.
+  // What holds the first row drawn in order, rather than one carried along,
+  // a fold that started before it included: it is where the reader is when
+  // earlier rows go in above it.
+  const anchorItem = carried.length < messages.length ? itemCovering(items, carried.length) : undefined
   let anchor: number | undefined
-  for (const [index, message] of messages.entries()) {
-    if (message.role === 'activity') {
-      if (groupedActivityIds.has(message.id)) {
-        continue
+  let anchorRunKey: string | undefined
+  const drawnAt = new Map<string, number>()
+  const standsAt = (node: ActivityNode, at: number) => {
+    drawnAt.set(node.message.id, at)
+    for (const child of node.children) standsAt(child, at)
+  }
+  for (const [position, item] of items.entries()) {
+    if (position === anchorItem) anchor = rendered.length
+    if (item.kind === 'message') {
+      drawnAt.set(item.message.id, rendered.length)
+      rendered.push(
+        <TranscriptMessage key={item.message.id} message={item.message} />,
+      )
+    } else if (item.kind === 'call') {
+      standsAt(item.node, rendered.length)
+      rendered.push(renderActivity(item.node))
+    } else {
+      for (const node of item.nodes) standsAt(node, rendered.length)
+      rendered.push(activityFold(item.key, item.nodes, 'Activity', false))
+      // A run starting where the held messages do grows as earlier ones are
+      // read; keep its key, and so its place, without changing its disclosure.
+      if (position === anchorItem && layout.members.get(item.key)?.[0] === allMessages[0]?.id) {
+        anchorRunKey = item.key
       }
-      if (anchor === undefined && index >= carried.length) anchor = rendered.length
-      rendered.push(renderActivity(message))
-      continue
     }
-    if (anchor === undefined && index >= carried.length) anchor = rendered.length
-    rendered.push(
-      <TranscriptMessage key={message.id} message={message} />,
-    )
   }
   for (const echo of pendingEchoes) {
     rendered.push(
       <PendingEchoMessage content={echo.content} key={echo.id} />,
     )
   }
+  const anchorId = carried.length < messages.length ? messages[carried.length]!.id : undefined
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
+    anchorRunKeyRef.current = anchorRunKey
+    anchorIdRef.current = anchorId
+    drawnAtRef.current = drawnAt
+    heldOpenRef.current = heldOpen
+    pastWindowFoldsRef.current = pastWindowFolds
   })
-  return <div className="message-stack" ref={stackRef}>{rendered}</div>
+  // Once earlier rows are in, the row the reader was at goes back to where it
+  // stood on screen, or what stands for it now if it was drawn anew, as a
+  // call earlier calls fold into a run with is.
+  useLayoutEffect(() => {
+    const remembered = scrollAnchorRef.current
+    if (!remembered) return
+    const timeline = stackRef.current?.closest('.timeline')
+    const at = remembered.messageId === undefined ? undefined : drawnAtRef.current.get(remembered.messageId)
+    const element = remembered.element.isConnected
+      ? remembered.element
+      : at === undefined ? undefined : stackRef.current?.children[at]
+    if (!timeline || !element) {
+      releaseScrollAnchor()
+      return
+    }
+    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
+      const top = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
+      timeline.scrollTop += top - remembered.top
+      releaseScrollAnchor()
+    } else if (loadingEarlier) {
+      remembered.loaded = true
+    } else if (remembered.loaded) {
+      // The page did not land: nothing moved.
+      releaseScrollAnchor()
+    }
+  })
+  return (
+    <ActivityFocusHandoff.Provider value={focusHandoffRef}>
+      <div className="message-stack" ref={stackRef}>{rendered}</div>
+    </ActivityFocusHandoff.Provider>
+  )
 })
 
 function EmptyConversation({ onCreate, onKnowledge }: {
@@ -4101,13 +4218,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [activityRows, setActivityRows] = useState<
     Record<string, ActivityRowStates>
   >({})
-  // Another session opens at its end, so moving to one lets go of every
-  // closed row kept in place. Done while rendering, before anything is drawn
-  // with them.
+  // Which folded runs of calls the reader has opened or closed, by session.
+  const [activityFolds, setActivityFolds] = useState<
+    Record<string, ActivityFoldStates>
+  >({})
+  // Another session opens at its end, so moving to one releases the pins
+  // that kept older closed rows and folds visible. An explicit fold choice
+  // still wins over an open call inside it.
   const [activityRowsSession, setActivityRowsSession] = useState(selectedKey)
   if (activityRowsSession !== selectedKey) {
     setActivityRowsSession(selectedKey)
     setActivityRows((current) => releaseClosedActivityRows(current))
+    setActivityFolds(releasePinnedActivityFolds)
   }
   // Stable per session. A fresh closure on every render defeats the memo the
   // transcript relies on, so every keystroke in the composer would rebuild
@@ -4141,6 +4263,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         return { ...current, [selectedKey]: rows }
       })
+    },
+    [selectedKey],
+  )
+  const toggleSelectedActivityFold = useCallback(
+    (key: string, state: ActivityFoldState) => {
+      if (!selectedKey) {
+        return
+      }
+      setActivityFolds((current) => ({
+        ...current,
+        [selectedKey]: { ...current[selectedKey], [key]: state },
+      }))
     },
     [selectedKey],
   )
@@ -4256,6 +4390,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the next selection change is the user navigating (a new history
   // entry) or the app resolving one for them (the same entry, corrected).
   const historyIntentRef = useRef<'push' | 'replace'>('replace')
+  const readerHistory = useRef<{ revision: number; steps: Array<{ computer: string; session: string }> }>({
+    revision: 0,
+    steps: [],
+  })
+  const [readerHistoryRevision, setReaderHistoryRevision] = useState(0)
   const appShortcutRef = useRef<(event: globalThis.KeyboardEvent) => void>(
     () => {},
   )
@@ -6358,6 +6497,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      const history = readerHistory.current
+      // An older render may synchronize before the click and shortcut commit.
+      // Wait for that selection before appending each of their entries.
+      if (history.steps.length && history.revision !== readerHistoryRevision) return
       const selectedSession = sessions.find(
         (session) => sessionKey(session) === selectedKey,
       )
@@ -6399,6 +6542,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      for (const step of history.steps.splice(0)) {
+        const address = `${window.location.pathname}?${new URLSearchParams(step)}`
+        if (address !== `${window.location.pathname}${window.location.search}`) {
+          window.history.pushState({}, '', address)
+        }
+      }
       const intent = historyIntentRef.current
       historyIntentRef.current = 'replace'
       if (next === `${window.location.pathname}${window.location.search}`) {
@@ -6421,6 +6570,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeMode,
     loading,
     locationKnowledgeTarget,
+    readerHistoryRevision,
     selectedKey,
     sessions,
   ])
@@ -6428,6 +6578,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const followHistory = () => {
       const target = readSelectionFromLocation()
+      readerHistory.current.steps.length = 0
       historyIntentRef.current = 'replace'
       if (!target.selection) {
         setLocationKnowledgeTarget(undefined)
@@ -10332,7 +10483,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function stepSession(direction: -1 | 1) {
-    const next = stepVisibleSession(navigationView.visible, selectedKey, direction)
+    const next = stepVisibleSession(navigationView.visible, selectedKeyStateRef.current, direction)
     if (next) {
       selectSession(next)
     }
@@ -10947,16 +11098,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
-    historyIntentRef.current = 'push'
-    setLocationKnowledgeTarget(undefined)
-    if (sessionKey(session) === selectedKey) {
-      // Opening the open session again reads it, even one you marked unread.
-      unreadHoldRef.current = undefined
-      requestReadRef.current(selectedKey)
+    const key = sessionKey(session)
+    const alreadyChosen = key === selectedKeyStateRef.current
+    historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
+    if (opened && !alreadyChosen) {
+      const history = readerHistory.current
+      history.steps.push({ computer: session.computerId, session: session.id })
+      setReaderHistoryRevision(++history.revision)
     }
-    setSelectedKey(sessionKey(session))
+    setLocationKnowledgeTarget(undefined)
+    if (key === selectedKey) {
+      // Reopening the rendered session reads it even if another choice has not painted yet.
+      unreadHoldRef.current = undefined
+      requestReadRef.current(key)
+    }
+    selectedKeyStateRef.current = key
+    setSelectedKey(key)
     if (opened) {
-      rememberOpenedSession(sessionKey(session))
+      rememberOpenedSession(key)
     }
     setSidebarOpen(false)
     setError(undefined)
@@ -12038,13 +12197,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     file: File,
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
+    reportBatchError?: (message: string) => void,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
-    setError(undefined)
+    if (!reportBatchError) setError(undefined)
     try {
       const result = await transcribeAudio(file)
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
@@ -12056,7 +12216,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      const reportError = reportBatchError ?? setError
+      reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
       if (audioInputRef.current) {
@@ -12218,7 +12379,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     recorder.stop()
   }
 
-  async function uploadFile(attachment: ComposerAttachment) {
+  async function uploadFile(
+    attachment: ComposerAttachment,
+    reportError: (message: string) => void = setError,
+  ) {
     if (!attachment.file) {
       updateAttachment(attachment.ownerKey, attachment.id, {
         status: 'failed',
@@ -12228,7 +12392,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     setUploadingFile(true)
-    setError(undefined)
     updateAttachment(attachment.ownerKey, attachment.id, {
       status: 'uploading',
       error: undefined,
@@ -12269,7 +12432,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           error: message,
           retryable: true,
         })
-        setError(message)
+        reportError(message)
       }
     } finally {
       setUploadingFile(false)
@@ -12329,7 +12492,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         work.push({ file, audio: true })
       } else if (liveTarget) {
         const preflightError = preflightErrors.get(file)
-        const error = preflightError?.message || sessionFileValidationError(file)
+        const error = preflightError?.message ?? devTunnelsUploadError(file) ?? sessionFileValidationError(file)
         const attachment: ComposerAttachment = {
           id: attachmentId(),
           ownerKey,
@@ -12356,6 +12519,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!work.some((item) => item.audio)) {
       releaseIntake?.()
     }
+    if (work.some((item) => item.audio || item.attachment.status !== 'failed')) {
+      setError(undefined)
+    }
+    const batchErrors = new Set<string>()
+    const reportBatchError = (message: string) => {
+      batchErrors.add(message)
+      setError([...batchErrors].join(' '))
+    }
     for (const item of work) {
       if (item.audio) {
         try {
@@ -12363,7 +12534,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
           ) {
-            await transcribeFile(item.file, targetSession, intakeSequence)
+            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12380,7 +12551,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } else if (item.attachment.status !== 'failed') {
         const current = currentAttachment(item.attachment.id)
         if (current) {
-          await uploadFile(current)
+          await uploadFile(current, reportBatchError)
         }
       }
     }
@@ -12438,7 +12609,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           for (const file of files) {
             const validationError = isAudioFile(file)
               ? undefined
-              : sessionFileValidationError(file)
+              : devTunnelsUploadError(file) ?? sessionFileValidationError(file)
             if (validationError) {
               preflightErrors.set(file, {
                 message: validationError,
@@ -12514,7 +12685,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => uploadFile(attachment))
+    return queueAttachmentWork(() => {
+      if (attachment.file) setError(undefined)
+      return uploadFile(attachment)
+    })
   }
 
   function audioFileChanged(event: ChangeEvent<HTMLInputElement>) {
@@ -15305,6 +15479,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : (
             <PauseFollowingContext.Provider value={pauseFollowing}>
               <ConversationMessages
+                activityFolds={activityFolds[sessionKey(selected)]}
                 activityRows={activityRows[sessionKey(selected)]}
                 carriedMessages={selected.carriedMessages}
                 computerId={selected.computerId}
@@ -15315,6 +15490,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadEarlier={loadEarlierMessages}
                 onShowAll={expandSelectedTranscript}
                 onToggleActivity={toggleSelectedActivity}
+                onToggleActivityFold={toggleSelectedActivityFold}
                 sessionId={selected.id}
                 showAll={expandedTranscripts[sessionKey(selected)] === true}
                 // Identity is the computer and the session together: two

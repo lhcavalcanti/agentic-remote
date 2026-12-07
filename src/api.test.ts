@@ -37,6 +37,7 @@ import {
   sendMessage,
   sendTestPushNotification,
   transcribeAudio,
+  uploadManagerFile,
   uploadSessionFile,
   validateSessionDirectory,
 } from './api'
@@ -712,6 +713,47 @@ describe('API request headers', () => {
       path: '/private/statement.pdf',
       size: 4,
     })
+  })
+
+  it.each([
+    ['session attachment', (file: File) => uploadSessionFile('computer', 'session', file)],
+    ['Oracle attachment', uploadManagerFile],
+    ['audio transcription', transcribeAudio],
+  ] as const)('rejects an oversized %s before it reaches Dev Tunnels', async (_label, upload) => {
+    vi.stubGlobal('location', new URL('https://fixture-4317.usw2.devtunnels.ms'))
+    const fetchMock = vi.fn(async () => Response.json({
+      file: { name: 'large.dat' }, transcript: 'Synthetic transcription',
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    for (const size of [16_000_001, 15_999_999]) {
+      const file = new File([new Uint8Array(size)], 'large.dat')
+      await expect(upload(file)).rejects.toThrow(/Microsoft Dev Tunnels.*16 MB/)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('counts UTF-8 filenames in the Dev Tunnels multipart size allowance', async () => {
+    vi.stubGlobal('location', new URL('https://fixture-4317.usw2.devtunnels.ms'))
+    const fetchMock = vi.fn(async () => Response.json({ file: { name: 'large.pdf' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File([new Uint8Array(15_999_400)], `${'é'.repeat(320)}.pdf`, { type: 'application/pdf' })
+    await expect(uploadSessionFile('computer', 'session', file)).rejects.toThrow(/Microsoft Dev Tunnels.*16 MB/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['https://fixture-4317.usw2.devtunnels.ms', 15_999_500],
+    ['http://localhost:4317', 25 * 1024 * 1024],
+    ['https://access.example.test', 16_000_001],
+    ['https://devtunnels.ms.example.test', 16_000_001],
+    ['https://notdevtunnels.ms', 16_000_001],
+  ])('allows an attachment via %s at %i bytes within the file limit', async (origin, size) => {
+    vi.stubGlobal('location', new URL(origin))
+    const uploaded = { name: 'attachment.pdf', path: '/private/attachment.pdf', size }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ file: uploaded })))
+
+    const file = new File([new Uint8Array(size)], uploaded.name, { type: 'application/pdf' })
+    await expect(uploadSessionFile('computer', 'session', file)).resolves.toEqual(uploaded)
   })
 
   it('requires a JSON confirmation for push test requests', async () => {

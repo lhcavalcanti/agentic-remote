@@ -200,7 +200,7 @@ export async function buildApp(
   pushService?: PushNotificationService
   notificationCenter?: NotificationCenterService
   transcriptionService?: TranscriptionService
-  /** The engine this computer transcribes with, and its worker when it is Parakeet. */
+  /** Local transcription readiness and its worker, if this computer transcribes. */
   transcriptionEngine: {
     config: TranscriptionEngineConfig
     worker?: ParakeetWorker
@@ -402,32 +402,31 @@ export async function buildApp(
   const transcribesHere = !assignedComputer || namesComputer(assignedComputer, identity.info)
   const transcriptionEngine: TranscriptionEngineConfig = transcribesHere
     ? readTranscriptionEngineConfig(process.env, dataDirectory)
-    : { engine: 'whisper' }
+    : { engine: 'delegated' }
   if (!transcribesHere && process.env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim()) {
     app.log.info(
       { transcriptionComputer: assignedComputer },
       'AGENTIC_REMOTE_TRANSCRIPTION_ENGINE is ignored: this hub sends recordings to another computer',
     )
   }
-  if (transcriptionEngine.automatic) {
+  if (transcribesHere && process.env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim().toLowerCase() === 'whisper') {
+    app.log.warn('Whisper is no longer supported; ignoring AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=whisper')
+  }
+  let unavailableReason: string | undefined
+  if (transcriptionEngine.engine === 'unavailable') {
     const { modelDirectory, missingFile, setupFailed } = transcriptionEngine.automatic
-    if (transcriptionEngine.engine === 'parakeet') {
-      app.log.info(
-        { engine: 'parakeet', modelDirectory },
-        'Transcription engine auto chose Parakeet: its model is installed',
-      )
-    } else if (setupFailed) {
-      app.log.info(
-        { engine: 'whisper', modelDirectory, setupFailed },
-        'Transcription engine auto chose Whisper: the last setup could not verify the Parakeet model'
-          + ' (agentic-remote doctor says why)',
-      )
-    } else {
-      app.log.info(
-        { engine: 'whisper', modelDirectory, missingFile },
-        'Transcription engine auto chose Whisper: no Parakeet model is installed',
-      )
-    }
+    unavailableReason = setupFailed
+      ? 'the last setup could not verify the model'
+      : `missing Parakeet model file: ${missingFile}`
+    app.log.warn(
+      { engine: 'parakeet', modelDirectory, missingFile, setupFailed },
+      'Parakeet transcription is unavailable (agentic-remote doctor says why)',
+    )
+  } else if (transcriptionEngine.engine === 'parakeet' && transcriptionEngine.automatic) {
+    app.log.info(
+      { engine: 'parakeet', modelDirectory: transcriptionEngine.parakeet.modelDirectory },
+      'Transcription engine auto chose Parakeet: its model is installed',
+    )
   }
   const createParakeetWorker = options.parakeetWorkerFactory
     ?? ((config: ParakeetConfig) => new ParakeetWorker(config))
@@ -438,8 +437,9 @@ export async function buildApp(
     options.transcriptionService ??
     new LocalTranscriptionService({
       ...localTranscriptionOptions(dataDirectory),
-      engine: transcriptionEngine,
       parakeetWorker,
+      unavailableReason,
+      modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
       logger: app.log,
     })
   await localTranscription.initialize()
@@ -463,7 +463,7 @@ export async function buildApp(
           engine: 'parakeet',
           modelDirectory,
           reason: error instanceof Error ? error.message : String(error),
-        }, 'Parakeet transcription engine is unavailable; Whisper transcribes instead')
+        }, 'Parakeet transcription engine is unavailable')
       })
     })
   }
@@ -496,9 +496,7 @@ export async function buildApp(
   const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({
     computerName: () => identity.info.name,
     engine: transcriptionEngine,
-    threads: transcriptionEngine.engine === 'parakeet'
-      ? transcriptionEngine.parakeet.threads
-      : localTranscriptionOptions(dataDirectory).threads,
+    worker: parakeetWorker,
     voiceSttProfile: localVoiceConfig?.stt.profile,
     paths: speechPaths,
     measurable: measurableModels,

@@ -11,6 +11,7 @@ import {
 } from './ui-scenes'
 import {
   BACKGROUND_SESSION_ID,
+  FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
   IDLE_SESSION_ID,
   KNOWLEDGE_DOCUMENT_TITLE,
@@ -236,6 +237,12 @@ for (const viewport of uiViewports) {
             expect(await page.locator('.sidebar').evaluate((sidebar) =>
               (window.innerWidth >= 1024 ? sidebar.firstElementChild : sidebar.lastElementChild)?.matches('.shell-rail'))).toBe(true)
           }
+          if (viewport.name === 'desktop' && (name === 'session-origin-tasks' || name === 'session-origin-tasks-short')) {
+            // Separate layers keep Chromium's edge antialiasing stable on these two SVGs.
+            await page.addStyleTag({
+              content: '.session-search > svg, .session-categories__new > svg { transform: translateZ(0) }',
+            })
+          }
           await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
         } finally {
           fixture.assertHealthy()
@@ -263,23 +270,23 @@ test.describe('speech-to-text models on a phone', () => {
         })).toHaveCount(1)
         await expect(speech.getByRole('img', { name: 'Quality: not measured on Studio', exact: true })).toHaveCount(2)
       }
-      // The small licence link still answers a touch 19 px above or below its middle.
+      // The small licence link still answers a touch 19 px above or below its middle,
+      // probed away from the pane's edges.
       const licence = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true }).getByRole('link', { name: 'CC-BY-4.0', exact: true })
-      await licence.scrollIntoViewIfNeeded()
+      await licence.evaluate((link) => link.scrollIntoView({ block: 'center' }))
       expect(await licence.evaluate((link) => {
         const box = link.getBoundingClientRect()
         const middle = box.top + box.height / 2
         return [middle - 19, middle + 19].map((y) => link.contains(document.elementFromPoint(box.left + box.width / 2, y)))
       })).toEqual([true, true])
-      const whisper = speech.getByRole('listitem', { name: 'Whisper small', exact: true })
-      const measure = whisper.getByRole('button', { name: 'Measure on Studio', exact: true })
+      const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
+      const measure = parakeet.getByRole('button', { name: 'Measure on Studio', exact: true })
+      await expect(speech.getByRole('button', { name: 'Measure on Studio', exact: true })).toHaveCount(1)
       await measure.focus()
       await page.keyboard.press('Enter')
-      await expect(whisper).toContainText('Measuring clip 4 of 9 on Studio')
+      await expect(parakeet).toContainText('Measuring clip 4 of 9 on Studio')
       await expect(measure).toBeFocused()
       await expect(measure).toHaveAttribute('aria-disabled', 'true')
-      await expect(speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
-        .getByRole('button', { name: 'Measure on Studio', exact: true })).toBeDisabled()
       expect(fixture.requests.filter((request) => request.method === 'POST' && request.path.startsWith('/api/transcription/')))
         .toEqual([{ method: 'POST', path: '/api/transcription/models/measure' }])
       await expect(async () => { await assertNoHorizontalOverflow(page) }).toPass({ timeout: 5000 })
@@ -514,6 +521,7 @@ async function openToolCallFixture(page: Page, baseURL: string) {
   return fixture
 }
 
+const toolRun = (page: Page) => page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
 const bashRow = (page: Page) => page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
 const searchRow = (page: Page) => page.getByRole('button', { name: /^Completed: MCP · GitHub · Search Code/ })
 const panelOf = async (page: Page, row: ReturnType<Page['getByRole']>) =>
@@ -525,10 +533,20 @@ for (const viewport of uiViewports) {
     test('opens a bash row and an MCP row onto their complete calls', async ({ page, baseURL }) => {
       const fixture = await openToolCallFixture(page, baseURL!)
       try {
+        const run = toolRun(page)
         const bash = bashRow(page)
         const search = searchRow(page)
+        const open = (row: typeof bash) => viewport.hasTouch ? row.tap() : row.click()
+        // The five calls fold into one line, a full touch target, folded at first.
+        await expect(run).toHaveAttribute('aria-expanded', 'false')
+        await expect(bash).toHaveCount(0)
+        const runHeight = (await run.boundingBox())!.height
+        expect(runHeight).toBeGreaterThanOrEqual(viewport.hasTouch ? 40 : 20)
+        expect(runHeight).toBeLessThanOrEqual(viewport.hasTouch ? 41 : 24)
+        await open(run)
+        await expect(run).toHaveAttribute('aria-expanded', 'true')
         // Compact on touch too: the whole full-width row is the target.
-        const rowHeights = await page.locator('.activity-message--toggle')
+        const rowHeights = await page.locator('.activity-message--toggle:not(.activity-message--fold)')
           .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))
         expect(rowHeights).toHaveLength(fixtureActivityMessages.length)
         for (const height of rowHeights) {
@@ -536,7 +554,6 @@ for (const viewport of uiViewports) {
           expect(height).toBeLessThanOrEqual(viewport.hasTouch ? 29 : 24)
         }
         for (const row of [bash, search]) await expect(row).toHaveAttribute('aria-expanded', 'false')
-        const open = (row: typeof bash) => viewport.hasTouch ? row.tap() : row.click()
 
         await open(bash)
         await expect(bash).toHaveAttribute('aria-expanded', 'true')
@@ -582,6 +599,12 @@ test.describe('tool call details from the keyboard', () => {
   test('opens and closes a tool row with Enter and Space behind a visible focus ring', async ({ page, baseURL }) => {
     const fixture = await openToolCallFixture(page, baseURL!)
     try {
+      // The run the call is folded into opens from the keyboard too.
+      const run = toolRun(page)
+      await run.focus()
+      await page.keyboard.press('Enter')
+      await expect(run).toHaveAttribute('aria-expanded', 'true')
+      await expect(run).toHaveCSS('outline-style', 'solid')
       const bash = bashRow(page)
       await bash.focus()
       await page.keyboard.press('Enter')

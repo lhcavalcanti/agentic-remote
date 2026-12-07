@@ -53,7 +53,7 @@ Any public hostname MUST route to the hub. Paired-node listeners MUST remain
 headless and MUST NOT serve the UI.
 
 Transcription is the one hub responsibility a deployment MAY reassign to a
-paired computer, because it needs Whisper rather than hub-owned state.
+paired computer, because it needs a speech model rather than hub-owned state.
 
 Every session MUST execute on its owning computer. The hub MUST route operations
 to that computer without copying its repository, provider authentication,
@@ -243,6 +243,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   state. Manual refresh, reconnect, and visibility return MUST preserve the
   last usable snapshots and every composer draft, show loading or stale-error
   state with retry, and MUST NOT send, queue, resume, replay, or confirm work.
+- The hub MUST read paired computers' session lists concurrently and wait up to
+  5 seconds for each. If a computer does not answer, the hub MUST return its
+  last known open sessions, if any, without marking that computer's list as
+  current (`answeredComputerIds`). A slow computer MUST NOT hold up the usable
+  snapshot until the browser's 15-second deadline.
 - Without a session in the address (a new tab, or an installed app launched
   afresh), the app MUST open the session last opened in any browser of the
   hub, else the one last opened in this browser, each only while it is listed,
@@ -255,6 +260,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   predates it leaves each browser its own. An address that names a session
   MUST still win, and an open page MUST NOT change its session because another
   browser opened one.
+- Each different session the reader selects MUST have its own browser history
+  entry, including selections made by shortcut before an earlier session
+  finishes loading. Startup selection and stale-link correction MUST NOT push
+  an entry, and Back and Forward follow the existing entries.
 - After visibility return (unlock or wake), a refresh whose requests never
   reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
   only mark the data stale as reconnecting and retry with backoff while the
@@ -1277,7 +1286,10 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   The task MUST retain its source plan/item identity, and the suggestion MUST
   persist the linked task ID in the same plan mutation that retires it. Replayed
   investigation requests, including carried session suggestions, MUST reuse
-  that task and attempt.
+  that task and attempt. A retry after a lost response MUST reuse the
+  original investigation request ID with the latest loaded plan revision.
+  A refresh started before an investigation or dispatch failed MUST NOT
+  clear the failure feedback.
 - Durable Oracle tasks MAY be created from the existing proactive lifecycle
   inbox or an explicit Morning Plan investigation. They MUST persist before
   inbox acknowledgement or execution dispatch, use idempotent request IDs, and
@@ -1396,6 +1408,45 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   turn also without **Remove**; an edit saved for one is discarded.
 - Running tools MUST flow with the conversation and MUST NOT remain sticky.
 - Completed and failed root-level tools MUST remain as compact history entries.
+- Two or more root-level calls in a row, with no message between them, MUST
+  fold into one line saying what they did: each kind of work in the order it
+  first came, at most three, then how many calls are left (**Ran 6 commands,
+  read 3 files, and edited 2 files · 1 failed**), with the time from the first
+  start to the last finish, unknown as a row's is when a call's finish was not
+  recorded. A single call MUST stay a row of its own. An agent's or a skill's
+  row MUST keep its own line and title, with the same kind of line for the
+  calls made inside it under it. While a call inside one runs, the line MUST
+  show the running indicator and the time so far, name the newest running
+  call on a second line, and stand for the current call. The time so far MUST
+  start from what the owning computer logged and move on only by the page's
+  monotonic clock, never by a clock's reading, so neither skew, a corrected
+  wall clock, nor earlier calls joining the fold can make it negative or move
+  it backwards. A new log timestamp behind the displayed time MUST NOT
+  interrupt the timer.
+- A fold MUST start closed and be a disclosure button (`aria-expanded`,
+  `aria-controls`, Enter/Space, a visible focus ring, at least 40px tall on
+  touch) that opens onto the calls as rows, each opening as below; its text
+  MUST truncate rather than wrap. Its accessible name MUST say what the calls
+  did, the failures, and the time (**Activity: ran 6 commands …; 1 failed; 1
+  min 12 s**). The reader's choice MUST be kept per session while the page is
+  open, by the run's first held call or by the agent's or skill's row, so a
+  run keeps it as it grows. A fold the reader has not touched MUST open around
+  a call whose row they have open, and stay open when they close that call.
+  Switching sessions MUST NOT reopen an explicitly closed fold around an
+  open call.
+  Opening and closing a fold MUST behave as a tool row's does, and keyboard
+  focus on a row an update folds away MUST move to the line standing for it.
+- Rows MUST nest and fold as they do in everything held, the rows the hub
+  carries with the window included, however the rendered history cuts it: a
+  fold MUST be drawn whole whenever any of its rows is, as when the cut goes
+  through it or a running or open call of it comes from before the cut, and
+  other rows carried from before the cut MUST nest and fold only with the
+  rows they stood beside. A fold wholly before the cut that the reader opened
+  MUST stay rendered, as an open row does; closed there, it MUST stay in
+  place until it is back inside the rendered history or the reader moves to
+  another session. A run that grows as earlier messages are read MUST keep
+  its key and its open state, and the reader MUST stay on the row they were
+  reading, or on the line it has folded into.
 - A tool row for a call its session logged MUST be a disclosure button
   (`aria-expanded`, `aria-controls`, Enter/Space, a visible focus ring) that
   opens in place onto the complete call: the command as a shell line or the
@@ -2098,6 +2149,13 @@ clear replacement IDs without losing, duplicating, or reordering content.
 
 ## 7. Attachments and audio
 
+When using a Microsoft Dev Tunnels URL, the browser MUST reject session
+attachments, Oracle attachments, and selected or recorded audio when the
+multipart request would exceed 16 MB (16,000,000 bytes), allowing for
+framing. The tunnel limit takes priority over app size errors, and a later
+error in the same selection MUST NOT erase the tunnel warning.
+This does not change the app's upload limits on other access paths.
+
 ### 7.1 Documents
 
 - Multiple selected, dropped, or pasted files MUST process in source order.
@@ -2135,25 +2193,23 @@ clear replacement IDs without losing, duplicating, or reordering content.
   forward the recording over the authenticated node API and MUST NOT retain it.
 - An assignment naming an unpaired or offline computer MUST fail the recording
   with an actionable error instead of silently transcribing elsewhere.
-- The computer that transcribes selects its engine with
-  `AGENTIC_REMOTE_TRANSCRIPTION_ENGINE`: `auto` (the default) MUST select
-  Parakeet when its model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`, else
-  the installed `parakeet-ultra` profile) holds the model files, unless the last
-  setup could not install or verify that installed profile, and Whisper
-  otherwise; startup MUST log which it chose and why. `whisper` and
-  `parakeet` MUST select that engine. An unknown engine MUST fail that
-  computer's startup; a hub that assigns transcription to another computer
-  MUST NOT read or load an engine of its own.
+- The computer that transcribes MUST use Parakeet. `auto` (the default) MUST
+  use the configured model directory (`AGENTIC_REMOTE_PARAKEET_MODEL_DIR`) or
+  the installed `parakeet-ultra` profile if present and not rejected by setup.
+  An explicit `parakeet` setting leaves model validation to the worker.
+  Retired Whisper settings MUST NOT stop the service from starting: a
+  `whisper` engine setting MUST warn and behave like `auto`, and
+  `AGENTIC_REMOTE_WHISPER_*` settings MUST be ignored. An unknown engine MUST
+  fail that computer's startup. A hub that delegates transcription MUST NOT
+  read or load an engine of its own.
 - Parakeet MUST load the model once in a worker process isolated from the
   server, decode one recording at a time with at most one more waiting, and
   refuse further concurrent recordings with `429`. A hub that transcribes for
   itself MUST load the model at startup; a node MUST load it on its first
   recording or live-dictation stream and keep it loaded.
-- When the Parakeet model is missing, or its worker exits, stops responding, or
-  exceeds the 10-minute decode deadline, transcription MUST fall back to
-  Whisper. When Whisper is unavailable or fails too, the error MUST name both
-  causes. A hub MUST wait for the assigned computer longer than a Parakeet
-  deadline and a Whisper fallback together.
+- A missing model, failed worker, or expired decode deadline MUST return an
+  actionable `503` without disrupting chat. A hub MUST continue to accept
+  transcripts and allow the previous timeout budget for older paired computers.
 - A successful (`200`) response MUST NOT carry an empty transcript; a recording
   without recognized speech MUST fail with `422`.
 - Setup, and so update and promotion, MUST install the `parakeet-ultra`
@@ -2166,12 +2222,14 @@ clear replacement IDs without losing, duplicating, or reordering content.
   without a pinned model, and when opted out with `setup --no-voice-model` or
   `AGENTIC_REMOTE_VOICE_MODEL=off`, an opt-out it MUST keep for later setups.
   A failed download or verification MUST only warn: setup and promotion MUST
-  still succeed, and the next setup MUST retry. Setup MUST NOT write engine
-  settings, and startup MUST NOT download the model.
+  still succeed, and the next setup MUST retry. Setup MUST discard the retired
+  `whisper` selection without setting a replacement; startup MUST NOT download
+  the model.
 - `agentic-remote doctor` MUST report that model as active with its directory,
-  missing, skipped with the reason, or failed, without failing the diagnosis.
-- Source, converted WAV, and transcript artifacts MUST use private temporary
-  storage and MUST be deleted after success or failure.
+  missing, skipped with the reason, or failed, without failing the diagnosis,
+  and MUST warn, without failing it, about retired Whisper settings.
+- Source and converted WAV artifacts MUST use private temporary storage and
+  MUST be deleted after success or failure.
 - Only transcript text MAY be retained in the draft.
 - The original iPhone Voice Memo or Files item remains user-owned and MUST NOT
   be deleted by the web app.
@@ -2246,13 +2304,14 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
-  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers)
-  and whisper.cpp's `ggml-small` while the Whisper engine exists. Each card
-  MUST show the model's name, a one-line description, download and disk size,
-  languages, licence, what it is used for, and its state there: **In use**,
-  **Installed** (every file its engine loads is present), or **Not
+  Nemotron 3.5 and Zipformer English, Oracle voice's streaming recognizers).
+  Each card MUST show the model's name, a one-line description, download and
+  disk size, languages, licence, what it is used for, and its state there:
+  **In use**, **Installed** (every file its engine loads is present), or **Not
   installed**. A computer that cannot report them leaves the state unknown and
-  says why.
+  says why. The engine MUST read as unavailable, and no model as **In use**
+  for transcription, on a computer with no Parakeet model to load (missing, or
+  rejected by its last setup) or whose Parakeet worker has failed.
 - Each card MUST show **Speed** and **Quality** as five-step meters with the
   number and where and when it was measured beside them, never a bare score,
   and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
@@ -2272,20 +2331,21 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - **Measure on <computer>** MUST run every committed clip through the path a
   recording takes there (upload, probe, conversion, then the model), after an
   untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet and Whisper now), one measurement at a time per
-  transcribing computer, and MUST NOT run while a recording or live dictation
-  is being transcribed there: it waits for them, measures a clip again when
-  one started during it, however briefly, and gives up once waiting and
-  repeated clips have cost it 10 minutes. A measurement that ends early, or
-  that another engine answered, MUST keep the previous result and say why.
+  measure (Parakeet now), one measurement at a time per transcribing computer,
+  and MUST NOT run while a recording or live dictation is being transcribed
+  there: it waits for them, measures a clip again when one started during it,
+  however briefly, and gives up once waiting and repeated clips have cost it
+  10 minutes. A measurement that ends early MUST keep the previous result and
+  say why.
   Progress MUST show while it runs, including one already running when
   Settings opens, and the result MUST be announced.
 - The result MUST stay on the computer that measured it, in
   `<data directory>/transcription/model-measurements.json`: a small versioned
   file with the model's id and version, engine, threads, time, and each clip's
   timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version, an entry this release cannot
-  read, or a file of another format MUST be ignored, not fatal.
+  restarts; a result for another model version or for a model this release no
+  longer runs (such as Whisper small before 3.0.0), an entry this release
+  cannot read, or a file of another format MUST be ignored, not fatal.
 - The hub MUST serve `GET /api/transcription/models` and
   `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
   `400` otherwise) under its Host and Origin policy, routed to the
@@ -2852,9 +2912,10 @@ fires falsely shows up without a user report:
 - A refusal is a 4xx response from a matched route, or a 501 a route raises
   because this computer cannot do what was asked; 404s for unknown routes
   are not counted. A 401 or 403 a route raises as an error, such as a path
-  outside the session folder or a refused memory change, is counted. The
-  pairing-token and Host/Origin checks reply directly without a reason, so
-  those are not counted.
+  outside the session folder or a refused memory change, is counted. The hub
+  counts matched-route allowlist failures as `host-not-allowed` or
+  `origin-not-allowed`, checking Host first. Unnamed 401 or 403 replies,
+  such as the node pairing-token check, are not counted.
 - Each refusal is keyed by route template (for example
   `/api/computers/:computerId/sessions/:sessionId/messages`), method, status,
   and a stable reason code: the error's `reasonCode` (such as
@@ -2882,7 +2943,12 @@ fires falsely shows up without a user report:
 - Releases MUST be immutable and activated atomically.
 - The active service MUST serve assets from the release directory, not the
   development `dist/`.
-- The current release plus two rollback candidates SHOULD be retained.
+- After starting the replacement, publication SHOULD retain exactly the
+  rollout and one stable rollback candidate: the healthy release serving before
+  it, or the newest healthy older release when that one is missing or rejected.
+  Setup MUST preserve the serving release across retries before restart.
+  Publication and rollback MUST be serialized so neither activates nor prunes
+  a release the other is using.
 - Hub and node MUST run as systemd user services and start after reboot.
 - Application changes MUST be committed and pushed before deployment.
 - Unrelated dirty worktree changes MUST be preserved and excluded from scoped

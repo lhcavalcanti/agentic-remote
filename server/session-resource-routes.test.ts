@@ -200,7 +200,9 @@ describe('session resource hub and authenticated node routes', () => {
     const blocked = blockSkills(nodeService)
     const reading = get('skills')
     await vi.waitFor(() => expect(blocked.pending()).toBe(1))
-    const replacement = await hub.manager!.registerComputer(pairing)
+    const replacement = await hub.manager!.replaceComputer(computer.id, {
+      ...pairing, confirm: true, expectedLifecycleGeneration: computer.lifecycleGeneration!,
+    })
     expect(replacement.id).toBe(computer.id)
     expect(replacement.registrationId).toBeTruthy()
     expect(replacement.registrationId).not.toBe(computer.registrationId)

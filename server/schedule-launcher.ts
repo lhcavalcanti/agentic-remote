@@ -178,7 +178,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       }
       throw new ScheduleLaunchRefusedError(error instanceof Error ? error.message : 'The schedule workspace could not be prepared')
     }
-    this.assertNotAbandoned(run)
+    this.assertBeforeCreate(run)
     const launch = await this.sessions.createSession({
       computerId: run.computerId, launchId: run.launchId, folder,
       provider: schedule.target.provider, backend: 'sdk', model: schedule.target.model,
@@ -187,6 +187,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       permissionPolicy: schedule.target.permissionPolicy ?? 'ask',
       folderTrust: schedule.target.folderTrust ?? 'ask',
       title: scheduleSessionTitle(schedule, run.occurrenceAt), provenance: provenance(run, schedule),
+      assertActive: () => this.assertBeforeCreate(run),
     }).catch((error: unknown) => {
       const status = error && typeof error === 'object' && 'statusCode' in error ? Number(error.statusCode) : undefined
       const uncertainty = deliveryUncertaintyFromError(error)
@@ -360,7 +361,9 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       throw new Error('The run identity or its session binding changed; reconcile before launching')
     }
     if (!isInFlight(current) || current.status === 'stopping') {
-      throw new ScheduleLaunchRefusedError('The run is no longer active; session creation was not attempted')
+      throw Object.assign(new ScheduleLaunchRefusedError('The run is no longer active; session creation was not attempted'), {
+        uncertainDelivery: false,
+      })
     }
     if (current.status !== run.status || (current.status !== 'launching' && current.status !== 'pending')) {
       throw new Error('The run state changed; reconcile before launching')
@@ -387,6 +390,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   private currentPairing(run: ScheduleRun): boolean {
+    if (!run.lifecycleGeneration) return false
     const computer = this.host.listComputers().find((entry) => entry.id === run.computerId)
     return computer !== undefined && computer.lifecycleGeneration === run.lifecycleGeneration
   }

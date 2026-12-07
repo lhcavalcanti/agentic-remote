@@ -91,6 +91,17 @@ describe('SessionLauncher', () => {
     })
   })
 
+  it('refuses inactive creation before entering the host boundary', async () => {
+    const input = {
+      ...launchInput(), assertActive: () => { throw new Error('Stop was requested') },
+    }
+
+    await expect(launcher.createSession(input)).rejects.toMatchObject({
+      message: 'Stop was requested', uncertainDelivery: false,
+    })
+    expect(host.createSession).not.toHaveBeenCalled()
+  })
+
   it('rechecks the caller fence after asynchronous trust before identified root delivery', async () => {
     let active = true
     vi.spyOn(launcher, 'trustFolder').mockImplementation(async () => { active = false; return true })

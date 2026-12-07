@@ -20567,6 +20567,77 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
   })
 
+  it.each([
+    ['same ID already announced', true, 'none'],
+    ['different ID already announced', false, 'none'],
+    ['same ID superseded', true, 'replaced'],
+    ['different ID superseded', false, 'replaced'],
+    ['different ID retired', false, 'retired'],
+    ['same ID removal seen without announcement', true, 'unannounced'],
+  ] as const)('keeps current pairing state after a delayed Replace reply (%s)', async (_scenario, sameId, followUp) => {
+    const source = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const reply = {
+      ...source, id: sameId ? source.id : 'replacement-node',
+      name: 'HTTP pairing name', lifecycleGeneration: 'replacement-pairing',
+    }
+    const announced = { ...reply, name: 'Socket pairing name' }
+    const current = followUp === 'none' || followUp === 'unannounced' ? announced : {
+      ...announced, id: followUp === 'retired' ? 'current-node' : announced.id,
+      lifecycleGeneration: 'current-pairing', name: 'Current pairing',
+    }
+    const currentSession = { ...secondSession, computerId: current.id, computerName: current.name, title: 'Current pairing chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, source])
+    vi.mocked(getSession).mockImplementation(async (id) => id === current.id ? currentSession : session)
+    let finishReplace!: (computer: ComputerSummary) => void
+    vi.mocked(replaceComputer).mockReturnValueOnce(new Promise((resolve) => { finishReplace = resolve }))
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    const openRemoteMachines = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+      return dialog
+    }
+    const dialog = await openRemoteMachines()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+    fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+    expect(replaceComputer).toHaveBeenCalledWith(source.id, expect.objectContaining({
+      expectedLifecycleGeneration: source.lifecycleGeneration,
+    }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    const publish = (event: unknown) => MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    act(() => {
+      publish({ type: 'computer.removed', computerId: source.id })
+      if (followUp !== 'unannounced') publish({ type: 'computer.updated', computer: announced })
+    })
+    if (followUp === 'unannounced') {
+      vi.mocked(listComputers).mockResolvedValue([computer, current])
+      await act(async () => { finishReplace(reply) })
+      const currentDialog = await openRemoteMachines()
+      expect(await within(currentDialog).findByText(current.name, { exact: true })).toBeVisible()
+      expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+      return
+    }
+    if (followUp !== 'none') {
+      act(() => {
+        publish({ type: 'computer.removed', computerId: announced.id })
+        publish({ type: 'computer.updated', computer: current })
+      })
+    }
+    act(() => { publish({ type: 'session.upserted', session: currentSession }) })
+    fireEvent.click(await screen.findByRole('button', { name: /^Current pairing chat,/ }))
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Draft for the current pairing' } })
+
+    await act(async () => { finishReplace(reply) })
+    expect(screen.getByLabelText('Message')).toHaveValue('Draft for the current pairing')
+    const currentDialog = await openRemoteMachines()
+    expect(within(currentDialog).getByText(current.name, { exact: true })).toBeVisible()
+    expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+  })
+
   it('refetches the session roster after reconnect detects a same-ID pairing replacement', async () => {
     const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
     const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }

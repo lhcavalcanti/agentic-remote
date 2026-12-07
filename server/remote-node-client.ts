@@ -565,13 +565,14 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         sanitizeMcpSnapshot(raw, sessionId, provider), request.signal))
   }
 
-  async createSession(input: CreateSessionInput): Promise<SessionDetail> {
+  async createSession(input: CreateSessionInput, assertActive?: () => void): Promise<SessionDetail> {
     const response = await this.request<{ session: SessionDetail }>(
       '/node-api/sessions',
       {
         method: 'POST',
         body: JSON.stringify(input),
       },
+      undefined, true, assertActive,
     )
     if (input.launchId !== undefined && response?.session?.launchId !== input.launchId) {
       throw new RemoteNodeRequestError('The owning computer did not confirm launch identity. Reconcile before retrying.', 502, undefined, true)

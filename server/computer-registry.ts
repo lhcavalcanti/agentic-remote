@@ -111,8 +111,8 @@ export class ComputerRegistry {
     }, publishClient)
   }
 
-  async remove(id: string): Promise<void> {
-    await this.commit((computers) => computers.filter((entry) => entry.id !== id))
+  async remove(id: string, publishClient?: () => void): Promise<void> {
+    await this.commit((computers) => computers.filter((entry) => entry.id !== id), publishClient)
   }
 
   private commit(

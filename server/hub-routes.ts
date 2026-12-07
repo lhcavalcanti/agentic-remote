@@ -578,12 +578,18 @@ export async function registerHubRoutes(
     async (request) => {
       const input = replaceComputerSchema.parse(request.body)
       const computer = await manager.replaceComputer(request.params.computerId, input)
+      const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
       // Generation filtering already makes retired roots unavailable, even
       // if housekeeping cannot finish or a new root is added during cleanup.
       try {
         await knowledge.removeRootsForComputer(request.params.computerId, true)
       } catch (error) {
         request.log.warn({ err: error }, 'Could not remove retired Knowledge roots')
+      }
+      try {
+        await finishKnowledgeRemoval?.()
+      } catch (error) {
+        request.log.warn({ err: error }, 'Could not remove retired session Knowledge bindings')
       }
       return { computer }
     },

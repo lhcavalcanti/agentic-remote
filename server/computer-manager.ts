@@ -258,26 +258,8 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   }
 
   /** Kept as a source-compatible alias for integrations using the old name. */
-  async registerComputer(input: AddComputerInput): Promise<ComputerSummary> {
-    // Older in-process callers used registration as a capability refresh. Keep
-    // that compatibility path separate from the explicit Add API.
-    const { baseUrl, token, info } = await this.probe(input)
-    return this.withComputerPairingExclusive(info.id, () => this.pairingExclusive(async () => {
-      if (info.id === this.identity.info.id) throw new Error('This computer is already the local hub')
-      const computer: RegisteredComputer = {
-        id: info.id,
-        name: input.name?.trim() || info.name,
-        baseUrl,
-        token,
-        lifecycleGeneration: randomUUID(),
-      }
-      const previous = this.registry.list().find((entry) => entry.id === info.id)
-      await this.registry.upsert(computer)
-      this.swapClient(previous?.id ?? computer.id, computer, info)
-      const summary = this.computerSummary(computer)
-      this.emit('event', { type: 'computer.updated', computer: summary })
-      return summary
-    }))
+  registerComputer(input: AddComputerInput): Promise<ComputerSummary> {
+    return this.addComputer(input)
   }
 
   async reconnectComputer(id: string): Promise<ComputerSummary> {
@@ -342,14 +324,15 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (id === this.identity.info.id) {
         throw new Error('The local hub cannot be removed')
       }
-      const client = this.clients.get(id)
-      this.clients.delete(id)
-      this.invalidateRemoteReads(id)
-      client?.stop()
-      this.sessionCache.delete(id)
-      this.metadataClients.delete(id)
-      await this.registry.remove(id)
-      this.remoteStopFences.delete(id)
+      await this.registry.remove(id, () => {
+        const client = this.clients.get(id)
+        this.clients.delete(id)
+        this.invalidateRemoteReads(id)
+        client?.stop()
+        this.sessionCache.delete(id)
+        this.metadataClients.delete(id)
+        this.remoteStopFences.delete(id)
+      })
       this.emit('event', { type: 'computer.removed', computerId: id })
     }))
   }
@@ -892,6 +875,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   async createSession(
     computerId: string,
     input: CreateSessionInput,
+    assertActive?: () => void,
   ): Promise<ManagedSession> {
     return withSessionCreateBoundary(async (beginCreate) => {
       const computer = this.requireComputer(computerId)
@@ -910,9 +894,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         )
       }
       const client = computerId === this.identity.info.id ? undefined : this.requireClient(computerId)
-      beginCreate()
+      assertActive?.()
+      // A guarded remote launch is still unattempted while the client verifies
+      // its peer. Mark it attempted at the same boundary that rechecks Stop.
+      if (!client || !assertActive) beginCreate()
       const session = client
-        ? await client.createSession(input)
+        ? assertActive
+          ? await client.createSession(input, () => { assertActive(); beginCreate() })
+          : await client.createSession(input)
         : await this.localService.createSession(
             input.cwd,
             input.terminalBacked,

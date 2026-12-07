@@ -1,6 +1,7 @@
 import type {
   AgentMode,
   AgentProvider,
+  CreateSessionInput,
   ManagedSession,
   PendingPermission,
   RuntimeReasoningEffort,
@@ -36,6 +37,8 @@ export interface SessionLaunchInput<Provenance extends object> {
   permissionPolicy: SessionPermissionPolicy
   folderTrust: SessionFolderTrustPolicy
   provenance: Provenance
+  /** Recheck immediately before the owner admits creation. */
+  assertActive?: () => void
 }
 
 export interface SessionPromptTarget {
@@ -120,8 +123,7 @@ export class SessionLauncher<Provenance extends object> {
       }
       requireFolderTrust(input.folderTrust)
       if (!input.provenance) throw new Error('provenance is required')
-      beginCreate()
-      const created = await this.host.createSession(input.computerId, {
+      const request: CreateSessionInput = {
         cwd: input.folder,
         ...(input.launchId !== undefined ? { launchId: input.launchId } : {}),
         provider: input.provider,
@@ -131,7 +133,13 @@ export class SessionLauncher<Provenance extends object> {
         ...(input.model ? { model: input.model } : {}),
         ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
         ...(input.contextTier ? { contextTier: input.contextTier } : {}),
-      })
+      }
+      const assertActive = input.assertActive
+      assertActive?.()
+      beginCreate()
+      const created = await (assertActive
+        ? this.host.createSession(input.computerId, request, assertActive)
+        : this.host.createSession(input.computerId, request))
       let session = created
       if (input.title !== undefined) {
         try {

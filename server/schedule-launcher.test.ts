@@ -26,6 +26,7 @@ const directories: string[] = []
 const dispatchers: SchedulerDispatcher[] = []
 const managers: ComputerManager[] = []
 const at = '2026-11-14T17:00:00.000Z'
+const pairingGeneration = (computerId: string) => `pair-${computerId}`
 const providers = [
   { id: 'copilot' as const, name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true },
   { id: 'claude' as const, name: 'Claude', available: true, terminalBacked: false, supportsLaunchIdentity: true },
@@ -70,10 +71,15 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
   await store.initialize()
   const registry = new ManagerStore(path.join(directory, 'manager'))
   await registry.initialize()
+  const { target, ...overrides } = changes
   const schedule = await store.create({
     name: 'Fictional guide review', prompt: 'Review the fictional guide.',
-    target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot' },
-    recurrence: { type: 'daily', time: '09:00' }, enabled: false, ...changes,
+    target: {
+      computerId: 'hub', folder: '/fictional/repo', provider: 'copilot',
+      lifecycleGeneration: pairingGeneration(target?.computerId ?? 'hub'),
+      ...target,
+    },
+    recurrence: { type: 'daily', time: '09:00' }, enabled: false, ...overrides,
   }, createdBy)
   setupClock = undefined
   const run = (await store.admit(schedule.id, at, 'manual'))!
@@ -238,12 +244,12 @@ describe('schedule runner', () => {
     f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
     f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
     f.host.listComputers = () => ['hub', 'worker-a', 'worker-b'].map((id) => ({
-      id, name: id, isLocal: id === 'hub', online: true, providers,
+      id, name: id, isLocal: id === 'hub', online: true, lifecycleGeneration: pairingGeneration(id), providers,
     }))
     const workers = await Promise.all(['worker-a', 'worker-b'].map(async (computerId) => {
       const schedule = await f.store.create({
         name: computerId, prompt: f.schedule.prompt, recurrence: f.schedule.recurrence, enabled: false,
-        target: { ...f.schedule.target, computerId },
+        target: { ...f.schedule.target, computerId, lifecycleGeneration: pairingGeneration(computerId) },
       })
       return (await f.store.admit(schedule.id, new Date().toISOString(), 'manual'))!
     }))
@@ -275,7 +281,7 @@ describe('schedule runner', () => {
       await Promise.all(['hub', 'worker-a', 'worker-b'].map((id) =>
         manager.withComputerPairingExclusive(id, async () => {})))
     }
-    expect(f.host.createSession).not.toHaveBeenCalledWith('hub', expect.anything())
+    expect(vi.mocked(f.host.createSession).mock.calls.map(([computerId]) => computerId)).not.toContain('hub')
   })
 
   it('fails closed without asking a replacement pairing to recover or stop an old run', async () => {
@@ -293,6 +299,20 @@ describe('schedule runner', () => {
     expect(await f.runner.stop(f.run)).toEqual({ outcome: 'unknown' })
     expect(reconcile).not.toHaveBeenCalled()
     expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('refuses launch, reconciliation and Stop when both pairing generations are missing', async () => {
+    const f = await fixture({
+      target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', lifecycleGeneration: undefined },
+    })
+
+    await expect(f.runner.launch(f.run, f.schedule)).rejects.toThrow(/pairing/i)
+    await expect(f.runner.reconcile(f.run)).resolves.toMatchObject({ state: 'unknown' })
+    await expect(f.runner.stop(f.run)).resolves.toEqual({ outcome: 'unknown' })
+    expect(f.host.validateSessionDirectory).not.toHaveBeenCalled()
+    expect(f.host.createSession).not.toHaveBeenCalled()
+    expect(f.host.reconcileLaunch).not.toHaveBeenCalled()
+    expect(f.host.cancelWithAck).not.toHaveBeenCalled()
   })
 
   it('keeps the slot of an owner-deleted session until termination is proven or the run is abandoned', async () => {
@@ -428,7 +448,7 @@ describe('schedule runner', () => {
     expect(f.host.createSession).toHaveBeenCalledExactlyOnceWith(computerId, {
       cwd: '/fictional/repo', launchId: f.run.launchId, provider, terminalBacked: false,
       allowAllPermissions: false, mode: 'plan', model: 'fictional-model', reasoningEffort: 'high', contextTier: context,
-    })
+    }, expect.any(Function))
     expect(f.host.replyPermission).not.toHaveBeenCalled()
     expect(f.host.sendMessage).toHaveBeenCalledExactlyOnceWith(computerId, 'session-one', {
       content: f.schedule.prompt, enqueue: true, deliveryId: `${f.run.launchId}:root`,
@@ -477,7 +497,7 @@ describe('schedule runner', () => {
     })
     expect(f.host.createSession).toHaveBeenCalledWith('hub', expect.objectContaining({
       cwd: '/allowed/worktrees/run-one', allowAllPermissions: false,
-    }))
+    }), expect.any(Function))
     expect(f.store.getRun(f.run.id).worktree?.state).toBe('ready')
   })
 
@@ -1188,11 +1208,12 @@ describe('schedule runner', () => {
 
   it('fails old-node capability and invalid roots explicitly before any session side effects', async () => {
     const f = await fixture()
-    f.host.listComputers = () => [{ id: 'hub', name: 'Old computer', online: true, isLocal: false, providers: [{ ...providers[0], supportsLaunchIdentity: false }] }]
+    const computer = f.host.listComputers()[0]
+    f.host.listComputers = () => [{ ...computer, isLocal: false, providers: [{ ...providers[0], supportsLaunchIdentity: false }] }]
     await expect(f.runner.launch(f.run, f.schedule)).rejects.toThrow('Update this computer')
     expect(await f.runner.reconcile(f.run)).toMatchObject({ state: 'terminated', outcome: 'failed', error: expect.stringContaining('Update this computer') })
     expect(f.host.createSession).not.toHaveBeenCalled()
-    f.host.listComputers = () => [{ id: 'hub', name: 'Updated', online: true, isLocal: true, providers }]
+    f.host.listComputers = () => [computer]
     vi.mocked(f.host.validateSessionDirectory).mockRejectedValue(new Error('Folder is outside allowed roots'))
     await expect(f.runner.launch(f.run, f.schedule)).rejects.toBeInstanceOf(ScheduleLaunchRefusedError)
     expect(f.host.createSession).not.toHaveBeenCalled()
@@ -1223,6 +1244,44 @@ describe('schedule runner', () => {
     refuse(new Error('Workspace refused before creation'))
     await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
     expect(f.host.createSession).not.toHaveBeenCalled()
+    expect(f.host.cancelWithAck).not.toHaveBeenCalled()
+  })
+
+  it('fences scheduled creation when Stop commits during dispatch preparation', async () => {
+    const f = await fixture()
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    let enter!: () => void
+    const entered = new Promise<void>((resolve) => { enter = resolve })
+    let release!: () => void
+    const prepare = new Promise<void>((resolve) => { release = resolve })
+    let dispatched = false
+    const create = vi.mocked(f.host.createSession).getMockImplementation()!
+    vi.mocked(f.host.createSession).mockImplementationOnce(async (computerId, input, assertActive?: () => void) => {
+      enter()
+      await prepare
+      assertActive?.()
+      dispatched = true
+      return create(computerId, input)
+    })
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner)
+    dispatchers.push(dispatcher)
+    try {
+      await dispatcher.start()
+      await entered
+      expect(await dispatcher.stopRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    } finally {
+      release()
+      await manager.withComputerPairingExclusive('hub', async () => {})
+      await dispatcher.tick()
+    }
+
+    expect(dispatched).toBe(false)
+    await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
+    expect(f.host.sendMessage).not.toHaveBeenCalled()
     expect(f.host.cancelWithAck).not.toHaveBeenCalled()
   })
 
@@ -1343,9 +1402,16 @@ describe('schedule owning-computer transport', () => {
         getSession: () => created,
         sendMessage: localSend, validateSessionDirectory: async () => '/fictional/repo',
       }) as unknown as SessionService,
-      { info: { id: 'hub', name: 'Fictional studio', version: 'fixture' } } as NodeIdentityStore,
       {
-        initialize: async () => {}, list: () => [{ id: 'worker', name: 'Worker', baseUrl: 'http://worker.test', token: 'fictional-token' }],
+        info: { id: 'hub', name: 'Fictional studio', version: 'fixture' },
+        lifecycleGeneration: pairingGeneration('hub'),
+      } as NodeIdentityStore,
+      {
+        initialize: async () => {},
+        list: () => [{
+          id: 'worker', name: 'Worker', baseUrl: 'http://worker.test', token: 'fictional-token',
+          lifecycleGeneration: pairingGeneration('worker'),
+        }],
       } as unknown as ComputerRegistry,
       { allocate: localAllocate } as unknown as ScheduleWorktreeService,
     )
@@ -1362,7 +1428,9 @@ describe('schedule owning-computer transport', () => {
       expect(remoteSend).toHaveBeenCalledWith('session-one', {
         content: f.schedule.prompt, enqueue: true, deliveryId: `${f.run.launchId}:root`,
       }, expect.any(Function))
-      expect(remoteCreate).toHaveBeenCalledWith(expect.objectContaining({ allowAllPermissions: false, launchId: f.run.launchId }))
+      expect(remoteCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ allowAllPermissions: false, launchId: f.run.launchId }), expect.any(Function),
+      )
     }
     if (workspace === 'worktree') {
       expect(computerId === 'hub' ? localAllocate : remoteAllocate).toHaveBeenCalledWith({

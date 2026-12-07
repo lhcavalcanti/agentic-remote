@@ -14578,11 +14578,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     discardUnpairedComputers(new Set([computerId]))
   }
 
+  const replacementRenderSequence = eventSequenceRef.current
   function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
+    // Replace checks the displayed generation before submitting and keeps this
+    // render's callback. Compare it with the live records, even before React
+    // has rendered a pairing change received on the socket.
+    const submitted = computers.find(({ id }) => id === previousComputerId)
     const previous = computersRef.current.find(({ id }) => id === previousComputerId)
-    if (previous && (previous.id !== computer.id || previous.lifecycleGeneration !== computer.lifecycleGeneration)) {
-      computerRemoved(previousComputerId)
+    const destination = computersRef.current.find(({ id }) => id === computer.id)
+    if (!computer.lifecycleGeneration || destination?.lifecycleGeneration === computer.lifecycleGeneration) return
+    const retiredSinceSubmission =
+      (computerEventSequenceRef.current.get(computer.id) || 0) > replacementRenderSequence
+    if (retiredSinceSubmission && !destination && previousComputerId === computer.id) {
+      // The socket might have delivered only the removal half of this swap.
+      // Read the current pairing rather than trusting an ambiguous reply.
+      void authoritativeRefreshRef.current().catch(() => undefined)
+      return
     }
+    if (
+      !submitted?.lifecycleGeneration ||
+      (previous && previous.lifecycleGeneration !== submitted.lifecycleGeneration) ||
+      (destination && destination.id !== previousComputerId) ||
+      retiredSinceSubmission
+    ) {
+      return
+    }
+    if (previous) computerRemoved(previousComputerId)
     computerAdded(computer)
   }
 

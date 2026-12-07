@@ -26,6 +26,7 @@ const reason = (error: unknown) => error instanceof Error ? error.message : 'Dre
 const dreamerChanged = 'oracle-dreamer-changed'
 export const authoritativeRefresh = 'agentic-remote:authoritative-refresh'
 export const coordinatedAuthoritativeRefresh = 'agentic-remote:coordinated-authoritative-refresh'
+export const authoritativeListingRefreshed = 'agentic-remote:authoritative-listing-refreshed'
 let activeDreamerViews = 0
 
 type RetryableRead = (error: unknown) => boolean
@@ -361,6 +362,11 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const pendingInvestigations = useRef(new Map<string, { planId: string; requestId: string }>())
   const onRefreshed = useCallback(() => setError(undefined), [])
   const [evidenceError, setEvidenceError] = useState<string>()
+  useEffect(() => {
+    const clearEvidenceError = () => setEvidenceError(undefined)
+    window.addEventListener(authoritativeListingRefreshed, clearEvidenceError)
+    return () => window.removeEventListener(authoritativeListingRefreshed, clearEvidenceError)
+  }, [])
   const {
     snapshot,
     setSnapshot,
@@ -777,8 +783,13 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
                       onClick={() => {
                         setSaved(false)
                         setEvidenceError(undefined)
-                        void requestCoordinatedAuthoritativeRefresh(setEvidenceError)
-                          .catch((caught) => setEvidenceError((current) => current ?? reason(caught)))
+                        let listingRefused = false
+                        void requestCoordinatedAuthoritativeRefresh((message) => {
+                          listingRefused = true
+                          setEvidenceError(message)
+                        }).catch((caught) => {
+                          if (!listingRefused) setError((current) => current ?? reason(caught))
+                        })
                       }}
                       type="button"
                     >

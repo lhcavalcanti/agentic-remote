@@ -4051,6 +4051,9 @@ describe('App', () => {
       if (refused) {
         const oracle = screen.getByRole('dialog', { name: 'Oracle' })
         expect(await within(oracle).findByText('Evidence listing refused')).toBeVisible()
+        await act(async () => { finishComputers?.() })
+        await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
+        expect(within(oracle).queryByText('Evidence listing refused')).not.toBeInTheDocument()
       } else {
         await waitFor(() => {
           expect(listSessionListing).toHaveBeenCalled()
@@ -4356,6 +4359,44 @@ describe('App', () => {
     } finally {
       unmount()
       finishOracle?.()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows restart guidance on schedule while a recovery round waits on a task summary', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    await act(async () => undefined)
+    vi.mocked(listSessionListing).mockImplementationOnce(() => new Promise((resolve) => {
+      setTimeout(() => resolve({ sessions: [session], answeredComputerIds: [taskComputer.id] }), 8_000)
+    }))
+    let finishDetail!: () => void
+    let finishTasks!: () => void
+    vi.mocked(getSession).mockImplementationOnce(() => new Promise((resolve) => {
+      finishDetail = () => resolve(session)
+    }))
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((resolve) => {
+      finishTasks = () => resolve({ supported: true, runningCount: 0, tasks: [] })
+    }))
+    const notice = /hub.*may be restarting.*retrying automatically/i
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_999) })
+      expect(finishTasks).toBeDefined()
+      expect(screen.queryAllByText(notice)).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(screen.getAllByText(notice).length).toBeGreaterThan(0)
+    } finally {
+      unmount()
+      finishDetail?.()
+      finishTasks?.()
       vi.useRealTimers()
     }
   })

@@ -85,6 +85,7 @@ import {
   DreamerRefreshOwner,
   waitUntilAuthoritativeRefresh,
   AuthoritativeRefreshRequest,
+  authoritativeListingRefreshed,
 } from './OracleDreamer'
 import { isManagerEvent } from '../shared/manager'
 import type { ManagerClientDefaults, ManagerEvent, ManagerSessionRef } from '../shared/manager'
@@ -7954,6 +7955,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       resumeError = message
       setError((current) => current === undefined || current === previous ? message : current)
     }
+    const armResumeNotice = () => {
+      if (resumeSince === undefined) return
+      const warn = () => {
+        if (resumeSince !== undefined && !stopped && document.visibilityState === 'visible') {
+          showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
+        }
+      }
+      const remaining = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
+      if (remaining <= 0) warn()
+      else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
+    }
     const endResume = () => {
       stopResumeRetry()
       resumeSince = undefined
@@ -7970,6 +7982,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       retryable: (error: unknown) => boolean,
       observeFailure: (caught: unknown) => void,
       onListingFailed: (caught: unknown) => void,
+      onListingSucceeded: () => void,
     ): Promise<void> => {
       const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
         const results = await Promise.allSettled(sessions.map((session) =>
@@ -8029,7 +8042,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const listing = sessionListing.value
       const loadedComputers = computerListing.value
-      setSessionLoadError(undefined)
+      onListingSucceeded()
       const claim = claimGeneration(listing.answeredComputerIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
@@ -8319,6 +8332,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         resumeRecoveringRef.current = true
         setRefreshState('stale')
         setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+        armResumeNotice()
       }
       if (resumeRetry !== undefined) {
         window.clearTimeout(resumeRetry)
@@ -8335,6 +8349,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           if (isCurrent() && (!retryable(caught) || document.visibilityState !== 'visible')) {
             onSessionListFailed?.(hubReadErrorMessage(caught))
           }
+        }, () => {
+          if (!isCurrent()) return
+          setSessionLoadError(undefined)
+          window.dispatchEvent(new Event(authoritativeListingRefreshed))
         }),
         dispatchAuthoritativeRefresh(retryable, observeFailure),
         withinHubSnapshotTimeout(getPushSettings).then((settings) => {
@@ -8713,14 +8731,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Called by any refresh that could not reach the hub during a resume episode.
     function continueResume() {
       if (resumeSince === undefined || stopped || document.visibilityState !== 'visible') return
-      const warn = () => {
-        if (resumeSince !== undefined && !stopped && document.visibilityState === 'visible') {
-          showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
-        }
-      }
-      const remaining = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
-      if (remaining <= 0) warn()
-      else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
       if (resumeRetry !== undefined) return
       resumeRetry = window.setTimeout(refreshAfterResume, resumeDelay)
       resumeDelay = Math.min(resumeDelay * 2, 10_000)

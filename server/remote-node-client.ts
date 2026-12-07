@@ -171,7 +171,11 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     private readonly logger?: Pick<FastifyBaseLogger, 'warn'>,
   ) {
     super()
-    if (verifiedInfo?.id === computer.id) this.acceptInfo(verifiedInfo)
+    if (verifiedInfo?.id === this.expectedNodeId) this.acceptInfo(verifiedInfo)
+  }
+
+  get expectedNodeId(): string {
+    return this.computer.nodeId ?? this.computer.id
   }
 
   get online(): boolean {
@@ -203,13 +207,14 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       { signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : undefined },
       signal ? 0 : 15_000,
       false,
-    )
+    ).catch((error: unknown) => {
+      if (error instanceof SyntaxError) this.rejectInvalidIdentity()
+      throw error
+    })
     if (typeof info?.id !== 'string' || !info.id || info.id !== info.id.trim()) {
-      this.identityVerified = false
-      this.onIdentityMismatch?.()
-      throw new InvalidRemoteNodeIdentityError()
+      this.rejectInvalidIdentity()
     }
-    if (this.onIdentityMismatch && info.id !== this.computer.id) {
+    if (this.onIdentityMismatch && info.id !== this.expectedNodeId) {
       this.identityVerified = false
       this.onIdentityMismatch()
       throw new RemoteNodeRequestError('The paired endpoint answered as a different computer', 409)
@@ -217,6 +222,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     this.acceptInfo(info)
     this.setOnline(true)
     return info
+  }
+
+  private rejectInvalidIdentity(): never {
+    this.identityVerified = false
+    this.onIdentityMismatch?.()
+    throw new InvalidRemoteNodeIdentityError()
   }
 
   private acceptInfo(info: NodeInfo): void {

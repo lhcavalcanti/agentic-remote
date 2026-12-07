@@ -590,15 +590,12 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/replace',
     async (request) => {
       const input = replaceComputerSchema.parse(request.body)
-      const computer = await manager.replaceComputer(request.params.computerId, input)
+      const computer = await manager.replaceComputer(
+        request.params.computerId, input,
+        // The previous release lists the catalog without a generation filter.
+        () => knowledge.removeRootsForComputer(request.params.computerId),
+      )
       const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
-      // Generation filtering already makes retired roots unavailable, even
-      // if housekeeping cannot finish or a new root is added during cleanup.
-      try {
-        await knowledge.removeRootsForComputer(request.params.computerId, true)
-      } catch (error) {
-        request.log.warn({ err: error }, 'Could not remove retired Knowledge roots')
-      }
       try {
         await finishKnowledgeRemoval?.()
       } catch (error) {
@@ -702,16 +699,15 @@ export async function registerHubRoutes(
       throw error
     }
     if (!registrationIsCurrent()) return registrationRefused('validating')
-    const reservation = await knowledge.reserveRoot({
+    const reserve = async () => registrationIsCurrent() ? knowledge.reserveRoot({
       computerId: input.computerId,
       computerName: computer.name,
       lifecycleGeneration,
       path: canonicalPath,
-      name:
-        input.name?.trim() ||
-        canonicalPath.split('/').filter(Boolean).at(-1) ||
-        canonicalPath,
-    })
+      name: input.name?.trim() || canonicalPath.split('/').filter(Boolean).at(-1) || canonicalPath,
+    }) : undefined
+    const reservation = await (manager.withComputerPairingExclusive?.(input.computerId, reserve) ?? reserve())
+    if (!reservation) return registrationRefused('saving')
     const root = reservation.root
     // The registration decision runs inside the store's serialized finalize
     // operation. Nothing can replace this pairing while finalization waits

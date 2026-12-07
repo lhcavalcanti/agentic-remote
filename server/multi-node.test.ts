@@ -944,9 +944,12 @@ describe('multi-node hub', () => {
       await vi.waitFor(() => expect(hub.manager!.listComputers().find((computer) => computer.id === computerId)?.online).toBe(true))
       await vi.waitFor(() => expect(hub.manager!['clients'].get(computerId)!['socket']?.readyState).toBe(1))
       const observed = vi.spyOn(hub.notificationCenter!, 'hub')
-      remoteService.emit('event', { type: 'session.upserted', session: pending })
-      await vi.waitFor(() => expect(observed).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'session.upserted', session: expect.objectContaining({ id: pending.id }),
+      // Distinguish the live replay from resync without changing the request identity.
+      const replay = { ...pending, title: 'Replayed node review' }
+      remoteService.emit('event', { type: 'session.upserted', session: replay })
+      await vi.waitFor(() => expect(observed.mock.calls.map(([event]) => event)).toContainEqual(expect.objectContaining({
+        type: 'session.upserted',
+        session: expect.objectContaining({ computerId, id: replay.id, title: replay.title }),
       })))
       await hub.notificationCenter!.flush()
       expect(await hub.notificationCenter!.store.list({ kind: 'session.needs-input' })).toEqual([])
@@ -3371,19 +3374,21 @@ describe('multi-node hub', () => {
         })
         : await hub.app.inject({ method: 'POST', url: '/api/computers', payload: currentPairing })
       expect(repaired.statusCode).toBe(mode === 'replace' ? 200 : 201)
-      expect(repaired.json().computer.id).toBe(computerId)
+      const currentId = repaired.json().computer.id as string
+      if (mode === 'replace') expect(currentId).not.toBe(computerId)
+      else expect(currentId).toBe(computerId)
       expect(repaired.json().computer.lifecycleGeneration)
         .not.toBe(firstLifecycleGeneration)
       const fresh = await hub.app.inject({
         method: 'POST', url: '/api/knowledge/roots',
-        payload: { computerId, path: '/home/tester/docs', name: 'Fresh validation' },
+        payload: { computerId: currentId, path: '/home/tester/docs', name: 'Fresh validation' },
       })
       expect(fresh.statusCode).toBe(201)
       releaseValidation()
       if (mode === 'replace') {
         const stale = await oldCreation
-        expect(stale.statusCode).toBe(409)
-        expect(stale.json().error).toContain('pairing changed')
+        expect(stale.statusCode).toBe(404)
+        expect(stale.json().error).toContain('not registered')
       }
       const roots = (await hub.app.inject({
         method: 'GET', url: '/api/knowledge/roots',

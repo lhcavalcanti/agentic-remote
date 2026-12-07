@@ -425,6 +425,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       } } : { error: result.error ?? cleanupReason ?? 'The session remains open; worktree cleanup requires manual review' }),
     }
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
+    if (!this.currentPairing(run)) return deferred()
     try {
       const worktree = await this.host.cleanupScheduleWorktree(run.computerId, run.launchId)
       return worktree ? { ...result, worktree } : deferred()
@@ -447,17 +448,23 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+    // Admission may hold the computer lock for a different launch. A run
+    // with an accepted root can stop independently on its pinned owner.
+    if (run.sessionId && (run.rootPromptAcceptance
+      ? run.rootPromptAcceptance.state !== 'rejected'
+      : run.rootPromptReceipt !== undefined)) return this.stopPinned(run)
     if (this.host.tryWithComputerPairingExclusive) {
-      return await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.stopExclusive(run))
+      return await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
         ?? { outcome: 'unknown' }
     }
-    return this.withComputerPairingExclusive(run.computerId, () => this.stopExclusive(run))
+    return this.withComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
   }
 
-  private async stopExclusive(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+  private async stopPinned(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
     if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     const launch = await this.sessions.reconcileLaunch(run.computerId, run.launchId)
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     if (!launch || launch.launchId !== run.launchId) return { outcome: 'unknown' }
     const expectedSession = run.sessionId ?? run.rootPromptAcceptance?.sessionId
@@ -474,9 +481,9 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       if (result.worktree) await this.store.changeRun(run.id, { worktree: result.worktree })
       return { outcome: 'stopped', sessionId: launch.sessionId }
     }
-    this.assertCurrentPairing(run)
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     await this.store.changeRun(run.id, { sessionId: launch.sessionId })
-    this.assertCurrentPairing(run)
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     const ack = await this.sessions.cancelWithAck({ computerId: run.computerId, id: launch.sessionId })
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     if (ack.sessionId !== launch.sessionId || ack.outcome !== 'stopped') return { outcome: 'unknown', sessionId: launch.sessionId }

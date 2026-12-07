@@ -259,14 +259,18 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (info.id === this.identity.info.id) {
         throw new Error('This computer is already the local hub')
       }
-      if (this.registry.list().some(({ id }) => id === info.id)) {
+      if (this.registry.list().some(({ id, nodeId }) => (nodeId ?? id) === info.id)) {
         throw Object.assign(
           new Error('This computer is already paired; use Reconnect or Replace'),
           { statusCode: 409 },
         )
       }
+      const id = this.registry.isRetired(info.id) || this.registry.get(info.id)
+        ? this.freshRoutingId(info.id)
+        : info.id
       const computer: RegisteredComputer = {
-        id: info.id,
+        id,
+        ...(id !== info.id ? { nodeId: info.id } : {}),
         name: input.name?.trim() || info.name,
         baseUrl,
         token,
@@ -294,7 +298,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         if (error instanceof InvalidRemoteNodeIdentityError) this.disableMismatchedClient(stored)
         throw error
       })
-      if (info.id !== stored.id) {
+      if (info.id !== (stored.nodeId ?? stored.id)) {
         this.disableMismatchedClient(stored)
         throw Object.assign(
           new Error('The stored pairing endpoint answered as a different computer; use Replace to approve it'),
@@ -308,7 +312,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     }))
   }
 
-  async replaceComputer(id: string, input: ReplaceComputerInput): Promise<ComputerSummary> {
+  async replaceComputer(
+    id: string,
+    input: ReplaceComputerInput,
+    beforeSwap?: () => Promise<unknown>,
+  ): Promise<ComputerSummary> {
     return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       if (input.confirm !== true) {
         throw Object.assign(new Error('Replacement confirmation is required'), { statusCode: 400 })
@@ -325,12 +333,13 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (info.id === this.identity.info.id) {
         throw new Error('This computer is already the local hub')
       }
-      if (info.id !== id && this.registry.list().some((entry) => entry.id === info.id)) {
+      if (this.registry.list().some((entry) => entry.id !== id && (entry.nodeId ?? entry.id) === info.id)) {
         throw Object.assign(new Error('The replacement computer is already paired'), { statusCode: 409 })
       }
       const computer: RegisteredComputer = {
-        id: info.id,
-        name: input.name?.trim() || previous.name || info.name,
+        id: this.freshRoutingId(info.id),
+        nodeId: info.id,
+        name: input.name?.trim() || info.name,
         baseUrl,
         token,
         lifecycleGeneration: randomUUID(),
@@ -338,12 +347,20 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       }
       // Authentication completed before this serialized swap. The old client
       // is never asked to stop its work; only the hub's binding is retired.
-      await this.registry.replace(id, computer, () => this.swapClient(id, computer, info, true))
+      await this.registry.replace(id, computer, () => this.swapClient(id, computer, info, true), beforeSwap)
       const summary = this.computerSummary(computer)
       this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration: previous.lifecycleGeneration })
       this.emit('event', { type: 'computer.updated', computer: summary })
       return summary
     }))
+  }
+
+  private freshRoutingId(nodeId: string): string {
+    let id: string
+    do {
+      id = randomUUID()
+    } while (id === nodeId || id === this.identity.info.id || this.registry.get(id) || this.registry.isRetired(id))
+    return id
   }
 
   async removeComputer(id: string): Promise<void> {
@@ -872,7 +889,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       try {
         const info = await client.getInfo(request.signal)
         assertCurrent()
-        if (info.id !== computerId) throw new SessionResourceError('pairing')
+        if (info.id !== client.expectedNodeId) throw new SessionResourceError('pairing')
         // The session detail route hydrates/opens an SDK session. History is a
         // pure identity read and also includes closed sessions.
         const history = await client.listHistory(request.signal)
@@ -1610,7 +1627,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (this.clients.get(computer.id) !== client) {
         return
       }
-      if (info.id !== computer.id) {
+      if (info.id !== client.expectedNodeId) {
         handleMismatch()
         return
       }
@@ -1883,7 +1900,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private requireComputer(id: string): ComputerSummary {
     const computer = this.listComputers().find((entry) => entry.id === id)
     if (!computer) {
-      throw new Error('Computer not found')
+      throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
     }
     return computer
   }

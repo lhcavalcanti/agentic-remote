@@ -411,26 +411,30 @@ export async function registerSessionKnowledgeRoutes(
         let reservedRevision: number
         try {
           reservedRevision = store.nextUpdateRevision(computerId, sessionId, input.expectedRevision)
-          reservation = await knowledge.reserveRoot({
-            computerId,
-            computerName: computer.name,
-            lifecycleGeneration: computer.isLocal ? undefined : computer.lifecycleGeneration,
-            path: location.path,
-            name: knowledgeBaseName(location.path),
-          }, {
-            confinementPath: location.confinementPath,
-            binding: {
+          const reserve = () => {
+            sessionIsCurrent()
+            return knowledge.reserveRoot({
               computerId,
-              sessionId,
-              expectedRevision: input.expectedRevision,
-              reservedRevision,
-              committed: {
-                rootId: committed.rootId,
-                rootPath: committed.rootPath ?? '.',
-                revision: committed.revision,
+              computerName: computer.name,
+              lifecycleGeneration: computer.isLocal ? undefined : computer.lifecycleGeneration,
+              path: location.path,
+              name: knowledgeBaseName(location.path),
+            }, {
+              confinementPath: location.confinementPath,
+              binding: {
+                computerId,
+                sessionId,
+                expectedRevision: input.expectedRevision,
+                reservedRevision,
+                committed: {
+                  rootId: committed.rootId,
+                  rootPath: committed.rootPath ?? '.',
+                  revision: committed.revision,
+                },
               },
-            },
-          })
+            })
+          }
+          reservation = await (manager.withComputerPairingExclusive?.(computerId, reserve) ?? reserve())
         } catch (error) {
           if (error instanceof KnowledgeRootConfinementConflictError || error instanceof SessionKnowledgeReferenceError) {
             throw error

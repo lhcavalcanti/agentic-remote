@@ -237,6 +237,28 @@ describe('schedule runner', () => {
     await expect(f.runner.reconcile(f.run)).resolves.toEqual({ state: 'absent' })
   })
 
+  it('stops an accepted run while another launch holds its computer pairing lock', async () => {
+    const f = await fixture()
+    await f.runner.launch(f.run, f.schedule)
+    const run = f.store.getRun(f.run.id)
+    expect(run.rootPromptAcceptance).toBeDefined()
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    let release!: () => void
+    const busy = manager.withComputerPairingExclusive('hub', () => new Promise<void>((resolve) => { release = resolve }))
+    await Promise.resolve()
+    try {
+      await expect(f.runner.stop(run)).resolves.toMatchObject({ outcome: 'stopped', sessionId: 'session-one' })
+      expect(f.host.cancelWithAck).toHaveBeenCalledOnce()
+    } finally {
+      release()
+      await busy
+    }
+  })
+
   it('leaves a pairing-blocked launch pending while other computers take the free slots', async () => {
     const f = await fixture()
     const manager = new ComputerManager(

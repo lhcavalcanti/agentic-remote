@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 
 describe('ComputerRegistry', () => {
-  it('keeps the previous same-ID binding visible until a replacement is written', async () => {
+  it('atomically replaces a routing ID and persists its retirement in the version 2 registry', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-registry-test-'))
     directories.push(directory)
     const registry = new ComputerRegistry(directory)
@@ -30,22 +30,31 @@ describe('ComputerRegistry', () => {
       token: 'old-token', lifecycleGeneration: 'old-generation',
     }
     const replacement = {
-      ...original, baseUrl: 'http://127.0.0.1:4002', token: 'new-token', lifecycleGeneration: 'new-generation',
+      ...original, id: 'fresh-routing-id', nodeId: 'peer',
+      baseUrl: 'http://127.0.0.1:4002', token: 'new-token', lifecycleGeneration: 'new-generation',
     }
     await registry.upsert(original)
+    const retireCatalog = vi.fn(async () => undefined)
     const obstruction = path.join(directory, 'computers.json.tmp')
     await mkdir(obstruction)
-    const refused = registry.replace('peer', replacement).catch((error: unknown) => error)
+    const refused = registry.replace('peer', replacement, undefined, retireCatalog).catch((error: unknown) => error)
     expect(registry.get('peer')).toEqual(original)
     expect(await refused).toMatchObject({ code: 'EISDIR' })
+    expect(retireCatalog).not.toHaveBeenCalled()
     expect(registry.get('peer')).toEqual(original)
     await rm(obstruction, { recursive: true })
 
-    await registry.replace('peer', replacement)
+    await registry.replace('peer', replacement, undefined, retireCatalog)
+    expect(retireCatalog).toHaveBeenCalledOnce()
     const restarted = new ComputerRegistry(directory)
     await restarted.initialize()
-    expect(registry.get('peer')).toEqual(replacement)
-    expect(restarted.get('peer')).toEqual(replacement)
+    expect(registry.get('peer')).toBeUndefined()
+    expect(restarted.get('peer')).toBeUndefined()
+    expect(restarted.get(replacement.id)).toEqual(replacement)
+    expect(JSON.parse(await readFile(path.join(directory, 'computers.json'), 'utf8'))).toMatchObject({
+      version: 2, retiredComputerIds: ['peer'],
+    })
+    await expect(restarted.upsert(original)).rejects.toMatchObject({ statusCode: 409 })
   })
 
   it('serializes concurrent trust changes without resurrecting removals', async () => {

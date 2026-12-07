@@ -38,7 +38,7 @@ describe('computer pairing lifecycle', () => {
         : Response.json({ sessions: [] }))
     const mismatch = vi.fn(() => client.stop())
     const client: RemoteNodeClient = new RemoteNodeClient({
-      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+      id: 'hub-routing-alias', nodeId: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
     }, mismatch)
     // No event socket has opened. HTTP should verify the peer before handing
     // it any other request, including requests from the scheduler.
@@ -269,7 +269,7 @@ describe('computer pairing lifecycle', () => {
     }
   })
 
-  it('refuses old same-ID Knowledge roots in flight, during failed cleanup, and after restart', async () => {
+  it('retires old Knowledge roots before Replace and on a generation-blind rollback', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
@@ -288,7 +288,6 @@ describe('computer pairing lifecycle', () => {
     const catalog = new KnowledgeStore(directory)
     const runtime = await boot(catalog)
     const headers = { host: 'localhost', origin: 'http://localhost' }
-    let rejectCleanup: ((error: Error) => void) | undefined
     let releaseList!: (value: WorkspaceListing) => void
     let releaseFile!: (value: WorkspaceFile) => void
     const listing = { path: '.', entries: [] }
@@ -313,28 +312,34 @@ describe('computer pairing lifecycle', () => {
         expect(list).toHaveBeenCalledOnce()
         expect(read).toHaveBeenCalledOnce()
       })
-      vi.spyOn(catalog, 'removeRootsForComputer').mockImplementationOnce(() =>
-        new Promise((_resolve, reject) => { rejectCleanup = reject }))
-      const replacement = runtime.app.inject({
+      const replace = () => runtime.app.inject({
         method: 'POST', url: '/api/computers/peer-a/replace', headers,
         payload: {
           baseUrl: 'http://peer-b.test', token: 'synthetic-new', confirm: true,
           expectedLifecycleGeneration: peer.lifecycleGeneration,
         },
-      }).then((response) => response)
-      await vi.waitFor(() => expect(rejectCleanup).toBeDefined())
+      })
+      vi.spyOn(catalog, 'removeRootsForComputer').mockRejectedValueOnce(new Error('Synthetic catalog write failure'))
+      expect((await replace()).statusCode).toBeGreaterThanOrEqual(400)
+      expect(runtime.manager!.computerPairingGeneration(peer.id)).toBe(peer.lifecycleGeneration)
+      expect(catalog.getRoot(root.id)?.id).toBe(root.id)
+      const replacement = await replace()
+      expect(replacement.statusCode).toBe(200)
+      const { computer } = replacement.json<{ computer: { id: string } }>()
+      expect(computer.id).not.toBe(peer.id)
       expect((await runtime.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(404)
       expect((await runtime.app.inject({ url: `${url}/file?path=note.md`, headers })).statusCode).toBe(404)
       releaseList(listing)
       releaseFile(file)
       expect((await pendingList).statusCode).toBe(404)
       expect((await pendingFile).statusCode).toBe(404)
-      rejectCleanup?.(new Error('Synthetic catalog write failure'))
-      expect((await replacement).statusCode).toBe(200)
       expect(list).toHaveBeenCalledOnce()
       expect(read).toHaveBeenCalledOnce()
       list.mockClear()
       await runtime.app.close()
+      const generationBlindCatalog = new KnowledgeStore(directory)
+      await generationBlindCatalog.initialize()
+      expect(generationBlindCatalog.listRoots()).toEqual([])
       const restarted = await boot(new KnowledgeStore(directory))
       try {
         expect((await restarted.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(404)
@@ -346,12 +351,11 @@ describe('computer pairing lifecycle', () => {
     } finally {
       releaseList?.(listing)
       releaseFile?.(file)
-      rejectCleanup?.(new Error('Synthetic catalog cleanup cancelled'))
       await runtime.app.close()
     }
   })
 
-  it('keeps Add non-destructive, rejects reconnect substitution, and rotates Replace generation', async () => {
+  it('keeps Add non-destructive, authenticates Reconnect, and never reuses a replaced routing ID', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
     const peers: Record<string, NodeInfo> = {
@@ -401,33 +405,43 @@ describe('computer pairing lifecycle', () => {
     const replaced = await manager.replaceComputer('peer-a', {
       baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true, expectedLifecycleGeneration: firstGeneration!,
     })
-    expect(replaced.id).toBe('peer-b')
+    expect(replaced.id).not.toBe('peer-a')
+    expect(replaced.id).not.toBe('peer-b')
     expect(replaced.lifecycleGeneration).not.toBe(firstGeneration)
-    expect(registry.list().map((computer) => computer.id)).toEqual(['peer-b'])
+    expect(registry.list().map((computer) => computer.id)).toEqual([replaced.id])
+    expect(registry.get(replaced.id)).toMatchObject({ nodeId: 'peer-b' })
+    await expect(manager.reconnectComputer(replaced.id)).resolves.toMatchObject({ id: replaced.id })
+    await expect(manager.addComputer({ baseUrl: 'http://peer-b.test', token: 'token-b' }))
+      .rejects.toMatchObject({ statusCode: 409 })
 
-    const currentClient = manager['clients'].get('peer-b')!
-    manager['sessionCache'].set('peer-b', [])
-    manager['metadataClients'].set('peer-b', currentClient)
+    const currentClient = manager['clients'].get(replaced.id)!
+    manager['sessionCache'].set(replaced.id, [])
+    manager['metadataClients'].set(replaced.id, currentClient)
     const events: Array<{ type: string; computerId?: string }> = []
     manager.on('event', (event) => {
       if (event.type === 'computer.removed') events.push(event)
     })
-    await manager.replaceComputer('peer-b', {
+    const next = await manager.replaceComputer(replaced.id, {
       baseUrl: 'http://peer-c.test', token: 'token-c', confirm: true,
       expectedLifecycleGeneration: replaced.lifecycleGeneration!,
     })
-    expect(manager['sessionCache'].has('peer-b')).toBe(false)
-    expect(manager['metadataClients'].has('peer-b')).toBe(false)
+    expect(next.id).not.toBe(replaced.id)
+    expect(manager['sessionCache'].has(replaced.id)).toBe(false)
+    expect(manager['metadataClients'].has(replaced.id)).toBe(false)
     expect(events).toContainEqual({
-      type: 'computer.removed', computerId: 'peer-b', lifecycleGeneration: replaced.lifecycleGeneration,
+      type: 'computer.removed', computerId: replaced.id, lifecycleGeneration: replaced.lifecycleGeneration,
     })
     vi.mocked(RemoteNodeClient.prototype.getInfo).mockClear()
-    await expect(manager.replaceComputer('peer-b', {
+    await expect(manager.replaceComputer(replaced.id, {
       baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true,
       expectedLifecycleGeneration: replaced.lifecycleGeneration!,
-    })).rejects.toMatchObject({ statusCode: 409 })
+    })).rejects.toMatchObject({ statusCode: 404 })
     expect(RemoteNodeClient.prototype.getInfo).not.toHaveBeenCalled()
-    expect(registry.get('peer-b')?.baseUrl).toBe('http://peer-c.test')
+    expect(registry.get(next.id)?.baseUrl).toBe('http://peer-c.test')
+    peers['http://peer-a.test'] = { id: 'peer-a', name: 'Peer A', version: 'test' }
+    const readded = await manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'fresh-token-a' })
+    expect(readded.id).not.toBe('peer-a')
+    expect(registry.get(readded.id)).toMatchObject({ nodeId: 'peer-a' })
     manager.stop()
   })
 
@@ -630,13 +644,13 @@ describe('computer pairing lifecycle', () => {
     const socket = await runtime.app.injectWS('/api/events', { headers })
     const received: HubEvent[] = []
     socket.on('message', (message) => received.push(JSON.parse(message.toString())))
-    const create = (generation: string) => runtime.app.inject({
-      method: 'POST', url: '/api/computers/peer/sessions',
-      headers: { ...headers, 'x-agentic-remote-pairing-generation': generation }, payload: { cwd: oldSession.cwd },
+    const create = (computer: { id: string; lifecycleGeneration?: string }) => runtime.app.inject({
+      method: 'POST', url: `/api/computers/${computer.id}/sessions`,
+      headers: { ...headers, 'x-agentic-remote-pairing-generation': computer.lifecycleGeneration! }, payload: { cwd: oldSession.cwd },
     })
     try {
       const peer = await manager.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
-      expect((await create(peer.lifecycleGeneration!)).statusCode).toBe(201)
+      expect((await create(peer)).statusCode).toBe(201)
       const original = manager['clients'].get('peer')!
       original.emit('event', {
         type: 'session.tasks.updated', sessionId: oldSession.id, tasks: [], runningCount: 0, supported: true,
@@ -650,7 +664,7 @@ describe('computer pairing lifecycle', () => {
         expectedLifecycleGeneration: peer.lifecycleGeneration!,
       })
       release()
-      expect((await create(replacement.lifecycleGeneration!)).statusCode).toBe(201)
+      expect((await create(replacement)).statusCode).toBe(201)
       const titles = () => received.flatMap((event) => event.type === 'session.upserted' && event.session.id === oldSession.id
         ? [event.session.title] : [])
       await vi.waitFor(() => expect(titles()).toContain(currentSession.title))
@@ -661,17 +675,17 @@ describe('computer pairing lifecycle', () => {
       )).toBe(false)
       expect(received).toContainEqual(expect.objectContaining({
         type: 'session.upserted', lifecycleGeneration: replacement.lifecycleGeneration,
-        session: expect.objectContaining({ id: currentSession.id }),
+        session: expect.objectContaining({ id: currentSession.id, computerId: replacement.id }),
       }))
-      manager['clients'].get('peer')!.emit('event', {
+      manager['clients'].get(replacement.id)!.emit('event', {
         type: 'error', sessionId: currentSession.id, message: 'Current failure', failedPrompt: 'Current prompt',
       })
       await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({
-        type: 'error', lifecycleGeneration: replacement.lifecycleGeneration, failedPrompt: 'Current prompt',
+        type: 'error', computerId: replacement.id, lifecycleGeneration: replacement.lifecycleGeneration, failedPrompt: 'Current prompt',
       })))
-      manager['clients'].get('peer')!.emit('event', { type: 'session.removed', sessionId: currentSession.id })
+      manager['clients'].get(replacement.id)!.emit('event', { type: 'session.removed', sessionId: currentSession.id })
       await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({
-        type: 'session.removed', computerId: 'peer', sessionId: currentSession.id, lifecycleGeneration: replacement.lifecycleGeneration,
+        type: 'session.removed', computerId: replacement.id, sessionId: currentSession.id, lifecycleGeneration: replacement.lifecycleGeneration,
       })))
     } finally {
       release()
@@ -710,11 +724,12 @@ describe('computer pairing lifecycle', () => {
         statusCode: 409, uncertainDelivery: false,
       })
       expect(mutations).toEqual([])
-      await manager.replaceComputer('peer', {
+      const replacement = await manager.replaceComputer('peer', {
         baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
         expectedLifecycleGeneration: old.lifecycleGeneration!,
       })
-      await manager.sendMessage('peer', session.id, { content: 'Independent new pairing' })
+      await expect(manager.sendMessage('peer', session.id, { content: 'Old draft' })).rejects.toMatchObject({ statusCode: 404 })
+      await manager.sendMessage(replacement.id, session.id, { content: 'Independent new pairing' })
       expect(mutations).toEqual(['new.test'])
     } finally {
       manager.stop()
@@ -875,10 +890,12 @@ describe('computer pairing lifecycle', () => {
         payload: { ...replacement, confirm: true, expectedLifecycleGeneration: peer.lifecycleGeneration },
       })
       expect(replace.statusCode).toBe(200)
-      const generation = replace.json().computer.lifecycleGeneration as string
+      const { id: newId, lifecycleGeneration: generation } = replace.json<{ computer: { id: string; lifecycleGeneration: string } }>().computer
+      expect(newId).not.toBe(id)
       expect(generation).not.toBe(peer.lifecycleGeneration)
       const newRoster = await runtime.app.inject({ url: '/api/sessions', headers })
-      expect(newRoster.json().pairingGenerations).toMatchObject({ [id]: generation })
+      expect(newRoster.json().pairingGenerations).toMatchObject({ [newId]: generation })
+      expect(newRoster.json().pairingGenerations).not.toHaveProperty(id)
       expect(newRoster.json().sessions).not.toEqual(expect.arrayContaining([
         expect.objectContaining({ id: 'old.test-1' }),
       ]))
@@ -893,6 +910,13 @@ describe('computer pairing lifecycle', () => {
         payload: { content: 'Do not move this old draft', enqueue: true },
       })
       expect(staleSend.statusCode).toBe(409)
+      for (const enqueue of [false, true]) {
+        const oldTabSend = await runtime.app.inject({
+          method: 'POST', url: `/api/computers/${id}/sessions/old.test-1/messages`, headers,
+          payload: { content: 'Old tab without a pairing header', enqueue },
+        })
+        expect(oldTabSend.statusCode).toBe(404)
+      }
       const staleCommand = await runtime.app.inject({
         method: 'POST', url: `/api/computers/${id}/sessions/old.test-1/commands`, headers: staleHeaders,
         payload: { command: '/synthetic', enqueue: true },
@@ -906,7 +930,7 @@ describe('computer pairing lifecycle', () => {
 
       const retargeted = await runtime.app.inject({
         method: 'PATCH', url: `/api/schedules/${schedule.id}`, headers,
-        payload: { revision: schedule.revision, target: { ...schedule.target, lifecycleGeneration: generation } },
+        payload: { revision: schedule.revision, target: { ...schedule.target, computerId: newId, lifecycleGeneration: generation } },
       })
       expect(retargeted.statusCode).toBe(200)
       const last = await run()
@@ -918,7 +942,7 @@ describe('computer pairing lifecycle', () => {
       const currentSessionId = runtime.scheduler!.store.getRun(last.id).sessionId
       expect(currentSessionId).toBe('new.test-1')
       const currentSend = await runtime.app.inject({
-        method: 'POST', url: `/api/computers/${id}/sessions/${currentSessionId}/messages`,
+        method: 'POST', url: `/api/computers/${newId}/sessions/${currentSessionId}/messages`,
         headers: { ...headers, 'x-agentic-remote-pairing-generation': generation },
         payload: { content: 'Work for the current pairing', deliveryId: 'current-pairing-send', enqueue: true },
       })

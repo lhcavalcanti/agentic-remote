@@ -1283,7 +1283,10 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   The task MUST retain its source plan/item identity, and the suggestion MUST
   persist the linked task ID in the same plan mutation that retires it. Replayed
   investigation requests, including carried session suggestions, MUST reuse
-  that task and attempt.
+  that task and attempt. A retry after a lost response MUST reuse the
+  original investigation request ID with the latest loaded plan revision.
+  A refresh started before an investigation or dispatch failed MUST NOT
+  clear the failure feedback.
 - Durable Oracle tasks MAY be created from the existing proactive lifecycle
   inbox or an explicit Morning Plan investigation. They MUST persist before
   inbox acknowledgement or execution dispatch, use idempotent request IDs, and

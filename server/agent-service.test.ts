@@ -5784,7 +5784,7 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('starts with the original queue intact when SDK reattachment exceeds the dispatch deadline', async () => {
+  it('starts with the queue intact and drains after SDK reattachment exceeds the dispatch deadline', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const stateDirectory = path.join(directory, 'state')
@@ -5811,6 +5811,10 @@ describe('AgentService deletion', () => {
       expect(service.store.get(id)?.queuedPrompts).toEqual([prompt])
       expect(service.store.get(id)?.queuedDispatch).toBeUndefined()
       expect(client.session.sentPrompts).toEqual([])
+
+      attach(client.session)
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([prompt.content]), { timeout: 2_000 })
+      expect(service.store.get(id)?.queuedCount).toBe(0)
     } finally {
       attach(client.session)
       await startup

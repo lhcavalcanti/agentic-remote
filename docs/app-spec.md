@@ -456,7 +456,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   with a task API starts with an unresolved roster. Neither reattachment nor
   the end of a foreground turn MUST allow queued work before that roster answers.
   Reattachment MUST share the dispatch deadline and leave the queue untouched
-  if it stalls past that deadline.
+  if it stalls past that deadline. A late successful reattachment MUST wake a
+  fresh drain, still subject to the first-roster check.
   The queue checks the final full task list before submission without waiting for
   task-panel progress. A transient roster failure MUST keep delivery paused
   and trigger a retry when a prompt is waiting, even if it is queued after the

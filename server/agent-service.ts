@@ -9357,7 +9357,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (inFlight) {
       return inFlight
     }
-    const loading = this.attachSdkSession(sessionId)
+    const loading = this.attachSdkSession(sessionId).then((session) => {
+      // The waiter that started this attach may have exhausted its dispatch deadline.
+      if (this.sessions.get(sessionId) === session &&
+          this.store.inspect(sessionId, (stored) => Boolean(stored.queuedPrompts?.length))) {
+        this.wakeSdkQueue(sessionId)
+      }
+      return session
+    })
     this.loadingSessions.set(sessionId, loading)
     try {
       return await loading

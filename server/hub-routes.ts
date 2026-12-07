@@ -8,6 +8,7 @@ import {
 } from './side-question.js'
 import type {
   HubEvent,
+  KnowledgeRoot,
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
   ManagedSession,
@@ -25,7 +26,7 @@ import {
   normalizeKnowledgeRelativePath,
   rebaseKnowledgeRelativePath,
 } from '../shared/knowledge-path.js'
-import { ComputerManager } from './computer-manager.js'
+import { captureSessionCreationPairing, type ComputerManager } from './computer-manager.js'
 import { toolCallIdSchema } from './activity-details.js'
 import { KnowledgeStore } from './knowledge-store.js'
 import { noteRefusalReason } from './refusal-metrics.js'
@@ -98,6 +99,10 @@ const addComputerSchema = z.object({
   baseUrl: z.string().trim().url().max(2048),
   token: z.string().trim().min(1).max(500),
   name: z.string().trim().min(1).max(100).optional(),
+})
+const replaceComputerSchema = addComputerSchema.extend({
+  confirm: z.literal(true),
+  expectedLifecycleGeneration: z.string().min(1).max(200),
 })
 
 const sideQuestionSchema = z.object({
@@ -441,6 +446,17 @@ export async function registerHubRoutes(
   lastOpenedSession?: LastOpenedSessionStore,
 ): Promise<void> {
   const projection = sessionProvenanceProjection(provenance, scheduler)
+  function requestPairingGuard(computerId: string, generationHeader: string | string[] | undefined) {
+    if (generationHeader === undefined) return undefined
+    const generation = z.string().min(1).max(200).parse(generationHeader)
+    return () => {
+      if (manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration !== generation) {
+        throw Object.assign(new Error('The computer pairing changed. Reload before sending work.'), {
+          statusCode: 409, uncertainDelivery: false,
+        })
+      }
+    }
+  }
   app.addHook('preSerialization', async (_request, _reply, payload) => projection.reply(payload))
   // A browser that holds a window of each transcript says so on every request,
   // and the session a change answers with is cut to that window, rather than
@@ -559,9 +575,38 @@ export async function registerHubRoutes(
 
   app.post('/api/computers', async (request, reply) => {
     const input = addComputerSchema.parse(request.body)
-    const computer = await manager.registerComputer(input)
+    const computer = await manager.addComputer(input)
     return reply.code(201).send({ computer })
   })
+
+  app.post<{ Params: { computerId: string } }>(
+    '/api/computers/:computerId/reconnect',
+    async (request) => ({
+      computer: await manager.reconnectComputer(request.params.computerId),
+    }),
+  )
+
+  app.post<{ Params: { computerId: string } }>(
+    '/api/computers/:computerId/replace',
+    async (request) => {
+      const input = replaceComputerSchema.parse(request.body)
+      const computer = await manager.replaceComputer(request.params.computerId, input)
+      const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
+      // Generation filtering already makes retired roots unavailable, even
+      // if housekeeping cannot finish or a new root is added during cleanup.
+      try {
+        await knowledge.removeRootsForComputer(request.params.computerId, true)
+      } catch (error) {
+        request.log.warn({ err: error }, 'Could not remove retired Knowledge roots')
+      }
+      try {
+        await finishKnowledgeRemoval?.()
+      } catch (error) {
+        request.log.warn({ err: error }, 'Could not remove retired session Knowledge bindings')
+      }
+      return { computer }
+    },
+  )
 
   app.delete<{ Params: { computerId: string } }>(
     '/api/computers/:computerId',
@@ -601,6 +646,16 @@ export async function registerHubRoutes(
       return reply.code(404).send({ error: 'Computer is not registered' })
     }
     const registrationIsCurrent = manager.captureComputerRegistration(input.computerId)
+    const lifecycleGeneration = computer.isLocal ? undefined : computer.lifecycleGeneration
+    const registrationRefused = (step: 'validating' | 'saving') => {
+      const registered = manager.listComputers().some((entry) => entry.id === input.computerId)
+      noteRefusalReason(request, registered ? 'knowledge-root.pairing-changed' : 'not-registered')
+      return reply.code(registered ? 409 : 404).send({
+        error: registered
+          ? `Computer pairing changed while ${step} this folder. Choose the computer again.`
+          : 'Computer is not registered',
+      })
+    }
     const roots = knowledge.listRoots()
     const submittedRoot = roots.find(
       (root) =>
@@ -620,6 +675,7 @@ export async function registerHubRoutes(
         input.path,
         submittedConfinement,
       )
+      if (!registrationIsCurrent()) return registrationRefused('validating')
       const existingRoot = submittedRoot ?? roots.find(
         (root) =>
           root.computerId === input.computerId &&
@@ -634,6 +690,7 @@ export async function registerHubRoutes(
           : undefined,
       )
     } catch (error) {
+      if (!registrationIsCurrent()) return registrationRefused('validating')
       // A node released before knowledge roots has no such route, which would
       // otherwise surface as a bare "Not Found".
       if (Reflect.get(error as object, 'statusCode') === 404) {
@@ -644,19 +701,11 @@ export async function registerHubRoutes(
       }
       throw error
     }
-    if (!registrationIsCurrent()) {
-      const registered = manager.listComputers()
-        .some((entry) => entry.id === input.computerId)
-      noteRefusalReason(request, registered ? 'knowledge-root.pairing-changed' : 'not-registered')
-      return reply.code(registered ? 409 : 404).send({
-        error: registered
-          ? 'Computer pairing changed while validating this folder. Choose the computer again.'
-          : 'Computer is not registered',
-      })
-    }
+    if (!registrationIsCurrent()) return registrationRefused('validating')
     const reservation = await knowledge.reserveRoot({
       computerId: input.computerId,
       computerName: computer.name,
+      lifecycleGeneration,
       path: canonicalPath,
       name:
         input.name?.trim() ||
@@ -667,16 +716,7 @@ export async function registerHubRoutes(
     // The registration decision runs inside the store's serialized finalize
     // operation. Nothing can replace this pairing while finalization waits
     // behind another Knowledge write and then slip through with stale data.
-    if (!(await reservation.finalize(registrationIsCurrent))) {
-      const registered = manager.listComputers()
-        .some((entry) => entry.id === input.computerId)
-      noteRefusalReason(request, registered ? 'knowledge-root.pairing-changed' : 'not-registered')
-      return reply.code(registered ? 409 : 404).send({
-        error: registered
-          ? 'Computer pairing changed while saving this folder. Choose the computer again.'
-          : 'Computer is not registered',
-      })
-    }
+    if (!(await reservation.finalize(registrationIsCurrent))) return registrationRefused('saving')
     return reply.code(201).send({ root, listing })
   })
 
@@ -691,13 +731,22 @@ export async function registerHubRoutes(
     },
   )
 
+  async function readCurrentKnowledgeRoot<T>(
+    id: string, read: (root: KnowledgeRoot) => Promise<T>,
+  ): Promise<T> {
+    const root = knowledge.getRoot(id)
+    const missing = () => Object.assign(new Error('Knowledge root not found'), { statusCode: 404 })
+    if (!root) throw missing()
+    try {
+      return await read(root)
+    } finally {
+      if (!knowledge.getRoot(id)) throw missing()
+    }
+  }
+
   app.get<{ Params: { rootId: string }; Querystring: { path?: string } }>(
     '/api/knowledge/roots/:rootId/entries',
-    async (request, reply) => {
-      const root = knowledge.getRoot(request.params.rootId)
-      if (!root) {
-        return reply.code(404).send({ error: 'Knowledge root not found' })
-      }
+    (request) => readCurrentKnowledgeRoot(request.params.rootId, async (root) => {
       const query = knowledgePathSchema.parse(request.query)
       const listing = await manager.listKnowledge(
         root.computerId,
@@ -706,17 +755,13 @@ export async function registerHubRoutes(
         knowledge.getRootConfinement(root.id),
       )
       return scopeKnowledgeListing(listing, query.basePath)
-    },
+    }),
   )
 
   app.get<{ Params: { rootId: string }; Querystring: { path?: string } }>(
     '/api/knowledge/roots/:rootId/file',
     { config: { compress: false } },
-    async (request, reply) => {
-      const root = knowledge.getRoot(request.params.rootId)
-      if (!root) {
-        return reply.code(404).send({ error: 'Knowledge root not found' })
-      }
+    (request) => readCurrentKnowledgeRoot(request.params.rootId, async (root) => {
       const query = knowledgeFileSchema.parse(request.query)
       const file = await manager.readKnowledgeFile(
         root.computerId,
@@ -725,7 +770,7 @@ export async function registerHubRoutes(
         knowledge.getRootConfinement(root.id),
       )
       return scopeKnowledgeFile(file, query.basePath)
-    },
+    }),
   )
 
   app.get<{
@@ -957,9 +1002,20 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions',
     async (request, reply) => {
       const input = createSessionSchema.parse(request.body)
-      const session = await manager.createSession(request.params.computerId, input)
-      try { await provenance?.recordUserSession?.(session) }
-      catch (error) { app.log.error({ err: error }, 'Session was created but its launch origin could not be saved') }
+      const { computerId } = request.params
+      const requestPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
+      requestPairing?.()
+      const assertCreatedPairing = captureSessionCreationPairing(manager, computerId)
+      const session = await (requestPairing
+        ? manager.createSession(computerId, input, requestPairing)
+        : manager.createSession(computerId, input))
+      assertCreatedPairing()
+      try { await provenance?.recordUserSession?.(session, assertCreatedPairing) }
+      catch (error) {
+        assertCreatedPairing()
+        app.log.error({ err: error }, 'Session was created but its launch origin could not be saved')
+      }
+      assertCreatedPairing()
       manager.emit('event', { type: 'session.upserted', session })
       // Listed in the custom order before the browser hears back, so what it
       // does with the session next, such as putting it in a category, finds
@@ -967,13 +1023,17 @@ export async function registerHubRoutes(
       // session or its computer has gone since; one it still cannot save
       // leaves the session created, and placing it refused with the reason.
       await orderWork
+      assertCreatedPairing()
       if (
         sessionOrder && sessionOrder.indexOf(session.computerId, session.id) < 0 &&
         !retiredSessions.has(`${session.computerId}:${session.id}`) && !retiredComputers.has(session.computerId)
       ) {
-        await queueOrderChange((store) =>
-          seatSession(store, session.computerId, session.id, session.replacedSessionIds))
+        await queueOrderChange((store) => {
+          assertCreatedPairing()
+          return seatSession(store, session.computerId, session.id, session.replacedSessionIds)
+        })
       }
+      assertCreatedPairing()
       return reply.code(201).send({
         session,
       })
@@ -1247,6 +1307,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/commands',
     async (request) => {
       const input = executeCommandSchema.parse(request.body)
+      requestPairingGuard(request.params.computerId, request.headers['x-agentic-remote-pairing-generation'])?.()
       return {
         session: await manager.executeCommand(
           request.params.computerId,
@@ -1261,11 +1322,12 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/messages',
     async (request, reply) => {
       const input = sendMessageSchema.parse(request.body)
-      const session = await manager.sendMessage(
-        request.params.computerId,
-        request.params.sessionId,
-        input,
-      )
+      const { computerId, sessionId } = request.params
+      const assertPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
+      assertPairing?.()
+      const session = await (assertPairing
+        ? manager.sendMessage(computerId, sessionId, input, assertPairing)
+        : manager.sendMessage(computerId, sessionId, input))
       return reply.code(202).send({
         session,
         ...(input.deliveryId !== undefined ? {
@@ -1474,16 +1536,27 @@ export async function registerHubRoutes(
     })
   })
   const broadcasts = new Map<string, { computerId?: string; promise: Promise<void> }>()
+  const generationOf = (computerId: string) => manager.computerPairingGeneration
+    ? manager.computerPairingGeneration(computerId)
+    : manager.listComputers?.().find(({ id }) => id === computerId)?.lifecycleGeneration
   const broadcast = (event: HubEvent) => {
-    const outgoing = projection.reply(scheduler && event.type === 'session.upserted'
-      ? { ...event, session: sessionForClient(event.session) } : event)
+    const scoped = event.type === 'session.upserted' || event.type === 'session.removed' ||
+      event.type === 'session.tasks.updated' || event.type === 'error' ? event : undefined
+    const ownerId = event.type === 'computer.updated' ? event.computer.id
+      : scoped?.type === 'session.upserted' ? scoped.session.computerId : scoped?.computerId
+    // Capture at intake, not after notification admission or an earlier frame.
+    const currentPairing = ownerId === undefined ? undefined : generationOf(ownerId)
+    const pairing = (event.type === 'computer.updated' ? event.computer.lifecycleGeneration : scoped?.lifecycleGeneration) ?? currentPairing
+    if (pairing !== undefined && pairing !== currentPairing) return
+    const stamped = scoped && pairing !== undefined ? { ...scoped, lifecycleGeneration: pairing } : event
+    const outgoing = projection.reply(scheduler && stamped.type === 'session.upserted'
+      ? { ...stamped, session: sessionForClient(stamped.session) } : stamped)
     if (!notifications) {
       publications.broadcast(outgoing)
       return
     }
+    const computerId = ownerId ?? (event.type === 'computer.updated' ? event.computer.id : 'computerId' in event ? event.computerId : undefined)
     const admitted = notifications.admission(event)
-    const computerId = event.type === 'session.upserted' ? event.session.computerId
-      : event.type === 'computer.updated' ? event.computer.id : 'computerId' in event ? event.computerId : undefined
     const sessionId = event.type === 'session.upserted' ? event.session.id : 'sessionId' in event ? event.sessionId : undefined
     const computerKey = JSON.stringify(['computer', computerId])
     const key = sessionId ? JSON.stringify(['session', computerId, sessionId])
@@ -1505,6 +1578,7 @@ export async function registerHubRoutes(
         } catch (error) {
           app.log.error({ err: error }, 'Could not persist the notification for a hub event')
         }
+        if (ownerId !== undefined && pairing !== undefined && generationOf(ownerId) !== pairing) return
         publications.broadcast(outgoing)
       }).catch((error: unknown) => {
         app.log.error({ err: error }, 'Could not broadcast a hub event')

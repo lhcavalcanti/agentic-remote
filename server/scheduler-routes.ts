@@ -3,12 +3,23 @@ import {
   scheduleArchivedSchema, scheduleCreateSchema, scheduleEnabledSchema, scheduleIdParamsSchema,
   scheduleListSchema, scheduleRevisionSchema, scheduleRunListSchema, scheduleUpdateSchema, scheduleActionSchema, scheduleAbandonSchema,
 } from '../shared/schedules.js'
+import type { ScheduleTarget } from '../shared/schedules.js'
 import type { SchedulerDispatcher } from './scheduler-dispatcher.js'
 
 /** Inherits the hub's canonical Host/Origin hook, including encoded API paths. */
 export async function registerSchedulerRoutes(
   app: FastifyInstance, scheduler: SchedulerDispatcher, allowAllForOracle: () => boolean = () => false,
+  bindTarget: (target: ScheduleTarget, explicitRetarget?: boolean) => ScheduleTarget = (target) => target,
 ): Promise<void> {
+  const prepareUpdate = (id: string, input: ReturnType<typeof scheduleUpdateSchema.parse>) => {
+    const current = scheduler.store.get(id)
+    if (input.target === undefined) {
+      if (input.enabled !== false) bindTarget(current.target, true)
+      return input
+    }
+    return { ...input, target: bindTarget(input.target, true) }
+  }
+
   app.get('/api/schedules/proposals', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     await scheduler.store.expireProposals()
@@ -17,7 +28,7 @@ export async function registerSchedulerRoutes(
   app.post('/api/schedules/proposals/:id/approve', async (request) => {
     scheduleActionSchema.parse(request.body ?? {})
     const id = scheduleIdParamsSchema.parse(request.params).id
-    const proposal = await scheduler.store.approveProposal(id, allowAllForOracle())
+    const proposal = await scheduler.store.approveProposal(id, allowAllForOracle(), bindTarget)
     if (proposal.operation === 'run-now' && ['approved', 'applied'].includes(proposal.status)) {
       try { await scheduler.runNow(proposal.scheduleId, proposal.baseRevision, proposal.id) }
       catch (error) {
@@ -56,19 +67,24 @@ export async function registerSchedulerRoutes(
     return { schedule: scheduler.store.get(scheduleIdParamsSchema.parse(request.params).id) }
   })
   app.post('/api/schedules', async (request, reply) => {
-    const schedule = await scheduler.store.create(scheduleCreateSchema.parse(request.body))
+    const input = scheduleCreateSchema.parse(request.body)
+    const schedule = await scheduler.store.create({ ...input, target: bindTarget(input.target) })
     return reply.code(201).send({ schedule })
   })
-  app.patch('/api/schedules/:id', async (request) => ({
-    schedule: await scheduler.store.update(scheduleIdParamsSchema.parse(request.params).id, scheduleUpdateSchema.parse(request.body)),
-  }))
+  app.patch('/api/schedules/:id', async (request) => {
+    const id = scheduleIdParamsSchema.parse(request.params).id
+    return {
+      schedule: await scheduler.store.update(id, prepareUpdate(id, scheduleUpdateSchema.parse(request.body))),
+    }
+  })
   app.delete('/api/schedules/:id', async (request) => {
     await scheduler.store.delete(scheduleIdParamsSchema.parse(request.params).id, scheduleRevisionSchema.parse(request.body).revision)
     return { ok: true }
   })
   app.post('/api/schedules/:id/enabled', async (request) => {
     const input = scheduleEnabledSchema.parse(request.body)
-    return { schedule: await scheduler.store.update(scheduleIdParamsSchema.parse(request.params).id, input) }
+    const id = scheduleIdParamsSchema.parse(request.params).id
+    return { schedule: await scheduler.store.update(id, prepareUpdate(id, input)) }
   })
   app.post('/api/schedules/:id/archived', async (request) => {
     const { revision, archived } = scheduleArchivedSchema.parse(request.body)

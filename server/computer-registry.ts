@@ -8,6 +8,7 @@ export interface RegisteredComputer {
   baseUrl: string
   token: string
   lifecycleGeneration?: string
+  requiresKnowledgePairingPin?: true
 }
 
 interface DurableRegisteredComputer extends RegisteredComputer {
@@ -47,38 +48,32 @@ export class ComputerRegistry {
 
   async initialize(): Promise<void> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
+    let text: string
     try {
-      const parsed = JSON.parse(
-        await readFile(this.filePath, 'utf8'),
-      ) as RegistryState | LegacyRegistryState
-      if (
-        (parsed.version !== 1 && parsed.version !== 2) ||
-        !Array.isArray(parsed.computers)
-      ) {
-        throw new Error('Invalid Agentic Remote computer registry')
-      }
-      if (parsed.version === 1) {
-        this.state = {
-          version: 2,
-          computers: parsed.computers.map((computer) => ({
-            ...computer,
-            lifecycleGeneration: this.nextUUID(),
-          })),
-        }
-        await this.persist()
-      } else {
-        if (parsed.computers.some(({ lifecycleGeneration }) =>
-          !lifecycleGeneration?.trim()
-        )) {
-          throw new Error('Invalid Agentic Remote computer registry')
-        }
-        this.state = parsed
-      }
+      text = await readFile(this.filePath, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw error
       }
-      await this.persist()
+      await this.write(this.state)
+      return
+    }
+    const parsed = JSON.parse(text) as RegistryState | LegacyRegistryState
+    if ((parsed.version !== 1 && parsed.version !== 2) || !Array.isArray(parsed.computers)) {
+      throw new Error('Invalid Agentic Remote computer registry')
+    }
+    if (parsed.version === 1) {
+      const migrated: RegistryState = {
+        version: 2,
+        computers: parsed.computers.map((computer) => ({ ...computer, lifecycleGeneration: this.nextUUID() })),
+      }
+      await this.write(migrated)
+      this.state = migrated
+    } else {
+      if (parsed.computers.some(({ lifecycleGeneration }) => !lifecycleGeneration?.trim())) {
+        throw new Error('Invalid Agentic Remote computer registry')
+      }
+      this.state = parsed
     }
   }
 
@@ -86,33 +81,58 @@ export class ComputerRegistry {
     return structuredClone(this.state.computers)
   }
 
+  get(id: string): DurableRegisteredComputer | undefined {
+    const computer = this.state.computers.find((entry) => entry.id === id)
+    return computer ? structuredClone(computer) : undefined
+  }
+
   async upsert(computer: RegisteredComputer): Promise<void> {
     const durable: DurableRegisteredComputer = {
       ...computer,
       lifecycleGeneration: computer.lifecycleGeneration ?? this.nextUUID(),
     }
-    this.state.computers = [
+    await this.commit((computers) => [
       durable,
-      ...this.state.computers.filter((entry) => entry.id !== computer.id),
-    ]
-    await this.persist()
+      ...computers.filter((entry) => entry.id !== computer.id),
+    ])
   }
 
-  async remove(id: string): Promise<void> {
-    this.state.computers = this.state.computers.filter((entry) => entry.id !== id)
-    await this.persist()
+  async replace(id: string, computer: RegisteredComputer, publishClient?: () => void): Promise<void> {
+    const durable: DurableRegisteredComputer = {
+      ...computer,
+      lifecycleGeneration: computer.lifecycleGeneration ?? this.nextUUID(),
+    }
+    await this.commit((computers) => {
+      if (!computers.some((entry) => entry.id === id)) throw new Error('Computer is not registered')
+      if (computer.id !== id && computers.some((entry) => entry.id === computer.id)) {
+        throw Object.assign(new Error('The replacement computer is already registered'), { statusCode: 409 })
+      }
+      return [durable, ...computers.filter((entry) => entry.id !== id)]
+    }, publishClient)
   }
 
-  private async persist(): Promise<void> {
-    const snapshot = JSON.stringify(this.state, null, 2)
+  async remove(id: string, publishClient?: () => void): Promise<void> {
+    await this.commit((computers) => computers.filter((entry) => entry.id !== id), publishClient)
+  }
+
+  private commit(
+    change: (computers: DurableRegisteredComputer[]) => DurableRegisteredComputer[],
+    publishClient?: () => void,
+  ): Promise<void> {
     const task = this.writeQueue.then(async () => {
-      const temporaryPath = `${this.filePath}.tmp`
-      await writeFile(temporaryPath, snapshot, {
-        mode: 0o600,
-      })
-      await rename(temporaryPath, this.filePath)
+      const next = { ...this.state, computers: change(this.state.computers) }
+      await this.write(next)
+      this.state = next
+      // No await between publishing the durable generation and swapping routes.
+      publishClient?.()
     })
     this.writeQueue = task.catch(() => undefined)
-    await task
+    return task
+  }
+
+  private async write(next: RegistryState): Promise<void> {
+    const temporaryPath = `${this.filePath}.tmp`
+    await writeFile(temporaryPath, JSON.stringify(next, null, 2), { mode: 0o600 })
+    await rename(temporaryPath, this.filePath)
   }
 }

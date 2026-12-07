@@ -3,7 +3,9 @@ import {
   cancelBackgroundTask,
   checkHubSignIn,
   createOracleVoiceTicket,
+  createSession,
   dispatchQueuedPrompt,
+  executeCommand,
   fetchSettingsProfile,
   fetchHubFeatureFlags,
   fetchLastOpenedSession,
@@ -58,6 +60,28 @@ afterEach(() => {
 })
 
 describe('API request headers', () => {
+  it('pins session creation, held messages and held commands without changing their JSON bodies', async () => {
+    const fetchMock = vi.fn((_path: string, _init?: RequestInit) =>
+      Promise.resolve(Response.json({ session: {} })))
+    vi.stubGlobal('fetch', fetchMock)
+    const create = { cwd: '/fictional/project' }
+    const message = { content: 'Fictional held prompt', enqueue: true }
+    const command = { command: '/fictional' }
+    const generation = 'previous-pairing'
+    await createSession('node', create, generation)
+    await sendMessage('node', 'session', message, generation)
+    await executeCommand('node', 'session', command, generation)
+    await sendMessage('node', 'session', message)
+    expect(fetchMock.mock.calls.map(([path, init]) => [
+      path, new Headers(init?.headers).get('x-agentic-remote-pairing-generation'), JSON.parse(String(init?.body)),
+    ])).toEqual([
+      ['/api/computers/node/sessions', generation, create],
+      ['/api/computers/node/sessions/session/messages', generation, message],
+      ['/api/computers/node/sessions/session/commands', generation, command],
+      ['/api/computers/node/sessions/session/messages', null, message],
+    ])
+  })
+
   it('reads authoritative hub feature booleans without caching', async () => {
     const flags = { notificationCenter: true, hostMonitor: false, scheduler: false }
     const fetchMock = vi.fn(async () => Response.json({ hubFlags: flags }))

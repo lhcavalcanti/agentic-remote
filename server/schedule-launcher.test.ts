@@ -13,6 +13,7 @@ import type { ComputerRegistry } from './computer-registry.js'
 import { JournalRecorder } from './manager-journal.js'
 import { ManagerStore } from './manager-store.js'
 import type { NodeIdentityStore } from './node-identity.js'
+import { ProviderSessionService } from './provider-session-service.js'
 import { RemoteNodeClient } from './remote-node-client.js'
 import { SessionScheduleLauncher, scheduleSessionTitle, type ScheduleLauncherHost } from './schedule-launcher.js'
 import { ScheduleLaunchRefusedError, SchedulerDispatcher } from './scheduler-dispatcher.js'
@@ -26,6 +27,7 @@ const directories: string[] = []
 const dispatchers: SchedulerDispatcher[] = []
 const managers: ComputerManager[] = []
 const at = '2026-11-14T17:00:00.000Z'
+const pairingGeneration = (computerId: string) => `pair-${computerId}`
 const providers = [
   { id: 'copilot' as const, name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true },
   { id: 'claude' as const, name: 'Claude', available: true, terminalBacked: false, supportsLaunchIdentity: true },
@@ -70,10 +72,15 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
   await store.initialize()
   const registry = new ManagerStore(path.join(directory, 'manager'))
   await registry.initialize()
+  const { target, ...overrides } = changes
   const schedule = await store.create({
     name: 'Fictional guide review', prompt: 'Review the fictional guide.',
-    target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot' },
-    recurrence: { type: 'daily', time: '09:00' }, enabled: false, ...changes,
+    target: {
+      computerId: 'hub', folder: '/fictional/repo', provider: 'copilot',
+      lifecycleGeneration: pairingGeneration(target?.computerId ?? 'hub'),
+      ...target,
+    },
+    recurrence: { type: 'daily', time: '09:00' }, enabled: false, ...overrides,
   }, createdBy)
   setupClock = undefined
   const run = (await store.admit(schedule.id, at, 'manual'))!
@@ -87,7 +94,10 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
     sessionId: detail.id, outcome: 'stopped', checkedAt: at, scope: 'provider-owned',
   }
   const host: ScheduleLauncherHost = {
-    listComputers: () => [{ id: schedule.target.computerId, name: 'Fictional studio', isLocal: true, online: true, providers }],
+    listComputers: () => [{
+      id: schedule.target.computerId, name: 'Fictional studio', isLocal: true, online: true,
+      lifecycleGeneration: schedule.target.lifecycleGeneration, providers,
+    }],
     validateSessionDirectory: vi.fn(async (_computer, folder) => folder),
     providerRuntimeOptions: vi.fn(async (_computerId: string, provider: 'copilot' | 'claude') => ({
       models: [{
@@ -130,6 +140,182 @@ async function fixture(changes: Partial<ScheduleCreate> = {}, createdBy: 'user' 
 }
 
 describe('schedule runner', () => {
+  it('serializes recovery across a replacement committed during owner reconciliation', async () => {
+    const f = await fixture({
+      target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', lifecycleGeneration: 'pair-a' },
+    })
+    let generation = 'pair-a'
+    let pairingWork = Promise.resolve()
+    let replacement: Promise<void> | undefined
+    const calls: string[] = []
+    f.host.withComputerPairingExclusive = <T>(_computerId: string, operation: () => Promise<T>) => {
+      const task = pairingWork.then(operation)
+      pairingWork = task.then(() => undefined, () => undefined)
+      return task
+    }
+    f.host.listComputers = () => [{
+      id: 'hub', name: 'Fictional studio', isLocal: true, online: true,
+      lifecycleGeneration: generation, providers,
+    }]
+    vi.mocked(f.host.reconcileLaunch!).mockImplementation(async () => {
+      calls.push(`reconcile:${generation}`)
+      replacement = f.host.withComputerPairingExclusive!('hub', async () => {
+        generation = 'pair-b'
+        calls.push('replace')
+      })
+      return {
+        launchId: f.run.launchId, sessionId: 'new-session', sessionStatus: 'idle',
+        receipts: [{ ...f.receipt, sessionId: 'new-session' }],
+      }
+    })
+    vi.mocked(f.host.readSession).mockImplementation(async () => {
+      calls.push(`observe:${generation}`)
+      return session({ id: 'new-session', replacedSessionIds: ['old-session'] })
+    })
+
+    const result = await f.runner.reconcile({ ...f.run, sessionId: 'old-session' })
+    await replacement
+
+    expect(result).toMatchObject({ state: 'running', sessionId: 'new-session' })
+    expect(calls).toEqual(['reconcile:pair-a', 'observe:pair-a', 'observe:pair-a', 'replace'])
+  })
+
+  it('does not block an unrelated computer on an unresolved owner call', async () => {
+    const first = await fixture()
+    const second = await fixture({
+      target: { computerId: 'worker', folder: '/fictional/repo', provider: 'copilot' },
+    })
+    const pairingWork = new Map<string, Promise<unknown>>()
+    const withComputerPairingExclusive = <T>(computerId: string, operation: () => Promise<T>): Promise<T> => {
+      const previous = pairingWork.get(computerId) ?? Promise.resolve()
+      const task = previous.then(operation)
+      pairingWork.set(computerId, task.catch(() => undefined))
+      return task
+    }
+    first.host.withComputerPairingExclusive = withComputerPairingExclusive
+    second.host.withComputerPairingExclusive = withComputerPairingExclusive
+    let started!: () => void
+    const ownerCallStarted = new Promise<void>((resolve) => { started = resolve })
+    let release!: () => void
+    const ownerCall = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(first.host.reconcileLaunch!).mockImplementation(async () => {
+      started()
+      await ownerCall
+      return undefined
+    })
+
+    const blocked = first.runner.reconcile(first.run)
+    await ownerCallStarted
+    await expect(second.runner.reconcile(second.run)).resolves.toEqual({ state: 'absent' })
+    release()
+    await blocked
+  })
+
+  it('defers reconciliation of a busy pairing without holding up another computer', async () => {
+    const f = await fixture()
+    const other = await fixture({
+      target: { computerId: 'worker', folder: '/fictional/repo', provider: 'copilot' },
+    })
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    other.host.withComputerPairingExclusive = f.host.withComputerPairingExclusive
+    other.host.tryWithComputerPairingExclusive = f.host.tryWithComputerPairingExclusive
+    let release!: () => void
+    const inFlight = manager.withComputerPairingExclusive('hub', () => new Promise<void>((resolve) => { release = resolve }))
+    await Promise.resolve()
+    try {
+      await expect(f.runner.reconcile(f.run)).resolves.toEqual({ state: 'deferred' })
+      expect(f.host.reconcileLaunch).not.toHaveBeenCalled()
+      await expect(other.runner.reconcile(other.run)).resolves.toEqual({ state: 'absent' })
+    } finally {
+      release()
+      await inFlight
+    }
+    await expect(f.runner.reconcile(f.run)).resolves.toEqual({ state: 'absent' })
+  })
+
+  it('leaves a pairing-blocked launch pending while other computers take the free slots', async () => {
+    const f = await fixture()
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    f.host.listComputers = () => ['hub', 'worker-a', 'worker-b'].map((id) => ({
+      id, name: id, isLocal: id === 'hub', online: true, lifecycleGeneration: pairingGeneration(id), providers,
+    }))
+    const workers = await Promise.all(['worker-a', 'worker-b'].map(async (computerId) => {
+      const schedule = await f.store.create({
+        name: computerId, prompt: f.schedule.prompt, recurrence: f.schedule.recurrence, enabled: false,
+        target: { ...f.schedule.target, computerId, lifecycleGeneration: pairingGeneration(computerId) },
+      })
+      return (await f.store.admit(schedule.id, new Date().toISOString(), 'manual'))!
+    }))
+    // Keep an owner call open so the new reservations cannot settle during the assertions.
+    let finishCreate!: () => void
+    const creating = new Promise<void>((resolve) => { finishCreate = resolve })
+    const ownerCallStatuses: Array<string | undefined> = []
+    vi.mocked(f.host.createSession).mockImplementation(async (_computerId, { launchId }) => {
+      ownerCallStatuses.push(f.store.allRuns().find((run) => run.launchId === launchId)?.status)
+      await creating
+      throw new RemoteNodeTransportError('Worker', new Error('Disconnected'))
+    })
+    let release!: () => void
+    const busy = manager.withComputerPairingExclusive('hub', () => new Promise<void>((resolve) => { release = resolve }))
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner)
+    dispatchers.push(dispatcher)
+    try {
+      await dispatcher.start()
+      const blocked = f.store.getRun(f.run.id)
+      expect(blocked.status).toBe('pending')
+      expect(blocked.startedAt).toBeUndefined()
+      expect(workers.map(({ id }) => f.store.getRun(id).status)).toEqual(['launching', 'launching'])
+      await vi.waitFor(() => expect(ownerCallStatuses).toEqual(['launching', 'launching']))
+      expect((await dispatcher.stopRun(f.run.id)).status).toBe('stopped')
+    } finally {
+      release()
+      finishCreate()
+      await busy
+      await Promise.all(['hub', 'worker-a', 'worker-b'].map((id) =>
+        manager.withComputerPairingExclusive(id, async () => {})))
+    }
+    expect(vi.mocked(f.host.createSession).mock.calls.map(([computerId]) => computerId)).not.toContain('hub')
+  })
+
+  it('fails closed without asking a replacement pairing to recover or stop an old run', async () => {
+    const f = await fixture()
+    const reconcile = f.host.reconcileLaunch
+    const cancel = f.host.cancelWithAck
+    f.host.listComputers = () => [{
+      id: 'hub', name: 'Fictional studio', isLocal: true, online: true, lifecycleGeneration: 'pair-b',
+      providers,
+    }]
+    expect(await f.runner.reconcile(f.run)).toEqual({
+      state: 'unknown',
+      error: 'Target pairing changed; recovery requires the pinned pairing',
+    })
+    expect(await f.runner.stop(f.run)).toEqual({ outcome: 'unknown' })
+    expect(reconcile).not.toHaveBeenCalled()
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('refuses launch, reconciliation and Stop when both pairing generations are missing', async () => {
+    const f = await fixture({
+      target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', lifecycleGeneration: undefined },
+    })
+
+    await expect(f.runner.launch(f.run, f.schedule)).rejects.toThrow(/pairing/i)
+    await expect(f.runner.reconcile(f.run)).resolves.toMatchObject({ state: 'unknown' })
+    await expect(f.runner.stop(f.run)).resolves.toEqual({ outcome: 'unknown' })
+    expect(f.host.validateSessionDirectory).not.toHaveBeenCalled()
+    expect(f.host.createSession).not.toHaveBeenCalled()
+    expect(f.host.reconcileLaunch).not.toHaveBeenCalled()
+    expect(f.host.cancelWithAck).not.toHaveBeenCalled()
+  })
+
   it('keeps the slot of an owner-deleted session until termination is proven or the run is abandoned', async () => {
     const f = await fixture({ workspace: 'worktree' })
     await f.runner.launch(f.run, f.schedule)
@@ -263,11 +449,11 @@ describe('schedule runner', () => {
     expect(f.host.createSession).toHaveBeenCalledExactlyOnceWith(computerId, {
       cwd: '/fictional/repo', launchId: f.run.launchId, provider, terminalBacked: false,
       allowAllPermissions: false, mode: 'plan', model: 'fictional-model', reasoningEffort: 'high', contextTier: context,
-    })
+    }, expect.any(Function))
     expect(f.host.replyPermission).not.toHaveBeenCalled()
     expect(f.host.sendMessage).toHaveBeenCalledExactlyOnceWith(computerId, 'session-one', {
       content: f.schedule.prompt, enqueue: true, deliveryId: `${f.run.launchId}:root`,
-    })
+    }, expect.any(Function))
     expect(f.store.getRun(f.run.id)).toMatchObject({
       sessionId: 'session-one', rootPromptReceipt: f.receipt.promptId, rootPromptAcceptance: f.receipt,
     })
@@ -312,7 +498,7 @@ describe('schedule runner', () => {
     })
     expect(f.host.createSession).toHaveBeenCalledWith('hub', expect.objectContaining({
       cwd: '/allowed/worktrees/run-one', allowAllPermissions: false,
-    }))
+    }), expect.any(Function))
     expect(f.store.getRun(f.run.id).worktree?.state).toBe('ready')
   })
 
@@ -502,6 +688,52 @@ describe('schedule runner', () => {
     await dispatcher.start()
     await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('failed'))
     expect(holdsSlot(f.store.getRun(f.run.id))).toBe(false)
+  })
+
+  it('fences hub-local creation when Stop commits during provider runtime validation', async () => {
+    const f = await fixture({ target: {
+      computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', model: 'fictional-model',
+    } })
+    const ownerStore = new SessionStore(path.join(f.directory, 'local-owner'))
+    await ownerStore.initialize()
+    let release!: () => void
+    const validating = new Promise<void>((resolve) => { release = resolve })
+    const catalog = { models: [{ id: 'fictional-model', name: 'Fictional model' }] }
+    const models = vi.fn().mockResolvedValueOnce(catalog).mockImplementationOnce(async () => {
+      await validating
+      return catalog
+    })
+    const sdkCreate = vi.fn(async () => { throw new Error('The SDK should not be called after Stop') })
+    const owner = new AgentService(ownerStore, {
+      rpc: { models: { list: models } }, createSession: sdkCreate, stop: vi.fn(async () => []),
+    } as unknown as CopilotClientLike)
+    const other = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const manager = new ComputerManager(
+      new ProviderSessionService(owner, other),
+      { info: { id: 'hub', name: 'Fictional studio' }, lifecycleGeneration: f.run.lifecycleGeneration } as NodeIdentityStore,
+      { initialize: async () => {}, list: () => [] } as unknown as ComputerRegistry,
+    )
+    await manager.initialize()
+    managers.push(manager)
+    vi.spyOn(manager, 'validateSessionDirectory').mockResolvedValue(f.directory)
+    const dispatcher = new SchedulerDispatcher(f.store, new SessionScheduleLauncher(manager, f.store, f.registry))
+    dispatchers.push(dispatcher)
+    try {
+      try {
+        await dispatcher.start()
+        await vi.waitFor(() => expect(models).toHaveBeenCalledTimes(2))
+        expect(await dispatcher.stopRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+      } finally {
+        release()
+        await manager.withComputerPairingExclusive('hub', async () => {})
+        await dispatcher.tick()
+      }
+
+      expect(sdkCreate).not.toHaveBeenCalled()
+      expect(ownerStore.reconcileLaunch(f.run.launchId)).toBeUndefined()
+      await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
+      expect(holdsSlot(f.store.getRun(f.run.id))).toBe(false)
+    } finally { await dispatcher.stop(); await owner.stop(); await ownerStore.close() }
   })
 
   it.each(['copilot'] as const)('fails a definitive %s owner directory check before creation and releases its slot', async (provider) => {
@@ -793,7 +1025,9 @@ describe('schedule runner', () => {
     expect(await f.runner.reconcile(f.store.getRun(f.run.id))).toMatchObject({
       state: 'running', rootPromptReceipt: f.receipt.promptId,
     })
-    expect(f.host.replyPermission).toHaveBeenCalledExactlyOnceWith('hub', 'session-one', 'folder-trust', { optionId: 'terminal:allow' })
+    expect(f.host.replyPermission).toHaveBeenCalledExactlyOnceWith(
+      'hub', 'session-one', 'folder-trust', { optionId: 'terminal:allow' }, expect.any(Function),
+    )
     expect(f.host.sendMessage).toHaveBeenCalledTimes(accepted ? 0 : 1)
     expect(f.host.createSession).not.toHaveBeenCalled()
     expect(f.host.replyUserInput).not.toHaveBeenCalled()
@@ -883,6 +1117,104 @@ describe('schedule runner', () => {
     expect(f.host.sendMessage).not.toHaveBeenCalled()
   })
 
+  it('does not retry a recovered root after durable Stop intent supersedes the recovery snapshot', async () => {
+    const f = await fixture()
+    const launching = await f.store.beginLaunch(f.run.id, at)
+    f.setLaunch({ launchId: f.run.launchId, sessionId: 'session-one', receipts: [] })
+    vi.mocked(f.host.readSession).mockImplementationOnce(async () => {
+      await f.store.changeRun(f.run.id, { status: 'stopping', outcomeUnknown: true })
+      return session()
+    })
+
+    await expect(f.runner.reconcile(launching)).resolves.toMatchObject({ state: 'stopping', sessionId: 'session-one' })
+    expect(f.host.sendMessage).not.toHaveBeenCalled()
+    expect(holdsSlot(f.store.getRun(f.run.id))).toBe(true)
+  })
+
+  it.each(['pending', 'launching'] as const)('records explicit Stop while startup reconciles %s folder trust', async (status) => {
+    const f = await fixture({
+      target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', folderTrust: 'auto-approve' },
+    })
+    if (status === 'launching') await f.store.beginLaunch(f.run.id, at)
+    f.setLaunch({ launchId: f.run.launchId, sessionId: 'session-one', receipts: [] })
+    f.setTermination('unknown')
+    let enter!: () => void
+    const waitingOnOwner = new Promise<void>((resolve) => { enter = resolve })
+    let release!: () => void
+    const ownerCall = new Promise<void>((resolve) => { release = resolve })
+    const waiting = session({ pendingPermission: folderTrustPermission })
+    vi.mocked(f.host.readSession).mockResolvedValueOnce(waiting).mockImplementationOnce(async () => {
+      enter()
+      await ownerCall
+      return waiting
+    }).mockResolvedValue(session())
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner)
+    dispatchers.push(dispatcher)
+    const starting = dispatcher.start()
+    await waitingOnOwner
+    const stopping = dispatcher.stopRun(f.run.id)
+    try {
+      await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopping'))
+    } finally {
+      release()
+      await starting
+      await stopping
+    }
+
+    expect(f.host.replyPermission).not.toHaveBeenCalled()
+    expect(f.host.sendMessage).not.toHaveBeenCalled()
+    expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+  })
+
+  it.each(['before folder approval', 'after folder approval'] as const)('fences a root when Stop commits %s', async (phase) => {
+    const f = await fixture({
+      target: { computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', folderTrust: 'auto-approve' },
+    })
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    let enter!: () => void
+    const waitingOnOwner = new Promise<void>((resolve) => { enter = resolve })
+    let release!: () => void
+    const ownerCall = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(f.host.readSession).mockResolvedValueOnce(session({ pendingPermission: folderTrustPermission }))
+    if (phase === 'before folder approval') {
+      vi.mocked(f.host.readSession).mockReset().mockImplementationOnce(async () => {
+        enter()
+        await ownerCall
+        return session({ pendingPermission: folderTrustPermission })
+      }).mockResolvedValue(session())
+    } else {
+      vi.mocked(f.host.replyPermission).mockImplementationOnce(async () => {
+        enter()
+        await ownerCall
+        return session()
+      })
+    }
+    f.setTermination('unknown')
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner)
+    dispatchers.push(dispatcher)
+    try {
+      await dispatcher.start()
+      await waitingOnOwner
+      expect(await dispatcher.stopRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+      expect(f.host.cancelWithAck).not.toHaveBeenCalled()
+    } finally {
+      release()
+      await manager.withComputerPairingExclusive('hub', async () => {})
+    }
+    await dispatcher.tick()
+    expect(f.host.replyPermission).toHaveBeenCalledTimes(phase === 'before folder approval' ? 0 : 1)
+    expect(f.host.sendMessage).not.toHaveBeenCalled()
+    expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    expect(holdsSlot(f.store.getRun(f.run.id))).toBe(true)
+    f.setTermination('stopped')
+    await dispatcher.tick()
+    expect(f.store.getRun(f.run.id).status).toBe('stopped')
+  })
+
   it.each(['stopped', 'unknown'] as const)('keeps max-runtime slots until termination acknowledgement is %s', async (outcome) => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date(at))
@@ -923,11 +1255,12 @@ describe('schedule runner', () => {
 
   it('fails old-node capability and invalid roots explicitly before any session side effects', async () => {
     const f = await fixture()
-    f.host.listComputers = () => [{ id: 'hub', name: 'Old computer', online: true, isLocal: false, providers: [{ ...providers[0], supportsLaunchIdentity: false }] }]
+    const computer = f.host.listComputers()[0]
+    f.host.listComputers = () => [{ ...computer, isLocal: false, providers: [{ ...providers[0], supportsLaunchIdentity: false }] }]
     await expect(f.runner.launch(f.run, f.schedule)).rejects.toThrow('Update this computer')
     expect(await f.runner.reconcile(f.run)).toMatchObject({ state: 'terminated', outcome: 'failed', error: expect.stringContaining('Update this computer') })
     expect(f.host.createSession).not.toHaveBeenCalled()
-    f.host.listComputers = () => [{ id: 'hub', name: 'Updated', online: true, isLocal: true, providers }]
+    f.host.listComputers = () => [computer]
     vi.mocked(f.host.validateSessionDirectory).mockRejectedValue(new Error('Folder is outside allowed roots'))
     await expect(f.runner.launch(f.run, f.schedule)).rejects.toBeInstanceOf(ScheduleLaunchRefusedError)
     expect(f.host.createSession).not.toHaveBeenCalled()
@@ -958,6 +1291,44 @@ describe('schedule runner', () => {
     refuse(new Error('Workspace refused before creation'))
     await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
     expect(f.host.createSession).not.toHaveBeenCalled()
+    expect(f.host.cancelWithAck).not.toHaveBeenCalled()
+  })
+
+  it('fences scheduled creation when Stop commits during dispatch preparation', async () => {
+    const f = await fixture()
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    let enter!: () => void
+    const entered = new Promise<void>((resolve) => { enter = resolve })
+    let release!: () => void
+    const prepare = new Promise<void>((resolve) => { release = resolve })
+    let dispatched = false
+    const create = vi.mocked(f.host.createSession).getMockImplementation()!
+    vi.mocked(f.host.createSession).mockImplementationOnce(async (computerId, input, assertActive?: () => void) => {
+      enter()
+      await prepare
+      assertActive?.()
+      dispatched = true
+      return create(computerId, input)
+    })
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner)
+    dispatchers.push(dispatcher)
+    try {
+      await dispatcher.start()
+      await entered
+      expect(await dispatcher.stopRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    } finally {
+      release()
+      await manager.withComputerPairingExclusive('hub', async () => {})
+      await dispatcher.tick()
+    }
+
+    expect(dispatched).toBe(false)
+    await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
+    expect(f.host.sendMessage).not.toHaveBeenCalled()
     expect(f.host.cancelWithAck).not.toHaveBeenCalled()
   })
 
@@ -1070,7 +1441,10 @@ describe('schedule owning-computer transport', () => {
     const remoteSend = vi.spyOn(RemoteNodeClient.prototype, 'sendMessage').mockResolvedValue(delivered)
     const remoteAllocate = vi.spyOn(RemoteNodeClient.prototype, 'allocateScheduleWorktree').mockResolvedValue(worktree)
     const localAllocate = vi.fn(async () => worktree)
-    const localCreate = vi.fn(async () => created)
+    const localCreate = vi.fn<SessionService['createSession']>(async (...args) => {
+      args[9]?.()
+      return created
+    })
     const localSend = vi.fn(async () => delivered)
     const manager = new ComputerManager(
       Object.assign(new EventEmitter(), {
@@ -1078,9 +1452,16 @@ describe('schedule owning-computer transport', () => {
         getSession: () => created,
         sendMessage: localSend, validateSessionDirectory: async () => '/fictional/repo',
       }) as unknown as SessionService,
-      { info: { id: 'hub', name: 'Fictional studio', version: 'fixture' } } as NodeIdentityStore,
       {
-        initialize: async () => {}, list: () => [{ id: 'worker', name: 'Worker', baseUrl: 'http://worker.test', token: 'fictional-token' }],
+        info: { id: 'hub', name: 'Fictional studio', version: 'fixture' },
+        lifecycleGeneration: pairingGeneration('hub'),
+      } as NodeIdentityStore,
+      {
+        initialize: async () => {},
+        list: () => [{
+          id: 'worker', name: 'Worker', baseUrl: 'http://worker.test', token: 'fictional-token',
+          lifecycleGeneration: pairingGeneration('worker'),
+        }],
       } as unknown as ComputerRegistry,
       { allocate: localAllocate } as unknown as ScheduleWorktreeService,
     )
@@ -1092,12 +1473,14 @@ describe('schedule owning-computer transport', () => {
     if (computerId === 'hub') {
       expect(localSend).toHaveBeenCalledWith('session-one', f.schedule.prompt, true, undefined, undefined, `${f.run.launchId}:root`)
       expect(localCreate).toHaveBeenCalledWith(folder, false, false, 'copilot',
-        undefined, undefined, undefined, 'autopilot', f.run.launchId)
+        undefined, undefined, undefined, 'autopilot', f.run.launchId, expect.any(Function))
     } else {
       expect(remoteSend).toHaveBeenCalledWith('session-one', {
         content: f.schedule.prompt, enqueue: true, deliveryId: `${f.run.launchId}:root`,
-      })
-      expect(remoteCreate).toHaveBeenCalledWith(expect.objectContaining({ allowAllPermissions: false, launchId: f.run.launchId }))
+      }, expect.any(Function))
+      expect(remoteCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ allowAllPermissions: false, launchId: f.run.launchId }), expect.any(Function),
+      )
     }
     if (workspace === 'worktree') {
       expect(computerId === 'hub' ? localAllocate : remoteAllocate).toHaveBeenCalledWith({

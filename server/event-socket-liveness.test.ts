@@ -41,7 +41,7 @@ async function pairedNode(stallFirstUpgrade = false) {
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   }
   const warn = vi.fn()
-  const client = new RemoteNodeClient(computer, { warn })
+  const client = new RemoteNodeClient(computer, vi.fn(), undefined, undefined, { warn })
   return {
     client, stalled, token, warn,
     async connect() {

@@ -4040,6 +4040,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     contextTier?: 'default' | 'long_context',
     mode?: AgentMode,
     launchId?: string,
+    assertActive?: () => void,
   ): Promise<SessionDetail> {
     return this.launchCreations.run(this.store, launchId, () => withSessionCreateBoundary(async (beginCreate) => {
       if (provider !== 'copilot') {
@@ -4055,6 +4056,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         contextTier,
       )
       return this.publicSession(await this.runSessionCreation(() => {
+        assertActive?.()
         beginCreate()
         return terminalBacked
           ? this.createTerminalSession(

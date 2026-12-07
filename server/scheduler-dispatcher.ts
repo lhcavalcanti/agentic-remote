@@ -9,7 +9,7 @@ export const SCHEDULER_POLL_MS = 30_000
 
 export interface ScheduleReconciliation {
   /** absent proves no accepted/in-progress launch, not merely a missing session entry or an offline/error response. */
-  state: 'absent' | 'unknown' | 'launching' | 'running' | 'needs-input' | 'stopping' | 'terminated'
+  state: 'deferred' | 'absent' | 'unknown' | 'launching' | 'running' | 'needs-input' | 'stopping' | 'terminated'
   sessionId?: string
   rootPromptReceipt?: string
   rootPromptAcceptance?: ScheduleRun['rootPromptAcceptance']
@@ -26,6 +26,10 @@ export interface ScheduleStopAcknowledgement {
 }
 export interface ScheduleLauncher {
   launch(run: ScheduleRun, schedule: Schedule): Promise<void>
+  /** Resolve after durable admission, not after owner I/O; undefined leaves a busy target pending. */
+  tryLaunch?(
+    run: ScheduleRun, schedule: Schedule, beginLaunch: () => Promise<ScheduleRun | undefined>,
+  ): Promise<{ completion: Promise<void> } | undefined>
   reconcile(run: ScheduleRun): Promise<ScheduleReconciliation>
   stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement>
 }
@@ -46,6 +50,8 @@ export class NoopScheduleLauncher implements ScheduleLauncher {
 export interface SchedulerDispatcherOptions {
   now?: () => number
   targetOnline?: (computerId: string) => boolean
+  /** Returns the current durable pairing generation for a target. */
+  targetGeneration?: (computerId: string) => string | undefined
   warn?: (message: string) => void
 }
 
@@ -57,6 +63,8 @@ export class SchedulerDispatcher {
   private timer?: ReturnType<typeof setTimeout>
   private work: Promise<unknown> = Promise.resolve()
   private launches = new Map<string, Promise<void>>()
+  private readonly stopAdmissions = new Map<string, Promise<ScheduleRun>>()
+  private reconcilingRunId?: string
   private readonly changed = (event: SchedulerChanged) => {
     if (!event.runId) this.wake()
   }
@@ -121,6 +129,7 @@ export class SchedulerDispatcher {
         }
       }
       if (!this.active) throw Object.assign(new Error('Scheduler is not started'), { statusCode: 503 })
+      await this.settleStalePending()
       const schedule = this.store.get(scheduleId)
       if (schedule.archived) throw Object.assign(new Error('Archived schedules cannot run'), { statusCode: 409 })
       // Manual triggers have unique sub-millisecond instants, disjoint from the
@@ -137,7 +146,13 @@ export class SchedulerDispatcher {
     })
   }
 
-  stopRun(id: string): Promise<ScheduleRun> {
+  async stopRun(id: string): Promise<ScheduleRun> {
+    // Reconciliation can be in owner preparation while holding the dispatcher
+    // queue. Commit the fence before waiting to dispatch acknowledged Stop.
+    const admission = this.store.beginStop(id, this.at(), () => this.reconcilingRunId === id)
+    this.stopAdmissions.set(id, admission)
+    try { await admission }
+    finally { if (this.stopAdmissions.get(id) === admission) this.stopAdmissions.delete(id) }
     return this.exclusive(async () => {
       const run = this.store.getRun(id)
       if (isInFlight(run)) await this.requestStop(run)
@@ -165,6 +180,7 @@ export class SchedulerDispatcher {
 
   private async cycle(reconcile: boolean): Promise<void> {
     await this.store.expireProposals()
+    await this.settleStalePending()
     if (reconcile) {
       for (const run of this.store.allRuns().filter(isInFlight)) {
         if (run.status !== 'pending') await this.reconcile(run)
@@ -223,7 +239,13 @@ export class SchedulerDispatcher {
   }
 
   private async overlap(run: ScheduleRun): Promise<void> {
-    for (const other of await this.store.applyOverlap(run.id)) await this.requestStop(other)
+    if (!this.targetMatches(run)) {
+      await this.fencePending(run)
+      return
+    }
+    for (const other of await this.store.applyOverlap(run.id, (candidate) => this.targetMatches(candidate))) {
+      await this.requestStop(other)
+    }
   }
 
   private async drain(): Promise<void> {
@@ -233,6 +255,10 @@ export class SchedulerDispatcher {
       if (run.status !== 'pending') continue
       if (this.store.get(run.scheduleId).archived) {
         await this.finish(run, 'stopped', 'Schedule was archived before launch')
+        continue
+      }
+      if (!this.targetMatches(run)) {
+        await this.fencePending(run)
         continue
       }
       const schedule = this.store.scheduleForRun(run.id)
@@ -250,12 +276,26 @@ export class SchedulerDispatcher {
       // even when an earlier pending run does not hold a concurrency slot.
       if (runs.filter(holdsSlot).length >= SCHEDULER_CONCURRENCY ||
           runs.some((other, index) => other.id !== run.id && other.scheduleId === run.scheduleId &&
-            (holdsSlot(other) || (other.status === 'pending' && index < position)))) continue
-      const launching = await this.store.beginLaunch(run.id, this.at())
-      if (launching.status !== 'launching') continue
-      // The write above is the uncertainty boundary. Never call launch twice
-      // after it, except for an explicit definitive, side-effect-free refusal.
-      const operation = Promise.resolve().then(() => this.launcher.launch(launching, schedule))
+            (holdsSlot(other) || (other.status === 'pending' && index < position && this.targetMatches(other))))) continue
+      const beginLaunch = async () => {
+        if (!this.active) return
+        if (!this.targetMatches(run)) {
+          await this.fencePending(run)
+          return
+        }
+        // The write is the uncertainty boundary. Never call launch twice
+        // after it, except for an explicit definitive, side-effect-free refusal.
+        const launching = await this.store.beginLaunch(run.id, this.at())
+        if (launching.status === 'launching') return launching
+      }
+      let admission: { completion: Promise<void> } | undefined
+      if (this.launcher.tryLaunch) admission = await this.launcher.tryLaunch(run, schedule, beginLaunch)
+      else {
+        const launching = await beginLaunch()
+        if (launching) admission = { completion: Promise.resolve().then(() => this.launcher.launch(launching, schedule)) }
+      }
+      if (!admission) continue
+      const operation = admission.completion
         .then(() => this.afterLaunch(run.id), (error: unknown) => this.afterLaunch(run.id, error))
         .catch(() => this.warn('Could not settle a scheduler launch; it remains reserved for reconciliation'))
         .finally(() => this.launches.delete(run.id))
@@ -269,34 +309,68 @@ export class SchedulerDispatcher {
       if (this.store.isRunAbandoned(id)) return
       const run = this.store.getRun(id)
       if (!isInFlight(run)) return
+      let settled: ScheduleRun | undefined
       if (error instanceof ScheduleLaunchRefusedError) {
-        await this.finish(run, run.status === 'stopping' ? 'stopped' : 'failed', error.message)
+        settled = await this.finish(run, run.status === 'stopping' ? 'stopped' : 'failed', error.message)
       } else if (error instanceof ScheduleTargetUnavailableError) {
         if (run.status === 'stopping') await this.finish(run, 'stopped')
-        else await this.unavailable(run, error.message)
+        else settled = await this.unavailable(run, error.message)
       } else {
         await this.reconcile(run)
       }
+      // Stop may have committed between reading the run and writing the
+      // refusal. A definitive pre-creation refusal still settles it safely.
+      if (settled?.status === 'stopping' && run.status !== 'stopping') await this.finish(settled, 'stopped')
       this.planWake()
     })
   }
 
-  private async unavailable(run: ScheduleRun, error: string): Promise<void> {
+  private async unavailable(run: ScheduleRun, error: string): Promise<ScheduleRun> {
     const deadline = run.trigger === 'schedule' ? run.occurrenceAt : run.createdAt ?? run.occurrenceAt
-    if (this.now() - Date.parse(deadline) > SCHEDULER_LATE_MS) await this.finish(run, 'missed', error)
-    else if (run.status !== 'pending' || run.error !== error || !run.retryUntil || run.outcomeUnknown) {
-      await this.store.changeRun(run.id, {
+    if (this.now() - Date.parse(deadline) > SCHEDULER_LATE_MS) return this.finish(run, 'missed', error)
+    if (run.status !== 'pending' || run.error !== error || !run.retryUntil || run.outcomeUnknown) {
+      return this.store.changeRun(run.id, {
         status: 'pending', startedAt: undefined, error, outcomeUnknown: undefined,
         retryUntil: new Date(Date.parse(deadline) + SCHEDULER_LATE_MS).toISOString(),
-      })
+      }, run.status)
     }
+    return run
   }
 
   private async reconcile(run: ScheduleRun): Promise<void> {
+    // Don't start recovering a pending run while Stop is committing a
+    // terminal result based on the absence of an active reconciliation.
+    const stopping = this.stopAdmissions.get(run.id)
+    if (stopping) await stopping
+    const current = this.store.getRun(run.id)
+    if (!isInFlight(current)) return
+    this.reconcilingRunId = run.id
+    try { await this.reconcileRun(current) }
+    finally { this.reconcilingRunId = undefined }
+  }
+
+  private async reconcileRun(run: ScheduleRun): Promise<void> {
+    if (!this.targetMatches(run)) {
+      if (run.status === 'pending') {
+        await this.fencePending(run)
+        return
+      }
+      await this.store.changeRun(run.id, {
+        outcomeUnknown: true,
+        error: 'Target pairing changed; retarget the schedule before recovery',
+      }, run.status)
+      return
+    }
     let result: ScheduleReconciliation
     try { result = await this.launcher.reconcile(run) }
     catch { result = { state: 'unknown' } }
+    if (result.state === 'deferred') return
     if (this.store.isRunAbandoned(run.id)) return
+    const current = this.store.getRun(run.id)
+    if (!isInFlight(current)) return
+    // A snapshot taken before Stop cannot settle the termination request.
+    if (current.status === 'stopping' && run.status !== 'stopping' && result.state === 'terminated') return
+    run = current
     const details = {
       outcomeUnknown: result.state === 'unknown' || (run.status === 'stopping' && !['terminated', 'absent'].includes(result.state)) ? true : undefined,
       ...(result.sessionId ? { sessionId: result.sessionId } : {}),
@@ -307,33 +381,37 @@ export class SchedulerDispatcher {
       ...(result.error !== undefined ? { error: result.error } : {}),
     }
     if (result.state === 'terminated') {
-      await this.store.changeRun(run.id, { ...details, status: result.outcome ?? 'interrupted', endedAt: this.at() })
+      await this.store.changeRun(run.id, { ...details, status: result.outcome ?? 'interrupted', endedAt: this.at() }, run.status)
     } else if (result.state === 'absent') {
       if (run.status !== 'pending' && !this.launches.has(run.id)) {
         await this.finish(run, run.status === 'stopping' ? 'stopped' : 'interrupted', 'Owning computer confirms this launch is absent')
-      } else if (run.status === 'pending') await this.store.changeRun(run.id, { outcomeUnknown: undefined })
+      } else if (run.status === 'pending') await this.store.changeRun(run.id, { outcomeUnknown: undefined }, run.status)
     } else if (run.status === 'stopping') {
-      await this.store.changeRun(run.id, details)
+      await this.store.changeRun(run.id, details, run.status)
     } else if (run.status === 'pending' && result.state === 'unknown' &&
         !run.sessionId && !run.rootPromptReceipt && !result.sessionId && !result.rootPromptReceipt) {
       // Unknown/no-op is not launch evidence. Never-launched intent stays pending
       // and retryable; drain enforces retryUntil and releases it as missed.
-      await this.store.changeRun(run.id, details)
+      await this.store.changeRun(run.id, details, run.status)
     } else {
       await this.store.changeRun(run.id, {
         ...details,
         status: result.state === 'unknown' ? (run.status === 'pending' ? 'launching' : run.status) : result.state,
         ...(!run.startedAt ? { startedAt: run.createdAt ?? this.at() } : {}),
-      })
+      }, run.status)
     }
   }
 
   private async requestStop(run: ScheduleRun): Promise<void> {
-    if (run.status === 'pending') {
-      await this.finish(run, 'stopped')
+    const stopping = run.status === 'stopping' ? run : await this.store.beginStop(run.id, this.at())
+    if (stopping.status !== 'stopping') return
+    if (!this.targetMatches(stopping)) {
+      await this.store.changeRun(stopping.id, {
+        outcomeUnknown: true,
+        error: 'Target pairing changed; stopping requires the pinned pairing',
+      })
       return
     }
-    const stopping = run.status === 'stopping' ? run : await this.store.changeRun(run.id, { status: 'stopping', outcomeUnknown: true })
     if (this.launches.has(run.id) && !stopping.sessionId) return
     let ack: ScheduleStopAcknowledgement
     try { ack = await this.launcher.stop(stopping) }
@@ -344,8 +422,34 @@ export class SchedulerDispatcher {
     } else await this.store.changeRun(run.id, { outcomeUnknown: true })
   }
 
-  private async finish(run: ScheduleRun, status: ScheduleRun['status'], error?: string): Promise<void> {
-    await this.store.changeRun(run.id, { status, endedAt: this.at(), outcomeUnknown: undefined, ...(error ? { error } : {}) })
+  private finish(run: ScheduleRun, status: ScheduleRun['status'], error?: string): Promise<ScheduleRun> {
+    return this.store.changeRun(
+      run.id, { status, endedAt: this.at(), outcomeUnknown: undefined, ...(error ? { error } : {}) }, run.status,
+    )
+  }
+
+  private targetMatches(run: ScheduleRun): boolean {
+    if (!this.options.targetGeneration) return true
+    const current = this.options.targetGeneration(run.computerId)
+    return current !== undefined && run.lifecycleGeneration === current
+  }
+
+  private async fencePending(run: ScheduleRun): Promise<void> {
+    if (run.status !== 'pending') return
+    const error = 'Target pairing changed; retarget the schedule before delivery'
+    if (!run.startedAt && !run.sessionId && !run.rootPromptReceipt && !run.rootPromptAcceptance &&
+        !run.worktree && !run.worktreeIntent && !run.outcomeUnknown) {
+      await this.store.changeRun(run.id, { status: 'missed', endedAt: this.at(), error, retryUntil: undefined }, run.status)
+    } else if (run.error !== error || !run.outcomeUnknown) {
+      await this.store.changeRun(run.id, { error, outcomeUnknown: true }, run.status)
+    }
+  }
+
+  private async settleStalePending(): Promise<void> {
+    if (!this.options.targetGeneration) return
+    for (const run of this.store.allRuns()) {
+      if (run.status === 'pending' && !this.targetMatches(run)) await this.fencePending(run)
+    }
   }
 
   private wake(): void {

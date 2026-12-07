@@ -4635,7 +4635,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async moveToTerminalSerialized(id: string): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
+    let stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'moving it to tmux')
@@ -4672,6 +4672,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (loading) {
       await loading
     }
+    // The task check or hydration can finish after a permission update.
+    stored = await this.store.readAfterWrites(id)
+    if (stored.runtime?.allowAllPermissions === undefined) {
+      stored = await this.store.update(id, (session) => {
+        if (session.runtime?.allowAllPermissions !== undefined) return
+        session.runtime = {
+          ...session.runtime,
+          allowAllPermissions: false,
+        }
+      })
+    }
+    const allowAllPermissions = stored.runtime?.allowAllPermissions === true
     const active = this.sessions.get(id)
     if (active) {
       await active.disconnect()
@@ -4687,7 +4699,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         id,
         stored.cwd,
         stored.title,
-        stored.runtime?.allowAllPermissions ?? true,
+        allowAllPermissions,
         stored.runtime,
       )
       const migrated = await this.store.setBackend(id, 'terminal')

@@ -85,6 +85,16 @@ const subscription: PushSubscription = {
   unsubscribe: async () => true,
 }
 
+it('allows local opt-out when the hub device inventory cannot be loaded', async () => {
+  vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(getPushDevices).mockRejectedValue(new Error('Hub is unreachable'))
+
+  render(<AppSettingsDialog {...props} />)
+
+  expect(await screen.findByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+  expect(screen.getByText('Hub is unreachable')).toBeInTheDocument()
+})
+
 it.each(['other device', 'this device'] as const)(
   'does not show push enabled after revoking %s while holding a stale browser status',
   async (target) => {

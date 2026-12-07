@@ -732,21 +732,20 @@ describe('push subscriptions across a hub change', () => {
 
   it.each([false, true])('unsubscribes on explicit Disable only if there is no replacement grant: %s',
     async (replaced) => {
-      const { unsubscribe } = install(NEW_KEY, NEW_KEY)
-      const fetch = vi.mocked(globalThis.fetch)
-      let releaseRevoke!: (value: Response) => void
-      fetch.mockReturnValueOnce(new Promise((resolve) => { releaseRevoke = resolve }))
+      const { existing, getSubscription, unsubscribe } = install(NEW_KEY, NEW_KEY)
+      let releaseLookup!: (value: PushSubscription | null) => void
+      getSubscription.mockReturnValueOnce(new Promise((resolve) => { releaseLookup = resolve }))
       localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
       const disabling = disablePushNotifications()
       try {
-        await vi.waitFor(() => expect(fetch.mock.calls[0]?.[1]?.method).toBe('DELETE'))
+        await vi.waitFor(() => expect(getSubscription).toHaveBeenCalledOnce())
         if (replaced) localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(claimed))
-        releaseRevoke(new Response(null, { status: 204 }))
+        releaseLookup(existing)
         await disabling
         expect(unsubscribe).toHaveBeenCalledTimes(replaced ? 0 : 1)
         expect(pushDeviceManagementId()).toBe(replaced ? claimed.managementId : undefined)
       } finally {
-        releaseRevoke(new Response(null, { status: 204 }))
+        releaseLookup(existing)
         await disabling.catch(() => undefined)
       }
     },
@@ -759,6 +758,22 @@ describe('push subscriptions across a hub change', () => {
 
     await expect(disablePushNotifications()).rejects.toThrow('Hub is unreachable')
     expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
+  it.each([false, true])('unsubscribes before a stalled hub DELETE (saved grant: %s)', async (savedGrant) => {
+    const { unsubscribe } = install(NEW_KEY, NEW_KEY)
+    if (savedGrant) localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    let releaseRevoke!: (value: Response) => void
+    const fetch = vi.mocked(globalThis.fetch)
+    fetch.mockReturnValueOnce(new Promise((resolve) => { releaseRevoke = resolve }))
+    const disabling = disablePushNotifications()
+    try {
+      await vi.waitFor(() => expect(fetch.mock.calls[0]?.[1]?.method).toBe('DELETE'))
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    } finally {
+      releaseRevoke(new Response(null, { status: 204 }))
+      await disabling
+    }
   })
 
   it('lets an in-flight Enable finish storing its grant before another tab can Disable', async () => {

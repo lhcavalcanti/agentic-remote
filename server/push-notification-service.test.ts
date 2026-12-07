@@ -553,6 +553,108 @@ describe('PushNotificationService', () => {
     service.stop()
   })
 
+  it('does not deliver a muted completion after its session mute is removed on close', async () => {
+    const { sender, service } = await pushFixture()
+    await service.subscribe(pushSubscriptionFor('finished'))
+    await service.setSessionMuted('computer', 'session', true)
+    const hub = new EventEmitter<{ event: [HubEvent] }>()
+    service.attach(hub)
+    const session: ManagedSession = {
+      id: 'session', computerId: 'computer', computerName: 'development',
+      cwd: '/tmp', title: 'Project', updatedAt: new Date().toISOString(),
+      status: 'running', isOpen: true, messages: [],
+    }
+    let finishRecording!: () => void
+    const recording = new Promise<void>((resolve) => { finishRecording = resolve })
+    service.setRecorder({
+      hub: async (event) => {
+        if (event.type === 'session.upserted' && event.session.status === 'idle') await recording
+      },
+      oracle: async () => undefined,
+    })
+    try {
+      hub.emit('event', { type: 'session.upserted', session })
+      hub.emit('event', { type: 'session.upserted', session: { ...session, status: 'idle' } })
+      hub.emit('event', { type: 'session.removed', computerId: 'computer', sessionId: 'session' })
+      await vi.waitFor(() => expect(service.settings().mutedSessions).toEqual([]))
+      finishRecording()
+      await service.sendTestNotification()
+      expect(sender).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object), expect.stringContaining('"tag":"agentic-remote-test"'), expect.any(Object),
+      )
+    } finally {
+      finishRecording()
+      service.stop()
+    }
+  })
+
+  it.each([false, true])('classifies an action after the pending mute change (mute: %s)', async (muted) => {
+    const { sender, service } = await pushFixture()
+    await service.subscribe(pushSubscriptionFor('action'))
+    await service.setSessionMuted('computer', 'session', !muted)
+    const hub = new EventEmitter<{ event: [HubEvent] }>()
+    service.attach(hub)
+    const question: HubEvent = {
+      type: 'session.upserted',
+      session: {
+        id: 'session', computerId: 'computer', computerName: 'development',
+        cwd: '/tmp', title: 'Project', updatedAt: new Date().toISOString(),
+        status: 'waiting', isOpen: true, messages: [],
+        pendingUserInput: { requestId: 'question', question: 'Choose a destination', choices: [], allowFreeform: true },
+      },
+    }
+    const change = service.setSessionMuted('computer', 'session', muted)
+    hub.emit('event', question)
+    await change
+    if (muted) {
+      expect(sender).not.toHaveBeenCalled()
+      await service.setSessionMuted('computer', 'session', false)
+      hub.emit('event', question)
+    }
+    await vi.waitFor(() => expect(sender).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object), expect.stringContaining('"tag":"agentic-action-computer-session"'), expect.any(Object),
+    ))
+    service.stop()
+  })
+
+  it('uses the same destination identity for enrollment, refresh and retirement', async () => {
+    const { sender, service } = await pushFixture()
+    const original = pushSubscriptionFor('phone')
+    const equivalent = { ...original, endpoint: 'https://PUSH.example.test:443/phone?#unused' }
+    const phone = await service.enrollDevice(original, 'Phone')
+    const tablet = await service.enrollDevice(pushSubscriptionFor('tablet'), 'Tablet')
+
+    await expect(service.enrollDevice(equivalent)).resolves.toMatchObject({
+      managementId: phone.managementId, created: false,
+    })
+    await expect(service.refreshDevice(tablet.managementId, tablet.grant, equivalent))
+      .rejects.toMatchObject({ statusCode: 409 })
+    await service.revokeDevice(phone.managementId)
+    await expect(service.enrollDevice(equivalent)).rejects.toMatchObject({ statusCode: 410 })
+    await expect(service.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint))
+      .toEqual([pushSubscriptionFor('tablet').endpoint])
+  })
+
+  it('migrates only one device for equivalent legacy destinations', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const original = pushSubscriptionFor('phone')
+    const equivalent = { ...original, endpoint: 'https://PUSH.example.test:443/phone?' }
+    const legacy = path.join(directory, 'push-notifications.json')
+    await writeFile(legacy, JSON.stringify({
+      ...await legacySnapshot(directory), subscriptions: [original, equivalent],
+    }))
+    const migrated = await openRollbackSnapshot(directory, sender)
+    const [device] = migrated.devices()
+    expect(migrated.devices()).toHaveLength(1)
+    await expect(migrated.claimDevice(equivalent)).resolves.toMatchObject({
+      managementId: device?.managementId,
+    })
+    await expect(migrated.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    service.stop()
+    migrated.stop()
+  })
+
   it('does not acknowledge revoke retries until the rollback snapshot also excludes the device', async () => {
     const { directory, sender, service } = await pushFixture()
     const removed = await service.enrollDevice(pushSubscriptionFor('removed'), 'Removed')

@@ -33,15 +33,17 @@ function sameSubscription(
   left: PushSubscription | undefined,
   right: PushSubscription,
 ): boolean {
-  return left?.endpoint === right.endpoint &&
+  return left !== undefined &&
+    canonicalEndpoint(left.endpoint) === canonicalEndpoint(right.endpoint) &&
     left.keys.p256dh === right.keys.p256dh &&
     left.keys.auth === right.keys.auth
 }
 
 function endpointCollision(
   state: PushState,
-  endpointHash: string,
+  endpoint: string,
 ): 'active' | 'retired' | undefined {
+  const endpointHash = hashEndpoint(endpoint)
   if (state.devices.some((device) =>
     !device.revokedAt &&
     device.endpointHash === endpointHash &&
@@ -49,7 +51,7 @@ function endpointCollision(
   )) {
     return 'active'
   }
-  return isRetiredEndpoint(state, endpointHash) ? 'retired' : undefined
+  return isKnownEndpoint(state, endpoint) ? 'retired' : undefined
 }
 
 interface OracleEventSource {
@@ -104,6 +106,12 @@ interface DeviceAdmission {
   endpointHash: string
 }
 
+interface SessionDelivery {
+  key: string
+  mutedAtEvent: Promise<boolean>
+  admit?: () => boolean
+}
+
 type PushSender = (
   subscription: PushSubscription,
   payload?: string | Buffer | null,
@@ -122,7 +130,7 @@ export class PushNotificationService {
   private readonly oracle = new OracleNotifier()
   private policy: PushPolicy = {}
   private recorder?: NotificationRecorder
-  private readonly notifiedActions = new Set<string>()
+  private readonly actions = new Map<string, { notified: boolean }>()
   private readonly sessionStatuses = new Map<string, ManagedSession['status']>()
   private readonly pendingMutedSessions = new Map<string, symbol>()
 
@@ -146,7 +154,9 @@ export class PushNotificationService {
       : legacy ? migrateLegacyState(legacy)
         : previous ? parseCurrentState(previous)
           : { version: 2, ...this.keyGenerator(), devices: [], mutedSessions: [] }
-    if (!current || (legacy && reconcileLegacyState(state, legacy))) {
+    const normalized = normalizeDeviceIdentities(state)
+    const reconciled = current && legacy && reconcileLegacyState(state, legacy)
+    if (!current || normalized || reconciled) {
       await this.persistSnapshot(state)
     }
     await this.persistLegacySnapshot(state)
@@ -225,7 +235,7 @@ export class PushNotificationService {
     const endpointHash = hashEndpoint(subscription.endpoint)
     await this.updateState((state) => {
       const existing = state.devices.find((device) =>
-        !device.revokedAt && device.subscription?.endpoint === subscription.endpoint,
+        !device.revokedAt && device.endpointHash === endpointHash,
       )
       if (existing) {
         if (!sameSubscription(existing.subscription, subscription)) {
@@ -233,7 +243,7 @@ export class PushNotificationService {
         }
         return { changed: false, value: undefined }
       }
-      if (isRetiredEndpoint(state, endpointHash)) {
+      if (isKnownEndpoint(state, subscription.endpoint)) {
         throw pushError('This push device has been revoked', 410)
       }
       state.devices.push(createDevice(subscription, 'Legacy device', false))
@@ -242,10 +252,11 @@ export class PushNotificationService {
   }
 
   async unsubscribe(endpoint: string): Promise<void> {
+    const endpointHash = hashEndpoint(endpoint)
     await this.updateState((state) => {
       let changed = false
       for (const device of state.devices) {
-        if (device.revokedAt || device.subscription?.endpoint !== endpoint) continue
+        if (device.revokedAt || device.endpointHash !== endpointHash) continue
         revoke(device)
         changed = true
       }
@@ -259,9 +270,10 @@ export class PushNotificationService {
   ): Promise<PushDeviceEnrollmentResult> {
     validateSubscription(subscription)
     const normalizedLabel = validateDeviceLabel(label)
+    const endpointHash = hashEndpoint(subscription.endpoint)
     return this.updateState<PushDeviceEnrollmentResult>((state) => {
       const existing = state.devices.find((device) =>
-        !device.revokedAt && device.subscription?.endpoint === subscription.endpoint,
+        !device.revokedAt && device.endpointHash === endpointHash,
       )
       if (existing) {
         if (!sameSubscription(existing.subscription, subscription)) {
@@ -271,7 +283,7 @@ export class PushNotificationService {
         const grantHash = hashGrant(grant)
         const changed = existing.grantHash !== grantHash || existing.grantPending
         existing.subscription = subscription
-        existing.endpointHash = hashEndpoint(subscription.endpoint)
+        existing.endpointHash = endpointHash
         existing.grantHash = grantHash
         existing.grantPending = false
         return {
@@ -279,8 +291,7 @@ export class PushNotificationService {
           value: { managementId: existing.managementId, grant, created: false },
         }
       }
-      const endpointHash = hashEndpoint(subscription.endpoint)
-      if (isRetiredEndpoint(state, endpointHash)) {
+      if (isKnownEndpoint(state, subscription.endpoint)) {
         throw pushError('This push device has been revoked', 410)
       }
       const device = createDevice(subscription, normalizedLabel, false)
@@ -304,9 +315,7 @@ export class PushNotificationService {
     return this.updateState<PushDeviceEnrollment | undefined>((state) => {
       const device = state.devices.find((candidate) =>
         !candidate.revokedAt &&
-        candidate.subscription?.endpoint === subscription.endpoint &&
-        candidate.subscription.keys.p256dh === subscription.keys.p256dh &&
-        candidate.subscription.keys.auth === subscription.keys.auth,
+        sameSubscription(candidate.subscription, subscription),
       )
       if (!device) return { changed: false, value: undefined }
       const grant = deviceGrant(state, device.managementId)
@@ -340,8 +349,8 @@ export class PushNotificationService {
         throw pushError('Push device grant is invalid', 403)
       }
       const nextHash = hashEndpoint(subscription.endpoint)
-      if (device.subscription?.endpoint !== subscription.endpoint) {
-        const collision = endpointCollision(state, nextHash)
+      if (device.endpointHash !== nextHash) {
+        const collision = endpointCollision(state, subscription.endpoint)
         if (collision === 'active') {
           throw pushError('Push endpoint is already enrolled', 409)
         }
@@ -483,17 +492,18 @@ export class PushNotificationService {
       const key = record.computerId && record.sessionId
         ? this.sessionKey(record.computerId, record.sessionId)
         : undefined
-      if (record.muted || (key && this.isSessionMuted(key))) return
-      void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted, key).catch((error: unknown) => {
+      if (record.muted) return
+      const delivery = key ? this.sessionDelivery(key) : undefined
+      void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted, delivery).catch((error: unknown) => {
         console.warn('Unable to send schedule outcome notification:', error)
       })
       return
     }
     if (event.type === 'computer.removed') {
       const prefix = `${event.computerId}:`
-      for (const key of this.notifiedActions) {
+      for (const key of this.actions.keys()) {
         if (key.startsWith(prefix)) {
-          this.notifiedActions.delete(key)
+          this.actions.delete(key)
         }
       }
       for (const key of this.sessionStatuses.keys()) {
@@ -502,9 +512,6 @@ export class PushNotificationService {
         }
       }
       this.removeMutedSessions(prefix, false)
-      for (const key of this.pendingMutedSessions.keys()) {
-        if (key.startsWith(prefix)) this.pendingMutedSessions.delete(key)
-      }
       return
     }
     if (event.type === 'session.removed') {
@@ -520,7 +527,6 @@ export class PushNotificationService {
         )
       } else {
         this.removeMutedSessions(removedKey, true)
-        this.pendingMutedSessions.delete(removedKey)
       }
       return
     }
@@ -552,18 +558,23 @@ export class PushNotificationService {
             brief: session.pendingUserInput.question,
           }
         : undefined
-    for (const key of this.notifiedActions) {
+    for (const key of this.actions.keys()) {
       if (key.startsWith(prefix) && key !== action?.key) {
-        this.notifiedActions.delete(key)
+        this.actions.delete(key)
       }
     }
-    if (action && !this.isSessionMuted(sessionKey)) {
-      if (!this.notifiedActions.has(action.key)) {
-        this.notifiedActions.add(action.key)
-        void this.notifyAction(session, action.brief, persisted).catch((error: unknown) => {
-          console.warn('Unable to send action-needed push notification:', error)
-        })
-      }
+    if (action) {
+      const tracked = this.actions.get(action.key) ?? { notified: false }
+      if (tracked.notified) return
+      this.actions.set(action.key, tracked)
+      const delivery = this.sessionDelivery(sessionKey, () => {
+        if (tracked.notified || this.actions.get(action.key) !== tracked) return false
+        tracked.notified = true
+        return true
+      })
+      void this.notifyAction(session, action.brief, delivery, persisted).catch((error: unknown) => {
+        console.warn('Unable to send action-needed push notification:', error)
+      })
     }
     if (
       previousStatus === 'running' &&
@@ -572,8 +583,7 @@ export class PushNotificationService {
       !session.pendingUserInput &&
       !session.queuedCount
     ) {
-      // Check mute inside sendPayload, after pending writes have settled.
-      void this.notifyCompletion(session, persisted).catch((error: unknown) => {
+      void this.notifyCompletion(session, this.sessionDelivery(sessionKey), persisted).catch((error: unknown) => {
         console.warn('Unable to send completion push notification:', error)
       })
     }
@@ -581,9 +591,9 @@ export class PushNotificationService {
 
   private removeSessionQuestions(computerId: string, sessionId: string): void {
     const prefix = `${computerId}:${sessionId}:`
-    for (const key of this.notifiedActions) {
+    for (const key of this.actions.keys()) {
       if (key.startsWith(prefix)) {
-        this.notifiedActions.delete(key)
+        this.actions.delete(key)
       }
     }
   }
@@ -619,11 +629,18 @@ export class PushNotificationService {
       this.requireState().mutedSessions.includes(sessionKey)
   }
 
+  private sessionDelivery(key: string, admit?: () => boolean): SessionDelivery {
+    // Read after earlier mute changes but before later cleanup or unmute.
+    return { key, mutedAtEvent: this.writeQueue.then(() => this.isSessionMuted(key)), admit }
+  }
+
   private removeMutedSessions(value: string, exact: boolean): void {
     void this.updateState((state) => {
-      const remaining = state.mutedSessions.filter((session) =>
-        exact ? session !== value : !session.startsWith(value),
-      )
+      const matches = (key: string) => exact ? key === value : key.startsWith(value)
+      for (const key of this.pendingMutedSessions.keys()) {
+        if (matches(key)) this.pendingMutedSessions.delete(key)
+      }
+      const remaining = state.mutedSessions.filter((session) => !matches(session))
       if (remaining.length === state.mutedSessions.length) {
         return { changed: false, value: undefined }
       }
@@ -637,6 +654,7 @@ export class PushNotificationService {
   private async notifyAction(
     session: ManagedSession,
     action: string,
+    delivery: SessionDelivery,
     persisted?: Promise<void>,
   ): Promise<void> {
     await this.sendPayload({
@@ -647,7 +665,7 @@ export class PushNotificationService {
       data: {
         url: `/?computer=${encodeURIComponent(session.computerId)}&session=${encodeURIComponent(session.id)}`,
       },
-    }, 'session', persisted, this.sessionKey(session.computerId, session.id))
+    }, 'session', persisted, delivery)
   }
 
   private async notifyAlert(
@@ -658,7 +676,11 @@ export class PushNotificationService {
     await this.sendPayload(alertNotification(computerId, message), 'alert', persisted)
   }
 
-  private async notifyCompletion(session: ManagedSession, persisted?: Promise<void>): Promise<void> {
+  private async notifyCompletion(
+    session: ManagedSession,
+    delivery: SessionDelivery,
+    persisted?: Promise<void>,
+  ): Promise<void> {
     await this.sendPayload({
       title: `Finished · ${session.title}`,
       body: `${session.computerName} · No action needed`,
@@ -667,7 +689,7 @@ export class PushNotificationService {
       data: {
         url: `/?computer=${encodeURIComponent(session.computerId)}&session=${encodeURIComponent(session.id)}`,
       },
-    }, 'session', persisted, this.sessionKey(session.computerId, session.id))
+    }, 'session', persisted, delivery)
   }
 
   /** Without a category, as for a test, the scope does not apply. */
@@ -675,7 +697,7 @@ export class PushNotificationService {
     payload: NotificationPayload,
     category?: NotificationCategory,
     persisted?: Promise<void>,
-    sessionKey?: string,
+    delivery?: SessionDelivery,
   ): Promise<number> {
     if (category && !notificationAllowed(this.policy.scope?.(), category)) {
       return 0
@@ -689,14 +711,16 @@ export class PushNotificationService {
     if (candidates.length === 0) {
       return 0
     }
+    if (delivery && await delivery.mutedAtEvent) return 0
     if (persisted) await persisted
+    await this.writeQueue
+    if (delivery && this.isSessionMuted(delivery.key)) return 0
     const expired: { candidate: DeviceAdmission; subscription: PushSubscription }[] = []
     const failures: unknown[] = []
     let sent = 0
+    let admitted: boolean | undefined
     await Promise.all(
       candidates.map(async (candidate) => {
-        await this.writeQueue
-        if (sessionKey && this.isSessionMuted(sessionKey)) return
         const device = this.requireState().devices.find((entry) =>
           entry.managementId === candidate.managementId &&
           !entry.revokedAt &&
@@ -704,6 +728,8 @@ export class PushNotificationService {
           entry.endpointHash === candidate.endpointHash,
         )
         if (!device?.subscription) return
+        admitted ??= delivery?.admit?.() ?? true
+        if (!admitted) return
         const { subscription } = device
         const devicePayload = device.generic
           ? genericPayload(payload)
@@ -899,13 +925,18 @@ function parseLegacyCheckpoint(value: unknown): LegacyPushCheckpoint {
 }
 
 function migrateLegacyState(legacy: LegacyPushState): PushState {
+  const endpoints = new Set<string>()
   return {
     version: 2,
     publicKey: legacy.publicKey,
     privateKey: legacy.privateKey,
     mutedSessions: legacy.mutedSessions,
-    devices: legacy.subscriptions.map((subscription, index) =>
-      createDevice(subscription, `Legacy device ${index + 1}`, false)),
+    devices: legacy.subscriptions.flatMap((subscription, index) => {
+      const endpoint = hashEndpoint(subscription.endpoint)
+      if (endpoints.has(endpoint)) return []
+      endpoints.add(endpoint)
+      return [createDevice(subscription, `Legacy device ${index + 1}`, false)]
+    }),
   }
 }
 
@@ -923,7 +954,7 @@ function subscriptionFingerprint(subscription: PushSubscription): string {
 function legacyCheckpoint(subscriptions: PushSubscription[], mutedSessions: string[]): LegacyPushCheckpoint {
   return {
     subscriptions: Object.fromEntries(subscriptions.map((subscription) =>
-      [hashEndpoint(subscription.endpoint), subscriptionFingerprint(subscription)])),
+      [hashLegacyEndpoint(subscription.endpoint), subscriptionFingerprint(subscription)])),
     mutedSessions,
   }
 }
@@ -934,7 +965,7 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   }
   const checkpoint = legacy.checkpoint ?? legacyCheckpoint(legacySubscriptions(state), state.mutedSessions)
   const subscriptions = new Map(legacy.subscriptions.map((subscription) =>
-    [hashEndpoint(subscription.endpoint), subscription]))
+    [hashLegacyEndpoint(subscription.endpoint), subscription]))
   const previousMutes = new Set(checkpoint.mutedSessions)
   const legacyMutes = new Set(legacy.mutedSessions)
   const mergedMutes = new Set(state.mutedSessions)
@@ -949,9 +980,11 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
     mutes.some((key, index) => key !== state.mutedSessions[index])
   state.mutedSessions = mutes
   for (const device of state.devices) {
-    if (device.revokedAt) continue
-    const subscription = subscriptions.get(device.endpointHash)
-    const before = checkpoint.subscriptions[device.endpointHash]
+    if (device.revokedAt || !device.subscription) continue
+    // The rollback snapshot still uses the original URL strings and hashes.
+    const hash = hashLegacyEndpoint(device.subscription.endpoint)
+    const subscription = subscriptions.get(hash)
+    const before = checkpoint.subscriptions[hash]
     if (!subscription && before !== undefined) {
       revoke(device)
       changed = true
@@ -964,7 +997,7 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   }
   for (const [hash, subscription] of subscriptions) {
     // The old release cannot know about tombstones or the v2 privacy setting.
-    if (checkpoint.subscriptions[hash] !== undefined || isRetiredEndpoint(state, hash)) continue
+    if (checkpoint.subscriptions[hash] !== undefined || isKnownEndpoint(state, subscription.endpoint)) continue
     state.devices.push(createDevice(subscription, `Legacy device ${state.devices.length + 1}`, false))
     changed = true
   }
@@ -1014,7 +1047,8 @@ function parseCurrentState(record: Record<string, unknown>): PushState {
       if (
         (device.revokedAt && subscription) ||
         (!device.revokedAt && !subscription) ||
-        (subscription && hashEndpoint(subscription.endpoint) !== device.endpointHash) ||
+        (subscription && hashEndpoint(subscription.endpoint) !== device.endpointHash &&
+          hashLegacyEndpoint(subscription.endpoint) !== device.endpointHash) ||
         (!device.revokedAt && !device.grantPending && !device.grantHash)
       ) {
         throw new Error('Unsupported push notification state format')
@@ -1033,6 +1067,34 @@ function parseCurrentState(record: Record<string, unknown>): PushState {
     }),
     mutedSessions: record.mutedSessions as string[],
   }
+}
+
+function normalizeDeviceIdentities(state: PushState): boolean {
+  const active = new Map<string, PushDevice[]>()
+  const retired = new Set<string>()
+  let changed = false
+  for (const device of state.devices) {
+    for (const hash of device.retiredEndpointHashes) retired.add(hash)
+    if (!device.subscription) {
+      retired.add(device.endpointHash)
+      continue
+    }
+    const hash = hashEndpoint(device.subscription.endpoint)
+    if (hash !== device.endpointHash) {
+      device.endpointHash = hash
+      changed = true
+    }
+    const devices = active.get(hash)
+    if (devices) devices.push(device)
+    else active.set(hash, [device])
+  }
+  for (const [hash, devices] of active) {
+    // Do not guess which grant or privacy setting should win a preexisting conflict.
+    if (devices.length === 1 && !retired.has(hash)) continue
+    for (const device of devices) revoke(device)
+    changed = true
+  }
+  return changed
 }
 
 function validateSubscription(subscription: PushSubscription): PushSubscription {
@@ -1119,10 +1181,14 @@ function revoke(device: PushDevice): void {
   device.revokedAt = new Date().toISOString()
 }
 
-function isRetiredEndpoint(state: PushState, endpointHash: string): boolean {
+function isKnownEndpoint(state: PushState, endpoint: string): boolean {
+  const endpointHash = hashEndpoint(endpoint)
+  const legacyHash = hashLegacyEndpoint(endpoint)
   return state.devices.some((device) =>
     device.endpointHash === endpointHash ||
-    device.retiredEndpointHashes.includes(endpointHash),
+    device.endpointHash === legacyHash ||
+    device.retiredEndpointHashes.includes(endpointHash) ||
+    device.retiredEndpointHashes.includes(legacyHash),
   )
 }
 
@@ -1140,7 +1206,18 @@ function hashGrant(grant: string): string {
 }
 
 function hashEndpoint(endpoint: string): string {
+  return hashLegacyEndpoint(canonicalEndpoint(endpoint))
+}
+
+function hashLegacyEndpoint(endpoint: string): string {
   return createHash('sha256').update(endpoint).digest('hex')
+}
+
+function canonicalEndpoint(endpoint: string): string {
+  const url = new URL(endpoint)
+  const port = url.port && url.port !== '443' ? `:${url.port}` : ''
+  // web-push sends HTTPS to hostname/port with pathname + search, not href.
+  return `https://${url.hostname.toLowerCase()}${port}${url.pathname || '/'}${url.search}`
 }
 
 function pushError(message: string, statusCode: number): Error & { statusCode: number } {

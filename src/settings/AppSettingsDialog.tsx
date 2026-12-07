@@ -124,11 +124,14 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     setPushDeviceMessage(undefined)
     void (async () => {
       try {
-        let devices = await refreshPushDeviceInventory()
-        if (active) setPushDevicesLoading(false)
-        const subscription = supported && !requiresInstall
-          ? await activePushSubscription()
-          : null
+        const inventory = refreshPushDeviceInventory().catch((caught: unknown) => {
+          if (active) setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+          return undefined
+        }).finally(() => {
+          if (active) setPushDevicesLoading(false)
+        })
+        const subscription = supported && !requiresInstall ? await activePushSubscription() : null
+        let devices = await inventory
         if (!statusIsCurrent()) return
         let currentId: string | undefined
         try {
@@ -137,6 +140,11 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
           if (statusIsCurrent()) {
             setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
           }
+        }
+        if (!devices) {
+          setCurrentPushDeviceId(currentId)
+          setEnabled(Boolean(subscription))
+          return
         }
         if (subscription && !currentId) {
           try {

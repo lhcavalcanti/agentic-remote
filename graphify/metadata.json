@@ -1291,7 +1291,7 @@
     "server/manager-tools.ts": "0f10def5419d8ae9166e139781cc891dc395270667942954c7ac8eb28bb009d7",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "dff7338c877037611a7c7d8bdf1c152725ebfc2e383818600c6ed373d0a3fe46",
+    "server/multi-node.test.ts": "357888d1fb8b6d79a3ef846ce6c49a7b01761e2ed7c134dc54242d1717d8ea3b",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "637cdb20efe3625d36504bd6d375b275d642ef99478a34fb4c3664f7f620f2d0",
@@ -2167,16 +2167,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c84ed01cf48114471dc72da3e12eb7ebd6f095a286953c17d5d0b4172d33ee16",
+    "GRAPH_REPORT.md": "e39b27b832e00ec3e08eaf22e310b82f6002ba9a42643cbb4659e3e2e8a238dc",
     "communities.json": "073cde841eb313cd5ceed5c244f3cad0b7a9ed6d471690287e48747d1bf445ce",
-    "graph.html": "02137736918946ca5deaad1a05d6aee73f230eeb4b9ec6a40d2901841a660f99",
-    "graph.json": "4c1c625050b6463915df8cd5373dd89cb9fae2088ebc3902a6f779e01cdb5cd6"
+    "graph.html": "37f35bfcab6ec17d2e51d15e7bf4572a9f33b569407ab979b61a58de0a8f8f66",
+    "graph.json": "2a9c57700f4f0f613130e98ce3c16225bae6390009ba29d4cf0c93a3c5207661"
   },
   "schema_version": 1,
-  "source_commit": "d88947b632fa9abab73cce544b644ae38805c70d",
-  "source_fingerprint": "086057b8ae33aa16ed9ccf53aa575412f16f435284afb00cf5a2208489b5a06f",
+  "source_commit": "7955c2a4f0df392a94015472a82a24436f7377ee",
+  "source_fingerprint": "9c3bc0862bea1a2a8106d4890dfadf9870d9b8ee37188b74a6f4ede7fa3c042d",
   "working_tree_changes": [
-    "server/push-notification-service.test.ts",
-    "server/push-notification-service.ts"
+    "server/multi-node.test.ts"
   ]
 }

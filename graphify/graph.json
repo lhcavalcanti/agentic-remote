@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "d88947b632fa9abab73cce544b644ae38805c70d",
+  "built_at_commit": "7955c2a4f0df392a94015472a82a24436f7377ee",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -137662,7 +137662,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3632",
+      "source_location": "L3635",
       "target": "server_multi_node_test_deferred",
       "weight": 1.0
     },
@@ -137739,7 +137739,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3644",
+      "source_location": "L3647",
       "target": "server_multi_node_test_remotesnapshotfixture",
       "weight": 1.0
     },
@@ -137750,7 +137750,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4175",
+      "source_location": "L4178",
       "target": "server_multi_node_test_routingfixture",
       "weight": 1.0
     },
@@ -137772,7 +137772,7 @@
       "relation": "contains",
       "source": "server_multi_node_test",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3669",
+      "source_location": "L3672",
       "target": "server_multi_node_test_tasksnapshot",
       "weight": 1.0
     },
@@ -139867,7 +139867,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3658",
+      "source_location": "L3661",
       "target": "server_computer_manager_computermanager",
       "weight": 1.0
     },
@@ -139879,7 +139879,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3647",
+      "source_location": "L3650",
       "target": "server_computer_registry_computerregistry",
       "weight": 1.0
     },
@@ -139891,7 +139891,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3649",
+      "source_location": "L3652",
       "target": "server_computer_registry_computerregistry_initialize",
       "weight": 1.0
     },
@@ -139903,7 +139903,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3657",
+      "source_location": "L3660",
       "target": "server_computer_registry_computerregistry_upsert",
       "weight": 1.0
     },
@@ -139915,7 +139915,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3658",
+      "source_location": "L3661",
       "target": "server_multi_node_test_fakesessionservice",
       "weight": 1.0
     },
@@ -139927,7 +139927,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3645",
+      "source_location": "L3648",
       "target": "server_multi_node_test_temporarydirectory",
       "weight": 1.0
     },
@@ -139939,7 +139939,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3646",
+      "source_location": "L3649",
       "target": "server_node_identity_nodeidentitystore",
       "weight": 1.0
     },
@@ -139951,7 +139951,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3648",
+      "source_location": "L3651",
       "target": "server_node_identity_nodeidentitystore_initialize",
       "weight": 1.0
     },
@@ -139963,7 +139963,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_remotesnapshotfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3659",
+      "source_location": "L3662",
       "target": "server_remote_node_client_remotenodeclient",
       "weight": 1.0
     },
@@ -139975,7 +139975,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4193",
+      "source_location": "L4196",
       "target": "server_app_buildapp",
       "weight": 1.0
     },
@@ -139987,7 +139987,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4187",
+      "source_location": "L4190",
       "target": "server_multi_node_test_claudefakesessionservice_providers",
       "weight": 1.0
     },
@@ -139999,7 +139999,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4183",
+      "source_location": "L4186",
       "target": "server_multi_node_test_fakesessionservice",
       "weight": 1.0
     },
@@ -140011,7 +140011,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4177",
+      "source_location": "L4180",
       "target": "server_multi_node_test_session",
       "weight": 1.0
     },
@@ -140023,7 +140023,7 @@
       "relation": "calls",
       "source": "server_multi_node_test_routingfixture",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4194",
+      "source_location": "L4197",
       "target": "server_multi_node_test_temporarydirectory",
       "weight": 1.0
     },
@@ -405763,7 +405763,7 @@
       "label": "deferred()",
       "norm_label": "deferred()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3632"
+      "source_location": "L3635"
     },
     {
       "_origin": "ast",
@@ -406423,7 +406423,7 @@
       "label": "remoteSnapshotFixture()",
       "norm_label": "remotesnapshotfixture()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3644"
+      "source_location": "L3647"
     },
     {
       "_callable": true,
@@ -406435,7 +406435,7 @@
       "label": "routingFixture()",
       "norm_label": "routingfixture()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L4175"
+      "source_location": "L4178"
     },
     {
       "_callable": true,
@@ -406459,7 +406459,7 @@
       "label": "taskSnapshot()",
       "norm_label": "tasksnapshot()",
       "source_file": "server/multi-node.test.ts",
-      "source_location": "L3669"
+      "source_location": "L3672"
     },
     {
       "_callable": true,

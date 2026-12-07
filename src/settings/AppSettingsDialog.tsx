@@ -4,6 +4,7 @@ import type {
   PushDeviceSummary,
   RuntimeModelOption,
 } from '../../shared/contracts'
+import { SubmissionError } from '../../shared/submission-error'
 import {
   getProviderRuntimeOptions,
   getPushDevices,
@@ -64,7 +65,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
   const pushDeviceInventoryRequest = useRef(0)
   const pushBrowserStatusRequest = useRef(0)
-  const pendingPushBrowserStatus = useRef<number | undefined>(undefined)
   const [busyPushDeviceId, setBusyPushDeviceId] = useState<string>()
   const [pushDeviceError, setPushDeviceError] = useState<string>()
   const [pushDeviceMessage, setPushDeviceMessage] = useState<string>()
@@ -116,7 +116,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     }
     let active = true
     const requestId = ++pushBrowserStatusRequest.current
-    pendingPushBrowserStatus.current = requestId
     const statusIsCurrent = () => active && requestId === pushBrowserStatusRequest.current
     setLoading(true)
     setError(undefined)
@@ -138,7 +137,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
           setEnabled(true)
           setLoading(false)
         }
-        let devices = await inventory
+        const devices = await inventory
         if (!statusIsCurrent()) return
         let currentId: string | undefined
         try {
@@ -157,42 +156,45 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
           ? await activePushSubscription(browserSubscription)
           : null
         if (!statusIsCurrent()) return
-        if (subscription && !currentId) {
+        const listed = Boolean(
+          currentId && devices.some((device) => device.managementId === currentId),
+        )
+        setCurrentPushDeviceId(listed ? currentId : undefined)
+        setEnabled(Boolean(subscription))
+        if (!subscription) return
+        if (listed) {
           try {
-            currentId = await claimPushDeviceSubscription(subscription)
-            if (currentId) devices = await refreshPushDeviceInventory()
+            if (await refreshPushDeviceSubscription(subscription, currentId)) return
           } catch (caught) {
-            if (statusIsCurrent()) {
-              setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+            if (!(caught instanceof SubmissionError) || ![404, 409, 410].includes(caught.statusCode)) {
+              throw caught
             }
           }
         }
         if (!statusIsCurrent()) return
-        let currentIsActive = Boolean(
-          currentId && devices.some((device) => device.managementId === currentId),
-        )
-        if (subscription && currentIsActive) {
-          try {
-            currentIsActive = await refreshPushDeviceSubscription(subscription)
-          } catch (caught) {
-            currentIsActive = false
-            if (statusIsCurrent()) {
-              setPushDeviceError(
-                caught instanceof Error ? caught.message : String(caught),
-              )
-            }
-          }
+        setCurrentPushDeviceId(undefined)
+        // A v1 browser can have a new native enrollment and an old v2 grant.
+        // Claim the exact active endpoint; never create one during inspection.
+        const claimed = currentId
+          ? await claimPushDeviceSubscription(subscription, currentId)
+          : await claimPushDeviceSubscription(subscription)
+        if (!statusIsCurrent() || claimed === undefined) return
+        setCurrentPushDeviceId(claimed ?? undefined)
+        if (claimed === null) {
+          setEnabled(false)
+          return
         }
-        if (statusIsCurrent()) {
-          setCurrentPushDeviceId(currentId)
-          setEnabled(Boolean(subscription && currentIsActive))
+        const afterClaim = await refreshPushDeviceInventory()
+        if (statusIsCurrent() && pushDeviceManagementId() === claimed &&
+            !afterClaim.some((device) => device.managementId === claimed)) {
+          setCurrentPushDeviceId(undefined)
+          setEnabled(false)
         }
       } catch (caught) {
         if (statusIsCurrent()) {
           setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
         }
       } finally {
-        if (pendingPushBrowserStatus.current === requestId) pendingPushBrowserStatus.current = undefined
         if (statusIsCurrent()) setLoading(false)
         if (active) setPushDevicesLoading(false)
       }
@@ -476,19 +478,11 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       }
       const couldStillBeEnrolled = currentId && currentId !== managementId
       setCurrentPushDeviceId(couldStillBeEnrolled ? currentId : undefined)
-      if (!couldStillBeEnrolled && (currentId ||
-          pendingPushBrowserStatus.current !== pushBrowserStatusRequest.current)) {
-        commitBrowserPushStatus(false)
-      }
-      const requestId = pushBrowserStatusRequest.current
+      if (currentId === managementId) commitBrowserPushStatus(false)
       void cleanupRevokedPushDevice(managementId).catch((error: unknown) => {
         setPushDeviceError(error instanceof Error ? error.message : String(error))
       })
-      const devices = await refreshPushDeviceInventory()
-      if (couldStillBeEnrolled && requestId === pushBrowserStatusRequest.current &&
-          !devices.some((device) => device.managementId === currentId)) {
-        commitBrowserPushStatus(false)
-      }
+      await refreshPushDeviceInventory()
     } catch (caught) {
       setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
     } finally {

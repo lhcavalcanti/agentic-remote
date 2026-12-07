@@ -988,7 +988,7 @@ function subscriptionFingerprint(subscription: PushSubscription): string {
 function legacyCheckpoint(subscriptions: PushSubscription[], mutedSessions: string[]): LegacyPushCheckpoint {
   return {
     subscriptions: Object.fromEntries(subscriptions.map((subscription) =>
-      [hashLegacyEndpoint(subscription.endpoint), subscriptionFingerprint(subscription)])),
+      [hashEndpoint(subscription.endpoint), subscriptionFingerprint(subscription)])),
     mutedSessions,
   }
 }
@@ -999,7 +999,7 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   }
   const checkpoint = legacy.checkpoint ?? legacyCheckpoint(legacySubscriptions(state), state.mutedSessions)
   const subscriptions = new Map(legacy.subscriptions.map((subscription) =>
-    [hashLegacyEndpoint(subscription.endpoint), subscription]))
+    [hashEndpoint(subscription.endpoint), subscription]))
   const previousMutes = new Set(checkpoint.mutedSessions)
   const legacyMutes = new Set(legacy.mutedSessions)
   const mergedMutes = new Set(state.mutedSessions)
@@ -1015,10 +1015,8 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   state.mutedSessions = mutes
   for (const device of state.devices) {
     if (device.revokedAt || !device.subscription) continue
-    // The rollback snapshot still uses the original URL strings and hashes.
-    const hash = hashLegacyEndpoint(device.subscription.endpoint)
-    const subscription = subscriptions.get(hash)
-    const before = checkpoint.subscriptions[hash]
+    const subscription = subscriptions.get(device.endpointHash)
+    const before = checkpoint.subscriptions[device.endpointHash]
     if (!subscription && before !== undefined) {
       revoke(device)
       changed = true
@@ -1031,7 +1029,7 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   }
   for (const [hash, subscription] of subscriptions) {
     // The old release cannot know about tombstones or the v2 privacy setting.
-    if (checkpoint.subscriptions[hash] !== undefined || isKnownEndpoint(state, hashEndpoint(subscription.endpoint))) continue
+    if (checkpoint.subscriptions[hash] !== undefined || isKnownEndpoint(state, hash)) continue
     state.devices.push(createDevice(subscription, `Legacy device ${state.devices.length + 1}`, false))
     changed = true
   }
@@ -1208,10 +1206,6 @@ function hashGrant(grant: string): string {
 
 function hashEndpoint(endpoint: string): string {
   return createHash('sha256').update(canonicalEndpoint(endpoint)).digest('hex')
-}
-
-function hashLegacyEndpoint(endpoint: string): string {
-  return createHash('sha256').update(endpoint).digest('hex')
 }
 
 function canonicalEndpoint(endpoint: string): string {

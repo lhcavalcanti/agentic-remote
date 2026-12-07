@@ -622,6 +622,44 @@ describe('push subscriptions across a hub change', () => {
     expect(urls.some((url) => url.endsWith('/api/push/devices'))).toBe(false)
   })
 
+  it('claims a v1 re-enrollment in place of its stale saved grant without enrolling again', async () => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+
+    await expect(claimPushDeviceSubscription(existing!, enrollment.managementId)).resolves.toBe(claimed.managementId)
+    expect(pushDeviceManagementId()).toBe(claimed.managementId)
+    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => String(input))
+    expect(urls).toEqual(['/api/push/devices/claim'])
+  })
+
+  it('does not clear a newer grant when an old re-claim finds no active subscription', async () => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    let releaseClaim!: (response: Response) => void
+    const fetch = vi.mocked(globalThis.fetch)
+    fetch.mockReturnValueOnce(new Promise((resolve) => { releaseClaim = resolve }))
+    const claim = claimPushDeviceSubscription(existing!, enrollment.managementId)
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+      localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(claimed))
+      releaseClaim(Response.json({ enrollment: null }))
+      await expect(claim).resolves.toBeUndefined()
+      expect(pushDeviceManagementId()).toBe(claimed.managementId)
+    } finally {
+      releaseClaim(Response.json({ enrollment: null }))
+      await claim.catch(() => undefined)
+    }
+  })
+
+  it.each([null, undefined])('forgets a stale grant only on a confirmed no-match response (%s)', async (result) => {
+    const { existing } = install(NEW_KEY, NEW_KEY)
+    localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ enrollment: result }))
+
+    await expect(claimPushDeviceSubscription(existing!, enrollment.managementId)).resolves.toBe(result)
+    expect(pushDeviceManagementId()).toBe(result === null ? undefined : enrollment.managementId)
+  })
+
   it('does not revoke a claimed legacy enrollment when local storage is full', async () => {
     const { existing } = install(NEW_KEY, NEW_KEY)
     const store = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

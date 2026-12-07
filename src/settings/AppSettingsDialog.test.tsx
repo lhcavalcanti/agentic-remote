@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PushDeviceSummary } from '../../shared/contracts'
+import { SubmissionError } from '../../shared/submission-error'
 import { getPushDevices, revokePushDevice } from '../api'
 import {
   activePushSubscription,
   claimPushDeviceSubscription,
   cleanupRevokedPushDevice,
+  disablePushNotifications,
   enablePushNotifications,
   pushDeviceManagementId,
   pushSubscription,
@@ -29,6 +31,7 @@ vi.mock('../pwa', async (importOriginal) => ({
   activePushSubscription: vi.fn(),
   claimPushDeviceSubscription: vi.fn(),
   cleanupRevokedPushDevice: vi.fn(async () => undefined),
+  disablePushNotifications: vi.fn(async () => undefined),
   enablePushNotifications: vi.fn(),
   pushDeviceManagementId: vi.fn(),
   pushSubscription: vi.fn(async () => null),
@@ -98,6 +101,58 @@ it('allows local opt-out when the hub device inventory cannot be loaded', async 
   expect(screen.getByText('Hub is unreachable')).toBeInTheDocument()
 })
 
+it.each([false, true])('marks the active v1 re-enrollment despite an old saved grant (old row still listed: %s)', async (listed) => {
+  const old = { managementId: '16f2f833-fdc5-4e8d-aeb7-1683dc4a119c', label: 'Previous browser', generic: true }
+  const current = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'Re-enabled browser', generic: false }
+  vi.mocked(pushSubscription).mockResolvedValue(subscription)
+  vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(pushDeviceManagementId).mockReturnValue(old.managementId)
+  vi.mocked(getPushDevices).mockResolvedValue(listed ? [old, current] : [current])
+  vi.mocked(refreshPushDeviceSubscription).mockRejectedValueOnce(new SubmissionError('Push endpoint is already enrolled', 409))
+  vi.mocked(claimPushDeviceSubscription).mockResolvedValue(current.managementId)
+
+  render(<AppSettingsDialog {...props} />)
+
+  const row = (await screen.findByText(current.label)).closest('li')!
+  expect(await within(row).findByText('Current device')).toBeInTheDocument()
+  expect(claimPushDeviceSubscription).toHaveBeenCalledWith(subscription, old.managementId)
+  expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+})
+
+it('keeps Disable usable when refreshing the enrolled browser fails transiently', async () => {
+  const device = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'Browser', generic: false }
+  vi.mocked(pushSubscription).mockResolvedValue(subscription)
+  vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(pushDeviceManagementId).mockReturnValue(device.managementId)
+  vi.mocked(getPushDevices).mockResolvedValue([device])
+  vi.mocked(refreshPushDeviceSubscription).mockRejectedValue(new SubmissionError('Hub temporarily unavailable', 503))
+
+  render(<AppSettingsDialog {...props} />)
+
+  await screen.findByText('Hub temporarily unavailable')
+  const disable = screen.getByRole('button', { name: 'Disable notifications' })
+  expect(disable).toBeEnabled()
+  expect(screen.getByText('Current device')).toBeInTheDocument()
+  fireEvent.click(disable)
+  await waitFor(() => expect(disablePushNotifications).toHaveBeenCalledOnce())
+})
+
+it('shows Enable when the saved grant is revoked and the hub confirms no active match', async () => {
+  const device = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'Browser', generic: false }
+  vi.mocked(pushSubscription).mockResolvedValue(subscription)
+  vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(pushDeviceManagementId).mockReturnValue(device.managementId)
+  vi.mocked(getPushDevices).mockResolvedValue([device])
+  vi.mocked(refreshPushDeviceSubscription).mockRejectedValue(new SubmissionError('Device revoked', 410))
+  vi.mocked(claimPushDeviceSubscription).mockResolvedValue(null)
+
+  render(<AppSettingsDialog {...props} />)
+
+  expect(await screen.findByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+  expect(claimPushDeviceSubscription).toHaveBeenCalledWith(subscription, device.managementId)
+  expect(screen.queryByText('Current device')).not.toBeInTheDocument()
+})
+
 it('allows local opt-out before the hub inventory and public key have replied', async () => {
   let releaseInventory!: (devices: PushDeviceSummary[]) => void
   let releaseKeyCheck!: (value: PushSubscription | null) => void
@@ -128,6 +183,7 @@ it.each(['other device', 'this device'] as const)(
     vi.mocked(getPushDevices)
       .mockResolvedValueOnce([{ managementId, label: 'Browser', generic: false }])
       .mockResolvedValue([])
+    vi.mocked(claimPushDeviceSubscription).mockResolvedValue(null)
     vi.mocked(refreshPushDeviceSubscription).mockReturnValue(refresh)
     vi.mocked(cleanupRevokedPushDevice).mockImplementation(async (id) => {
       if (id === currentId) vi.mocked(pushDeviceManagementId).mockReturnValue(undefined)
@@ -137,7 +193,7 @@ it.each(['other device', 'this device'] as const)(
       render(<AppSettingsDialog {...props} />)
       const revoke = await screen.findByRole('button', { name: 'Revoke notifications for Browser' })
       if (target === 'this device') {
-        await waitFor(() => expect(refreshPushDeviceSubscription).toHaveBeenCalledWith(subscription))
+        await waitFor(() => expect(refreshPushDeviceSubscription).toHaveBeenCalledWith(subscription, currentId))
       } else {
         await screen.findByRole('button', { name: 'Enable notifications' })
       }
@@ -158,6 +214,7 @@ it('keeps a successful re-enrollment when an unrelated revoke returns an older i
   let releaseInventory!: (devices: PushDeviceSummary[]) => void
   const oldInventory = new Promise<PushDeviceSummary[]>((resolve) => { releaseInventory = resolve })
   vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(claimPushDeviceSubscription).mockResolvedValue(null)
   vi.mocked(pushDeviceManagementId).mockReturnValue('9eac2659-771d-4c40-a177-57db7d975bdf')
   vi.mocked(getPushDevices)
     .mockResolvedValueOnce([other])

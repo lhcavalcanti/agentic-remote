@@ -1469,15 +1469,15 @@ export async function enrollPushDevice(
 export async function claimPushDevice(
   subscription: PushSubscriptionJSON,
   label = 'This device',
-): Promise<PushDeviceEnrollment | undefined> {
-  const response = await request<{ enrollment: PushDeviceEnrollment | null }>(
+): Promise<PushDeviceEnrollment | null | undefined> {
+  const response = await request<{ enrollment?: PushDeviceEnrollment | null }>(
     '/api/push/devices/claim',
     {
       method: 'POST',
       body: JSON.stringify({ subscription, label }),
     },
   )
-  return response.enrollment ?? undefined
+  return response.enrollment
 }
 
 export async function refreshPushDevice(

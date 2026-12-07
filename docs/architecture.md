@@ -76,9 +76,9 @@ management metadata. `push-notifications.json` remains a version-1 compatibility
 snapshot so an application rollback can boot; it contains only active
 detailed-text subscriptions and mutes. Generic-only devices are paused while
 the old release runs because it cannot send their generic text. The snapshot
-keeps a checkpoint of its projected mutes and subscription hashes; the old
-release preserves this field when it writes. On re-upgrade, the hub applies
-legacy edits relative to that checkpoint, so an interrupted projection cannot
+keeps a checkpoint of its projected mutes and canonical destination hashes;
+the old release preserves this field when it writes. On re-upgrade, the hub
+applies legacy edits relative to that checkpoint, so an interrupted projection cannot
 erase newer v2 state and rollback cannot restore revoked endpoints. Version 1
 is the only supported source format for migration. Each distinct legacy push
 destination becomes one detailed, pending-grant device with a new management ID.
@@ -114,6 +114,9 @@ replacement. An explicit Disable on this browser unsubscribes unless a newer
 grant has already been saved. Explicit Enable can replace a retired endpoint.
 Where browser locks are available, these two actions serialize registration and
 grant changes across tabs. Administrator revocation does not wait on that lock.
+A browser re-enabled under v1 can claim its existing subscription after
+re-upgrade, replacing only the stale grant it started with. An unavailable
+inventory, refresh, or claim does not disable local opt-out.
 
 Delivery snapshots eligible management IDs and canonical destination hashes,
 then rechecks the active device and destination immediately before calling the

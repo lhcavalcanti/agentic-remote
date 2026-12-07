@@ -676,6 +676,44 @@ describe('PushNotificationService', () => {
     migrated.stop()
   })
 
+  it('keeps an active enrollment when v1 changes only the endpoint spelling', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const original = pushSubscriptionFor('phone')
+    const phone = await service.enrollDevice(original, 'Phone')
+    const equivalent = { ...original, endpoint: 'https://PUSH.example.test:443/phone?#rollback' }
+    await writeFile(path.join(directory, 'push-notifications.json'), JSON.stringify({
+      ...await legacySnapshot(directory), subscriptions: [equivalent],
+    }))
+
+    const restarted = new PushNotificationService(directory, sender)
+    await restarted.initialize()
+    expect(restarted.devices()).toEqual([{ managementId: phone.managementId, label: 'Phone', generic: false }])
+    await expect(restarted.claimDevice(equivalent)).resolves.toMatchObject({ managementId: phone.managementId })
+    await expect(restarted.sendTestNotification()).resolves.toEqual({ sent: 1 })
+  })
+
+  it('applies a v1 unsubscribe after an equivalent v2 refresh left the projection unchanged', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const original = pushSubscriptionFor('phone')
+    const phone = await service.enrollDevice(original, 'Phone')
+    const retained = pushSubscriptionFor('tablet')
+    await service.enrollDevice(retained, 'Tablet')
+    const legacy = path.join(directory, 'push-notifications.json')
+    const checkpoint = await legacySnapshot(directory)
+    await rename(legacy, `${legacy}.before-refresh`)
+    await mkdir(legacy)
+    const equivalent = { ...original, endpoint: 'https://PUSH.example.test:443/phone?#refresh' }
+    await expect(service.refreshDevice(phone.managementId, phone.grant, equivalent)).rejects.toThrow()
+    await rmdir(legacy)
+    await writeFile(legacy, JSON.stringify({ ...checkpoint, subscriptions: [retained] }))
+
+    const restarted = new PushNotificationService(directory, sender)
+    await restarted.initialize()
+    await expect(restarted.enrollDevice(equivalent)).rejects.toMatchObject({ statusCode: 410 })
+    await expect(restarted.sendTestNotification()).resolves.toEqual({ sent: 1 })
+    expect(sender.mock.calls.map(([subscription]) => subscription.endpoint)).toEqual([retained.endpoint])
+  })
+
   it('does not try to migrate an unsupported snapshot from the legacy path', async () => {
     const { directory, sender } = await pushFixture()
     const legacy = path.join(directory, 'push-notifications.json')

@@ -146,25 +146,37 @@ export function pushDeviceManagementId(): string | undefined {
 
 export async function refreshPushDeviceSubscription(
   subscription: PushSubscription,
+  expectedManagementId?: string,
 ): Promise<boolean> {
   const device = storedPushDevice()
-  if (!device) return false
+  if (!device || (expectedManagementId !== undefined && device.managementId !== expectedManagementId)) return false
   await refreshPushDevice(device.managementId, device.grant, subscription.toJSON())
   return true
 }
 
+/** Null confirms no active match; undefined means the result is inconclusive. */
 export async function claimPushDeviceSubscription(
   subscription: PushSubscription,
-): Promise<string | undefined> {
-  if (storedPushDevice()) return undefined
-  const enrollment = await claimPushDevice(subscription.toJSON())
-  if (!enrollment) return undefined
+  previousManagementId?: string,
+): Promise<string | null | undefined> {
+  const previous = storedPushDevice()
+  if (previous?.managementId !== previousManagementId) return undefined
+  const serialized = subscription.toJSON()
+  const enrollment = await claimPushDevice(serialized)
+  if (enrollment === undefined) return undefined
   return withPushSubscriptionLock(async () => {
-    if ((await pushSubscription())?.endpoint !== subscription.endpoint) return undefined
+    const native = await pushSubscription()
+    if (native?.endpoint !== subscription.endpoint) return undefined
+    const keys = native.toJSON().keys
+    if (keys?.p256dh !== serialized.keys?.p256dh || keys?.auth !== serialized.keys?.auth) return undefined
     const saved = storedPushDevice()
-    if (saved) {
-      return saved.managementId === enrollment.managementId && saved.grant === enrollment.grant
-        ? saved.managementId : undefined
+    if (enrollment && saved?.managementId === enrollment.managementId && saved.grant === enrollment.grant) {
+      return enrollment.managementId
+    }
+    if (saved?.managementId !== previous?.managementId || saved?.grant !== previous?.grant) return undefined
+    if (enrollment === null) {
+      if (previous) forgetPushDevice(previous.managementId)
+      return null
     }
     storePushDevice(enrollment)
     return enrollment.managementId

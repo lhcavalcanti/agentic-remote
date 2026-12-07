@@ -124,6 +124,7 @@ export class PushNotificationService {
   private state?: PushState
   private legacySnapshotDirty = false
   private writeQueue: Promise<void> = Promise.resolve()
+  private admissionQueue: Promise<void> = Promise.resolve()
   private manager?: HubEventSource
   private oracleSource?: OracleEventSource
   private scheduleSource?: HubEventSource
@@ -745,16 +746,20 @@ export class PushNotificationService {
     if (candidates.length === 0) {
       return 0
     }
-    if (delivery && await delivery.mutedAtEvent) return 0
-    if (persisted) await persisted
-    await this.writeQueue
-    if (delivery && (delivery.mutedAtRemoval || this.isSessionMuted(delivery.key))) return 0
+    if (persisted) {
+      if (delivery && await delivery.mutedAtEvent) return 0
+      await persisted
+    }
     const expired: { candidate: DeviceAdmission; subscription: PushSubscription }[] = []
     const failures: unknown[] = []
     let sent = 0
-    let admitted: boolean | undefined
-    await Promise.all(
-      candidates.map(async (candidate) => {
+    // Serialize the start of ready sends, not recording or provider responses.
+    const admission = this.admissionQueue.then(async () => {
+      if (!persisted && delivery && await delivery.mutedAtEvent) return []
+      await this.writeQueue
+      if (delivery && (delivery.mutedAtRemoval || this.isSessionMuted(delivery.key))) return []
+      let admitted: boolean | undefined
+      return candidates.map(async (candidate) => {
         const device = this.requireState().devices.find((entry) =>
           entry.managementId === candidate.managementId &&
           !entry.revokedAt &&
@@ -791,8 +796,10 @@ export class PushNotificationService {
               : 'Push delivery failed',
           ))
         }
-      }),
-    )
+      })
+    })
+    this.admissionQueue = admission.then(() => undefined, () => undefined)
+    await Promise.all(await admission)
     for (const { candidate, subscription } of expired) {
       await this.expireDevice(candidate, subscription)
     }

@@ -1235,6 +1235,43 @@ describe('PushNotificationService', () => {
       'Action needed · Session 1-q', 'Finished · Session 1-f', 'Agentic Remote needs attention', 'Oracle replied',
     ]
 
+    it('admits unrecorded pushes in event order without waiting for the first provider response', async () => {
+      const { hub, oracle, titles, service, sender } = await scoped()
+      let finish!: () => void
+      const firstResponse = new Promise<void>((resolve) => { finish = resolve })
+      sender.mockImplementationOnce(async () => {
+        await firstResponse
+        return { statusCode: 201, headers: {}, body: '' }
+      })
+      try {
+        everything(hub, oracle, '1')
+        await vi.waitFor(() => expect(titles()).toEqual(all))
+      } finally {
+        finish()
+        service.stop()
+      }
+    })
+
+    it('does not delay ready pushes for another event still awaiting its notification record', async () => {
+      const { hub, oracle, titles, service } = await scoped()
+      let finish!: () => void
+      const recording = new Promise<void>((resolve) => { finish = resolve })
+      service.setRecorder({
+        hub: (event) => event.type === 'session.upserted' && event.session.id === '1-q'
+          ? recording : Promise.resolve(),
+        oracle: async () => undefined,
+      })
+      try {
+        everything(hub, oracle, '1')
+        await vi.waitFor(() => expect(titles().sort()).toEqual(all.slice(1).sort()))
+        finish()
+        await vi.waitFor(() => expect(titles().at(-1)).toBe(all[0]))
+      } finally {
+        finish()
+        service.stop()
+      }
+    })
+
     it.each([
       ['unset, as on a hub that never chose', undefined, all],
       ['All activity', 'all', all],

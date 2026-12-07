@@ -121,6 +121,8 @@ inventory, refresh, or claim does not disable local opt-out.
 Delivery snapshots eligible management IDs and canonical destination hashes,
 then rechecks the active device and destination immediately before calling the
 sender. Claiming a grant does not change delivery identity.
+Ready notifications start in order without waiting for unrelated records or
+for an earlier provider response.
 Revocation therefore linearizes at its durable v2 commit: a sender call
 admitted before the commit may finish, while a call checked after it is
 skipped. Expired `404`/`410` responses retire only the endpoint used by that

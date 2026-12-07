@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "771b546b5fb6dc66527ca70a5e720b6cd69689cd",
+  "built_at_commit": "037bc5d2d9305590a49aa13a3e1dd2e14b3ee144",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -177281,7 +177281,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L906",
+      "source_location": "L913",
       "target": "server_push_notification_service_asrecord",
       "weight": 1.0
     },
@@ -177292,7 +177292,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1230",
+      "source_location": "L1237",
       "target": "server_push_notification_service_brief",
       "weight": 1.0
     },
@@ -177303,7 +177303,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1211",
+      "source_location": "L1218",
       "target": "server_push_notification_service_canonicalendpoint",
       "weight": 1.0
     },
@@ -177314,7 +177314,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1157",
+      "source_location": "L1164",
       "target": "server_push_notification_service_createdevice",
       "weight": 1.0
     },
@@ -177336,7 +177336,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1194",
+      "source_location": "L1201",
       "target": "server_push_notification_service_devicegrant",
       "weight": 1.0
     },
@@ -177358,7 +177358,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1222",
+      "source_location": "L1229",
       "target": "server_push_notification_service_genericpayload",
       "weight": 1.0
     },
@@ -177369,7 +177369,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1207",
+      "source_location": "L1214",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -177380,7 +177380,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1200",
+      "source_location": "L1207",
       "target": "server_push_notification_service_hashgrant",
       "weight": 1.0
     },
@@ -177402,7 +177402,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1187",
+      "source_location": "L1194",
       "target": "server_push_notification_service_isknownendpoint",
       "weight": 1.0
     },
@@ -177413,7 +177413,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L988",
+      "source_location": "L995",
       "target": "server_push_notification_service_legacycheckpoint",
       "weight": 1.0
     },
@@ -177446,7 +177446,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L977",
+      "source_location": "L984",
       "target": "server_push_notification_service_legacysubscriptions",
       "weight": 1.0
     },
@@ -177457,7 +177457,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L961",
+      "source_location": "L968",
       "target": "server_push_notification_service_migratelegacystate",
       "weight": 1.0
     },
@@ -177479,7 +177479,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1039",
+      "source_location": "L1046",
       "target": "server_push_notification_service_parsecurrentstate",
       "weight": 1.0
     },
@@ -177490,7 +177490,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L943",
+      "source_location": "L950",
       "target": "server_push_notification_service_parselegacycheckpoint",
       "weight": 1.0
     },
@@ -177501,7 +177501,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L922",
+      "source_location": "L929",
       "target": "server_push_notification_service_parselegacystate",
       "weight": 1.0
     },
@@ -177512,7 +177512,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1118",
+      "source_location": "L1125",
       "target": "server_push_notification_service_parsesubscription",
       "weight": 1.0
     },
@@ -177534,7 +177534,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1218",
+      "source_location": "L1225",
       "target": "server_push_notification_service_pusherror",
       "weight": 1.0
     },
@@ -177589,7 +177589,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L913",
+      "source_location": "L920",
       "target": "server_push_notification_service_readsnapshot",
       "weight": 1.0
     },
@@ -177600,7 +177600,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L996",
+      "source_location": "L1003",
       "target": "server_push_notification_service_reconcilelegacystate",
       "weight": 1.0
     },
@@ -177611,7 +177611,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1175",
+      "source_location": "L1182",
       "target": "server_push_notification_service_revoke",
       "weight": 1.0
     },
@@ -177644,7 +177644,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L982",
+      "source_location": "L989",
       "target": "server_push_notification_service_subscriptionfingerprint",
       "weight": 1.0
     },
@@ -177655,7 +177655,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1142",
+      "source_location": "L1149",
       "target": "server_push_notification_service_validatedevicelabel",
       "weight": 1.0
     },
@@ -177666,7 +177666,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1103",
+      "source_location": "L1110",
       "target": "server_push_notification_service_validatesubscription",
       "weight": 1.0
     },
@@ -177677,7 +177677,7 @@
       "relation": "contains",
       "source": "server_push_notification_service",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L870",
+      "source_location": "L877",
       "target": "server_push_notification_service_writedurablesnapshot",
       "weight": 1.0
     },
@@ -177895,7 +177895,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_brief",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1231",
+      "source_location": "L1238",
       "target": "shared_notifications_notificationbrief",
       "weight": 1.0
     },
@@ -177907,7 +177907,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_createdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1167",
+      "source_location": "L1174",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -177931,7 +177931,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_hashendpoint",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1208",
+      "source_location": "L1215",
       "target": "server_push_notification_service_canonicalendpoint",
       "weight": 1.0
     },
@@ -177943,7 +177943,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_hashgrant",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1202",
+      "source_location": "L1209",
       "target": "server_push_notification_service_pusherror",
       "weight": 1.0
     },
@@ -178024,7 +178024,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_legacycheckpoint",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L991",
+      "source_location": "L998",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -178036,7 +178036,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_legacycheckpoint",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L991",
+      "source_location": "L998",
       "target": "server_push_notification_service_subscriptionfingerprint",
       "weight": 1.0
     },
@@ -178048,7 +178048,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_migratelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L972",
+      "source_location": "L979",
       "target": "server_push_notification_service_createdevice",
       "weight": 1.0
     },
@@ -178060,7 +178060,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_migratelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L969",
+      "source_location": "L976",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -178118,32 +178118,8 @@
       "relation": "calls",
       "source": "server_push_notification_service_parsecurrentstate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1055",
+      "source_location": "L1062",
       "target": "server_push_notification_service_asrecord",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_parsecurrentstate",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L1082",
-      "target": "server_push_notification_service_hashendpoint",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_parsecurrentstate",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L1078",
-      "target": "server_push_notification_service_parsesubscription",
       "weight": 1.0
     },
     {
@@ -178155,6 +178131,30 @@
       "source": "server_push_notification_service_parsecurrentstate",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L1089",
+      "target": "server_push_notification_service_hashendpoint",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_parsecurrentstate",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L1085",
+      "target": "server_push_notification_service_parsesubscription",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_parsecurrentstate",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L1096",
       "target": "server_push_notification_service_validatedevicelabel",
       "weight": 1.0
     },
@@ -178166,7 +178166,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_parselegacycheckpoint",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L944",
+      "source_location": "L951",
       "target": "server_push_notification_service_asrecord",
       "weight": 1.0
     },
@@ -178178,7 +178178,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_parselegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L939",
+      "source_location": "L946",
       "target": "server_push_notification_service_parselegacycheckpoint",
       "weight": 1.0
     },
@@ -178190,7 +178190,7 @@
       "relation": "indirect_call",
       "source": "server_push_notification_service_parselegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L937",
+      "source_location": "L944",
       "target": "server_push_notification_service_parsesubscription",
       "weight": 1.0
     },
@@ -178202,7 +178202,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_parsesubscription",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1119",
+      "source_location": "L1126",
       "target": "server_push_notification_service_asrecord",
       "weight": 1.0
     },
@@ -178214,7 +178214,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L132",
+      "source_location": "L133",
       "target": "server_notification_center_service_notificationrecorder",
       "weight": 1.0
     },
@@ -178225,7 +178225,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L169",
+      "source_location": "L170",
       "target": "server_push_notification_service_pushnotificationservice_attach",
       "weight": 1.0
     },
@@ -178236,7 +178236,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L210",
+      "source_location": "L211",
       "target": "server_push_notification_service_pushnotificationservice_attachoracle",
       "weight": 1.0
     },
@@ -178247,7 +178247,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L203",
+      "source_location": "L204",
       "target": "server_push_notification_service_pushnotificationservice_attachschedulenotifications",
       "weight": 1.0
     },
@@ -178258,7 +178258,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L305",
+      "source_location": "L306",
       "target": "server_push_notification_service_pushnotificationservice_claimdevice",
       "weight": 1.0
     },
@@ -178269,7 +178269,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L138",
+      "source_location": "L139",
       "target": "server_push_notification_service_pushnotificationservice_constructor",
       "weight": 1.0
     },
@@ -178280,7 +178280,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L485",
+      "source_location": "L486",
       "target": "server_push_notification_service_pushnotificationservice_deliverevent",
       "weight": 1.0
     },
@@ -178291,7 +178291,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L465",
+      "source_location": "L466",
       "target": "server_push_notification_service_pushnotificationservice_deliveroracleevent",
       "weight": 1.0
     },
@@ -178302,7 +178302,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L366",
+      "source_location": "L367",
       "target": "server_push_notification_service_pushnotificationservice_devices",
       "weight": 1.0
     },
@@ -178313,7 +178313,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L263",
+      "source_location": "L264",
       "target": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "weight": 1.0
     },
@@ -178324,7 +178324,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L808",
+      "source_location": "L815",
       "target": "server_push_notification_service_pushnotificationservice_expiredevice",
       "weight": 1.0
     },
@@ -178335,7 +178335,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L475",
+      "source_location": "L476",
       "target": "server_push_notification_service_pushnotificationservice_handleevent",
       "weight": 1.0
     },
@@ -178346,7 +178346,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L455",
+      "source_location": "L456",
       "target": "server_push_notification_service_pushnotificationservice_handleoracleevent",
       "weight": 1.0
     },
@@ -178357,7 +178357,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L147",
+      "source_location": "L148",
       "target": "server_push_notification_service_pushnotificationservice_initialize",
       "weight": 1.0
     },
@@ -178368,7 +178368,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L625",
+      "source_location": "L626",
       "target": "server_push_notification_service_pushnotificationservice_issessionmuted",
       "weight": 1.0
     },
@@ -178379,7 +178379,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L601",
+      "source_location": "L602",
       "target": "server_push_notification_service_pushnotificationservice_movemutedsession",
       "weight": 1.0
     },
@@ -178390,7 +178390,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L677",
+      "source_location": "L678",
       "target": "server_push_notification_service_pushnotificationservice_notifyaction",
       "weight": 1.0
     },
@@ -178401,7 +178401,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L694",
+      "source_location": "L695",
       "target": "server_push_notification_service_pushnotificationservice_notifyalert",
       "weight": 1.0
     },
@@ -178412,7 +178412,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L702",
+      "source_location": "L703",
       "target": "server_push_notification_service_pushnotificationservice_notifycompletion",
       "weight": 1.0
     },
@@ -178423,7 +178423,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L855",
+      "source_location": "L862",
       "target": "server_push_notification_service_pushnotificationservice_persistlegacysnapshot",
       "weight": 1.0
     },
@@ -178434,7 +178434,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L851",
+      "source_location": "L858",
       "target": "server_push_notification_service_pushnotificationservice_persistsnapshot",
       "weight": 1.0
     },
@@ -178445,7 +178445,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L224",
+      "source_location": "L225",
       "target": "server_push_notification_service_pushnotificationservice_publickey",
       "weight": 1.0
     },
@@ -178456,7 +178456,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L331",
+      "source_location": "L332",
       "target": "server_push_notification_service_pushnotificationservice_refreshdevice",
       "weight": 1.0
     },
@@ -178467,7 +178467,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L658",
+      "source_location": "L659",
       "target": "server_push_notification_service_pushnotificationservice_removemutedsessions",
       "weight": 1.0
     },
@@ -178478,7 +178478,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L588",
+      "source_location": "L589",
       "target": "server_push_notification_service_pushnotificationservice_removesessionquestions",
       "weight": 1.0
     },
@@ -178489,7 +178489,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L822",
+      "source_location": "L829",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -178500,7 +178500,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L399",
+      "source_location": "L400",
       "target": "server_push_notification_service_pushnotificationservice_revokedevice",
       "weight": 1.0
     },
@@ -178511,7 +178511,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L647",
+      "source_location": "L648",
       "target": "server_push_notification_service_pushnotificationservice_sealpendingdeliveries",
       "weight": 1.0
     },
@@ -178522,7 +178522,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -178533,7 +178533,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L444",
+      "source_location": "L445",
       "target": "server_push_notification_service_pushnotificationservice_sendtestnotification",
       "weight": 1.0
     },
@@ -178544,7 +178544,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L730",
+      "source_location": "L731",
       "target": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "weight": 1.0
     },
@@ -178555,7 +178555,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L630",
+      "source_location": "L631",
       "target": "server_push_notification_service_pushnotificationservice_sessiondelivery",
       "weight": 1.0
     },
@@ -178566,7 +178566,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L597",
+      "source_location": "L598",
       "target": "server_push_notification_service_pushnotificationservice_sessionkey",
       "weight": 1.0
     },
@@ -178577,7 +178577,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L195",
+      "source_location": "L196",
       "target": "server_push_notification_service_pushnotificationservice_setpolicy",
       "weight": 1.0
     },
@@ -178588,7 +178588,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L199",
+      "source_location": "L200",
       "target": "server_push_notification_service_pushnotificationservice_setrecorder",
       "weight": 1.0
     },
@@ -178599,7 +178599,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L418",
+      "source_location": "L419",
       "target": "server_push_notification_service_pushnotificationservice_setsessionmuted",
       "weight": 1.0
     },
@@ -178610,7 +178610,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L412",
+      "source_location": "L413",
       "target": "server_push_notification_service_pushnotificationservice_settings",
       "weight": 1.0
     },
@@ -178621,7 +178621,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L215",
+      "source_location": "L216",
       "target": "server_push_notification_service_pushnotificationservice_stop",
       "weight": 1.0
     },
@@ -178632,7 +178632,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L229",
+      "source_location": "L230",
       "target": "server_push_notification_service_pushnotificationservice_subscribe",
       "weight": 1.0
     },
@@ -178643,7 +178643,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L635",
+      "source_location": "L636",
       "target": "server_push_notification_service_pushnotificationservice_tracksessiondelivery",
       "weight": 1.0
     },
@@ -178654,7 +178654,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L250",
+      "source_location": "L251",
       "target": "server_push_notification_service_pushnotificationservice_unsubscribe",
       "weight": 1.0
     },
@@ -178665,7 +178665,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L374",
+      "source_location": "L375",
       "target": "server_push_notification_service_pushnotificationservice_updatedevice",
       "weight": 1.0
     },
@@ -178676,7 +178676,7 @@
       "relation": "method",
       "source": "server_push_notification_service_pushnotificationservice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L829",
+      "source_location": "L836",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -178688,7 +178688,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_attach",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L172",
+      "source_location": "L173",
       "target": "server_push_notification_service_hubeventsource_listsessions",
       "weight": 1.0
     },
@@ -178700,7 +178700,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_attach",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L171",
+      "source_location": "L172",
       "target": "server_push_notification_service_oracleeventsource_on",
       "weight": 1.0
     },
@@ -178712,7 +178712,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_attach",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L186",
+      "source_location": "L187",
       "target": "server_push_notification_service_pushnotificationservice_handleevent",
       "weight": 1.0
     },
@@ -178724,7 +178724,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_attach",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L181",
+      "source_location": "L182",
       "target": "server_push_notification_service_pushnotificationservice_sessionkey",
       "weight": 1.0
     },
@@ -178736,7 +178736,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_attachoracle",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L212",
+      "source_location": "L213",
       "target": "server_push_notification_service_oracleeventsource_on",
       "weight": 1.0
     },
@@ -178748,7 +178748,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_attachschedulenotifications",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L206",
+      "source_location": "L207",
       "target": "server_push_notification_service_oracleeventsource_on",
       "weight": 1.0
     },
@@ -178760,7 +178760,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_claimdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L317",
+      "source_location": "L318",
       "target": "server_push_notification_service_devicegrant",
       "weight": 1.0
     },
@@ -178772,7 +178772,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_claimdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L321",
+      "source_location": "L322",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -178784,8 +178784,32 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_claimdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L318",
+      "source_location": "L319",
       "target": "server_push_notification_service_hashgrant",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_claimdevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L312",
+      "target": "server_push_notification_service_pushnotificationservice_updatestate",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_claimdevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L315",
+      "target": "server_push_notification_service_samesubscription",
       "weight": 1.0
     },
     {
@@ -178797,19 +178821,7 @@
       "source": "server_push_notification_service_pushnotificationservice_claimdevice",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L311",
-      "target": "server_push_notification_service_pushnotificationservice_updatestate",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_claimdevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L314",
-      "target": "server_push_notification_service_samesubscription",
+      "target": "server_push_notification_service_validatedevicelabel",
       "weight": 1.0
     },
     {
@@ -178821,18 +178833,6 @@
       "source": "server_push_notification_service_pushnotificationservice_claimdevice",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L310",
-      "target": "server_push_notification_service_validatedevicelabel",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_claimdevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L309",
       "target": "server_push_notification_service_validatesubscription",
       "weight": 1.0
     },
@@ -178844,7 +178844,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_claimdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L305",
+      "source_location": "L306",
       "target": "shared_contracts_pushdeviceenrollment",
       "weight": 1.0
     },
@@ -178856,7 +178856,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L520",
+      "source_location": "L521",
       "target": "server_push_notification_service_pushnotificationservice_movemutedsession",
       "weight": 1.0
     },
@@ -178868,7 +178868,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L571",
+      "source_location": "L572",
       "target": "server_push_notification_service_pushnotificationservice_notifyaction",
       "weight": 1.0
     },
@@ -178880,7 +178880,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L531",
+      "source_location": "L532",
       "target": "server_push_notification_service_pushnotificationservice_notifyalert",
       "weight": 1.0
     },
@@ -178892,7 +178892,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L582",
+      "source_location": "L583",
       "target": "server_push_notification_service_pushnotificationservice_notifycompletion",
       "weight": 1.0
     },
@@ -178904,7 +178904,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L510",
+      "source_location": "L511",
       "target": "server_push_notification_service_pushnotificationservice_removemutedsessions",
       "weight": 1.0
     },
@@ -178916,7 +178916,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L515",
+      "source_location": "L516",
       "target": "server_push_notification_service_pushnotificationservice_removesessionquestions",
       "weight": 1.0
     },
@@ -178928,7 +178928,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L493",
+      "source_location": "L494",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -178940,7 +178940,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L492",
+      "source_location": "L493",
       "target": "server_push_notification_service_pushnotificationservice_sessiondelivery",
       "weight": 1.0
     },
@@ -178952,7 +178952,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L489",
+      "source_location": "L490",
       "target": "server_push_notification_service_pushnotificationservice_sessionkey",
       "weight": 1.0
     },
@@ -178964,7 +178964,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliverevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L493",
+      "source_location": "L494",
       "target": "shared_notifications_schedulenotificationpayload",
       "weight": 1.0
     },
@@ -178976,7 +178976,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_deliveroracleevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L470",
+      "source_location": "L471",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -178988,7 +178988,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_devices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L367",
+      "source_location": "L368",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -179000,7 +179000,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_devices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L366",
+      "source_location": "L367",
       "target": "shared_contracts_pushdevicesummary",
       "weight": 1.0
     },
@@ -179012,32 +179012,8 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L293",
+      "source_location": "L294",
       "target": "server_push_notification_service_createdevice",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L278",
-      "target": "server_push_notification_service_devicegrant",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L269",
-      "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
     {
@@ -179049,31 +179025,7 @@
       "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L279",
-      "target": "server_push_notification_service_hashgrant",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L290",
-      "target": "server_push_notification_service_isknownendpoint",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L276",
-      "target": "server_push_notification_service_pusherror",
+      "target": "server_push_notification_service_devicegrant",
       "weight": 1.0
     },
     {
@@ -179085,6 +179037,54 @@
       "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L270",
+      "target": "server_push_notification_service_hashendpoint",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L280",
+      "target": "server_push_notification_service_hashgrant",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L291",
+      "target": "server_push_notification_service_isknownendpoint",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L277",
+      "target": "server_push_notification_service_pusherror",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L271",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179096,8 +179096,20 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L275",
+      "source_location": "L276",
       "target": "server_push_notification_service_samesubscription",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L269",
+      "target": "server_push_notification_service_validatedevicelabel",
       "weight": 1.0
     },
     {
@@ -179109,18 +179121,6 @@
       "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L268",
-      "target": "server_push_notification_service_validatedevicelabel",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L267",
       "target": "server_push_notification_service_validatesubscription",
       "weight": 1.0
     },
@@ -179132,7 +179132,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_enrolldevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L263",
+      "source_location": "L264",
       "target": "shared_contracts_pushdeviceenrollmentresult",
       "weight": 1.0
     },
@@ -179144,7 +179144,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_expiredevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L809",
+      "source_location": "L816",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179156,7 +179156,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_expiredevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L817",
+      "source_location": "L824",
       "target": "server_push_notification_service_revoke",
       "weight": 1.0
     },
@@ -179168,7 +179168,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_expiredevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L814",
+      "source_location": "L821",
       "target": "server_push_notification_service_samesubscription",
       "weight": 1.0
     },
@@ -179180,7 +179180,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_handleevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L482",
+      "source_location": "L483",
       "target": "server_push_notification_service_pushnotificationservice_deliverevent",
       "weight": 1.0
     },
@@ -179192,7 +179192,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_handleoracleevent",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L462",
+      "source_location": "L463",
       "target": "server_push_notification_service_pushnotificationservice_deliveroracleevent",
       "weight": 1.0
     },
@@ -179204,7 +179204,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L153",
+      "source_location": "L154",
       "target": "server_push_notification_service_migratelegacystate",
       "weight": 1.0
     },
@@ -179216,7 +179216,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L152",
+      "source_location": "L153",
       "target": "server_push_notification_service_parsecurrentstate",
       "weight": 1.0
     },
@@ -179228,7 +179228,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L151",
+      "source_location": "L152",
       "target": "server_push_notification_service_parselegacystate",
       "weight": 1.0
     },
@@ -179240,7 +179240,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L158",
+      "source_location": "L159",
       "target": "server_push_notification_service_pushnotificationservice_persistlegacysnapshot",
       "weight": 1.0
     },
@@ -179252,7 +179252,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L156",
+      "source_location": "L157",
       "target": "server_push_notification_service_pushnotificationservice_persistsnapshot",
       "weight": 1.0
     },
@@ -179264,7 +179264,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L164",
+      "source_location": "L165",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -179276,7 +179276,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L149",
+      "source_location": "L150",
       "target": "server_push_notification_service_readsnapshot",
       "weight": 1.0
     },
@@ -179288,7 +179288,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_initialize",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L155",
+      "source_location": "L156",
       "target": "server_push_notification_service_reconcilelegacystate",
       "weight": 1.0
     },
@@ -179300,32 +179300,8 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_issessionmuted",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L627",
+      "source_location": "L628",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_movemutedsession",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L604",
-      "target": "server_push_notification_service_pushnotificationservice_issessionmuted",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_movemutedsession",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L602",
-      "target": "server_push_notification_service_pushnotificationservice_sealpendingdeliveries",
       "weight": 1.0
     },
     {
@@ -179337,6 +179313,30 @@
       "source": "server_push_notification_service_pushnotificationservice_movemutedsession",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L605",
+      "target": "server_push_notification_service_pushnotificationservice_issessionmuted",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_movemutedsession",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L603",
+      "target": "server_push_notification_service_pushnotificationservice_sealpendingdeliveries",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_movemutedsession",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L606",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179348,7 +179348,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_notifyaction",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L685",
+      "source_location": "L686",
       "target": "server_push_notification_service_brief",
       "weight": 1.0
     },
@@ -179360,7 +179360,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_notifyaction",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L683",
+      "source_location": "L684",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -179372,7 +179372,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_notifyaction",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L677",
+      "source_location": "L678",
       "target": "shared_contracts_managedsession",
       "weight": 1.0
     },
@@ -179384,7 +179384,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_notifyalert",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L699",
+      "source_location": "L700",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -179396,7 +179396,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_notifyalert",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L699",
+      "source_location": "L700",
       "target": "shared_notifications_alertnotification",
       "weight": 1.0
     },
@@ -179408,7 +179408,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_notifycompletion",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L707",
+      "source_location": "L708",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -179420,7 +179420,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_notifycompletion",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L702",
+      "source_location": "L703",
       "target": "shared_contracts_managedsession",
       "weight": 1.0
     },
@@ -179432,7 +179432,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_persistlegacysnapshot",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L865",
+      "source_location": "L872",
       "target": "server_push_notification_service_legacycheckpoint",
       "weight": 1.0
     },
@@ -179444,7 +179444,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_persistlegacysnapshot",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L856",
+      "source_location": "L863",
       "target": "server_push_notification_service_legacysubscriptions",
       "weight": 1.0
     },
@@ -179456,7 +179456,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_persistlegacysnapshot",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L857",
+      "source_location": "L864",
       "target": "server_push_notification_service_writedurablesnapshot",
       "weight": 1.0
     },
@@ -179468,7 +179468,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_persistsnapshot",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L852",
+      "source_location": "L859",
       "target": "server_push_notification_service_writedurablesnapshot",
       "weight": 1.0
     },
@@ -179480,7 +179480,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_publickey",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L225",
+      "source_location": "L226",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -179492,7 +179492,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L349",
+      "source_location": "L350",
       "target": "server_push_notification_service_endpointcollision",
       "weight": 1.0
     },
@@ -179504,32 +179504,8 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L347",
+      "source_location": "L348",
       "target": "server_push_notification_service_hashendpoint",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L337",
-      "target": "server_push_notification_service_hashgrant",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L342",
-      "target": "server_push_notification_service_pusherror",
       "weight": 1.0
     },
     {
@@ -179541,6 +179517,30 @@
       "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L338",
+      "target": "server_push_notification_service_hashgrant",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L343",
+      "target": "server_push_notification_service_pusherror",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L339",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179552,20 +179552,8 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_refreshdevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L336",
+      "source_location": "L337",
       "target": "server_push_notification_service_validatesubscription",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_push_notification_service_pushnotificationservice_removemutedsessions",
-      "source_file": "server/push-notification-service.ts",
-      "source_location": "L660",
-      "target": "server_push_notification_service_pushnotificationservice_sealpendingdeliveries",
       "weight": 1.0
     },
     {
@@ -179577,6 +179565,18 @@
       "source": "server_push_notification_service_pushnotificationservice_removemutedsessions",
       "source_file": "server/push-notification-service.ts",
       "source_location": "L661",
+      "target": "server_push_notification_service_pushnotificationservice_sealpendingdeliveries",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_push_notification_service_pushnotificationservice_removemutedsessions",
+      "source_file": "server/push-notification-service.ts",
+      "source_location": "L662",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179588,7 +179588,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_revokedevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L400",
+      "source_location": "L401",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179600,7 +179600,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_revokedevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L407",
+      "source_location": "L408",
       "target": "server_push_notification_service_revoke",
       "weight": 1.0
     },
@@ -179612,7 +179612,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sealpendingdeliveries",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L652",
+      "source_location": "L653",
       "target": "server_push_notification_service_pushnotificationservice_issessionmuted",
       "weight": 1.0
     },
@@ -179624,7 +179624,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendpayload",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L726",
+      "source_location": "L727",
       "target": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "weight": 1.0
     },
@@ -179636,7 +179636,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendpayload",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L725",
+      "source_location": "L726",
       "target": "server_push_notification_service_pushnotificationservice_tracksessiondelivery",
       "weight": 1.0
     },
@@ -179648,7 +179648,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_sendpayload",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "shared_notifications_notificationcategory",
       "weight": 1.0
     },
@@ -179660,7 +179660,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_sendpayload",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L719",
+      "source_location": "L720",
       "target": "shared_notifications_notificationpayload",
       "weight": 1.0
     },
@@ -179672,7 +179672,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendtestnotification",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L445",
+      "source_location": "L446",
       "target": "server_push_notification_service_pushnotificationservice_sendpayload",
       "weight": 1.0
     },
@@ -179684,7 +179684,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L769",
+      "source_location": "L774",
       "target": "server_push_notification_service_genericpayload",
       "weight": 1.0
     },
@@ -179696,7 +179696,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L797",
+      "source_location": "L804",
       "target": "server_push_notification_service_pushnotificationservice_expiredevice",
       "weight": 1.0
     },
@@ -179708,7 +179708,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L751",
+      "source_location": "L760",
       "target": "server_push_notification_service_pushnotificationservice_issessionmuted",
       "weight": 1.0
     },
@@ -179720,7 +179720,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L739",
+      "source_location": "L740",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -179732,7 +179732,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L736",
+      "source_location": "L737",
       "target": "shared_notifications_notificationallowed",
       "weight": 1.0
     },
@@ -179744,7 +179744,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L730",
+      "source_location": "L731",
       "target": "shared_notifications_notificationcategory",
       "weight": 1.0
     },
@@ -179756,7 +179756,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_sendtodevices",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L730",
+      "source_location": "L731",
       "target": "shared_notifications_notificationpayload",
       "weight": 1.0
     },
@@ -179768,7 +179768,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_sessiondelivery",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L632",
+      "source_location": "L633",
       "target": "server_push_notification_service_pushnotificationservice_issessionmuted",
       "weight": 1.0
     },
@@ -179780,7 +179780,7 @@
       "relation": "references",
       "source": "server_push_notification_service_pushnotificationservice_setrecorder",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L199",
+      "source_location": "L200",
       "target": "server_notification_center_service_notificationrecorder",
       "weight": 1.0
     },
@@ -179792,7 +179792,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_setsessionmuted",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L423",
+      "source_location": "L424",
       "target": "server_push_notification_service_pushnotificationservice_sessionkey",
       "weight": 1.0
     },
@@ -179804,7 +179804,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_setsessionmuted",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L440",
+      "source_location": "L441",
       "target": "server_push_notification_service_pushnotificationservice_settings",
       "weight": 1.0
     },
@@ -179816,7 +179816,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_setsessionmuted",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L424",
+      "source_location": "L425",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179828,7 +179828,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_settings",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L414",
+      "source_location": "L415",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -179840,7 +179840,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_stop",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L216",
+      "source_location": "L217",
       "target": "server_push_notification_service_hubeventsource_off",
       "weight": 1.0
     },
@@ -179852,7 +179852,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L245",
+      "source_location": "L246",
       "target": "server_push_notification_service_createdevice",
       "weight": 1.0
     },
@@ -179864,7 +179864,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L231",
+      "source_location": "L232",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -179876,7 +179876,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L242",
+      "source_location": "L243",
       "target": "server_push_notification_service_isknownendpoint",
       "weight": 1.0
     },
@@ -179888,7 +179888,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L238",
+      "source_location": "L239",
       "target": "server_push_notification_service_pusherror",
       "weight": 1.0
     },
@@ -179900,7 +179900,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L232",
+      "source_location": "L233",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179912,7 +179912,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L237",
+      "source_location": "L238",
       "target": "server_push_notification_service_samesubscription",
       "weight": 1.0
     },
@@ -179924,7 +179924,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_subscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L230",
+      "source_location": "L231",
       "target": "server_push_notification_service_validatesubscription",
       "weight": 1.0
     },
@@ -179936,7 +179936,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_unsubscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L251",
+      "source_location": "L252",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -179948,7 +179948,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_unsubscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L252",
+      "source_location": "L253",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179960,7 +179960,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_unsubscribe",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L256",
+      "source_location": "L257",
       "target": "server_push_notification_service_revoke",
       "weight": 1.0
     },
@@ -179972,7 +179972,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_updatedevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L385",
+      "source_location": "L386",
       "target": "server_push_notification_service_pusherror",
       "weight": 1.0
     },
@@ -179984,7 +179984,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_updatedevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L381",
+      "source_location": "L382",
       "target": "server_push_notification_service_pushnotificationservice_updatestate",
       "weight": 1.0
     },
@@ -179996,7 +179996,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_updatedevice",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L380",
+      "source_location": "L381",
       "target": "server_push_notification_service_validatedevicelabel",
       "weight": 1.0
     },
@@ -180008,7 +180008,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_updatestate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L842",
+      "source_location": "L849",
       "target": "server_push_notification_service_pushnotificationservice_persistlegacysnapshot",
       "weight": 1.0
     },
@@ -180020,7 +180020,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_updatestate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L836",
+      "source_location": "L843",
       "target": "server_push_notification_service_pushnotificationservice_persistsnapshot",
       "weight": 1.0
     },
@@ -180032,7 +180032,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_pushnotificationservice_updatestate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L833",
+      "source_location": "L840",
       "target": "server_push_notification_service_pushnotificationservice_requirestate",
       "weight": 1.0
     },
@@ -180068,7 +180068,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_readsnapshot",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L915",
+      "source_location": "L922",
       "target": "server_push_notification_service_asrecord",
       "weight": 1.0
     },
@@ -180080,7 +180080,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1033",
+      "source_location": "L1040",
       "target": "server_push_notification_service_createdevice",
       "weight": 1.0
     },
@@ -180092,7 +180092,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1002",
+      "source_location": "L1009",
       "target": "server_push_notification_service_hashendpoint",
       "weight": 1.0
     },
@@ -180104,7 +180104,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1032",
+      "source_location": "L1039",
       "target": "server_push_notification_service_isknownendpoint",
       "weight": 1.0
     },
@@ -180116,7 +180116,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1000",
+      "source_location": "L1007",
       "target": "server_push_notification_service_legacycheckpoint",
       "weight": 1.0
     },
@@ -180128,7 +180128,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1000",
+      "source_location": "L1007",
       "target": "server_push_notification_service_legacysubscriptions",
       "weight": 1.0
     },
@@ -180140,7 +180140,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1021",
+      "source_location": "L1028",
       "target": "server_push_notification_service_revoke",
       "weight": 1.0
     },
@@ -180152,7 +180152,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1024",
+      "source_location": "L1031",
       "target": "server_push_notification_service_samesubscription",
       "weight": 1.0
     },
@@ -180164,7 +180164,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_reconcilelegacystate",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1023",
+      "source_location": "L1030",
       "target": "server_push_notification_service_subscriptionfingerprint",
       "weight": 1.0
     },
@@ -180519,7 +180519,7 @@
       "relation": "calls",
       "source": "server_push_notification_service_validatedevicelabel",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1152",
+      "source_location": "L1159",
       "target": "server_push_notification_service_pusherror",
       "weight": 1.0
     },
@@ -419439,7 +419439,7 @@
       "label": "asRecord()",
       "norm_label": "asrecord()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L906"
+      "source_location": "L913"
     },
     {
       "_callable": true,
@@ -419451,7 +419451,7 @@
       "label": "brief()",
       "norm_label": "brief()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1230"
+      "source_location": "L1237"
     },
     {
       "_callable": true,
@@ -419463,7 +419463,7 @@
       "label": "canonicalEndpoint()",
       "norm_label": "canonicalendpoint()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1211"
+      "source_location": "L1218"
     },
     {
       "_callable": true,
@@ -419475,7 +419475,7 @@
       "label": "createDevice()",
       "norm_label": "createdevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1157"
+      "source_location": "L1164"
     },
     {
       "_callable": true,
@@ -419500,7 +419500,7 @@
       "label": "deviceGrant()",
       "norm_label": "devicegrant()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1194"
+      "source_location": "L1201"
     },
     {
       "_callable": true,
@@ -419524,7 +419524,7 @@
       "label": "genericPayload()",
       "norm_label": "genericpayload()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1222"
+      "source_location": "L1229"
     },
     {
       "_callable": true,
@@ -419536,7 +419536,7 @@
       "label": "hashEndpoint()",
       "norm_label": "hashendpoint()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1207"
+      "source_location": "L1214"
     },
     {
       "_callable": true,
@@ -419548,7 +419548,7 @@
       "label": "hashGrant()",
       "norm_label": "hashgrant()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1200"
+      "source_location": "L1207"
     },
     {
       "_callable": true,
@@ -419609,7 +419609,7 @@
       "label": "isKnownEndpoint()",
       "norm_label": "isknownendpoint()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1187"
+      "source_location": "L1194"
     },
     {
       "_callable": true,
@@ -419621,7 +419621,7 @@
       "label": "legacyCheckpoint()",
       "norm_label": "legacycheckpoint()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L988"
+      "source_location": "L995"
     },
     {
       "_callable": true,
@@ -419659,7 +419659,7 @@
       "label": "legacySubscriptions()",
       "norm_label": "legacysubscriptions()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L977"
+      "source_location": "L984"
     },
     {
       "_callable": true,
@@ -419671,7 +419671,7 @@
       "label": "migrateLegacyState()",
       "norm_label": "migratelegacystate()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L961"
+      "source_location": "L968"
     },
     {
       "_callable": true,
@@ -419720,7 +419720,7 @@
       "label": "parseCurrentState()",
       "norm_label": "parsecurrentstate()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1039"
+      "source_location": "L1046"
     },
     {
       "_callable": true,
@@ -419732,7 +419732,7 @@
       "label": "parseLegacyCheckpoint()",
       "norm_label": "parselegacycheckpoint()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L943"
+      "source_location": "L950"
     },
     {
       "_callable": true,
@@ -419744,7 +419744,7 @@
       "label": "parseLegacyState()",
       "norm_label": "parselegacystate()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L922"
+      "source_location": "L929"
     },
     {
       "_callable": true,
@@ -419756,7 +419756,7 @@
       "label": "parseSubscription()",
       "norm_label": "parsesubscription()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1118"
+      "source_location": "L1125"
     },
     {
       "_callable": true,
@@ -419781,7 +419781,7 @@
       "label": "pushError()",
       "norm_label": "pusherror()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1218"
+      "source_location": "L1225"
     },
     {
       "_callable": true,
@@ -419806,7 +419806,7 @@
       "label": ".attach()",
       "norm_label": ".attach()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L169"
+      "source_location": "L170"
     },
     {
       "_callable": true,
@@ -419818,7 +419818,7 @@
       "label": ".attachOracle()",
       "norm_label": ".attachoracle()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L210"
+      "source_location": "L211"
     },
     {
       "_callable": true,
@@ -419830,7 +419830,7 @@
       "label": ".attachScheduleNotifications()",
       "norm_label": ".attachschedulenotifications()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L203"
+      "source_location": "L204"
     },
     {
       "_callable": true,
@@ -419842,7 +419842,7 @@
       "label": ".claimDevice()",
       "norm_label": ".claimdevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L305"
+      "source_location": "L306"
     },
     {
       "_callable": true,
@@ -419854,7 +419854,7 @@
       "label": ".constructor()",
       "norm_label": ".constructor()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L138"
+      "source_location": "L139"
     },
     {
       "_callable": true,
@@ -419866,7 +419866,7 @@
       "label": ".deliverEvent()",
       "norm_label": ".deliverevent()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L485"
+      "source_location": "L486"
     },
     {
       "_callable": true,
@@ -419878,7 +419878,7 @@
       "label": ".deliverOracleEvent()",
       "norm_label": ".deliveroracleevent()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L465"
+      "source_location": "L466"
     },
     {
       "_callable": true,
@@ -419890,7 +419890,7 @@
       "label": ".devices()",
       "norm_label": ".devices()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L366"
+      "source_location": "L367"
     },
     {
       "_callable": true,
@@ -419902,7 +419902,7 @@
       "label": ".enrollDevice()",
       "norm_label": ".enrolldevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L263"
+      "source_location": "L264"
     },
     {
       "_callable": true,
@@ -419914,7 +419914,7 @@
       "label": ".expireDevice()",
       "norm_label": ".expiredevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L808"
+      "source_location": "L815"
     },
     {
       "_callable": true,
@@ -419926,7 +419926,7 @@
       "label": ".handleEvent()",
       "norm_label": ".handleevent()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L475"
+      "source_location": "L476"
     },
     {
       "_callable": true,
@@ -419938,7 +419938,7 @@
       "label": ".handleOracleEvent()",
       "norm_label": ".handleoracleevent()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L455"
+      "source_location": "L456"
     },
     {
       "_callable": true,
@@ -419950,7 +419950,7 @@
       "label": ".initialize()",
       "norm_label": ".initialize()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L147"
+      "source_location": "L148"
     },
     {
       "_callable": true,
@@ -419962,7 +419962,7 @@
       "label": ".isSessionMuted()",
       "norm_label": ".issessionmuted()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L625"
+      "source_location": "L626"
     },
     {
       "_callable": true,
@@ -419974,7 +419974,7 @@
       "label": ".moveMutedSession()",
       "norm_label": ".movemutedsession()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L601"
+      "source_location": "L602"
     },
     {
       "_callable": true,
@@ -419986,7 +419986,7 @@
       "label": ".notifyAction()",
       "norm_label": ".notifyaction()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L677"
+      "source_location": "L678"
     },
     {
       "_callable": true,
@@ -419998,7 +419998,7 @@
       "label": ".notifyAlert()",
       "norm_label": ".notifyalert()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L694"
+      "source_location": "L695"
     },
     {
       "_callable": true,
@@ -420010,7 +420010,7 @@
       "label": ".notifyCompletion()",
       "norm_label": ".notifycompletion()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L702"
+      "source_location": "L703"
     },
     {
       "_callable": true,
@@ -420022,7 +420022,7 @@
       "label": ".persistLegacySnapshot()",
       "norm_label": ".persistlegacysnapshot()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L855"
+      "source_location": "L862"
     },
     {
       "_callable": true,
@@ -420034,7 +420034,7 @@
       "label": ".persistSnapshot()",
       "norm_label": ".persistsnapshot()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L851"
+      "source_location": "L858"
     },
     {
       "_callable": true,
@@ -420046,7 +420046,7 @@
       "label": ".publicKey()",
       "norm_label": ".publickey()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L224"
+      "source_location": "L225"
     },
     {
       "_callable": true,
@@ -420058,7 +420058,7 @@
       "label": ".refreshDevice()",
       "norm_label": ".refreshdevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L331"
+      "source_location": "L332"
     },
     {
       "_callable": true,
@@ -420070,7 +420070,7 @@
       "label": ".removeMutedSessions()",
       "norm_label": ".removemutedsessions()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L658"
+      "source_location": "L659"
     },
     {
       "_callable": true,
@@ -420082,7 +420082,7 @@
       "label": ".removeSessionQuestions()",
       "norm_label": ".removesessionquestions()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L588"
+      "source_location": "L589"
     },
     {
       "_callable": true,
@@ -420094,7 +420094,7 @@
       "label": ".requireState()",
       "norm_label": ".requirestate()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L822"
+      "source_location": "L829"
     },
     {
       "_callable": true,
@@ -420106,7 +420106,7 @@
       "label": ".revokeDevice()",
       "norm_label": ".revokedevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L399"
+      "source_location": "L400"
     },
     {
       "_callable": true,
@@ -420118,7 +420118,7 @@
       "label": ".sealPendingDeliveries()",
       "norm_label": ".sealpendingdeliveries()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L647"
+      "source_location": "L648"
     },
     {
       "_callable": true,
@@ -420130,7 +420130,7 @@
       "label": ".sendPayload()",
       "norm_label": ".sendpayload()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L719"
+      "source_location": "L720"
     },
     {
       "_callable": true,
@@ -420142,7 +420142,7 @@
       "label": ".sendTestNotification()",
       "norm_label": ".sendtestnotification()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L444"
+      "source_location": "L445"
     },
     {
       "_callable": true,
@@ -420154,7 +420154,7 @@
       "label": ".sendToDevices()",
       "norm_label": ".sendtodevices()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L730"
+      "source_location": "L731"
     },
     {
       "_callable": true,
@@ -420166,7 +420166,7 @@
       "label": ".sessionDelivery()",
       "norm_label": ".sessiondelivery()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L630"
+      "source_location": "L631"
     },
     {
       "_callable": true,
@@ -420178,7 +420178,7 @@
       "label": ".sessionKey()",
       "norm_label": ".sessionkey()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L597"
+      "source_location": "L598"
     },
     {
       "_callable": true,
@@ -420190,7 +420190,7 @@
       "label": ".setPolicy()",
       "norm_label": ".setpolicy()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L195"
+      "source_location": "L196"
     },
     {
       "_callable": true,
@@ -420202,7 +420202,7 @@
       "label": ".setRecorder()",
       "norm_label": ".setrecorder()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L199"
+      "source_location": "L200"
     },
     {
       "_callable": true,
@@ -420214,7 +420214,7 @@
       "label": ".setSessionMuted()",
       "norm_label": ".setsessionmuted()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L418"
+      "source_location": "L419"
     },
     {
       "_callable": true,
@@ -420226,7 +420226,7 @@
       "label": ".settings()",
       "norm_label": ".settings()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L412"
+      "source_location": "L413"
     },
     {
       "_callable": true,
@@ -420238,7 +420238,7 @@
       "label": ".stop()",
       "norm_label": ".stop()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L215"
+      "source_location": "L216"
     },
     {
       "_callable": true,
@@ -420250,7 +420250,7 @@
       "label": ".subscribe()",
       "norm_label": ".subscribe()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L229"
+      "source_location": "L230"
     },
     {
       "_callable": true,
@@ -420262,7 +420262,7 @@
       "label": ".trackSessionDelivery()",
       "norm_label": ".tracksessiondelivery()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L635"
+      "source_location": "L636"
     },
     {
       "_callable": true,
@@ -420274,7 +420274,7 @@
       "label": ".unsubscribe()",
       "norm_label": ".unsubscribe()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L250"
+      "source_location": "L251"
     },
     {
       "_callable": true,
@@ -420286,7 +420286,7 @@
       "label": ".updateDevice()",
       "norm_label": ".updatedevice()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L374"
+      "source_location": "L375"
     },
     {
       "_callable": true,
@@ -420298,7 +420298,7 @@
       "label": ".updateState()",
       "norm_label": ".updatestate()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L829"
+      "source_location": "L836"
     },
     {
       "_callable": true,
@@ -420349,7 +420349,7 @@
       "label": "readSnapshot()",
       "norm_label": "readsnapshot()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L913"
+      "source_location": "L920"
     },
     {
       "_callable": true,
@@ -420361,7 +420361,7 @@
       "label": "reconcileLegacyState()",
       "norm_label": "reconcilelegacystate()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L996"
+      "source_location": "L1003"
     },
     {
       "_callable": true,
@@ -420373,7 +420373,7 @@
       "label": "revoke()",
       "norm_label": "revoke()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1175"
+      "source_location": "L1182"
     },
     {
       "_callable": true,
@@ -420410,7 +420410,7 @@
       "label": "subscriptionFingerprint()",
       "norm_label": "subscriptionfingerprint()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L982"
+      "source_location": "L989"
     },
     {
       "_origin": "ast",
@@ -420516,7 +420516,7 @@
       "label": "validateDeviceLabel()",
       "norm_label": "validatedevicelabel()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1142"
+      "source_location": "L1149"
     },
     {
       "_callable": true,
@@ -420528,7 +420528,7 @@
       "label": "validateSubscription()",
       "norm_label": "validatesubscription()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L1103"
+      "source_location": "L1110"
     },
     {
       "_callable": true,
@@ -420540,7 +420540,7 @@
       "label": "writeDurableSnapshot()",
       "norm_label": "writedurablesnapshot()",
       "source_file": "server/push-notification-service.ts",
-      "source_location": "L870"
+      "source_location": "L877"
     },
     {
       "_origin": "ast",

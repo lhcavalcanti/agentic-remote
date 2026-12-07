@@ -813,7 +813,7 @@
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
     "docs/app-spec.md": "5344a81c96a026baee5ef8e9506e8c934966ba5a218fd4812b079cb0c06cfd59",
-    "docs/architecture.md": "1f6637c699cf73d830c18d68565ff232435ed41c294d9a104194e5f1b8ce8db2",
+    "docs/architecture.md": "c68f19a4bfddea547818173f19dc9d343f3d1f30ffec76778ba5ab1ec7adfdc6",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
@@ -1342,8 +1342,8 @@
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
     "server/provider-session-service.test.ts": "9858522f1fc384034c2c737dca572e34037f0cd8be8887a5db94329ffdb0d29a",
     "server/provider-session-service.ts": "9427cb986fd7b4d276fced43fd5731336b6a2712e5073e07c3fe19865ba41879",
-    "server/push-notification-service.test.ts": "5cde9bc7abcd3df3c9a9eba6da34ae9d2c6bc6fa7a6f3af3a044745c9324db50",
-    "server/push-notification-service.ts": "f74986acfa8f94f54f7f5a38cace783201fcf25c64ce8f270613a1892a949cdd",
+    "server/push-notification-service.test.ts": "c4e889eeda58a42966c3fe9d67990a32660b568dd930d4348088324519dce088",
+    "server/push-notification-service.ts": "883a635e8a8bd2063c041b430b39d6922148f9c646b10dad029ffb1588a29cd3",
     "server/push-routes.test.ts": "d150b6f4a6122d23f8cd1f4acf8e7662ef0fab0496e8afbf2c860f3ce0750495",
     "server/push-routes.ts": "a997cde3a9a8f6e9e6287421625689665fb2080a3f3dc9407b36d8ce178dd5a7",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
@@ -2163,21 +2163,17 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3fddce30dac5038a6c98e0becd13661e5c8ea58a80f38f87d4791bcf8b2b4235",
+    "GRAPH_REPORT.md": "6fa78b66986c30c5e0eaaafa447ecd395bc88d1e47e6bcb98d1f3d108ddd8e82",
     "communities.json": "8e30c04699a4c8b76ec2c1c388eabc66be76fb6dea2236fd723e524c4d75de43",
-    "graph.html": "cb2ba0ae86ec7602ce37fae5fcbfe4714037407f847e1f03a144d0cccedaa371",
-    "graph.json": "bfa8b9cec03e5cb4f440499031777d7038af1186cae828b856d10a00cea28e40"
+    "graph.html": "71a5f289820357dd6a1819107c9cf4dff3d57c3a7602b0291900099560441b86",
+    "graph.json": "644f4d8b33da9035de6936fab23e99caa39486afb9c45a1cd111a8cc0d669e75"
   },
   "schema_version": 1,
-  "source_commit": "771b546b5fb6dc66527ca70a5e720b6cd69689cd",
-  "source_fingerprint": "6133652313565ae168213deda746cd2109e4322c49494515fc161f937a7b30b8",
+  "source_commit": "037bc5d2d9305590a49aa13a3e1dd2e14b3ee144",
+  "source_fingerprint": "fa9f7f14ff934017bcc75b740d55794983408831dd907e283a1a2c48bc40c284",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/installed-viewport.pw.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/app-viewport.test.ts",
-    "src/app-viewport.ts",
-    "src/index.css"
+    "docs/architecture.md",
+    "server/push-notification-service.test.ts",
+    "server/push-notification-service.ts"
   ]
 }

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type WebSocket from 'ws'
 import type { ComputerSummary } from '../shared/contracts.js'
 import {
@@ -62,6 +62,8 @@ export async function registerDictationRoutes(
   options: DictationRouteOptions,
 ): Promise<void> {
   const tickets = options.tickets ?? new VoiceTicketStore()
+  // Carry the redeemed binding through the upgrade without reselecting it.
+  const admitted = new WeakMap<FastifyRequest, AudioOwnerBinding>()
   let relaying: DictationRelay | undefined
   const relays = new Set<DictationRelay>()
 
@@ -99,9 +101,12 @@ export async function registerDictationRoutes(
 
   app.post('/api/dictation/tickets', async (request, reply) => {
     reply.header('cache-control', 'no-store')
-    const issued = tickets.issueWithExpiration(
-      ticketClient(request.headers.origin, request.ip, 'Live dictation'),
-    )
+    const client = ticketClient(request.headers.origin, request.ip, 'Live dictation')
+    const owner = validateAudioOwner(options.owner(), options.computers.listComputers())
+    if (!owner.valid) {
+      return reply.code(503).send({ error: owner.message })
+    }
+    const issued = tickets.issueWithExpiration(client, owner.binding)
     return reply.code(201).send({
       ticket: issued.ticket,
       expiresAt: new Date(issued.expiresAt).toISOString(),
@@ -129,13 +134,24 @@ export async function registerDictationRoutes(
         } catch {
           consumed = undefined
         }
-        if (!consumed) {
+        if (!consumed || !sameAudioOwner(consumed.owner, options.owner())) {
           return reply.code(401).send({ error: 'Dictation ticket is invalid or expired' })
         }
+        const owner = validateAudioOwner(consumed.owner, options.computers.listComputers())
+        if (!owner.valid) {
+          return reply.code(503).send({ error: owner.message })
+        }
+        admitted.set(request, owner.binding)
       },
     },
-    (socket) => {
-      const target = dictationTarget(options)
+    (socket, request) => {
+      const owner = admitted.get(request)
+      admitted.delete(request)
+      if (!owner) {
+        socket.close(1008, 'A valid dictation ticket is required')
+        return
+      }
+      const target = dictationTarget(options, owner)
       if (target.kind === 'local') {
         const current = validateTarget(target, options.computers, options.owner)
         if (!current.valid) {
@@ -171,11 +187,8 @@ export async function registerDictationRoutes(
   })
 }
 
-function dictationTarget(options: DictationRouteOptions): DictationTarget {
-  const validation = validateAudioOwner(
-    options.owner(),
-    options.computers.listComputers(),
-  )
+function dictationTarget(options: DictationRouteOptions, owner = options.owner()): DictationTarget {
+  const validation = validateAudioOwner(owner, options.computers.listComputers())
   if (!validation.valid) {
     return {
       kind: 'unavailable',

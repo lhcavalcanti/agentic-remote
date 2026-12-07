@@ -1041,6 +1041,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     )
   }
 
+  legacyAudioOwnerNeedsSelection(nameOrId: string): boolean {
+    return this.registry.wasDetached(nameOrId)
+  }
+
   connectVoice(owner: AudioOwnerBinding, streamId: string, signal?: AbortSignal) {
     const computer = this.requireAudioOwner(owner)
     if (computer.isLocal) {
@@ -1087,6 +1091,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     mimeType: string,
     data: Buffer,
     signal?: AbortSignal,
+    assertOwner?: () => void,
   ): Promise<AudioTranscription> {
     const computer = this.requireAudioOwner(owner)
     return this.requireClient(computer.id).transcribe(
@@ -1094,6 +1099,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       mimeType,
       data,
       signal,
+      assertOwner,
     )
   }
 

@@ -19,7 +19,7 @@ import type {
   ManagerSubmissionOptions,
   ManagerSnapshot,
 } from '../shared/manager.js'
-import type { VoiceBackendCapability } from '../shared/contracts.js'
+import type { ComputerSummary, VoiceBackendCapability } from '../shared/contracts.js'
 import type { AudioOwnerBinding } from '../shared/audio-owners.js'
 import { buildApp } from './app.js'
 import type { ManagerAgent } from './manager-agent.js'
@@ -657,6 +657,70 @@ describe('Oracle voice hub routes', () => {
       if (replacement) await closeSocket(replacement.socket)
     }
   })
+
+  it.each(['reselection', 'replacement registration'] as const)(
+    'rejects a Conversation ticket after %s',
+    async (change) => {
+      const owner = {
+        computerId: 'voice-node',
+        lifecycleGeneration: 'voice-generation',
+        computerName: 'Voice node',
+      }
+      let selectedOwner = owner
+      const backend = new RouteVoiceBackend()
+      const voiceNode: ComputerSummary = {
+        id: owner.computerId,
+        name: owner.computerName,
+        lifecycleGeneration: owner.lifecycleGeneration,
+        isLocal: false,
+        online: true,
+        voice: backend.capability(),
+      }
+      let registered = voiceNode
+      const connectVoice = vi.fn(async () => { throw new Error('Unexpected connection') })
+      const app = Fastify({ logger: false })
+      openApps.push(app)
+      await app.register(fastifyWebsocket)
+      await registerOracleVoiceRoutes(app, {
+        identity: {
+          info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+          lifecycleGeneration: owner.lifecycleGeneration,
+        },
+        computers: { listComputers: () => [registered], connectVoice },
+        manager: new RouteManager(),
+        localBackend: backend,
+        owner: () => selectedOwner,
+        enabled: true,
+        unavailableReason: 'Voice unavailable',
+      })
+      const endpoint = await listen(app)
+      const url = `${endpoint}/api/oracle-voice?ticket=${await ticket(app)}`
+      const localOwner = {
+        computerId: 'hub', lifecycleGeneration: owner.lifecycleGeneration, computerName: 'Hub',
+      }
+      if (change === 'reselection') {
+        selectedOwner = localOwner
+      } else {
+        registered = { ...voiceNode, lifecycleGeneration: 'replacement-generation' }
+        selectedOwner = { ...owner, lifecycleGeneration: 'replacement-generation' }
+      }
+
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: 401 })
+      registered = voiceNode
+      selectedOwner = owner
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: 401 })
+      expect(connectVoice).not.toHaveBeenCalled()
+      expect(backend.opened).toEqual([])
+
+      selectedOwner = localOwner
+      const fresh = await connect(`${endpoint}/api/oracle-voice?ticket=${await ticket(app)}`)
+      await expect(fresh.first).resolves.toMatchObject({
+        type: 'hello',
+        capabilities: { computerId: 'hub' },
+      })
+      await closeSocket(fresh.socket)
+    },
+  )
 
   it('aborts an unresolved paired-node connection when the browser disconnects', async () => {
     let connectSignal: AbortSignal | undefined

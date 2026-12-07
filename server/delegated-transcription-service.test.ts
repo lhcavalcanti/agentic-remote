@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import type { AudioTranscription, ComputerSummary } from '../shared/contracts.js'
+import { audioOwnerBinding, type AudioOwnerBinding } from '../shared/audio-owners.js'
 import type { ComputerManager } from './computer-manager.js'
 import { DelegatedTranscriptionService } from './delegated-transcription-service.js'
-import { audioOwnerBinding } from '../shared/audio-owners.js'
+import { RemoteNodeClient } from './remote-node-client.js'
 import {
   MAX_AUDIO_BYTES,
   TranscriptionError,
@@ -37,11 +38,12 @@ function localService(
 function manager(
   computers: ComputerSummary[],
   transcribeAudio: (
-    computerId: string,
+    owner: AudioOwnerBinding,
     filename: string,
     mimeType: string,
     data: Buffer,
     signal?: AbortSignal,
+    assertOwner?: () => void,
   ) => Promise<AudioTranscription> = async () => ({
     transcript: 'Remote transcript',
     durationSeconds: 3,
@@ -96,6 +98,7 @@ describe('delegated transcription service', () => {
       'audio/x-m4a',
       Buffer.from('audio data'),
       expect.any(AbortSignal),
+      expect.any(Function),
     )
   })
 
@@ -355,5 +358,46 @@ describe('delegated transcription service', () => {
 
     await expect(pending).rejects.toMatchObject({ statusCode: 409 })
     expect(hub.transcribeAudio).not.toHaveBeenCalled()
+  })
+
+  it('refuses captured audio after selecting another transcription computer', async () => {
+    const hub = manager([hubComputer, workstation])
+    const local = localService()
+    const service = new DelegatedTranscriptionService({
+      manager: hub, local, owner: () => audioOwnerBinding(hubComputer),
+    })
+
+    await expect(service.transcribe({ ...audio(), expectedOwner: audioOwnerBinding(workstation) }))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(local.transcribe).not.toHaveBeenCalled()
+    expect(hub.transcribeAudio).not.toHaveBeenCalled()
+  })
+
+  it('sends no audio if the selection changes during the remote identity read', async () => {
+    let provideInfo!: (response: Response) => void
+    const info = new Promise<Response>((resolve) => { provideInfo = resolve })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(info)
+      .mockImplementation(async () => Response.json({ transcript: 'Unexpected audio', durationSeconds: 1 }))
+    const client = new RemoteNodeClient({
+      id: workstation.id, baseUrl: 'http://fixture.invalid', name: workstation.name, token: 'synthetic-only',
+    }, vi.fn())
+    let owner = audioOwnerBinding(workstation)
+    const hub = manager([hubComputer, workstation], (_owner, filename, mimeType, data, signal, assertOwner) =>
+      client.transcribe(filename, mimeType, data, signal, assertOwner))
+    const service = new DelegatedTranscriptionService({ manager: hub, local: localService(), owner: () => owner })
+    const pending = service.transcribe(audio()).catch((error: unknown) => error)
+    const ready = () => Response.json({ id: workstation.id, name: workstation.name, version: 'test' })
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+      owner = audioOwnerBinding(hubComputer)
+      provideInfo(ready())
+      expect(await pending).toMatchObject({ statusCode: 409 })
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    } finally {
+      provideInfo(ready())
+      await pending
+      client.stop()
+      fetch.mockRestore()
+    }
   })
 })

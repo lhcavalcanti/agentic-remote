@@ -217,6 +217,32 @@ describe('RemoteVoiceClient', () => {
     }
   })
 
+  it('does not send queued PCM if the Conversation owner changes before the WebSocket write', async () => {
+    const node = await voiceNode()
+    const remote = await RemoteVoiceClient.connect(node.computer, 'stream-1')
+    let ownerChanged = false
+    const validateOwner = () => ownerChanged ? 'Conversation owner changed' : undefined
+    try {
+      const start = control('start', 1, 'stream-1', startFields)
+      const first = frame(1, 0)
+      await remote.control(start)
+      await remote.audio(first, validateOwner)
+      const heartbeat = control('heartbeat', 1, 'stream-1', { timestamp: 1 })
+      const sendingHeartbeat = remote.control(heartbeat)
+      const pcm = remote.audio(frame(1, 1), validateOwner)
+      ownerChanged = true
+
+      await expect(pcm).rejects.toMatchObject({ closeCode: 1008 })
+      await sendingHeartbeat
+      const nextHeartbeat = control('heartbeat', 1, 'stream-1', { timestamp: 2 })
+      await remote.control(nextHeartbeat)
+      await vi.waitFor(() => expect(node.received).toContainEqual(nextHeartbeat))
+      expect(node.received).toEqual([start, first, heartbeat, nextHeartbeat])
+    } finally {
+      await remote.stop('test complete')
+    }
+  })
+
   it('keeps hub-only defaults out of paired-node start controls', async () => {
     const node = await voiceNode()
     const remote = await RemoteVoiceClient.connect(node.computer, 'stream-1')

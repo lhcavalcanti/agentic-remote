@@ -114,9 +114,8 @@ function startupSignals(items) {
 }
 // The default transcription model setup installs and doctor reports: why this
 // computer skips it, or whether it is active, missing, or failed at the last
-// setup. As on the server, a hub whose AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER
-// names another computer loads no engine, and the automatic engine looks for
-// these model files where voice-install activates the profile.
+// setup. A saved transcription owner takes precedence over the legacy
+// assignment. The automatic engine looks where voice-install activates it.
 function voiceModelState({ manifest, profile: id, platform, role, name, assignment, setting, dataDirectory, modelOverride }) {
   const skipped = (detail) => ({ state: 'skipped', detail })
   const choice = String(setting ?? '').trim()
@@ -124,8 +123,16 @@ function voiceModelState({ manifest, profile: id, platform, role, name, assignme
   if (!configured && ['off', 'false', '0', 'no', 'disabled'].includes(choice.toLowerCase())) {
     return skipped(`turned off by AGENTIC_REMOTE_VOICE_MODEL=${choice}`)
   }
+  let owner
+  if (role === 'hub') {
+    try {
+      owner = JSON.parse(fs.readFileSync(path.join(dataDirectory, 'settings-profile.json'), 'utf8'))
+        .values?.transcriptionOwner
+    } catch {}
+  }
+  const saved = record(owner)
   const assigned = String(assignment ?? '').trim()
-  if (role === 'hub' && assigned && String(name ?? '').trim().toLowerCase() !== assigned.toLowerCase()) {
+  if (role === 'hub' && (saved || (assigned && String(name ?? '').trim().toLowerCase() !== assigned.toLowerCase()))) {
     let identity
     try {
       identity = JSON.parse(fs.readFileSync(path.join(dataDirectory, 'node.json'), 'utf8'))
@@ -133,10 +140,17 @@ function voiceModelState({ manifest, profile: id, platform, role, name, assignme
       // Without an identity yet, this computer has no id the assignment could name.
       identity = error?.code === 'ENOENT' ? {} : undefined
     }
-    if (!record(identity) || (identity.id !== undefined && typeof identity.id !== 'string')) {
+    if (saved) {
+      if (owner.unavailable === true || typeof owner.computerId !== 'string' ||
+          typeof owner.lifecycleGeneration !== 'string') {
+        return skipped('choose a transcription computer in App settings')
+      }
+      if (identity?.id !== owner.computerId || identity.lifecycleGeneration !== owner.lifecycleGeneration) {
+        return skipped('this hub does not own the saved transcription pairing')
+      }
+    } else if (!record(identity) || (identity.id !== undefined && typeof identity.id !== 'string')) {
       return skipped(`cannot tell whether AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=${assigned} names this computer: its identity is unreadable`)
-    }
-    if (identity.id?.toLowerCase() !== assigned.toLowerCase()) {
+    } else if (identity.id?.toLowerCase() !== assigned.toLowerCase()) {
       return skipped(`this hub sends recordings to ${assigned}`)
     }
   }

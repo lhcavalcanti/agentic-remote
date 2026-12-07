@@ -8,10 +8,9 @@ import {
   isSettingsProfileKey,
   isSettingsRevision,
   settingsValuesFrom,
+  sizeChecked,
   validateSettingsChanges,
   validateSettingsImport,
-  SETTINGS_PROFILE_MAX_BYTES,
-  SettingsRequestError,
   type SettingsProfileValues,
   type SettingsProfileRecord,
   type SettingsProfileSnapshot,
@@ -154,16 +153,7 @@ export class SettingsProfileStore {
           ...Object.fromEntries(additions),
         },
       }
-      if (
-        new TextEncoder().encode(JSON.stringify(next.values)).length
-        > SETTINGS_PROFILE_MAX_BYTES
-      ) {
-        throw new SettingsRequestError(
-          `Settings would exceed ${SETTINGS_PROFILE_MAX_BYTES / 1024} KB`,
-          413,
-        )
-      }
-      await this.persist(next)
+      await this.persist(sizeChecked(next))
       this.state = next
       return this.snapshot()
     })

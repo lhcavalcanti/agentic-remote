@@ -20,19 +20,21 @@ export async function initializeAudioOwners(
   store: SettingsProfileStore,
   computers: readonly ComputerSummary[],
   legacy: LegacyAudioOwners,
+  requireReselection: (legacyValue: string) => boolean = () => false,
 ): Promise<void> {
   const snapshot = store.snapshot()
   const local = computers.find((computer) => computer.isLocal)
   if (!local) throw new Error('The hub computer is unavailable')
   const values: SettingsProfileValues = {}
+  const migrate = (value: string) => migrateLegacyAudioOwner(value, requireReselection(value) ? [] : computers)
   if (!snapshot.values.transcriptionOwner) {
     values.transcriptionOwner = legacy.transcription
-      ? migrateLegacyAudioOwner(legacy.transcription, computers)
+      ? migrate(legacy.transcription)
       : audioOwnerBinding(local)
   }
   if (!snapshot.values.conversationOwner) {
     values.conversationOwner = legacy.conversation
-      ? migrateLegacyAudioOwner(legacy.conversation, computers)
+      ? migrate(legacy.conversation)
       : audioOwnerBinding(local)
   }
   if (Object.keys(values).length > 0) await store.seed(values)

@@ -51,7 +51,8 @@ function OwnerSelect({
   ) {
     availability = selectedComputer.voice.reason
   } else if (selectedComputer) {
-    availability = `${selectedComputer.name} is available.`
+    availability = `${selectedComputer.name} is paired.`
+    if (conversation && selectedComputer.isLocal) availability += ' Conversation needs a configured voice profile.'
   }
   const options = computers.filter((computer) => computer.lifecycleGeneration)
   const selectedValue = owner ? ownerValue(owner) : ''

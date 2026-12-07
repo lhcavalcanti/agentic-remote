@@ -1,6 +1,7 @@
 import fastifyMultipart from '@fastify/multipart'
 import Fastify from 'fastify'
 import { describe, expect, it, vi } from 'vitest'
+import { TRANSCRIPTION_OWNER_HEADER } from '../shared/audio-owners.js'
 import {
   registerTranscriptionRoutes,
   transcriptionMultipartOptions,
@@ -31,7 +32,8 @@ function multipartAudio(
 }
 
 describe('transcription routes', () => {
-  it('streams one audio file to the transcription service', async () => {
+  it.each([false, true])('streams one audio file with capture pin %s', async (captured) => {
+    const owner = { computerId: 'original-pairing', lifecycleGeneration: 'old-generation' }
     const transcribe = vi.fn(async (upload: AudioUpload) => {
       const chunks: Buffer[] = []
       for await (const chunk of upload.stream) {
@@ -40,6 +42,7 @@ describe('transcription routes', () => {
       expect(Buffer.concat(chunks).toString()).toBe('audio data')
       expect(upload.filename).toBe('idea.m4a')
       expect(upload.mimeType).toBe('audio/x-m4a')
+      expect(upload.expectedOwner).toEqual(captured ? owner : undefined)
       return { transcript: 'An idea', durationSeconds: 4 }
     })
     const service: TranscriptionService = {
@@ -49,18 +52,20 @@ describe('transcription routes', () => {
     }
     const app = Fastify({ logger: false })
     await app.register(fastifyMultipart, transcriptionMultipartOptions)
-    await registerTranscriptionRoutes(app, service)
+    await registerTranscriptionRoutes(app, service, () => owner)
     const { boundary, payload } = multipartAudio(
       'idea.m4a',
       'audio/x-m4a',
       'audio data',
     )
 
+    const pin = captured ? (await app.inject('/api/transcriptions/owner')).json().owner : undefined
     const response = await app.inject({
       method: 'POST',
       url: '/api/transcriptions',
       headers: {
         'content-type': `multipart/form-data; boundary=${boundary}`,
+        ...(pin ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(pin)) } : {}),
       },
       payload,
     })

@@ -633,6 +633,7 @@ export async function buildApp(
           ? voiceSelection.computerName
           : undefined,
       },
+      (legacyValue) => manager!.legacyAudioOwnerNeedsSelection(legacyValue),
     )
     // Its own file too: it changes on every open, and in session-order.json
     // each write would move the revision order changes are checked against.
@@ -1049,13 +1050,14 @@ export async function buildApp(
     if (scheduler) await registerSchedulerRoutes(app, scheduler,
       () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
       (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget))
-    transcriptionService = new DelegatedTranscriptionService({
+    const delegatedTranscription = new DelegatedTranscriptionService({
       manager,
       owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
       local: localTranscription,
     })
+    transcriptionService = delegatedTranscription
     await app.register(fastifyMultipart, transcriptionMultipartOptions)
-    await registerTranscriptionRoutes(app, transcriptionService)
+    await registerTranscriptionRoutes(app, delegatedTranscription, () => delegatedTranscription.captureOwner())
     await registerDictationRoutes(app, {
       host: liveDictation,
       computers: manager,

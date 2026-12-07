@@ -47,10 +47,11 @@ describe('audio owner settings', () => {
     expect(screen.getByLabelText('Dictation and transcription')).toHaveValue(
       JSON.stringify(['studio', 'studio-generation']),
     )
-    expect(screen.getByText('Recording room is available.')).toBeVisible()
+    expect(screen.getByText('Recording room is paired.')).toBeVisible()
     expect(screen.getByLabelText('Conversation')).toHaveValue(
       JSON.stringify(['hub', 'hub-generation']),
     )
+    expect(screen.getByText('Hub is paired. Conversation needs a configured voice profile.')).toBeVisible()
   })
 
   it('requires reselection after replacement and saves the chosen current pairing', () => {

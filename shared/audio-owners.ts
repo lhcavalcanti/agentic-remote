@@ -1,8 +1,14 @@
 import type { ComputerSummary } from './contracts.js'
 
-export interface AudioOwnerBinding {
+export const MAX_AUDIO_OWNER_LABEL_LENGTH = 200
+export const TRANSCRIPTION_OWNER_HEADER = 'x-agentic-remote-transcription-owner'
+
+export interface AudioOwnerPin {
   computerId: string
   lifecycleGeneration: string
+}
+
+export interface AudioOwnerBinding extends AudioOwnerPin {
   /** Last known name, used only while the bound pairing is unavailable. */
   computerName: string
 }
@@ -76,7 +82,11 @@ export function migrateLegacyAudioOwner(
   legacyValue: string,
   computers: readonly ComputerSummary[],
 ): AudioOwnerSetting {
-  const wanted = legacyValue.trim().toLowerCase()
+  const label = legacyValue.trim()
+  if (!label || label.length > MAX_AUDIO_OWNER_LABEL_LENGTH) {
+    return { unavailable: true, legacyValue: label.slice(0, MAX_AUDIO_OWNER_LABEL_LENGTH) || 'Unspecified computer' }
+  }
+  const wanted = label.toLowerCase()
   const matches = computers.filter((computer) =>
     computer.id.toLowerCase() === wanted || computer.name.toLowerCase() === wanted)
   if (
@@ -84,7 +94,7 @@ export function migrateLegacyAudioOwner(
     || !matches[0].lifecycleGeneration
     || matches[0].requiresExplicitAudioSelection
   ) {
-    return { unavailable: true, legacyValue: legacyValue.trim() }
+    return { unavailable: true, legacyValue: label }
   }
   return audioOwnerBinding(matches[0])
 }
@@ -98,7 +108,7 @@ export function audioOwnerBinding(
   return {
     computerId: computer.id,
     lifecycleGeneration: computer.lifecycleGeneration,
-    computerName: computer.name,
+    computerName: computer.name.trim().slice(0, MAX_AUDIO_OWNER_LABEL_LENGTH) || 'Unnamed computer',
   }
 }
 

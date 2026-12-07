@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { transcribeAudio } from './api'
+import type { AudioOwnerPin } from '../shared/audio-owners'
+import { getTranscriptionOwner, transcribeAudio } from './api'
 
 /** "1:05" for a recording that has run 65 seconds. */
 export function recordingDuration(seconds: number): string {
@@ -50,10 +51,10 @@ export function useVoiceRecorder({
     setSeconds(0)
   }, [])
 
-  const transcribe = useCallback(async (file: File) => {
+  const transcribe = useCallback(async (file: File, owner?: AudioOwnerPin) => {
     setTranscribing(true)
     try {
-      const result = await transcribeAudio(file)
+      const result = await transcribeAudio(file, owner)
       if (result.transcript.trim()) callbacks.current.onTranscript(result.transcript.trim())
     } catch (caught) {
       callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
@@ -84,6 +85,8 @@ export function useVoiceRecorder({
     acquiringRef.current = acquisition
     setStarting(true)
     try {
+      const owner = await getTranscriptionOwner()
+      if (!acquisition.wanted || disposedRef.current) return
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       // Held from here, so every way out below releases it.
       streamRef.current = stream
@@ -108,7 +111,7 @@ export function useVoiceRecorder({
         release()
         if (discarded || chunks.length === 0) return
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
-        void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }))
+        void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner)
       })
       recorder.addEventListener('error', () => {
         // What was recorded before the failure is not transcribed.

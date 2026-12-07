@@ -2,8 +2,8 @@ import type { AudioTranscription } from '../shared/contracts.js'
 import type { ComputerManager } from './computer-manager.js'
 import {
   migrateLegacyAudioOwner,
-  sameAudioOwner,
   validateAudioOwner,
+  type AudioOwnerPin,
   type AudioOwnerSetting,
 } from '../shared/audio-owners.js'
 import {
@@ -56,14 +56,18 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     await this.local.initialize()
   }
 
+  captureOwner(): AudioOwnerPin {
+    const { computerId, lifecycleGeneration } = this.requireOwner().binding
+    return { computerId, lifecycleGeneration }
+  }
+
   async transcribe(
     upload: AudioUpload,
     signal?: AbortSignal,
   ): Promise<AudioTranscription> {
-    const initial = this.requireOwner()
+    const initial = this.requireOwner(upload.expectedOwner)
     const computer = initial.computer
     if (computer.isLocal) {
-      this.requireOwner()
       return this.local.transcribe(upload, signal)
     }
     if (!computer.online) {
@@ -91,19 +95,16 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     }
     try {
       const audio = await collect(upload, controller.signal)
-      const current = this.requireOwner()
-      if (!sameAudioOwner(current.binding, initial.binding)) {
-        throw new TranscriptionError(
-          'The transcription computer changed while the recording was uploading',
-          409,
-        )
-      }
+      const { binding } = initial
+      const assertOwner = () => { this.requireOwner(binding) }
+      assertOwner()
       return await this.manager.transcribeAudio(
-        current.binding,
+        binding,
         upload.filename,
         upload.mimeType,
         audio,
         controller.signal,
+        assertOwner,
       )
     } catch (error) {
       if (error instanceof TranscriptionError) {
@@ -137,13 +138,17 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     await this.local.stop()
   }
 
-  private requireOwner() {
+  private requireOwner(expected?: AudioOwnerPin) {
     const validation = validateAudioOwner(
       this.owner(),
       this.manager.listComputers(),
     )
     if (!validation.valid) {
       throw new TranscriptionError(validation.message, 409)
+    }
+    if (expected && (expected.computerId !== validation.binding.computerId ||
+      expected.lifecycleGeneration !== validation.binding.lifecycleGeneration)) {
+      throw new TranscriptionError('The transcription computer changed. Start a new recording.', 409)
     }
     return validation
   }

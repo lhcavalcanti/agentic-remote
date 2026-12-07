@@ -101,6 +101,7 @@ export interface VoiceBackendSessionOpenOptions {
   terminate: (failure: VoiceBackendDisconnect) => void
   observeQueue?: (snapshot: VoiceBackendQueueSnapshot) => void
   signal?: AbortSignal
+  validateAudioOwner?: () => string | undefined
 }
 
 export interface VoiceBackendQueueSnapshot {
@@ -171,6 +172,7 @@ class EngineVoiceBackendSession implements VoiceBackendSession {
   private readonly observeQueue: (snapshot: VoiceBackendQueueSnapshot) => void
   private readonly onClosed: () => void
   private readonly unsubscribe: () => void
+  private readonly validateAudioOwner: VoiceBackendSessionOpenOptions['validateAudioOwner']
   private readonly audioQueue: AudioReservation[] = []
   private readonly audioReservations = new Set<AudioReservation>()
   private readonly outputQueue: QueuedOutput[] = []
@@ -178,6 +180,7 @@ class EngineVoiceBackendSession implements VoiceBackendSession {
   private controlTail: Promise<void> = Promise.resolve()
   private audioIngressTail: Promise<void> = Promise.resolve()
   private audioDrainPromise: Promise<void> = Promise.resolve()
+  private audioOwnerFailure: VoiceSessionError | undefined
   private closePromise: Promise<void> | undefined
   private idleTimer: Timer | undefined
   private queuedAudioBytes = 0
@@ -209,6 +212,7 @@ class EngineVoiceBackendSession implements VoiceBackendSession {
     this.terminate = options.terminate
     this.observeQueue = options.observeQueue ?? (() => undefined)
     this.onClosed = options.onClosed ?? (() => undefined)
+    this.validateAudioOwner = options.validateAudioOwner
     this.unsubscribe = this.engine.onEvent((event) => this.handleEngineEvent(event))
     this.reportQueue()
     this.armIdleTimeout()
@@ -521,6 +525,14 @@ class EngineVoiceBackendSession implements VoiceBackendSession {
             !queued.utterance
             || !sameUtterance(this.activeUtterance, queued.utterance)
           ) continue
+          const ownerFailure = this.validateAudioOwner?.()
+          if (ownerFailure) {
+            const failure = new VoiceSessionError(ownerFailure, 1008)
+            // Controls waiting for the audio drain must report the same policy error.
+            this.audioOwnerFailure = failure
+            await this.fail(failure, 'policy')
+            return
+          }
           await this.engine.stt.accept({
             ...queued.frame,
             streamId: this.streamId,
@@ -705,7 +717,7 @@ class EngineVoiceBackendSession implements VoiceBackendSession {
 
   private requireOpen(): void {
     if (this.closed) {
-      throw new VoiceSessionError('Voice backend session is closed', 1001)
+      throw this.audioOwnerFailure ?? new VoiceSessionError('Voice backend session is closed', 1001)
     }
   }
 

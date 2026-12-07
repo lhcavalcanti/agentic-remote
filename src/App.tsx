@@ -363,6 +363,7 @@ import {
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
 } from './api'
 import {
@@ -12492,6 +12493,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
     reportBatchError?: (message: string) => void,
+    owner?: import('../shared/audio-owners').AudioOwnerPin,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
@@ -12500,7 +12502,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setTranscribing(true)
     if (!reportBatchError) setError(undefined)
     try {
-      const result = await transcribeAudio(file)
+      const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
       if (
@@ -12593,6 +12595,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     setError(undefined)
     try {
+      const owner = await getTranscriptionOwner()
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const preferredType = [
         'audio/mp4',
@@ -12631,7 +12634,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, undefined, owner))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {

@@ -250,6 +250,22 @@ describe('setup installs the default voice model', () => {
     expect(await exists(path.join(computer.modelDirectory, 'tokens.txt'))).toBe(true)
   })
 
+  it('installs for a saved hub-local owner instead of using the old delegated assignment', async () => {
+    const computer = await freshComputer(['AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=workstation'])
+    await mkdir(computer.data, { recursive: true })
+    await writeFile(path.join(computer.data, 'node.json'), JSON.stringify({
+      version: 2, id: 'node-id', name: 'fixture', token: 'synthetic-only', lifecycleGeneration: 'generation',
+    }))
+    await writeFile(path.join(computer.data, 'settings-profile.json'), JSON.stringify({
+      version: 1,
+      values: { transcriptionOwner: { computerId: 'node-id', computerName: 'fixture', lifecycleGeneration: 'generation' } },
+    }))
+
+    const result = await computer.run()
+    expect(result, result.stderr).toMatchObject({ code: 0 })
+    expect(await exists(path.join(computer.modelDirectory, 'tokens.txt'))).toBe(true)
+  })
+
   it.each([
     ['--no-voice-model', ['--no-voice-model'], {}],
     ['AGENTIC_REMOTE_VOICE_MODEL=off', [], { AGENTIC_REMOTE_VOICE_MODEL: 'off' }],

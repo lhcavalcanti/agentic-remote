@@ -108,7 +108,8 @@ Knowledge are unaffected.
   delegating hub has not loaded its own engine, install the model there and
   restart after switching transcription back to it.
 - The legacy `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` setting is imported once.
-  An ambiguous, missing, or replaced pairing requires an explicit selection.
+  An ambiguous, missing, or previously detached pairing requires explicit
+  selection. Setup uses the saved owner after that.
 - Removing or replacing the selected computer stops forwarding audio, even if
   the replacement keeps the same name. An offline computer or an older release
   without the endpoint also fails explicitly rather than using another computer.

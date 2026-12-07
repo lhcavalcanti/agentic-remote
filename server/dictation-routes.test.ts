@@ -14,8 +14,10 @@ import {
   type DictationServerMessage,
 } from '../shared/dictation.js'
 import { ORACLE_VOICE_SAMPLE_RATE } from '../shared/oracle-voice.js'
+import type { ComputerSummary } from '../shared/contracts.js'
 import { buildApp } from './app.js'
-import type { LiveDictationEngine, LiveDictationEngineState } from './live-dictation-host.js'
+import { registerDictationRoutes } from './dictation-routes.js'
+import { LiveDictationHost, type LiveDictationEngine, type LiveDictationEngineState } from './live-dictation-host.js'
 import type { LiveDecodeOptions, LiveDecodeResult } from './live-dictation-session.js'
 import type { ManagerAgent } from './manager-agent.js'
 import { FakeVoiceEngine, FakeVoiceEngineFactory } from './oracle-voice-engine.js'
@@ -407,6 +409,66 @@ describe('live dictation routes', () => {
     first.socket.close()
   })
 
+  it.each(['reselection', 'replacement registration'] as const)(
+    'rejects a live dictation ticket after %s',
+    async (change) => {
+      const owner = {
+        computerId: 'hub', lifecycleGeneration: 'hub-generation', computerName: 'Hub',
+      }
+      let selectedOwner = owner
+      const hub: ComputerSummary = {
+        id: owner.computerId, name: owner.computerName,
+        lifecycleGeneration: owner.lifecycleGeneration, isLocal: true, online: true,
+      }
+      const node: ComputerSummary = {
+        id: 'node', name: 'Speech node', lifecycleGeneration: owner.lifecycleGeneration,
+        isLocal: false, online: true,
+      }
+      let registeredHub = hub
+      const app = Fastify({ logger: false })
+      apps.push(app)
+      await app.register(fastifyWebsocket)
+      const host = new LiveDictationHost({
+        computerName: () => 'Hub', engine: new FakeEngine(), log: app.log,
+      })
+      const attach = vi.spyOn(host, 'attach')
+      const connectDictation = vi.fn(async () => { throw new Error('Unexpected connection') })
+      await registerDictationRoutes(app, {
+        host,
+        computers: {
+          listComputers: () => [registeredHub, node],
+          connectDictation,
+          dictationCapabilities: async () => ({ live: true, computerName: node.name }),
+        },
+        owner: () => selectedOwner,
+        log: app.log,
+      })
+      const baseUrl = await app.listen({ host: '127.0.0.1', port: 0 })
+      const url = `${baseUrl.replace(/^http/, 'ws')}/api/dictation?ticket=${await ticket(baseUrl)}`
+      if (change === 'reselection') {
+        selectedOwner = {
+          computerId: 'node', lifecycleGeneration: owner.lifecycleGeneration, computerName: 'Speech node',
+        }
+      } else {
+        registeredHub = { ...hub, lifecycleGeneration: 'replacement-generation' }
+      }
+
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: change === 'reselection' ? 401 : 503 })
+      registeredHub = hub
+      selectedOwner = owner
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: 401 })
+      expect(attach).not.toHaveBeenCalled()
+      expect(connectDictation).not.toHaveBeenCalled()
+
+      const fresh = await connect(`${baseUrl.replace(/^http/, 'ws')}/api/dictation?ticket=${await ticket(baseUrl)}`)
+      start(fresh)
+      await expect(fresh.waitFor((message) => message.type === 'ready'))
+        .resolves.toMatchObject({ type: 'ready' })
+      control(fresh, 'cancel')
+      await fresh.closed
+    },
+  )
+
   it('reports what the local engine can do', async () => {
     const none = await runtime({ role: 'hub' })
     const reply = await requestJson(none.baseUrl, 'GET', '/api/dictation/capabilities')
@@ -644,10 +706,10 @@ describe('live dictation routes', () => {
       reason: '"Speech node" did not identify one paired computer. Choose it again.',
       computerName: 'Speech node',
     })
-    const unpaired = await open(hub)
-    start(unpaired)
-    expect(await unpaired.waitFor((message) => message.type === 'error'))
-      .toMatchObject({ code: 'node_offline', fatal: true })
+    expect(await requestJson(hub.baseUrl, 'POST', '/api/dictation/tickets')).toEqual({
+      statusCode: 503,
+      body: { error: '"Speech node" did not identify one paired computer. Choose it again.' },
+    })
 
     const node = await runtime({ role: 'node', engine: new FakeEngine() })
     await pair(hub, { baseUrl: node.baseUrl, token: node.identity.token })

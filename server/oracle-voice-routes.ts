@@ -75,6 +75,7 @@ export interface OracleVoiceRouteOptions {
 
 interface SelectedVoiceBackend {
   capability: VoiceCapabilities
+  binding?: AudioOwnerBinding
   busy: boolean
   connector?: OracleVoiceBackendConnector
   limits: VoiceBackendSessionLimits
@@ -105,11 +106,11 @@ export async function registerOracleVoiceRoutes(
   app.post('/api/oracle-voice/tickets', async (request, reply) => {
     reply.header('cache-control', 'no-store')
     const selection = selectBackend(options)
-    if (!selection.capability.available) {
+    if (!selection.capability.available || !selection.binding) {
       return reply.code(503).send({ error: selection.capability.reason })
     }
     const client = ticketClient(request.headers.origin, request.ip)
-    const issued = tickets.issueWithExpiration(client)
+    const issued = tickets.issueWithExpiration(client, selection.binding)
     return reply.code(201).send({
       ticket: issued.ticket,
       expiresAt: new Date(issued.expiresAt).toISOString(),
@@ -140,10 +141,10 @@ export async function registerOracleVoiceRoutes(
         } catch {
           consumed = undefined
         }
-        if (!consumed) {
+        if (!consumed || !sameAudioOwner(consumed.owner, options.owner())) {
           return reply.code(401).send({ error: 'Oracle voice ticket is invalid or expired' })
         }
-        const selection = selectBackend(options)
+        const selection = selectBackend(options, consumed.owner)
         if (!selection.capability.available) {
           return reply.code(503).send({ error: selection.capability.reason })
         }
@@ -284,7 +285,10 @@ export function isWebSocketUpgrade(
     && decoded.toString('base64') === normalizedKey
 }
 
-function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
+function selectBackend(
+  options: OracleVoiceRouteOptions,
+  owner = options.owner(),
+): SelectedVoiceBackend {
   if (!options.manager) {
     return unavailableSelection(
       options,
@@ -294,7 +298,6 @@ function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
   if (!options.enabled) {
     return unavailableSelection(options, options.unavailableReason)
   }
-  const owner = options.owner()
   const validation = validateAudioOwner(owner, voiceComputers(options))
   if (!validation.valid) {
     return unavailableSelection(
@@ -350,6 +353,7 @@ function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
     }
     return {
       capability: availableCapabilities(selected, selected.voice, limits),
+      binding: validation.binding,
       busy: false,
       connector: remoteConnector(options.computers, validation.binding, validate),
       validate,
@@ -374,6 +378,7 @@ function selectBackend(options: OracleVoiceRouteOptions): SelectedVoiceBackend {
       capability,
       limits,
     ),
+    binding: validation.binding,
     busy: local.busy(),
     connector: localConnector(local, options.identity.info, validate),
     validate,
@@ -418,6 +423,7 @@ export function localConnector(
       const session = await backend.open({
         streamId: options.streamId,
         signal: options.signal,
+        validateAudioOwner: validateOwner,
         send: (output) => {
           const delivery = relay.accept(output)
           void delivery.catch(() => undefined)
@@ -500,7 +506,7 @@ function remoteConnector(
       return {
         capabilities: client.capabilities,
         control: (message) => client.control(message),
-        audio: validatedAudioSender(validateOwner, (frame) => client.audio(frame)),
+        audio: validatedAudioSender(validateOwner, (frame) => client.audio(frame, validateOwner)),
         close: async (reason) => {
           if (closed) return
           closed = true

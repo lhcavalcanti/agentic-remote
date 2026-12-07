@@ -983,8 +983,10 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   Removing or replacing it MUST make Conversation unavailable until the user
   selects a current pairing; it MUST NOT follow the old name to another
   computer. A legacy name or ID MUST migrate only when it uniquely identifies
-  one current pairing that has not been assigned a fresh routing ID.
-  Otherwise it MUST remain unavailable rather than resolve later.
+  one current pairing without a fresh replacement route or known detach
+  history. Otherwise it MUST remain unavailable rather than resolve later.
+  The ticket MUST bind the selected pairing at issuance and reject reselection
+  before redemption. Queued audio MUST be checked again at actual delivery.
 - Conversation microphone PCM MUST travel only to the hub and, when selected,
   one authenticated paired node. The selected computer MUST perform STT and
   TTS locally. Conversation mode MUST NOT persist raw PCM, synthesized audio,
@@ -2246,9 +2248,13 @@ This does not change the app's upload limits on other access paths.
   preserve the selection. Removing or replacing it MUST require reselection
   and MUST NOT send recording bytes, open a live stream, or fall back by name.
   A legacy name or ID MUST migrate only when it uniquely identifies one
-  current pairing that has not been assigned a fresh routing ID. Otherwise it
-  MUST remain unavailable. Speech-to-text model reads and measurements MUST
-  use the same selected pairing as dictation.
+  current pairing without a fresh replacement route or known detach history.
+  Otherwise it MUST remain unavailable. Speech-to-text model reads and
+  measurements MUST use the same selected pairing as dictation.
+- The browser MUST pin the selected transcription pairing before recording.
+  Uploading the recording after changing owners MUST be refused. A pending
+  delegated upload MUST recheck the owner immediately before sending its
+  bytes, including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
 - Maximum audio size is 25 MiB and maximum duration is 15 minutes.
@@ -2313,8 +2319,10 @@ This does not change the app's upload limits on other access paths.
   past it, keep the newest words in view, also before text that follows them,
   unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
-  takes a single-use ticket bound to its Origin and address, under the hub's
-  Host and Origin policy. The hub MUST route the stream to the computer that
+  takes a single-use ticket bound to its Origin, address, and selected
+  transcription pairing, under the hub's Host and Origin policy. A change to
+  the pairing before redemption MUST refuse the ticket. The hub MUST route
+  the stream to the computer that
   transcribes its audio, relaying to a paired computer over the authenticated
   node API, and MUST NOT retain what it relays.
 - The hub MUST revalidate the transcription computer's ID and lifecycle

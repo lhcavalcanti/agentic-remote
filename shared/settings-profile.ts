@@ -1,5 +1,5 @@
 import type { AgentProvider, RuntimeReasoningEffort } from './contracts.js'
-import type { AudioOwnerSetting } from './audio-owners.js'
+import { MAX_AUDIO_OWNER_LABEL_LENGTH, type AudioOwnerSetting } from './audio-owners.js'
 import { notificationScopes, type NotificationScope } from './notifications.js'
 import { previewFeatureNames, type PreviewFeatures } from './feature-flags.js'
 
@@ -134,7 +134,6 @@ export const SETTINGS_MAX_COMPUTERS = 200
 const MAX_ID_LENGTH = 200
 const MAX_FOLDER_LENGTH = 4096
 const MAX_MODEL_LENGTH = 200
-const MAX_COMPUTER_NAME_LENGTH = 200
 
 const reasoningEfforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 const providers = ['copilot', 'claude'] as const
@@ -174,7 +173,7 @@ function parseAudioOwner(value: unknown): AudioOwnerSetting | undefined {
     && Object.keys(value).every((key) => key === 'unavailable' || key === 'legacyValue')
     && typeof value.legacyValue === 'string'
     && value.legacyValue.trim().length > 0
-    && value.legacyValue.length <= MAX_COMPUTER_NAME_LENGTH
+    && value.legacyValue.length <= MAX_AUDIO_OWNER_LABEL_LENGTH
   ) {
     return { unavailable: true, legacyValue: value.legacyValue.trim() }
   }
@@ -191,7 +190,7 @@ function parseAudioOwner(value: unknown): AudioOwnerSetting | undefined {
     && value.lifecycleGeneration.length <= MAX_ID_LENGTH
     && typeof value.computerName === 'string'
     && value.computerName.trim().length > 0
-    && value.computerName.length <= MAX_COMPUTER_NAME_LENGTH
+    && value.computerName.length <= MAX_AUDIO_OWNER_LABEL_LENGTH
   ) {
     return {
       computerId: value.computerId,
@@ -411,6 +410,9 @@ export function validateSettingsChanges(
     }
     const seq = change.seq === undefined ? {} : { seq: change.seq }
     if (change.value === null) {
+      if (key === 'transcriptionOwner' || key === 'conversationOwner') {
+        throw new SettingsRequestError(`Choose a computer for ${key} instead of clearing it`, 400)
+      }
       parsed.push({ key, value: null, baseRevision: change.baseRevision, ...seq })
       continue
     }
@@ -436,8 +438,12 @@ export function validateSettingsImport(
   return parsed
 }
 
-function sizeChecked(record: SettingsProfileRecord): SettingsProfileRecord {
-  if (new TextEncoder().encode(JSON.stringify(record.values)).length > SETTINGS_PROFILE_MAX_BYTES) {
+export function sizeChecked<T extends SettingsProfileRecord>(record: T): T {
+  // Both audio bindings have their own field limits. Seeding them must not
+  // make a previously valid settings profile too large to open or edit.
+  const budgeted = Object.fromEntries(Object.entries(record.values).filter(([key]) =>
+    key !== 'transcriptionOwner' && key !== 'conversationOwner'))
+  if (new TextEncoder().encode(JSON.stringify(budgeted)).length > SETTINGS_PROFILE_MAX_BYTES) {
     throw new SettingsRequestError(
       `Settings would exceed ${SETTINGS_PROFILE_MAX_BYTES / 1024} KB`,
       413,

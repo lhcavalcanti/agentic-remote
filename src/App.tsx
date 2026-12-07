@@ -8757,33 +8757,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           computersRef.current = upsertComputer(computersRef.current, event.computer)
           setComputers(computersRef.current)
         } else if (event.type === 'computer.removed') {
-          eventSequenceRef.current = nextSessionEventSequence()
-          computerEventSequenceRef.current.set(
-            event.computerId,
-            eventSequenceRef.current,
-          )
-          discardComputerLocalState(event.computerId)
-          computersRef.current = computersRef.current.filter(
-            (computer) => computer.id !== event.computerId,
-          )
-          setComputers(computersRef.current)
-          // A root names a folder on a computer. The hub drops the roots of a
-          // computer that has been unpaired, so a tab still listing one would
-          // offer a document it can no longer fetch.
-          forgetComputerKnowledge(event.computerId)
-          for (const session of sessionsRef.current) {
-            if (session.computerId === event.computerId) tombstoneUnpairedSession(event.computerId, sessionKey(session))
-          }
-          setSessions((current) =>
-            current.filter((session) => session.computerId !== event.computerId),
-          )
-          setBackgroundTaskSnapshots((current) =>
-            Object.fromEntries(
-              Object.entries(current).filter(
-                ([key]) => !key.startsWith(`${event.computerId}:`),
-              ),
-            ),
-          )
+          computerRemoved(event.computerId)
         } else if (event.type === 'error') {
           // A prompt that was handed over and then failed to send is gone from
           // the queue and was never in the composer, so the text comes back
@@ -14896,10 +14870,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const current = computersRef.current.find(({ id }) => id === computerId)
     if (generation !== undefined) {
       rememberRetiredPairing(computerId, generation)
-      if (current?.lifecycleGeneration !== generation) return
     } else {
       const submitted = computers.find(({ id }) => id === computerId)
-      if (!current || current !== submitted) return
+      if (current === submitted && current) {
+        computerRemoved(computerId)
+        return
+      }
+    }
+    if (!current) return
+    if (generation === undefined || current.lifecycleGeneration !== generation) {
+      // Older hubs can remove by ID alone. Reconcile from the roster rather
+      // than applying their acknowledgment to a pairing we didn't submit.
+      void checkComputerConnections().catch(() => undefined)
+      return
     }
     computerRemoved(computerId)
   }

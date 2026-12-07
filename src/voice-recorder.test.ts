@@ -2,10 +2,12 @@
 import { StrictMode } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { transcribeAudio } from './api'
+import { getTranscriptionOwner, transcribeAudio } from './api'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 
-vi.mock('./api', () => ({ transcribeAudio: vi.fn() }))
+vi.mock('./api', () => ({ getTranscriptionOwner: vi.fn(), transcribeAudio: vi.fn() }))
+
+const originalOwner = { computerId: 'original-voice', lifecycleGeneration: 'old-pairing' }
 
 class FakeRecorder extends EventTarget {
   static isTypeSupported = (type: string) => type === 'audio/mp4'
@@ -39,6 +41,7 @@ describe('useVoiceRecorder', () => {
       configurable: true,
       value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) },
     })
+    vi.mocked(getTranscriptionOwner).mockReset().mockResolvedValue(originalOwner)
     vi.mocked(transcribeAudio).mockReset()
   })
 
@@ -54,6 +57,7 @@ describe('useVoiceRecorder', () => {
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript, onError: vi.fn() }))
     await act(() => result.current.start())
     expect(result.current.recording).toBe(true)
+    vi.mocked(getTranscriptionOwner).mockResolvedValue({ computerId: 'new-voice', lifecycleGeneration: 'new-pairing' })
     act(() => vi.advanceTimersByTime(65_000))
     expect(recordingDuration(result.current.seconds)).toBe('1:05')
     await act(async () => {
@@ -63,7 +67,8 @@ describe('useVoiceRecorder', () => {
     expect(FakeRecorder.last?.state).toBe('inactive')
     expect(track.stop).toHaveBeenCalled()
     await act(async () => undefined)
-    expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ name: 'recording.m4a', type: 'audio/mp4' }))
+    expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ name: 'recording.m4a', type: 'audio/mp4' }), originalOwner)
+    expect(getTranscriptionOwner).toHaveBeenCalledOnce()
     expect(onTranscript).toHaveBeenCalledWith('long note')
   })
 
@@ -120,16 +125,33 @@ describe('useVoiceRecorder', () => {
     }))
     const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
     let started: Promise<void> | undefined
-    act(() => {
+    await act(async () => {
       started = result.current.start()
     })
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
     act(() => result.current.stop(true))
     await act(async () => {
       grant({ getTracks: () => [track] })
       await started
     })
+
     expect(track.stop).toHaveBeenCalled()
     expect(result.current.recording).toBe(false)
+    expect(result.current.starting).toBe(false)
+  })
+
+  it('does not open the microphone after stopping a pending owner lookup', async () => {
+    let provideOwner!: (owner: typeof originalOwner) => void
+    vi.mocked(getTranscriptionOwner).mockReturnValueOnce(new Promise((resolve) => { provideOwner = resolve }))
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError: vi.fn() }))
+    let started: Promise<void> | undefined
+    act(() => { started = result.current.start() })
+    act(() => result.current.stop(true))
+    await act(async () => {
+      provideOwner(originalOwner)
+      await started
+    })
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
     expect(result.current.starting).toBe(false)
   })
 

@@ -469,6 +469,12 @@ describe('computer pairing lifecycle', () => {
     expect(differentPeer.id).toBe('PEER-A')
     expect(manager.findComputer('PEER-A')?.id).toBe('PEER-A')
     expect(manager.findComputer('peer-a')).toBeUndefined()
+    await manager.removeComputer(differentPeer.id)
+    const repaired = await manager.addComputer({ baseUrl: 'http://different-case.test', token: 'new-synthetic-token' })
+    expect(repaired.id).toBe(differentPeer.id)
+    await expect(manager.removeComputer(differentPeer.id, differentPeer.lifecycleGeneration))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(registry.get(repaired.id)?.lifecycleGeneration).toBe(repaired.lifecycleGeneration)
     manager.stop()
   })
 

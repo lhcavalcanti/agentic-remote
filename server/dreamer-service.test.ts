@@ -2429,8 +2429,11 @@ describe('DreamerService', () => {
       }), { timeout: 10_000, message: 'Disable must finish while the planner is still blocked' })
     } finally {
       release?.()
-      await Promise.all([enabling, disabling])
+      const results = await Promise.allSettled([enabling, disabling])
       await service.stop()
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason
+      }
     }
   })
 

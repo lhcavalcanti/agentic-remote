@@ -1207,7 +1207,7 @@
     "server/dreamer-routes.ts": "c75e2ea5815d8abb93ea6c3ad1df42c90845be8ff0a4b71e578f1a5a48ea5058",
     "server/dreamer-schedule.test.ts": "04ac650b774ee0489777e41d9c2c3701d779df7c86db197c31d6725aabf66a91",
     "server/dreamer-schedule.ts": "1c2d17a7c9b7b8d523a7fa016dc2e30633d8163bef63a599b0bd4892ccee50db",
-    "server/dreamer-service.test.ts": "59f6245dc8a07fe31e90dba26ae52fc7a7bdeedbfb2d60130e9854649ce894a1",
+    "server/dreamer-service.test.ts": "6e9c95ec78e827d0e4f6160c0d3de229445408b560a856105f93bd4af5bcddbc",
     "server/dreamer-service.ts": "016521abf82222a27426c27789aba327188d4d70427aa4779cb0d9ed391d5039",
     "server/dreamer-store.test.ts": "7454ea83b799ac1d4830123a2cbde0f2e6e6e09ab2a091e0176b3cc84581c6d5",
     "server/dreamer-store.ts": "c522f463b699dc97ffd95f0f73ee27a92493c0a51f016960499d0d210c7831c5",
@@ -2169,18 +2169,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b79e6f8daa27706c1b824e88bb9e1627ed5e2cb95ef76aa9ae0b558738bec503",
+    "GRAPH_REPORT.md": "ea57ec91277fb475516d69145e334c5b5cb411b0e24a90d51592ca8dc9b6116a",
     "communities.json": "ba284b8db032659d1507b1b9bf016262d2080688bca411fdf16faaf8ba38ed4a",
-    "graph.html": "8dfdc51dca49c7f5b2f554c9cbfe2c07323f4f46890074b4f222c9c464a95fc6",
-    "graph.json": "ee3f4a4fd06dfb041bde16cf432beb68348239a297dcc7b1fefc90b9b47629ee"
+    "graph.html": "63d010858e1f270dc30eb48f714c1cf16a0495db504640d4dc4001542f75c662",
+    "graph.json": "1c0b60d34e3d2fdc8074d0b6f0caead4d223a840eee375fbb107512386c7eef2"
   },
   "schema_version": 1,
-  "source_commit": "b06b6b0d644bfc18eaa52fc7d895b7999454f11f",
-  "source_fingerprint": "af3b1d146df6b4ca691a7aea911ce7e9c488b92941e292044e6c6dbd1f1a792a",
+  "source_commit": "990cfec7185e16b5beebd0872e427cb451685b15",
+  "source_fingerprint": "033266506f150cafa572d8ae11617b64b1277c59c5269f02216df36ca394fcf5",
   "working_tree_changes": [
-    "server/dreamer-service.test.ts",
-    "server/manager-structured-memory-performance.test.ts",
-    "server/oracle-voice-integration.test.ts",
-    "src/ActivityRow.test.tsx"
+    "server/dreamer-service.test.ts"
   ]
 }

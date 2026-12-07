@@ -1801,8 +1801,8 @@
     "src/session-transcript.ts": "c35003d3cc128a54ed2b7529005fb877dc03c269afdd0a5b50a3134e99a91d85",
     "src/settings-profile.test.ts": "924462183efbf7b00dc81750882a4106d15e0a2fa8ad260cc7ec95842206b178",
     "src/settings-profile.ts": "b980e3077240c22c5dc6d9e209256af615e719d6b8efa42ad25e6e5cb486bf5b",
-    "src/settings/AppSettingsDialog.test.tsx": "3742550b0d7ab0b260984a6c49cdd2b63feabcb8365047daf4309d186398be32",
-    "src/settings/AppSettingsDialog.tsx": "5457f41641be64bffc350c56da1ef155b2052693d3bd9fd3f9b097dbf6680ceb",
+    "src/settings/AppSettingsDialog.test.tsx": "d404fe496afc44ebc7d4e3aeb77962fe469a4b81841c3703a9e933481be4d6e5",
+    "src/settings/AppSettingsDialog.tsx": "24ec0e27e9691ec766cfc766a80f56817fe02e38330e979e4cb3cda3ee737580",
     "src/settings/AppUpdatesSettings.test.tsx": "2ece7971100a39a8d7d9a6320b8ccaadd85ffd8d76b7311268adbc116c7565c3",
     "src/settings/CollapsedCategoriesSetting.test.tsx": "1e270cf75019bda912b995a7df666991bfff257f58933dbce5663b09520f8f2f",
     "src/settings/CollapsedCategoriesSetting.tsx": "676a8a830ec42eba4535f28968b61b8fb89493d1f607a10d32ba738cee17a048",
@@ -2163,19 +2163,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "84ad12ec35ced766817e76e61b095b05eb61795529d797bd7d5ef714b8565aa1",
+    "GRAPH_REPORT.md": "634275823d92977eb67121e823d0639945c76c901639ffbafd5f9d9df99ba7f1",
     "communities.json": "ed38ff9e7abd77682dd3eaa9556be066f5d4b96ab230ae99297123dc4700f789",
-    "graph.html": "8ef10facdd3e9c83cfdc7fae569fe7ce564de4a0074e7a9cf02f668dd7ba2241",
-    "graph.json": "4f0a37d85c97288a1ca4b70d1f068d6994df55d2ac153bf1ac5b9e962bd36689"
+    "graph.html": "42b2e62222dedf355cdbe7d68ac3cd18be8b761b29cbfea4033609ee8dc91a35",
+    "graph.json": "c666aecef6cc6754353dc0089eaef5c6d80179d5bf315648f92cd15dc4afde51"
   },
   "schema_version": 1,
-  "source_commit": "0ef4b0f8a01873fb32fa415df2760576356c7cd4",
-  "source_fingerprint": "e910f54d4a1c197ed02fdfd4609d11247448d99d7880cbfcfcaafa2166b93725",
+  "source_commit": "3371906ea605c1e5150c33ed62c558344e693460",
+  "source_fingerprint": "a6eb09e74789fd7b203c23980815497b5b53aa8d74db0b5b5730d025c3da69c1",
   "working_tree_changes": [
     "src/settings/AppSettingsDialog.test.tsx",
-    "src/settings/AppSettingsDialog.tsx",
-    "src/settings/PushDeviceInventory.test.tsx",
-    "src/settings/PushDeviceInventory.tsx",
-    "src/settings/sections.tsx"
+    "src/settings/AppSettingsDialog.tsx"
   ]
 }

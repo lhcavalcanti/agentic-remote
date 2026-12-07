@@ -316,6 +316,7 @@ it('allows Disable after Enable succeeds while the inventory refresh is still pe
     await waitFor(() => expect(getPushDevices).toHaveBeenCalledTimes(2))
     const disable = await screen.findByRole('button', { name: 'Disable notifications' })
     expect(disable).toBeEnabled()
+    expect(screen.queryByText('No push devices are enrolled.')).not.toBeInTheDocument()
     fireEvent.click(disable)
     await waitFor(() => expect(disablePushNotifications).toHaveBeenCalledOnce())
     await act(async () => { releaseInventory([device]) })

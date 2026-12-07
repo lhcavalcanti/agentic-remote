@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "0ef4b0f8a01873fb32fa415df2760576356c7cd4",
+  "built_at_commit": "3371906ea605c1e5150c33ed62c558344e693460",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -347069,7 +347069,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L253",
+      "source_location": "L249",
       "target": "src_api_getproviderruntimeoptions",
       "weight": 1.0
     },
@@ -347093,7 +347093,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L163",
+      "source_location": "L160",
       "target": "src_pwa_activepushsubscription",
       "weight": 1.0
     },
@@ -347105,7 +347105,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L186",
+      "source_location": "L183",
       "target": "src_pwa_claimpushdevicesubscription",
       "weight": 1.0
     },
@@ -347117,7 +347117,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L93",
+      "source_location": "L92",
       "target": "src_pwa_installedasapp",
       "weight": 1.0
     },
@@ -347129,7 +347129,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L151",
+      "source_location": "L148",
       "target": "src_pwa_pushdevicemanagementid",
       "weight": 1.0
     },
@@ -347141,7 +347141,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L89",
+      "source_location": "L88",
       "target": "src_pwa_pushnotificationssupported",
       "weight": 1.0
     },
@@ -347153,7 +347153,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L140",
+      "source_location": "L137",
       "target": "src_pwa_pushsubscription",
       "weight": 1.0
     },
@@ -347165,7 +347165,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L174",
+      "source_location": "L171",
       "target": "src_pwa_refreshpushdevicesubscription",
       "weight": 1.0
     },
@@ -347177,7 +347177,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L246",
+      "source_location": "L242",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -347189,7 +347189,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L225",
+      "source_location": "L221",
       "target": "src_session_setup_runtime_presentation_computerproviders",
       "weight": 1.0
     },
@@ -347201,7 +347201,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L340",
+      "source_location": "L336",
       "target": "src_session_setup_runtime_presentation_normalizedruntimeselection",
       "weight": 1.0
     },
@@ -347213,7 +347213,7 @@
       "relation": "contains",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L456",
+      "source_location": "L452",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_changepushdevice",
       "weight": 1.0
     },
@@ -347225,7 +347225,7 @@
       "relation": "indirect_call",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L545",
+      "source_location": "L541",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_checkforupdate",
       "weight": 1.0
     },
@@ -347248,7 +347248,7 @@
       "relation": "contains",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L99",
+      "source_location": "L98",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_refreshpushdeviceinventory",
       "weight": 1.0
     },
@@ -347260,7 +347260,7 @@
       "relation": "indirect_call",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L520",
+      "source_location": "L516",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_retryhubcopilotmodels",
       "weight": 1.0
     },
@@ -347272,7 +347272,7 @@
       "relation": "indirect_call",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L543",
+      "source_location": "L539",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
       "weight": 1.0
     },
@@ -347284,7 +347284,7 @@
       "relation": "indirect_call",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L529",
+      "source_location": "L525",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_testnotification",
       "weight": 1.0
     },
@@ -347296,7 +347296,7 @@
       "relation": "indirect_call",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L527",
+      "source_location": "L523",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "weight": 1.0
     },
@@ -347308,7 +347308,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L287",
+      "source_location": "L283",
       "target": "src_settings_runtime_defaults_mergeruntimemodeloptions",
       "weight": 1.0
     },
@@ -347320,7 +347320,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L346",
+      "source_location": "L342",
       "target": "src_settings_runtime_defaults_sameruntimeselection",
       "weight": 1.0
     },
@@ -347332,7 +347332,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L83",
+      "source_location": "L82",
       "target": "src_use_oracle_settings_useoraclesettings",
       "weight": 1.0
     },
@@ -347344,7 +347344,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_changepushdevice",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L467",
+      "source_location": "L463",
       "target": "src_api_updatepushdevice",
       "weight": 1.0
     },
@@ -347356,7 +347356,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_changepushdevice",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L468",
+      "source_location": "L464",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_refreshpushdeviceinventory",
       "weight": 1.0
     },
@@ -347368,7 +347368,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_checkforupdate",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L423",
+      "source_location": "L419",
       "target": "src_pwa_checkforpwaupdate",
       "weight": 1.0
     },
@@ -347392,7 +347392,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_retryhubcopilotmodels",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L374",
+      "source_location": "L370",
       "target": "src_api_getproviderruntimeoptions",
       "weight": 1.0
     },
@@ -347404,7 +347404,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L489",
+      "source_location": "L485",
       "target": "src_api_revokepushdevice",
       "weight": 1.0
     },
@@ -347416,7 +347416,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L501",
+      "source_location": "L497",
       "target": "src_pwa_cleanuprevokedpushdevice",
       "weight": 1.0
     },
@@ -347428,8 +347428,20 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L494",
+      "source_location": "L490",
       "target": "src_pwa_pushdevicemanagementid",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
+      "source_file": "src/settings/AppSettingsDialog.tsx",
+      "source_location": "L496",
+      "target": "src_settings_appsettingsdialog_appsettingsdialog_commitbrowserpushstatus",
       "weight": 1.0
     },
     {
@@ -347441,18 +347453,6 @@
       "source": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
       "source_file": "src/settings/AppSettingsDialog.tsx",
       "source_location": "L500",
-      "target": "src_settings_appsettingsdialog_appsettingsdialog_commitbrowserpushstatus",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_settings_appsettingsdialog_appsettingsdialog_revokedevice",
-      "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L504",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_refreshpushdeviceinventory",
       "weight": 1.0
     },
@@ -347464,7 +347464,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_testnotification",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L441",
+      "source_location": "L437",
       "target": "src_api_sendtestpushnotification",
       "weight": 1.0
     },
@@ -347476,7 +347476,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L396",
+      "source_location": "L392",
       "target": "src_pwa_activepushsubscription",
       "weight": 1.0
     },
@@ -347488,7 +347488,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L388",
+      "source_location": "L384",
       "target": "src_pwa_disablepushnotifications",
       "weight": 1.0
     },
@@ -347500,7 +347500,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L390",
+      "source_location": "L386",
       "target": "src_pwa_enablepushnotifications",
       "weight": 1.0
     },
@@ -347512,7 +347512,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L405",
+      "source_location": "L401",
       "target": "src_pwa_pushdevicemanagementid",
       "weight": 1.0
     },
@@ -347524,7 +347524,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L392",
+      "source_location": "L388",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_commitbrowserpushstatus",
       "weight": 1.0
     },
@@ -347536,7 +347536,7 @@
       "relation": "calls",
       "source": "src_settings_appsettingsdialog_appsettingsdialog_toggle",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L412",
+      "source_location": "L408",
       "target": "src_settings_appsettingsdialog_appsettingsdialog_refreshpushdeviceinventory",
       "weight": 1.0
     },
@@ -482782,7 +482782,7 @@
       "label": "changePushDevice()",
       "norm_label": "changepushdevice()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L456"
+      "source_location": "L452"
     },
     {
       "_callable": true,
@@ -482794,7 +482794,7 @@
       "label": "checkForUpdate()",
       "norm_label": "checkforupdate()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L419"
+      "source_location": "L415"
     },
     {
       "_callable": true,
@@ -482818,7 +482818,7 @@
       "label": "refreshPushDeviceInventory()",
       "norm_label": "refreshpushdeviceinventory()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L99"
+      "source_location": "L98"
     },
     {
       "_callable": true,
@@ -482830,7 +482830,7 @@
       "label": "retryHubCopilotModels()",
       "norm_label": "retryhubcopilotmodels()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L366"
+      "source_location": "L362"
     },
     {
       "_callable": true,
@@ -482842,7 +482842,7 @@
       "label": "revokeDevice()",
       "norm_label": "revokedevice()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L481"
+      "source_location": "L477"
     },
     {
       "_callable": true,
@@ -482854,7 +482854,7 @@
       "label": "testNotification()",
       "norm_label": "testnotification()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L437"
+      "source_location": "L433"
     },
     {
       "_callable": true,
@@ -482866,7 +482866,7 @@
       "label": "toggle()",
       "norm_label": "toggle()",
       "source_file": "src/settings/AppSettingsDialog.tsx",
-      "source_location": "L381"
+      "source_location": "L377"
     },
     {
       "_origin": "ast",

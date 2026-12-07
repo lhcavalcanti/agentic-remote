@@ -62,8 +62,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [error, setError] = useState<string>()
   const [pushDevices, setPushDevices] = useState<PushDeviceSummary[]>()
   const [currentPushDeviceId, setCurrentPushDeviceId] = useState<string>()
-  const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
-  const [pushDeviceInventoryFailed, setPushDeviceInventoryFailed] = useState(false)
+  const [pushDeviceInventoryStatus, setPushDeviceInventoryStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const pushDeviceInventoryRequest = useRef(0)
   const pushBrowserStatusRequest = useRef(0)
   const [busyPushDeviceId, setBusyPushDeviceId] = useState<string>()
@@ -98,15 +97,16 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
 
   async function refreshPushDeviceInventory(): Promise<PushDeviceSummary[]> {
     const requestId = ++pushDeviceInventoryRequest.current
+    setPushDeviceInventoryStatus('loading')
     try {
       const devices = await getPushDevices()
       if (requestId === pushDeviceInventoryRequest.current) {
         setPushDevices(devices)
-        setPushDeviceInventoryFailed(false)
+        setPushDeviceInventoryStatus('ready')
       }
       return devices
     } catch (caught) {
-      if (requestId === pushDeviceInventoryRequest.current) setPushDeviceInventoryFailed(true)
+      if (requestId === pushDeviceInventoryRequest.current) setPushDeviceInventoryStatus('failed')
       throw caught
     }
   }
@@ -126,7 +126,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     const statusIsCurrent = () => active && requestId === pushBrowserStatusRequest.current
     setLoading(true)
     setError(undefined)
-    setPushDevicesLoading(true)
     setPushDeviceError(undefined)
     setPushDeviceMessage(undefined)
     void (async () => {
@@ -134,8 +133,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         const inventory = refreshPushDeviceInventory().catch((caught: unknown) => {
           if (active) setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
           return undefined
-        }).finally(() => {
-          if (active) setPushDevicesLoading(false)
         })
         const browserSubscription = supported && !requiresInstall ? await pushSubscription() : null
         if (!statusIsCurrent()) return
@@ -203,7 +200,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         }
       } finally {
         if (statusIsCurrent()) setLoading(false)
-        if (active) setPushDevicesLoading(false)
       }
     })()
     return () => {
@@ -531,8 +527,8 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     error,
     pushDevices,
     currentPushDeviceId,
-    pushDevicesLoading,
-    pushDeviceInventoryFailed,
+    pushDevicesLoading: pushDeviceInventoryStatus === 'loading',
+    pushDeviceInventoryFailed: pushDeviceInventoryStatus === 'failed',
     busyPushDeviceId,
     pushDeviceError,
     pushDeviceMessage,

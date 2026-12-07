@@ -5824,6 +5824,35 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('does not retry a refused queued prompt after an on-time SDK reattach without tasks', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const stateDirectory = path.join(directory, 'state')
+    const client = new FakeCopilotClient()
+    const id = client.session.sessionId
+    Reflect.deleteProperty(client.session.rpc, 'tasks')
+    const send = vi.spyOn(client.session, 'send').mockRejectedValueOnce(
+      Object.assign(new Error('SDK refused the prompt'), { uncertainDelivery: false }),
+    )
+    const store = new SessionStore(stateDirectory)
+    const prompt = { id: 'persisted-queue', content: 'Keep this queued', createdAt: '2026-07-25T01:00:01.000Z' }
+    await store.initialize()
+    await store.create({
+      id, cwd: directory, title: 'Queued SDK session', updatedAt: prompt.createdAt,
+      status: 'idle', isOpen: true, queuedCount: 1, queuedPrompts: [prompt], messages: [],
+    }, { managedOpen: true })
+    const service = new AgentService(new SessionStore(stateDirectory), client, async () => [], async () => undefined)
+    try {
+      await service.start()
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(id)).toBe(false))
+      expect(send).toHaveBeenCalledOnce()
+      expect(service.store.get(id)?.queuedPrompts).toEqual([prompt])
+    } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
   it('creates terminal-backed sessions without starting an SDK session', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

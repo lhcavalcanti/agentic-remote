@@ -9357,14 +9357,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (inFlight) {
       return inFlight
     }
-    const loading = this.attachSdkSession(sessionId).then((session) => {
-      // The waiter that started this attach may have exhausted its dispatch deadline.
-      if (this.sessions.get(sessionId) === session &&
-          this.store.inspect(sessionId, (stored) => Boolean(stored.queuedPrompts?.length))) {
-        this.wakeSdkQueue(sessionId)
-      }
-      return session
-    })
+    const loading = this.attachSdkSession(sessionId)
     this.loadingSessions.set(sessionId, loading)
     try {
       return await loading
@@ -11856,6 +11849,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     this.drainingSessions.add(sessionId)
+    let finishDrain!: () => void
+    const drainFinished = new Promise<void>((resolve) => { finishDrain = resolve })
     try {
       await this.admissions.run(sessionId, async () => {
         await this.settleQueueAdmission(sessionId)
@@ -11891,11 +11886,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           () => this.queuedDispatches.run(
             sessionId,
             undefined,
-            async (content, command) => {
-              // Lazy reattachment is preflight, before a claim and inside the dispatch deadline.
-              await this.ensureLoaded(sessionId)
-              return command ? this.normalizeQueuedContent(sessionId, content, true) : content
-            },
+            (content, command) => command
+              ? this.normalizeQueuedContent(sessionId, content, true)
+              : Promise.resolve(content),
             (prompt, delivery) => prompt.command
               ? this.runCommand(
                   sessionId, prompt.content, false, undefined, true, delivery,
@@ -11906,6 +11899,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             assertIdle,
             () => {
               if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
+            },
+            async (signal) => {
+              const owner = await this.ensureLoaded(sessionId)
+              if (!signal.aborted) return
+              // Only an attach that missed its deadline warrants a new drain.
+              await drainFinished
+              if (this.sessions.get(sessionId) === owner &&
+                  this.store.inspect(sessionId, (stored) => Boolean(stored.queuedPrompts?.length))) {
+                this.wakeSdkQueue(sessionId)
+              }
+              signal.throwIfAborted()
             },
           ),
         )
@@ -11930,6 +11934,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     } finally {
       this.drainingSessions.delete(sessionId)
+      finishDrain()
       if (this.sdkDrainRequested.has(sessionId)) this.wakeSdkQueue(sessionId)
       if (this.terminalDrainRequested.has(sessionId)) this.wakeTerminalQueue(sessionId)
     }

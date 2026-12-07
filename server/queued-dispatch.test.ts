@@ -162,9 +162,9 @@ describe('Queued dispatch claims', () => {
     const copilot = client(sdk)
     let began = () => {}
     let refuse: () => void = () => {}
-    const loading = new Promise<void>((resolve) => { began = resolve })
-    copilot.resumeSession = vi.fn(() => new Promise<CopilotSessionLike>((_resolve, reject) => {
-      refuse = () => reject(new Error('Definitive load refusal'))
+    const sending = new Promise<void>((resolve) => { began = resolve })
+    vi.mocked(sdk.send).mockImplementationOnce(() => new Promise<string>((_resolve, reject) => {
+      refuse = () => reject(Object.assign(new Error('Definitive provider refusal'), { uncertainDelivery: false }))
       releases.push(refuse)
       began()
     }))
@@ -178,7 +178,7 @@ describe('Queued dispatch claims', () => {
     const draining = (service as unknown as {
       drainSdkQueue(id: string): Promise<unknown>
     }).drainSdkQueue('session')
-    await loading
+    await sending
     try {
       expect(service.getSession('session')?.queuedPrompts).toEqual([
         prompt('first'), prompt('middle'), prompt('last'),

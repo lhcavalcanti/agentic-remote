@@ -315,7 +315,7 @@ describe('hub notification center', () => {
     )
   })
 
-  it('admits unrelated records and socket events while a session mute write is held', async () => {
+  it('admits records and socket events without waiting for unrelated writes on either side of a mute', async () => {
     const { runtime, emit } = await hub('on')
     await runtime.app.ready()
     const push = runtime.pushService!
@@ -327,15 +327,29 @@ describe('hub notification center', () => {
     let finish!: () => void
     const saving = new Promise<void>((resolve) => { started = resolve })
     const release = new Promise<void>((resolve) => { finish = resolve })
+    let startedDeviceWrite!: () => void
+    let finishDeviceWrite!: () => void
+    const savingDevice = new Promise<void>((resolve) => { startedDeviceWrite = resolve })
+    const releaseDevice = new Promise<void>((resolve) => { finishDeviceWrite = resolve })
     const writer = push as unknown as { persistSnapshot(state: unknown): Promise<void> }
     const persist = writer.persistSnapshot.bind(writer)
-    vi.spyOn(writer, 'persistSnapshot').mockImplementationOnce(async (state) => {
-      started()
-      await release
-      await persist(state)
-    })
+    vi.spyOn(writer, 'persistSnapshot')
+      .mockImplementationOnce(async (state) => {
+        started()
+        await release
+        await persist(state)
+      })
+      .mockImplementationOnce(async (state) => {
+        startedDeviceWrite()
+        await releaseDevice
+        await persist(state)
+      })
     const active = session('held-mute')
     const mute = push.setSessionMuted(active.computerId, active.id, true)
+    const subscription = push.subscribe({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
     const statuses = (id: string) => published.flatMap((event) =>
       event.type === 'session.upserted' && !event.summary && event.session.id === id ? [event.session.status] : [])
     try {
@@ -356,13 +370,15 @@ describe('hub notification center', () => {
       }))
       finish()
       await mute
+      await savingDevice
       await vi.waitFor(() => expect(statuses(active.id)).toEqual(['running', 'idle']))
       expect(await center.store.list()).toContainEqual(expect.objectContaining({
         kind: 'session.completed', sessionId: active.id, muted: true,
       }))
     } finally {
       finish()
-      await mute
+      finishDeviceWrite()
+      await Promise.all([mute, subscription])
       await center.flush()
       socket.terminate()
     }

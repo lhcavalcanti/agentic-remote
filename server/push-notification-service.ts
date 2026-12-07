@@ -134,7 +134,7 @@ export class PushNotificationService {
   private readonly actions = new Map<string, { notified: boolean }>()
   private readonly sessionStatuses = new Map<string, ManagedSession['status']>()
   private readonly pendingMutedSessions = new Map<string, symbol>()
-  private readonly pendingMuteWrites = new Map<string, Promise<unknown>>()
+  private readonly pendingMuteWrites = new Map<string, Promise<ReadonlySet<string>>>()
   private readonly pendingSessionDeliveries = new Map<string, Set<SessionDelivery>>()
 
   constructor(
@@ -423,7 +423,7 @@ export class PushNotificationService {
     muted: boolean,
   ): Promise<{ mutedSessions: string[] }> {
     const key = this.sessionKey(computerId, sessionId)
-    const mutation = this.updateState((state) => {
+    await this.updateMuteState([key], (state) => {
       const release = muted ? undefined : this.pendingMutedSessions.get(key)
       const mutedSessions = new Set(state.mutedSessions)
       if (muted) mutedSessions.add(key)
@@ -435,12 +435,11 @@ export class PushNotificationService {
       }
       state.mutedSessions = next
       return { changed: true, value: release }
-    }).then((fallback) => {
+    }, (fallback) => {
       if (fallback && this.pendingMutedSessions.get(key) === fallback) {
         this.pendingMutedSessions.delete(key)
       }
     })
-    await this.trackMuteWrite([key], mutation)
     return this.settings()
   }
 
@@ -608,7 +607,7 @@ export class PushNotificationService {
   private moveMutedSession(fromKey: string, toKey: string): void {
     const sealDeliveries = this.sealPendingDeliveries((key) => key === fromKey)
     const transfer = Symbol()
-    const mutation = this.updateState((state) => {
+    void this.updateMuteState([fromKey, toKey], (state) => {
       sealDeliveries()
       // Earlier writes may not have installed the source mute when the
       // removal event arrived. Decide against the state at the queue head.
@@ -621,10 +620,9 @@ export class PushNotificationService {
         toKey,
       ])]
       return { changed: true, value: undefined }
-    }).then(() => {
+    }, () => {
       if (this.pendingMutedSessions.get(toKey) === transfer) this.pendingMutedSessions.delete(toKey)
-    })
-    void this.trackMuteWrite([fromKey, toKey], mutation).catch((error: unknown) => {
+    }).catch((error: unknown) => {
       console.warn('Unable to persist notification mute transfer:', error)
     })
   }
@@ -635,21 +633,29 @@ export class PushNotificationService {
   }
 
   private sessionDelivery(key: string): SessionDelivery {
-    // Only earlier changes to this session can affect its event-time mute.
-    const mutedAtEvent = this.pendingMuteWrites.has(key)
-      ? this.writeQueue.then(() => this.isSessionMuted(key))
-      : this.isSessionMuted(key)
+    const pending = this.pendingMuteWrites.get(key)
+    const mutedAtEvent = pending ? pending.then((muted) => muted.has(key)) : this.isSessionMuted(key)
     return { key, mutedAtEvent }
   }
 
-  private trackMuteWrite<T>(keys: readonly string[], write: Promise<T>): Promise<T> {
-    const tracked = write.finally(() => {
-      for (const key of keys) {
-        if (this.pendingMuteWrites.get(key) === tracked) this.pendingMuteWrites.delete(key)
-      }
+  private updateMuteState<T>(
+    keys: readonly string[],
+    update: (state: PushState) => { changed: boolean; value: T },
+    committed?: (value: T) => void,
+  ): Promise<T> {
+    let capture!: (muted: ReadonlySet<string>) => void
+    const snapshot = new Promise<ReadonlySet<string>>((resolve) => { capture = resolve })
+    for (const key of keys) this.pendingMuteWrites.set(key, snapshot)
+    return this.updateState(update, {
+      committed,
+      settled: () => {
+        // Freeze this operation's decision before the next writer starts.
+        capture(new Set(keys.filter((key) => this.isSessionMuted(key))))
+        for (const key of keys) {
+          if (this.pendingMuteWrites.get(key) === snapshot) this.pendingMuteWrites.delete(key)
+        }
+      },
     })
-    for (const key of keys) this.pendingMuteWrites.set(key, tracked)
-    return tracked
   }
 
   private trackSessionDelivery(delivery: SessionDelivery): () => void {
@@ -683,7 +689,7 @@ export class PushNotificationService {
       ...this.pendingMuteWrites.keys(),
     ])].filter(matches)
     const sealDeliveries = this.sealPendingDeliveries(matches)
-    const mutation = this.updateState((state) => {
+    void this.updateMuteState(keys, (state) => {
       sealDeliveries()
       for (const key of this.pendingMutedSessions.keys()) {
         if (matches(key)) this.pendingMutedSessions.delete(key)
@@ -694,8 +700,7 @@ export class PushNotificationService {
       }
       state.mutedSessions = remaining
       return { changed: true, value: undefined }
-    })
-    void this.trackMuteWrite(keys, mutation).catch((error: unknown) => {
+    }).catch((error: unknown) => {
       console.warn('Unable to persist notification mute cleanup:', error)
     })
   }
@@ -860,21 +865,27 @@ export class PushNotificationService {
 
   private updateState<T>(
     update: (state: PushState) => { changed: boolean; value: T },
+    hooks?: { committed?: (value: T) => void; settled: () => void },
   ): Promise<T> {
     const task = this.writeQueue.then(async () => {
-      const next = structuredClone(this.requireState())
-      const outcome = update(next)
-      if (outcome.changed) {
-        await this.persistSnapshot(next)
-        this.state = next
-        this.legacySnapshotDirty = true
+      try {
+        const next = structuredClone(this.requireState())
+        const outcome = update(next)
+        if (outcome.changed) {
+          await this.persistSnapshot(next)
+          this.state = next
+          this.legacySnapshotDirty = true
+        }
+        // A retry can already be reflected in v2 without having made rollback safe.
+        if (this.legacySnapshotDirty) {
+          await this.persistLegacySnapshot(this.requireState())
+          this.legacySnapshotDirty = false
+        }
+        hooks?.committed?.(outcome.value)
+        return outcome.value
+      } finally {
+        hooks?.settled()
       }
-      // A retry can already be reflected in v2 without having made rollback safe.
-      if (this.legacySnapshotDirty) {
-        await this.persistLegacySnapshot(this.requireState())
-        this.legacySnapshotDirty = false
-      }
-      return outcome.value
     })
     this.writeQueue = task.then(() => undefined, () => undefined)
     return task

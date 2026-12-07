@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -16,11 +16,18 @@ import { RemoteNodeClient } from './remote-node-client.js'
 import { SessionOrderStore } from './session-order-store.js'
 import type { SessionService } from './session-service.js'
 
+const disk = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rename: vi.fn(fs.rename) }
+})
+
 const directories: string[] = []
 
 afterEach(async () => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
+  vi.mocked(rename).mockReset().mockImplementation(disk.rename)
   await Promise.all(directories.splice(0).map((directory) =>
     rm(directory, { recursive: true, force: true }),
   ))
@@ -323,6 +330,18 @@ describe('computer pairing lifecycle', () => {
       expect((await replace()).statusCode).toBeGreaterThanOrEqual(400)
       expect(runtime.manager!.computerPairingGeneration(peer.id)).toBe(peer.lifecycleGeneration)
       expect(catalog.getRoot(root.id)?.id).toBe(root.id)
+      const registryFile = path.join(directory, 'computers.json')
+      vi.mocked(rename).mockImplementation(async (source, destination) => {
+        if (destination === registryFile) throw new Error('Synthetic registry rename failure')
+        return disk.rename(source, destination)
+      })
+      expect((await replace()).statusCode).toBeGreaterThanOrEqual(400)
+      expect(runtime.manager!.computerPairingGeneration(peer.id)).toBe(peer.lifecycleGeneration)
+      expect(catalog.getRoot(root.id)?.id).toBe(root.id)
+      const persistedCatalog = new KnowledgeStore(directory)
+      await persistedCatalog.initialize()
+      expect(persistedCatalog.getRoot(root.id)?.id).toBe(root.id)
+      vi.mocked(rename).mockImplementation(disk.rename)
       const replacement = await replace()
       expect(replacement.statusCode).toBe(200)
       const { computer } = replacement.json<{ computer: { id: string } }>()
@@ -445,7 +464,40 @@ describe('computer pairing lifecycle', () => {
     const readded = await manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'fresh-token-a' })
     expect(readded.id).not.toBe('peer-a')
     expect(registry.get(readded.id)).toMatchObject({ nodeId: 'peer-a' })
+    peers['http://different-case.test'] = { id: 'PEER-A', name: 'Different peer', version: 'test' }
+    const differentPeer = await manager.addComputer({ baseUrl: 'http://different-case.test', token: 'different-synthetic-token' })
+    expect(differentPeer.id).toBe('PEER-A')
+    expect(manager.findComputer('PEER-A')?.id).toBe('PEER-A')
+    expect(manager.findComputer('peer-a')).toBeUndefined()
     manager.stop()
+  })
+
+  it('keeps the previous pairing when the replacement reports malformed providers', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      new URL(String(input)).hostname === 'peer-a.test'
+        ? Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+        : Response.json({ id: 'peer-b', name: 'Peer B', version: 'test', providers: {} }))
+    const registry = new ComputerRegistry(directory)
+    const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const identity = {
+      info: { id: 'hub', name: 'Hub', version: 'test' }, lifecycleGeneration: 'hub-generation',
+    } as unknown as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, registry)
+    try {
+      await manager.initialize()
+      const original = await manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'synthetic-old' })
+      await expect(manager.replaceComputer(original.id, {
+        baseUrl: 'http://peer-b.test', token: 'synthetic-new', confirm: true,
+        expectedLifecycleGeneration: original.lifecycleGeneration!,
+      })).rejects.toMatchObject({ statusCode: 502 })
+      expect(manager.listComputers().map(({ id }) => id)).toEqual(['hub', original.id])
+      expect(registry.isRetired(original.id)).toBe(false)
+    } finally {
+      manager.stop()
+    }
   })
 
   it.each(['replace', 'reconnect'] as const)('preserves the stored registration when %s receives node info without an identity', async (operation) => {

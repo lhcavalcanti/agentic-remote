@@ -248,10 +248,11 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Reconnect', 'Replace', 'Confirm replacement', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
       ...computers.map((computer) => `Remove ${computer.name}`),
     ],
-    render: ({ computers, onComputerAdded, onComputerReplaced, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
+    render: ({ computers, onComputerAdded, onComputerReconnected, onComputerReplaced, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
       <>
         {onOpenHostMonitor ? <button className="secondary-button" onClick={onOpenHostMonitor} type="button">Open Host monitor</button> : null}
-        <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)} onReplaced={onComputerReplaced}
+        <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)}
+          onReconnected={onComputerReconnected ?? (() => undefined)} onReplaced={onComputerReplaced}
           onRemoved={onComputerRemoved ?? (() => undefined)} onCheckConnection={onCheckComputerConnections} />
       </>
     ),

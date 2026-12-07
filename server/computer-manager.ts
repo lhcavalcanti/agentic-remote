@@ -48,6 +48,7 @@ import {
 import {
   ComputerRegistry,
   type RegisteredComputer,
+  type RegistryPublication,
 } from './computer-registry.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { normalizeNodeUrl, RemoteNodeClient } from './remote-node-client.js'
@@ -319,7 +320,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   async replaceComputer(
     id: string,
     input: ReplaceComputerInput,
-    beforeSwap?: () => Promise<unknown>,
+    publishWith?: RegistryPublication,
   ): Promise<ComputerSummary> {
     return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       if (input.confirm !== true) {
@@ -351,7 +352,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       }
       // Authentication completed before this serialized swap. The old client
       // is never asked to stop its work; only the hub's binding is retired.
-      await this.registry.replace(id, computer, () => this.swapClient(id, computer, info, true), beforeSwap)
+      await this.registry.replace(id, computer, () => this.swapClient(id, computer, info, true), publishWith)
       const summary = this.computerSummary(computer)
       this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration: previous.lifecycleGeneration })
       this.emit('event', { type: 'computer.updated', computer: summary })
@@ -1032,9 +1033,13 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   }
 
   findComputer(nameOrId: string): ComputerSummary | undefined {
-    const wanted = nameOrId.trim().toLowerCase()
+    const id = nameOrId.trim()
+    const computers = this.listComputers()
+    const exact = computers.find((computer) => computer.id === id)
+    if (exact) return exact
+    const wanted = id.toLowerCase()
     if (this.registry.isRetired(wanted, { ignoreCase: true })) return undefined
-    return this.listComputers().find(
+    return computers.find(
       (computer) =>
         computer.id.toLowerCase() === wanted ||
         computer.name.toLowerCase() === wanted,

@@ -593,7 +593,7 @@ export async function registerHubRoutes(
       const computer = await manager.replaceComputer(
         request.params.computerId, input,
         // The previous release lists the catalog without a generation filter.
-        () => knowledge.removeRootsForComputer(request.params.computerId),
+        (publish) => knowledge.removeRootsForComputer(request.params.computerId, false, publish),
       )
       const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
       try {

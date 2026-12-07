@@ -454,13 +454,17 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       ? run.rootPromptAcceptance.state !== 'rejected'
       : run.rootPromptReceipt !== undefined)) return this.stopPinned(run)
     if (this.host.tryWithComputerPairingExclusive) {
-      return await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
-        ?? { outcome: 'unknown' }
+      const ack = await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
+      if (ack) return ack
+      // The owner can already be running or holding the root while its reply
+      // holds the lock. A session binding lets Stop check without waiting.
+      if (run.sessionId) return this.stopPinned(run, true)
+      return { outcome: 'unknown' }
     }
     return this.withComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
   }
 
-  private async stopPinned(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+  private async stopPinned(run: ScheduleRun, requireLiveEvidence = false): Promise<ScheduleStopAcknowledgement> {
     if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     const launch = await this.sessions.reconcileLaunch(run.computerId, run.launchId)
@@ -481,6 +485,9 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       if (result.worktree) await this.store.changeRun(run.id, { worktree: result.worktree })
       return { outcome: 'stopped', sessionId: launch.sessionId }
     }
+    if (requireLiveEvidence && launch.sessionStatus !== 'running' && !launch.receipts.some((receipt) =>
+      receipt.deliveryId === `${run.launchId}:root` && receipt.sessionId === launch.sessionId &&
+      receipt.state !== 'rejected')) return { outcome: 'unknown' }
     if (!this.currentPairing(run)) return { outcome: 'unknown' }
     await this.store.changeRun(run.id, { sessionId: launch.sessionId })
     if (!this.currentPairing(run)) return { outcome: 'unknown' }

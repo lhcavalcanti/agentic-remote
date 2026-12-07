@@ -15,6 +15,8 @@ updated version 2 registry. Before publishing it, the hub removes the old
 computer's catalog roots. Root reservations serialize with the swap so a stale
 validation cannot re-create a retired root. The registry then publishes the
 new route and permanently retires the previous routing ID in the same write.
+If registry publication fails, the hub restores the old catalog while still
+holding the catalog's mutation queue.
 The old client stops routing but does not stop work already running on its node.
 
 There is no alias from an old ID to a new one. Old URLs, cached replies and

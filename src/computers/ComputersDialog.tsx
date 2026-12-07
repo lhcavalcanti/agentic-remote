@@ -7,6 +7,7 @@ import { addComputer, reconnectComputer, removeComputer, replaceComputer } from 
 export type ComputersBodyProps = {
   computers: ComputerSummary[]
   onAdded: (computer: ComputerSummary) => void
+  onReconnected: (computer: ComputerSummary) => void
   onReplaced?: (previousComputerId: string, computer: ComputerSummary) => void
   onRemoved: (computerId: string) => void
   onCheckConnection?: () => Promise<ComputerSummary[]>
@@ -15,6 +16,7 @@ export type ComputersBodyProps = {
 export function ComputersBody({
   computers,
   onAdded,
+  onReconnected,
   onReplaced,
   onRemoved,
   onCheckConnection,
@@ -24,9 +26,11 @@ export function ComputersBody({
   const [token, setToken] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
+  const [reconnectError, setReconnectError] = useState<{ id: string; generation?: string; message: string }>()
   const [checking, setChecking] = useState(false)
   const [connection, setConnection] = useState<string>()
   const [replacement, setReplacement] = useState<ComputerSummary>()
+  const [replacementError, setReplacementError] = useState<string>()
   const [replacementUrl, setReplacementUrl] = useState('')
   const [replacementToken, setReplacementToken] = useState('')
   const [replacementName, setReplacementName] = useState('')
@@ -79,13 +83,18 @@ export function ComputersBody({
     }
   }
 
-  async function reconnect(id: string) {
+  async function reconnect(computer: ComputerSummary) {
     setSubmitting(true)
     setError(undefined)
+    setReconnectError(undefined)
     try {
-      onAdded(await reconnectComputer(id))
+      onReconnected(await reconnectComputer(computer.id))
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setReconnectError({
+        id: computer.id,
+        generation: computer.lifecycleGeneration,
+        message: caught instanceof Error ? caught.message : String(caught),
+      })
     } finally {
       setSubmitting(false)
     }
@@ -96,7 +105,7 @@ export function ComputersBody({
     if (!replacement) return
     const generation = replacement.lifecycleGeneration
     if (!generation || computers.find((computer) => computer.id === replacement.id)?.lifecycleGeneration !== generation) {
-      setError('This computer pairing changed or could not be verified. Open Replace again.')
+      setReplacementError('This computer pairing changed or could not be verified. Open Replace again.')
       return
     }
     if (!window.confirm(
@@ -104,6 +113,7 @@ export function ComputersBody({
     )) return
     setSubmitting(true)
     setError(undefined)
+    setReplacementError(undefined)
     try {
       const computer = await replaceComputer(replacement.id, {
         baseUrl: replacementUrl,
@@ -118,7 +128,7 @@ export function ComputersBody({
       setReplacementToken('')
       setReplacementName('')
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setReplacementError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setSubmitting(false)
     }
@@ -137,11 +147,15 @@ export function ComputersBody({
             </span>
             {!computer.isLocal ? (
               <span className="computer-row__actions">
-                <button className="secondary-button" disabled={submitting} onClick={() => void reconnect(computer.id)} type="button">
+                <button className="secondary-button" disabled={submitting} onClick={() => void reconnect(computer)} type="button">
                   Reconnect
                 </button>
+                {reconnectError?.id === computer.id && reconnectError.generation === computer.lifecycleGeneration
+                  ? <span className="form-error" role="alert">{reconnectError.message}</span>
+                  : null}
                 <button className="secondary-button" disabled={submitting} onClick={() => {
                   setError(undefined)
+                  setReplacementError(undefined)
                   setReplacement(computer)
                   setReplacementUrl(computer.baseUrl ?? '')
                   setReplacementName(computer.name)
@@ -179,6 +193,7 @@ export function ComputersBody({
           <span>Replacement pairing token</span>
           <input className="dialog-input" onChange={(event) => setReplacementToken(event.target.value)} required spellCheck={false} type="password" value={replacementToken} />
         </label>
+        {replacementError ? <p className="form-error" role="alert">{replacementError}</p> : null}
         <div className="computer-form__actions">
           <button className="secondary-button" onClick={() => setReplacement(undefined)} type="button">Cancel replacement</button>
           <button className="primary-button" disabled={submitting || !replacementUrl.trim() || !replacementToken.trim()} type="submit">

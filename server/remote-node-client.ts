@@ -214,6 +214,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (typeof info?.id !== 'string' || !info.id || info.id !== info.id.trim()) {
       this.rejectInvalidIdentity()
     }
+    if (info.providers !== undefined && (!Array.isArray(info.providers) ||
+      info.providers.some((provider) => !provider || typeof provider.id !== 'string'))) {
+      this.rejectInvalidIdentity('an invalid provider list')
+    }
     if (this.onIdentityMismatch && info.id !== this.expectedNodeId) {
       this.identityVerified = false
       this.onIdentityMismatch()
@@ -224,10 +228,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return info
   }
 
-  private rejectInvalidIdentity(): never {
+  private rejectInvalidIdentity(detail?: string): never {
     this.identityVerified = false
     this.onIdentityMismatch?.()
-    throw new InvalidRemoteNodeIdentityError()
+    throw new InvalidRemoteNodeIdentityError(detail)
   }
 
   private acceptInfo(info: NodeInfo): void {
@@ -272,7 +276,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     try {
       info = await this.getInfo(AbortSignal.any([signal, AbortSignal.timeout(HOST_TELEMETRY_REMOTE_TIMEOUT_MS)]))
     } catch (error) {
-      if (error instanceof SyntaxError) throw hostTelemetryError('This computer returned invalid host telemetry', 502, 'HOST_TELEMETRY_INVALID')
+      if (error instanceof InvalidRemoteNodeIdentityError) throw hostTelemetryError('This computer returned invalid host telemetry', 502, 'HOST_TELEMETRY_INVALID')
       if (error instanceof RemoteNodeRequestError) throw error
       throw new RemoteNodeTransportError(this.computer.name, error)
     }

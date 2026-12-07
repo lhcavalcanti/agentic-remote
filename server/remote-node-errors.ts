@@ -41,8 +41,8 @@ export class RemoteNodeRedirectError extends RemoteNodeRequestError {
 }
 
 export class InvalidRemoteNodeIdentityError extends RemoteNodeRequestError {
-  constructor() {
-    super('The paired endpoint did not return a valid computer ID', 502, undefined, false)
+  constructor(detail?: string) {
+    super(detail ? `The paired endpoint returned ${detail}` : 'The paired endpoint did not return a valid computer ID', 502, undefined, false)
     this.name = 'InvalidRemoteNodeIdentityError'
   }
 }

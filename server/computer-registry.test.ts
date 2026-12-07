@@ -34,7 +34,7 @@ describe('ComputerRegistry', () => {
       baseUrl: 'http://127.0.0.1:4002', token: 'new-token', lifecycleGeneration: 'new-generation',
     }
     await registry.upsert(original)
-    const retireCatalog = vi.fn(async () => undefined)
+    const retireCatalog = vi.fn(async (publish: () => Promise<void>) => publish())
     const obstruction = path.join(directory, 'computers.json.tmp')
     await mkdir(obstruction)
     const refused = registry.replace('peer', replacement, undefined, retireCatalog).catch((error: unknown) => error)

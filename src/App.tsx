@@ -5353,7 +5353,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // sessions. Ordinary status changes are tracked separately.
   const computerEventSequenceRef = useRef(new Map<string, number>())
   const computerRecordSequenceRef = useRef(new Map<string, number>())
-  const retiredByReplaceReply = useRef(new Map<string, Set<string>>())
+  const retiredPairings = useRef(new Map<string, Set<string>>())
   const upsertSession = useCallback((current: ManagedSession[], incoming: ManagedSession) => {
     const key = sessionKey(incoming)
     const startedAt = sessionResponseStartedAt(incoming)
@@ -8029,17 +8029,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       observeFailure: (caught: unknown) => void,
       reportEvidence: (scope: EvidenceReadScope, failure?: PromiseRejectedResult) => void,
     ): Promise<void> => {
-      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
-        const results = await Promise.allSettled(sessions.map((session) =>
-          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
-            observeFailure(caught)
-            throw caught
-          })))
-        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
-        if (detailFailure) results.unshift(detailFailure)
-        const failed = preferredRefreshFailure(results, retryable)
-        if (failed) throw failed.reason
-      }
       // Refreshes overlap: a reconnect and a tab becoming visible can each
       // start one. Without a generation the slower response applies last and
       // reinstates whatever the newer one already replaced, including a
@@ -8092,6 +8081,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const { accepts, retired, ambiguous } = fenceSessionSnapshot(
         listing, loadedComputers, startedAtSequence, asked, asked > snapshotApplied.current,
       )
+      // These follow-up reads route by computer ID, not pairing generation.
+      const canRead = (id: string) => accepts(id) && !unpairedSince(id, startedAtSequence)
+      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
+        const results = await Promise.allSettled(sessions.filter(({ computerId }) => canRead(computerId)).map((session) =>
+          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
+            observeFailure(caught)
+            throw caught
+          })))
+        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
+        if (detailFailure) results.unshift(detailFailure)
+        const failed = preferredRefreshFailure(results, retryable)
+        if (failed) throw failed.reason
+      }
       const answeredIds = listing.answeredComputerIds.filter(accepts)
       const claim = claimGeneration(answeredIds)
       if (!claim.whole && !claim.speaksFor.size) {
@@ -8293,7 +8295,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // already here. Falling through would look for a session that no
         // longer exists and then open an unrelated one.
         setSelectedKey(followedSelection)
-      } else if (selectedAtRefresh && selectedStillExists) {
+      } else if (selectedAtRefresh && selectedStillExists && canRead(selectedAtRefresh.computerId)) {
         const detailStartedAtSequence = eventSequenceRef.current
         let detail: ManagedSession
         try {
@@ -8304,6 +8306,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             { passive: true },
           ))
         } catch (caught) {
+          if (!canRead(selectedAtRefresh.computerId)) return finish(reconciledForClaim)
           const goneKey = sessionKey(selectedAtRefresh)
           if (
             !(caught instanceof SubmissionError && caught.statusCode === 404) ||
@@ -8338,6 +8341,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // this answer in would bring back a session it removed.
           return
         }
+        if (!canRead(selectedAtRefresh.computerId)) return finish(reconciledForClaim)
         if (
           (sessionEventSequenceRef.current.get(detailKey) || 0) >
           detailStartedAtSequence
@@ -8542,16 +8546,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         liveness.activity()
         if (keepalive) return
         const wireEvent = JSON.parse(message.data as string) as HubWireEvent
-        if (wireEvent.type === 'computer.updated' && wireEvent.computer.lifecycleGeneration !== undefined &&
-          retiredByReplaceReply.current.get(wireEvent.computer.id)?.has(wireEvent.computer.lifecycleGeneration)) return
-        if (wireEvent.type === 'computer.removed' && wireEvent.lifecycleGeneration !== undefined) {
-          const retired = retiredByReplaceReply.current.get(wireEvent.computerId)
-          retired?.delete(wireEvent.lifecycleGeneration)
-          if (retired?.size === 0) retiredByReplaceReply.current.delete(wireEvent.computerId)
-          // A Replace reply can install the new owner before this event lands.
+        if (wireEvent.type === 'computer.updated' && isRetiredPairing(wireEvent.computer.id, wireEvent.computer.lifecycleGeneration)) return
+        if (wireEvent.type === 'computer.removed') {
+          const { computerId, lifecycleGeneration } = wireEvent
+          if (isRetiredPairing(computerId, lifecycleGeneration)) return
+          const current = computersRef.current.find(({ id }) => id === computerId)
+          rememberRetiredPairing(computerId, lifecycleGeneration ?? current?.lifecycleGeneration)
+          // A snapshot or reply can install the new owner before this event lands.
           // Don't invalidate that pairing's drafts or socket patch bases.
-          const current = computersRef.current.find(({ id }) => id === wireEvent.computerId)
-          if (current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) return
+          if (lifecycleGeneration !== undefined && current?.lifecycleGeneration !== undefined &&
+            current.lifecycleGeneration !== lifecycleGeneration) return
         }
         if ('lifecycleGeneration' in wireEvent && wireEvent.type !== 'computer.removed' &&
           wireEvent.lifecycleGeneration !== undefined) {
@@ -8562,7 +8566,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // Reject it before it can populate or invalidate the new patch base.
           if ((current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) ||
             (!current && forgottenComputers.current.has(computerId)) ||
-            retiredByReplaceReply.current.get(computerId)?.has(wireEvent.lifecycleGeneration)) return
+            isRetiredPairing(computerId, wireEvent.lifecycleGeneration)) return
         }
         const event = patches.receive(wireEvent)
         if (!event) return
@@ -11203,6 +11207,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
       }
     }
+    for (const { id, lifecycleGeneration } of loaded) {
+      if (isRetiredPairing(id, lifecycleGeneration)) ambiguous.add(id)
+    }
     // On first load, keep the computer GET's generation as a baseline for
     // saved browser state, but don't apply the mismatched roster. If the
     // recheck confirms a new owner, normal retirement drops that saved state.
@@ -11240,12 +11247,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       computerEventSequenceRef.current.get(id) || 0,
       computerRecordSequenceRef.current.get(id) || 0,
     )
+    const fenced = new Set(loaded.filter(({ id, lifecycleGeneration }) => isRetiredPairing(id, lifecycleGeneration)).map(({ id }) => id))
     const accepted = loaded.filter((computer) =>
-      !preserve?.has(computer.id) && changedAt(computer.id) <= startedAtSequence,
+      !preserve?.has(computer.id) && !fenced.has(computer.id) && changedAt(computer.id) <= startedAtSequence,
     )
     const replaced = new Set(accepted.filter(pairingChanged).map(({ id }) => id))
     for (const id of replaced) {
       forgotten.add(id)
+      rememberRetiredPairing(id)
       forgetComputerKnowledge(id)
     }
     const listedIds = new Set(loaded.map((computer) => computer.id))
@@ -11261,12 +11270,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         changedAt(id) <= startedAtSequence
       ) {
         forgotten.add(id)
+        rememberRetiredPairing(id)
         if (!forgottenComputers.current.has(id)) forgetComputerKnowledge(id)
       }
     }
     let reconciled = accepted
     for (const computer of computersRef.current) {
-      if (!replaced.has(computer.id) && (preserve?.has(computer.id) || changedAt(computer.id) > startedAtSequence)) {
+      if (!replaced.has(computer.id) && (preserve?.has(computer.id) || fenced.has(computer.id) || changedAt(computer.id) > startedAtSequence)) {
         reconciled = upsertComputer(reconciled, computer)
       }
     }
@@ -14853,23 +14863,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   const settingsReplyRenderSequence = eventSequenceRef.current
-  function applyComputerSettingsReply(computer: ComputerSummary) {
-    // Add cannot return an already paired ID, so a displayed record means
-    // Reconnect. Keep a newer live record (or its removal) rather than upserting
-    // the reply; the dialog keeps this render's callback while it awaits it.
+  function applyComputerAddReply(computer: ComputerSummary) {
+    if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
     const submitted = computers.find(({ id }) => id === computer.id)
     const current = computersRef.current.find(({ id }) => id === computer.id)
-    if (submitted) {
-      if (submitted !== current || submitted.lifecycleGeneration !== computer.lifecycleGeneration) return
-    } else if (current || unpairedSince(computer.id, settingsReplyRenderSequence)) {
-      // An Add event already installs its pairing. Its HTTP reply must not
-      // overwrite that record or resurrect a pairing that subsequently went.
+    if (unpairedSince(computer.id, settingsReplyRenderSequence)) {
+      // We may have seen only the old pairing's removal. Confirm the new
+      // owner rather than installing a reply that could have been overtaken.
+      if (!current) void authoritativeRefreshRef.current().catch(() => undefined)
       return
+    }
+    if (current) {
+      // Add can reuse an ID when this tab missed Remove. Replace only the
+      // generation from submission, never a pairing already installed live.
+      if (!submitted?.lifecycleGeneration || current.lifecycleGeneration !== submitted.lifecycleGeneration ||
+        !pairingChanged(computer)) return
+      computerRemoved(computer.id)
     }
     computerAdded(computer)
   }
 
+  function applyComputerReconnectReply(computer: ComputerSummary) {
+    const submitted = computers.find(({ id }) => id === computer.id)
+    const current = computersRef.current.find(({ id }) => id === computer.id)
+    // Reconnect is not permission to change the pairing. Keep a newer
+    // computer record (even of the same generation) or its removal.
+    if (!submitted || submitted !== current || submitted.lifecycleGeneration !== computer.lifecycleGeneration) return
+    computerAdded(computer)
+  }
+
   function computerRemoved(computerId: string) {
+    rememberRetiredPairing(computerId)
     eventSequenceRef.current = nextSessionEventSequence()
     computerEventSequenceRef.current.set(computerId, eventSequenceRef.current)
     computersRef.current = computersRef.current.filter((computer) => computer.id !== computerId)
@@ -14891,18 +14915,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!computer.lifecycleGeneration) return
     const submittedGeneration = submitted?.lifecycleGeneration
     const sourceMatches = submittedGeneration !== undefined && previous?.lifecycleGeneration === submittedGeneration
-    if (eventSocketRef.current && submittedGeneration !== undefined &&
+    if (submittedGeneration !== undefined &&
       (previousComputerId !== computer.id || submittedGeneration !== computer.lifecycleGeneration)) {
-      // Status updates already queued on the socket precede the removal.
-      // Until that event arrives, don't let them reinstall this owner.
-      const retired = retiredByReplaceReply.current.get(previousComputerId) ?? new Set<string>()
-      retired.add(submittedGeneration)
-      retiredByReplaceReply.current.set(previousComputerId, retired)
+      rememberRetiredPairing(previousComputerId, submittedGeneration)
     }
     // The reply proves that the original source generation retired even if
     // only the destination's event arrived. Leave a re-paired source alone.
     if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
-    if (destination?.lifecycleGeneration === computer.lifecycleGeneration) return
+    if (destination?.lifecycleGeneration === computer.lifecycleGeneration ||
+      isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
     const retiredSinceSubmission =
       (computerEventSequenceRef.current.get(computer.id) || 0) > replacementRenderSequence
     if (retiredSinceSubmission && !destination && previousComputerId === computer.id) {
@@ -14921,6 +14942,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (computer.id === previousComputerId && sourceMatches) computerRemoved(previousComputerId)
     computerAdded(computer)
+  }
+
+  function isRetiredPairing(id: string, generation: string | undefined) {
+    return generation !== undefined && retiredPairings.current.get(id)?.has(generation)
+  }
+
+  function rememberRetiredPairing(
+    id: string,
+    generation = computersRef.current.find((computer) => computer.id === id)?.lifecycleGeneration,
+  ) {
+    if (generation === undefined) return
+    // A buffered removal is not the end of the fence. The hub can reuse the
+    // ID after Remove/Add, but the retired generation never owns it again.
+    const retired = retiredPairings.current.get(id) ?? new Set<string>()
+    retired.add(generation)
+    retiredPairings.current.set(id, retired)
   }
 
   function pairingChanged(computer: ComputerSummary): boolean {
@@ -16568,7 +16605,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) : null}
       <AppSettingsDialog
         onDisplayNameChange={(name) => saveSetting('displayName', name)}
-        onComputerAdded={applyComputerSettingsReply}
+        onComputerAdded={applyComputerAddReply}
+        onComputerReconnected={applyComputerReconnectReply}
         onComputerReplaced={computerReplaced}
         onComputerRemoved={computerRemoved}
         onCheckComputerConnections={checkComputerConnections}

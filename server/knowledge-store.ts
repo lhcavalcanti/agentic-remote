@@ -592,7 +592,7 @@ export class KnowledgeStore {
    * gone the root can never answer anything but "not found" -- and it stays
    * in the list offering to try.
    */
-  removeRootsForComputer(computerId: string, staleOnly = false): Promise<number> {
+  removeRootsForComputer(computerId: string, staleOnly = false, publish?: () => Promise<void>): Promise<number> {
     return this.enqueue(async () => {
       const removedIds = this.state.roots
         .filter((entry) => entry.computerId === computerId && (!staleOnly || !this.pairingIsCurrent(entry)))
@@ -602,7 +602,10 @@ export class KnowledgeStore {
         (entry) => !removedIdSet.has(entry.id),
       )
       const removed = this.state.roots.length - remaining.length
-      if (removed === 0) return 0
+      if (removed === 0) {
+        await publish?.()
+        return 0
+      }
       const next = {
         roots: remaining,
         provisionalRootIds: this.state.provisionalRootIds.filter(
@@ -619,7 +622,20 @@ export class KnowledgeStore {
           ),
         ),
       }
-      await this.write(next)
+      try {
+        await this.write(next)
+        // The previous release reads this catalog as-is. Keep the queue held
+        // until the registry is published, or restore the original catalog.
+        await publish?.()
+      } catch (error) {
+        if (publish) {
+          try { await this.write(this.state) }
+          catch (restoreError) {
+            throw new AggregateError([error, restoreError], 'Pairing was not replaced and the Knowledge catalog could not be restored')
+          }
+        }
+        throw error
+      }
       this.state = next
       for (const id of removedIds) this.rootReservations.delete(id)
       return removed

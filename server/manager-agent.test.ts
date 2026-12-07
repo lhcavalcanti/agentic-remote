@@ -1731,14 +1731,18 @@ describe('ManagerAgent', () => {
   })
 
   it('finishes a close you confirmed when a restart interrupted it', async () => {
-    const closing = (id: string, sessionId: string) => ({
+    const closing = (id: string, sessionId: string, computerId = 'hub') => ({
       id, role: 'activity' as const, content: 'Close?', createdAt: 't', tool: 'close_session',
-      confirmation: { kind: 'close-session' as const, computerId: 'hub', sessionId, title: sessionId, state: 'closing' as const },
+      confirmation: { kind: 'close-session' as const, computerId, sessionId, title: sessionId, state: 'closing' as const },
     })
     await store.upsertMessage(closing('c1', 'gone-now'))
     await store.upsertMessage(closing('c2', 'unreachable'))
     await store.upsertMessage(closing('c3', 'deleted-before-restart'))
-    vi.mocked(hub.closeSession).mockImplementation(async (_computerId, sessionId) => {
+    await store.upsertMessage(closing('c4', 'not-closed', 'retired-computer'))
+    vi.mocked(hub.closeSession).mockImplementation(async (computerId, sessionId) => {
+      if (computerId === 'retired-computer') {
+        throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
+      }
       if (sessionId === 'unreachable') throw new Error('node offline')
       if (sessionId === 'deleted-before-restart') {
         throw Object.assign(new Error('Session not found'), { statusCode: 404 })
@@ -1748,7 +1752,7 @@ describe('ManagerAgent', () => {
     await start()
     await vi.waitFor(() => {
       const states = agent!.snapshot().messages.map((message) => message.confirmation?.state)
-      expect(states).toEqual(['confirmed', 'failed', 'confirmed'])
+      expect(states).toEqual(['confirmed', 'failed', 'confirmed', 'failed'])
     })
     expect(hub.closeSession).toHaveBeenCalledWith('hub', 'gone-now')
     await expect(agent!.resolveConfirmation('c1', true)).rejects.toMatchObject({ statusCode: 409 })

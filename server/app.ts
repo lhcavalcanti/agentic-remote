@@ -6,6 +6,7 @@ import fastifyMultipart from '@fastify/multipart'
 import fastifyWebsocket from '@fastify/websocket'
 import { z } from 'zod'
 import { parseAppVersion, type AppVersion } from '../shared/app-version.js'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure.js'
 import { parseFeatureFlag, readHubFeatureFlags } from '../shared/feature-flags.js'
 import type { SchedulerChanged } from '../shared/schedules.js'
 import type {
@@ -242,6 +243,15 @@ export async function buildApp(
     }
   }
   const app = Fastify({ logger: options.logger ?? true })
+  if (role === 'hub') {
+    app.addHook('onSend', async (request, reply, payload) => {
+      if (request.method === 'GET' && request.routeOptions.url?.startsWith('/api/') &&
+        isTransientHubReadStatus(reply.statusCode)) {
+        reply.header(HUB_ERROR_RESPONSE_HEADER, '1')
+      }
+      return payload
+    })
+  }
   registerResponseCompression(app)
   if (hubFlags) app.log.info({ hubFlags }, 'Hub feature flags')
   const dataDirectory = options.dataDirectory ?? resolveDataDirectory()

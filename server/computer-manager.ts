@@ -364,12 +364,17 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return id
   }
 
-  async removeComputer(id: string): Promise<void> {
+  async removeComputer(id: string, expectedGeneration?: string): Promise<void> {
     return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       if (id === this.identity.info.id) {
         throw new Error('The local hub cannot be removed')
       }
       const lifecycleGeneration = this.registry.list().find((entry) => entry.id === id)?.lifecycleGeneration
+      if (expectedGeneration !== undefined && lifecycleGeneration !== expectedGeneration) {
+        throw Object.assign(new Error('The computer pairing changed. Check the connection before removing it.'), {
+          statusCode: 409,
+        })
+      }
       await this.registry.remove(id, () => {
         const client = this.clients.get(id)
         this.clients.delete(id)

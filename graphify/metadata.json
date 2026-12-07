@@ -775,9 +775,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 282,
+  "communities": 306,
   "community_algorithm": "louvain-seed-42",
-  "edges": 31260,
+  "edges": 31264,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1185,8 +1185,8 @@
     "server/command-catalog-cache.test.ts": "3b404c10cc04ceaffb87e873de0bf62501c467b3471e41b6f76352d09db05889",
     "server/composer-layout.test.ts": "0b7caf9e806f4e775c5e60a228c8b780f230a8a61ebabf84a0d3ad1ee4ece80d",
     "server/computer-manager-metadata.test.ts": "9117681836bdd43899df00a34c00811277a3d1e793a822c8a68f92526695905e",
-    "server/computer-manager.ts": "d439ca12d030b859b34922ddf89cf9e91c3cdd2edceca743fc940dacc81ac88f",
-    "server/computer-pairing.test.ts": "c0d6de974352bef6da6d64458a8a0da6b38e9ec4c0e54a1335cac0395c96de56",
+    "server/computer-manager.ts": "9e0a80301c2de9780c677e1871e21f15fd7b52f7c6794ca5f056c3b7d59b8939",
+    "server/computer-pairing.test.ts": "7c64d8deac77abd2fc7ec8cb8e721e87b73fe2b6727e41f18e01acff802ea7b9",
     "server/computer-registry.test.ts": "f54dd8f29df597e3ee4478c31dd29bf0e79418a0f32a6c751482e7daec853de3",
     "server/computer-registry.ts": "7787b5432b744c8f3d83756d25203aab4dddcc6258236743c160c02d5ba48d8e",
     "server/conversation-recovery.test.ts": "fad449ecc076fe9358ec4900fce359b8e84b03d31e6abf853663c1a1c7c0af0d",
@@ -1252,7 +1252,7 @@
     "server/host-telemetry/transport.test.ts": "10eacd86c8f668abac081bfcdad0fc9113249933f959982f1bdf9e0dca451e1d",
     "server/hub-health.test.ts": "51beab60a3106fe84ccc8c42a9ad9bafa2afed45b6408a88d85766ab086d136b",
     "server/hub-routes.test.ts": "34e7345239d24539d6b3700c32f78c712e2397e7c6ae98526cbf98085cb97c79",
-    "server/hub-routes.ts": "113bb54de5a913599e5a5616d35a5ed124ac5e7624f1a01d7dc266b7a5fe4e29",
+    "server/hub-routes.ts": "5a5ae924cba2eebedc973ec16fc60b83de0d6a1be98a09a82f24bad3daf2f589",
     "server/index.ts": "b1189fbad8cdf82b6df96a6571a9c6fcf28b4caae96ac2f35c5d7532b33b9b29",
     "server/knowledge-store.test.ts": "f9ee699c3e51c98ccb043ccc23323ed3ac4718a713dfcc924c390c7e96d8439c",
     "server/knowledge-store.ts": "9c010a86b024d9fe7a0d359b40238dcbf669220ad43d51b95be57752ddee0398",
@@ -1584,8 +1584,8 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "0baae49bdeba8ba6db44bb471d729a2b9dec96be697d60e3dd3ccfbcd5ed2f71",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "2dc0d699d2c04f76978c33060f7dc4fa580aa032241ef096646a1cb1c8a460f4",
-    "src/App.tsx": "e4bdfbe1aaef3bad7813d0219e9b3a1805693b54d54e512cd047f56463ca4d91",
+    "src/App.test.tsx": "214d528defd65cba317a9290ee74ebe98fed6943b84505827c7aa5a00da0ad96",
+    "src/App.tsx": "4eeca7d2a19fa5d12ad1c7f11525e6b34df2fa7ca4886768fea2cf32ee4f0e0f",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1645,7 +1645,7 @@
     "src/activity-runs.test.ts": "60174e7a56d2ffc222e8b26f0e2307fb4725e47990d48daf519cbd9b0afbb49a",
     "src/activity-runs.ts": "4b71c6eabb13c07505aedc235f6825ac0a05130e272f2305d337ad9b4ec9be45",
     "src/api.test.ts": "1938ace1b764d72e10c9a45b097f806bf0f6ddc3b995097d48ea83477cd4abac",
-    "src/api.ts": "e36b882a3d65f5df06dfafd53ae207d681181da1452739ea3fa2f077c562ee80",
+    "src/api.ts": "2248ec7a4087158fe2b21641d65e39ea2d6a0670a7cc8bdff7b2aaeac400cfae",
     "src/app-icon-design.ts": "5552b141efaf5d8ab5cd06efa5d6115d9b1c805c31864f629099c93f79a53891",
     "src/app-shortcuts.test.ts": "5232ca1642cc887529dd31285c70ea969b31be150254ce9d9c9dc8fa00179754",
     "src/app-shortcuts.ts": "a43fe865bc89bf2a6aa46943f54feb5b6530ba6f4f412a236413e7726a07b80a",
@@ -1677,8 +1677,8 @@
     "src/composer/types.ts": "8c629213ec3c8ad117deeb117b212c22aac4b1234134d327bf2fc8a8a6115062",
     "src/composer/use-foreground-handoff.test.tsx": "ea3ae6826b313171d8220983b5f13de5d5d611167cd22d7f2966c627cc06e0f6",
     "src/composer/use-foreground-handoff.ts": "944fa6360a152fef019b1137d592589de7516948404529b3ba8c845c726e5022",
-    "src/computers/ComputersDialog.test.tsx": "c149afdf306e7c53122655dee5f3f30bc6240023f38c191c3b54cd50ab2dba49",
-    "src/computers/ComputersDialog.tsx": "217d764467ef7b06e82dd2c70782891b3c04a3c726bfbc3993ab3ed543fa7076",
+    "src/computers/ComputersDialog.test.tsx": "34700764310b952bab7c07764d4111b634aa55d8e454755fe462a5469c55292d",
+    "src/computers/ComputersDialog.tsx": "0b2b4636002c7ac370fb0d305bfcb24cf177114ee9fd3b351779ebde95e78866",
     "src/copy-text.ts": "aeb3ff7a7857182ed99dec81412e06907f32bc31307b9f01a1ac4391fbada21f",
     "src/dev-tunnels-upload.ts": "b60ecf8742d9d29015c2c044455e295912f53996cac201c15d58d7f021d4df8e",
     "src/dictation/DictationStatus.tsx": "961c7dd7c3282447636ba3314993cb8f3498ad72c65d3bb1a55b5c470d764454",
@@ -2175,19 +2175,22 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "721fc71213eb04a5bf90aadfeb3501c5a4da217c764e68072ff84d8609834351",
-    "communities.json": "495cd38cf1911f229b588903fe86ea96ce62c990e88fea120d8c12282062fe74",
-    "graph.html": "42df3b740de59c23a176a6e8cb60e6974406a8e17132343639fec2f9e13a4761",
-    "graph.json": "b5d9fd6c3f4bb724ef310e9d68845db9d440ea848f8f8b822e071a520c61ed25"
+    "GRAPH_REPORT.md": "264d7028d48e3aa0c80be6bf3efe9b1adf3e30de484b81296937a35f7b91fbe1",
+    "communities.json": "624db4cf80f6983e6a0321bd482fc936fa303abefcdcf366fda7fda2db54a1e3",
+    "graph.html": "45c4b589c9eb5960b0e0a6b5bdcbebbf01f216adc89a3a8e91fb1bfe987ddfbc",
+    "graph.json": "254251eca912731d7b5b2a1b8be70600378b0e8457d8a2acb2544751d921c9f4"
   },
   "schema_version": 1,
-  "source_commit": "b56d0958442d74b098280c7c3e2022e94af60107",
-  "source_fingerprint": "24e81001b604079d9a4e1e2db0b968d5daa45ec7900aca3209b5a4980e6c80db",
+  "source_commit": "268e70b81555d02c961fa2734ac3ca22b7a4a61a",
+  "source_fingerprint": "d04fe94ebb8ec2c978cc99252482a4b631a0734f64a84a490308af2cee224807",
   "working_tree_changes": [
+    "server/computer-manager.ts",
+    "server/computer-pairing.test.ts",
+    "server/hub-routes.ts",
     "src/App.test.tsx",
     "src/App.tsx",
+    "src/api.ts",
     "src/computers/ComputersDialog.test.tsx",
-    "src/computers/ComputersDialog.tsx",
-    "src/settings/types.ts"
+    "src/computers/ComputersDialog.tsx"
   ]
 }

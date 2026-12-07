@@ -634,9 +634,10 @@ export async function replaceComputer(
   return response.computer
 }
 
-export async function removeComputer(computerId: string): Promise<void> {
+export async function removeComputer(computerId: string, generation?: string): Promise<void> {
   await requestVoid(`/api/computers/${encodeURIComponent(computerId)}`, {
     method: 'DELETE',
+    headers: pairingGenerationHeader(generation),
   })
 }
 

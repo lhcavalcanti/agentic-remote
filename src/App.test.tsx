@@ -21327,7 +21327,7 @@ describe('App', () => {
     expect(within(dialog).getByLabelText('Pairing token')).toHaveValue('')
   })
 
-  it('keeps a same-ID re-pair after the previous Remove reply arrives', async () => {
+  it.each([true, false])('reconciles an overtaken Remove reply when the newer pairing still exists: %s', async (retained) => {
     const remote = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-generation' }
     const current = { ...remote, name: 'Current pairing', lifecycleGeneration: 'new-generation' }
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
@@ -21341,7 +21341,7 @@ describe('App', () => {
     const settings = await screen.findByRole('dialog', { name: 'App settings' })
     fireEvent.click(within(settings).getByRole('button', { name: /^Remote machines/ }))
     fireEvent.click(await within(settings).findByRole('button', { name: 'Remove Previous pairing' }))
-    expect(removeComputer).toHaveBeenCalledWith(remote.id)
+    expect(removeComputer).toHaveBeenCalledWith(remote.id, remote.lifecycleGeneration)
 
     act(() => {
       const socket = MockWebSocket.instances.at(-1)!
@@ -21353,8 +21353,15 @@ describe('App', () => {
       }) } as MessageEvent)
     })
     await within(settings).findByRole('button', { name: 'Remove Current pairing' })
+    vi.mocked(listComputers).mockResolvedValue(retained ? [computer, current] : [computer])
+    const reads = vi.mocked(listComputers).mock.calls.length
     await act(async () => { finishRemove() })
-    expect(within(settings).getByRole('button', { name: 'Remove Current pairing' })).toBeVisible()
+    await waitFor(() => expect(listComputers).toHaveBeenCalledTimes(reads + 1))
+    if (retained) {
+      expect(within(settings).getByRole('button', { name: 'Remove Current pairing' })).toBeVisible()
+    } else {
+      await waitFor(() => expect(within(settings).queryByRole('button', { name: 'Remove Current pairing' })).not.toBeInTheDocument())
+    }
   })
 
   it('accepts a same-ID Add reply after an unseen removal without inheriting browser ownership', async () => {
@@ -21629,7 +21636,7 @@ describe('App', () => {
     vi.mocked(removeComputer).mockResolvedValue(undefined)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${remote.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id, remote.lifecycleGeneration))
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Project chat'))
@@ -21703,7 +21710,7 @@ describe('App', () => {
     vi.mocked(removeComputer).mockResolvedValue(undefined)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id, secondComputer.lifecycleGeneration))
     await act(async () => { finish() })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     act(() => {
@@ -21731,7 +21738,7 @@ describe('App', () => {
       vi.mocked(removeComputer).mockResolvedValue(undefined)
       vi.spyOn(window, 'confirm').mockReturnValue(true)
       fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` }))
-      await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id))
+      await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id, secondComputer.lifecycleGeneration))
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     } else {
       act(() => {
@@ -21831,14 +21838,15 @@ describe('App', () => {
     vi.mocked(removeComputer).mockResolvedValue(undefined)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id, secondComputer.lifecycleGeneration))
     await act(async () => { finish() })
     expect(screen.queryByText('Late send response')).not.toBeInTheDocument()
     expect(screen.queryByText('Remote send chat')).not.toBeInTheDocument()
   })
 
-  it('does not refill task state from a read that settles after a local removal', async () => {
-    const remote = { ...secondComputer, providers: taskComputer.providers }
+  it.each(['reply', 'socket'] as const)('does not refill task state after removal by %s', async (source) => {
+    const remote = { ...secondComputer, providers: taskComputer.providers, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, lifecycleGeneration: 'new-pairing' }
     const remoteSession = { ...session, id: 'remote-task-removed', computerId: remote.id, computerName: remote.name, title: 'Remote removed task chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
@@ -21854,15 +21862,26 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'App settings' })
     fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
-    vi.mocked(removeComputer).mockResolvedValue(undefined)
+    let finishRemove!: () => void
+    vi.mocked(removeComputer).mockReturnValueOnce(new Promise<void>((resolve) => { finishRemove = resolve }))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${remote.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id, remote.lifecycleGeneration))
+    if (source === 'reply') await act(async () => { finishRemove() })
+    else act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+    })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     act(() => {
-      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: remote }) } as MessageEvent)
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: fresh }) } as MessageEvent)
       MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: remoteSession }) } as MessageEvent)
     })
+    if (source === 'socket') {
+      vi.mocked(listComputers).mockResolvedValue([computer, fresh])
+      await act(async () => { finishRemove() })
+    }
     await act(async () => { finishOld({
       supported: true, runningCount: 1,
       tasks: [{ id: 'stale-removed-task', type: 'shell', description: 'Stale removed response', status: 'running', startedAt: session.updatedAt, canCancel: false }],

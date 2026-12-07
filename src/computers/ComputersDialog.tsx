@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Trash2, Wifi, WifiOff } from 'lucide-react'
 import type { ComputerSummary } from '../../shared/contracts'
+import { SubmissionError } from '../../shared/submission-error'
 import { addComputer, reconnectComputer, removeComputer, replaceComputer } from '../api'
 
 export type ComputersBodyProps = {
@@ -76,10 +77,13 @@ export function ComputersBody({
     }
     setError(undefined)
     try {
-      await removeComputer(computer.id)
+      await removeComputer(computer.id, computer.lifecycleGeneration)
       onRemoved(computer.id, computer.lifecycleGeneration)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
+      if (caught instanceof SubmissionError && caught.statusCode === 409) {
+        void onCheckConnection?.().catch(() => undefined)
+      }
     }
   }
 

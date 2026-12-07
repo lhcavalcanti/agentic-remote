@@ -68,7 +68,7 @@ async function preflight<T>(operation: () => Promise<T>, deadline: number): Prom
 export class QueuedSubmissionDeferredError extends Error {
   readonly uncertainDelivery = false
 
-  constructor() {
+  constructor(readonly continuation?: string) {
     super('Queued delivery is waiting for background task status.')
   }
 }
@@ -417,8 +417,11 @@ export class QueuedDispatches {
         // Stop late preflight continuations before deciding that no provider
         // invocation happened. Already-started work remains uncertain, never retried.
         delivery.closed = true
-        const definite = !delivery.accepted && (
-          !delivery.submitted || delivery.refused || explicitlyRefused(error)
+        const deferred = !target && error instanceof QueuedSubmissionDeferredError ? error : undefined
+        const continuation = delivery.accepted ? deferred?.continuation : undefined
+        const definite = continuation !== undefined || (
+          !delivery.accepted &&
+          (!delivery.submitted || delivery.refused || explicitlyRefused(error))
         )
         if (definite) {
           try {
@@ -433,9 +436,13 @@ export class QueuedDispatches {
               const ownsPreparedStatus = prepared && assistant && !assistant.content &&
                 session.messages.slice(assistantIndex + 1).every((message) => message.role === 'notice')
               const queue = session.queuedPrompts || []
-              if (!session.launchStopping && session.queuedDispatch.original &&
+              const retained = session.queuedDispatch.original
+              if (!session.launchStopping && retained &&
                 !queue.some((entry) => entry.id === original.id)) {
-                queue.splice(Math.min(originalIndex, queue.length), 0, original)
+                // The command already ran; only its unsent prompt may remain queued.
+                queue.splice(Math.min(originalIndex, queue.length), 0, continuation === undefined
+                ? retained
+                : { ...retained, content: continuation, command: undefined })
               }
               session.queuedPrompts = queue
               const receipt = session.promptReceipts?.find((entry) => entry.promptId === original.id)
@@ -446,7 +453,7 @@ export class QueuedDispatches {
                 if (session.launchStopping) receipt.outcome = 'stopped'
               }
               session.queuedCount = queue.length
-              if (previousQueueState &&
+              if (continuation === undefined && previousQueueState &&
                   queue[0]?.id === previousQueueState.promptId) {
                 session.queueState = previousQueueState
               }
@@ -467,7 +474,7 @@ export class QueuedDispatches {
               }
             })
             this.publish(restored)
-            if (!target && error instanceof QueuedSubmissionDeferredError) return undefined
+            if (deferred) return undefined
             return {
               outcome: 'refused', restored: true, promptId: original.id, attemptId,
               session: this.view(restored),

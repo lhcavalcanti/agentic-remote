@@ -7736,7 +7736,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // in the way the queue's own messages do -- otherwise the command ran,
         // said so, and then produced nothing.
         if (fromQueue) {
-          return this.startMessage(sessionId, result.prompt, true, undefined, undefined, delivery)
+          try {
+            return await this.startMessage(sessionId, result.prompt, true, undefined, undefined, delivery)
+          } catch (error) {
+            if (queuedDelivery?.accepted && error instanceof QueuedSubmissionDeferredError) {
+              throw new QueuedSubmissionDeferredError(result.prompt)
+            }
+            throw error
+          }
         }
         // Command dispatch already owns the terminal-admission slot. Re-entering
         // sendMessage here can queue behind that same slot when a stale terminal
@@ -10747,8 +10754,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.sdkOwnerGenerations.get(sessionId) === ownerGeneration &&
       this.backgroundTaskGenerations.get(sessionId) === generation &&
       this.store.inspect(sessionId, (session) => Boolean(
-        session.queuedPrompts?.length ||
-        (session.queuedDispatch && this.sdkQueuesAwaitingRoster.has(owner)),
+        session.queuedPrompts?.length || session.queuedDispatch?.state === 'dispatching',
       ))
     if (!needsRoster()) return
     let retry = this.sdkRosterRetries.get(sessionId)
@@ -11573,8 +11579,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (updated) this.publish(updated)
     } catch (error) {
       receipt?.reject(error)
-      if (delivery && !delivery.accepted &&
-        (!delivery.submitted || delivery.refused || explicitlyRefused(error))) {
+      if (error instanceof QueuedSubmissionDeferredError ||
+        (delivery && !delivery.accepted &&
+          (!delivery.submitted || delivery.refused || explicitlyRefused(error)))) {
         return
       }
       if (

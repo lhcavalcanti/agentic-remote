@@ -2886,6 +2886,107 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('retries a roster failure while the only queue item is held by a dispatch claim', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const failure = new Error('SDK roster temporarily unavailable')
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(failure)
+    let releaseClaim!: () => void
+    const claimBarrier = new Promise<void>((resolve) => { releaseClaim = resolve })
+    let roster: Promise<unknown> | undefined
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await service.sendMessage(created.id, 'Continue after claim retry', true)
+      const update = store.update.bind(store)
+      vi.spyOn(store, 'update').mockImplementation(async (...args) => {
+        const updated = await update(...args)
+        if (!roster && updated.queuedDispatch) {
+          roster = service['syncBackgroundTasks'](created.id, client.session).catch((error: unknown) => error)
+          await claimBarrier
+        }
+        return updated
+      })
+
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(roster).toBeDefined())
+      expect(await roster).toBe(failure)
+      expect(store.get(created.id)?.queuedCount).toBe(0)
+      expect(store.get(created.id)?.queuedDispatch?.state).toBe('dispatching')
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2), { timeout: 2_000 })
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+
+      releaseClaim()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Continue after claim retry',
+      ]))
+    } finally {
+      releaseClaim()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it('defers an accepted queued slash command’s generated prompt without replaying the command', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      return { tasks: [] }
+    })
+    let roster: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    const invoke = client.session.rpc.commands.invoke
+    vi.spyOn(client.session.rpc.commands, 'invoke').mockImplementationOnce(async (input) => {
+      const command = await invoke(input)
+      roster = service['syncBackgroundTasks'](created.id, client.session)
+      return command
+    })
+    try {
+      await service.sendMessage(created.id, 'Foreground prompt')
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Foreground prompt']))
+      await store.enqueuePrompt(created.id, {
+        id: 'plan-command', content: '/plan', command: true, createdAt: '2026-09-08T14:00:00.000Z',
+      })
+      client.session.resolvePrompt()
+      await vi.waitFor(() => expect(roster).toBeDefined())
+      await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+      expect(client.session.sentPrompts).toEqual(['Foreground prompt'])
+      expect(client.session.invokedCommands).toEqual(['plan'])
+      const deferred = store.get(created.id)
+      expect(deferred?.queuedDispatch).toBeUndefined()
+      expect(deferred?.failedPrompt).toBeUndefined()
+      expect(deferred?.queuedPrompts).toEqual([
+        expect.objectContaining({ id: 'plan-command', content: 'Create the requested plan' }),
+      ])
+      expect(deferred?.queuedPrompts?.[0]?.command).toBeUndefined()
+
+      releaseRoster()
+      await roster
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        'Foreground prompt', 'Create the requested plan',
+      ]))
+      expect(client.session.invokedCommands).toEqual(['plan'])
+    } finally {
+      releaseRoster()
+      await roster
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
   it('waits for the final task resync even when the SDK foreground turn ends mid-sync', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)

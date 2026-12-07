@@ -1033,6 +1033,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
 
   findComputer(nameOrId: string): ComputerSummary | undefined {
     const wanted = nameOrId.trim().toLowerCase()
+    if (this.registry.isRetired(wanted, { ignoreCase: true })) return undefined
     return this.listComputers().find(
       (computer) =>
         computer.id.toLowerCase() === wanted ||
@@ -1905,7 +1906,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private requireComputer(id: string): ComputerSummary {
     const computer = this.listComputers().find((entry) => entry.id === id)
     if (!computer) {
-      throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
+      const error = new Error('Computer not found')
+      if (this.registry.isRetired(id)) throw Object.assign(error, { statusCode: 404 })
+      throw error
     }
     return computer
   }

@@ -8254,7 +8254,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const selectedAtRefresh = selectedRef.current
       // An unscoped detail read could also come from the other pairing.
       if (selectedAtRefresh && ambiguous.has(selectedAtRefresh.computerId) && !retired.has(selectedAtRefresh.computerId)) {
-        return reconciledForClaim
+        return finish(reconciledForClaim)
       }
       // A replacement selected while the refresh was in flight is missing
       // from the snapshot by definition, and dropping it would jump the

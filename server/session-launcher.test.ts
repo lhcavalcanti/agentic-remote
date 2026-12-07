@@ -394,6 +394,7 @@ describe('SessionLauncher owning-computer routing', () => {
       {
         initialize: async () => undefined,
         list: () => [{ id: 'worker', name: 'Worker', baseUrl: 'http://worker.example.test', token: 'synthetic-test-token' }],
+        isRetired: (id: string) => id === 'retired-computer',
       } as unknown as ComputerRegistry,
     )
     await manager.initialize()
@@ -404,9 +405,12 @@ describe('SessionLauncher owning-computer routing', () => {
     vi.restoreAllMocks()
   })
 
-  it('marks a missing-computer guard as certain before either owner receives a creation request', async () => {
-    await expect(manager.createSession('missing-computer', { cwd: '/projects/app' }))
-      .rejects.toMatchObject({ statusCode: 400, uncertainDelivery: false })
+  it.each([
+    ['missing-computer', 400],
+    ['retired-computer', 404],
+  ])('refuses creation on %s with certain non-delivery', async (computerId, statusCode) => {
+    await expect(manager.createSession(computerId, { cwd: '/projects/app' }))
+      .rejects.toMatchObject({ statusCode, uncertainDelivery: false })
     expect(local.createSession).not.toHaveBeenCalled()
     expect(RemoteNodeClient.prototype.createSession).not.toHaveBeenCalled()
   })

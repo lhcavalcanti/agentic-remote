@@ -2933,6 +2933,34 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('does not retry a roster failure for an abandoned dispatch claim alone', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await store.update(created.id, (session) => {
+      session.queuedDispatch = {
+        attemptId: 'abandoned-attempt', promptId: 'abandoned-prompt', content: 'Do not replay',
+        startedAt: '2026-09-08T14:00:00.000Z', state: 'dispatching',
+      }
+    })
+    const failure = new Error('SDK roster temporarily unavailable')
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(failure)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await expect(service.listBackgroundTasks(created.id)).rejects.toBe(failure)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(list).toHaveBeenCalledOnce()
+      expect(client.session.sentPrompts).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      await service.stop()
+    }
+  })
+
   it('defers an accepted queued slash command’s generated prompt without replaying the command', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)

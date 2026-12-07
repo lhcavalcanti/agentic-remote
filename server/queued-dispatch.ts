@@ -199,7 +199,7 @@ export class QueuedDispatches {
       queuedPrompts,
       queuedCount: queuedPrompts.length,
       failedPrompt: ownsDispatchRecovery(session) ? undefined : session.failedPrompt,
-      queuedDispatch: this.active.get(session.id) === claim.attemptId ? claim : {
+      queuedDispatch: this.isActive(session.id, claim.attemptId) ? claim : {
         ...claim,
         state: 'uncertain',
         message: claim.message ||
@@ -217,8 +217,10 @@ export class QueuedDispatches {
     }
   }
 
-  isActive(sessionId: string): boolean {
-    return this.running.has(sessionId)
+  isActive(sessionId: string, attemptId?: string): boolean {
+    return attemptId === undefined
+      ? this.running.has(sessionId)
+      : this.active.get(sessionId) === attemptId
   }
 
   async discard(

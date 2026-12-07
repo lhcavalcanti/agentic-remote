@@ -10754,7 +10754,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.sdkOwnerGenerations.get(sessionId) === ownerGeneration &&
       this.backgroundTaskGenerations.get(sessionId) === generation &&
       this.store.inspect(sessionId, (session) => Boolean(
-        session.queuedPrompts?.length || session.queuedDispatch?.state === 'dispatching',
+        session.queuedPrompts?.length ||
+        (session.queuedDispatch?.state === 'dispatching' &&
+          this.queuedDispatches.isActive(sessionId, session.queuedDispatch.attemptId)),
       ))
     if (!needsRoster()) return
     let retry = this.sdkRosterRetries.get(sessionId)

@@ -2,14 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { appKeyboardOpen, appViewportGeometry } from './app-viewport'
 
 describe('app viewport geometry', () => {
-  it('fills the installed window when iOS reports a shorter idle visual viewport', () => {
+  // A window 852px tall, as iOS and a stale read can report it.
+  it.each([
+    ['a shorter idle visual viewport', 852, 774],
+    ['both heights short by the status bar', 793, 793],
+    ['both heights taller than the window', 911, 911],
+  ])('lets an installed window fill itself when it reports %s', (_name, innerHeight, visualHeight) => {
     expect(appViewportGeometry({
-      innerHeight: 852,
-      visualHeight: 774,
+      innerHeight,
+      visualHeight,
       visualOffsetTop: 0,
       standalone: true,
       keyboardOpen: false,
-    })).toEqual({ height: 852, offsetTop: 0 })
+    })).toMatchObject({ fillsWindow: true, offsetTop: 0 })
   })
 
   it('follows the visual viewport while the standalone keyboard is open', () => {
@@ -19,7 +24,7 @@ describe('app viewport geometry', () => {
       visualOffsetTop: 42,
       standalone: true,
       keyboardOpen: true,
-    })).toEqual({ height: 510, offsetTop: 42 })
+    })).toEqual({ fillsWindow: false, height: 510, offsetTop: 42 })
   })
 
   it('keeps following Safari and split-size visual viewports', () => {
@@ -29,7 +34,7 @@ describe('app viewport geometry', () => {
       visualOffsetTop: 18,
       standalone: false,
       keyboardOpen: false,
-    })).toEqual({ height: 700, offsetTop: 18 })
+    })).toEqual({ fillsWindow: false, height: 700, offsetTop: 18 })
   })
 
   it('detects the keyboard when iOS shrinks both reported heights', () => {

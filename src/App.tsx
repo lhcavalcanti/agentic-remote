@@ -789,7 +789,7 @@ function settingsNotice(state: SettingsProfileState): string | undefined {
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
   if (typeof window === 'undefined') {
-    return { height: 800, offsetTop: 0 }
+    return { fillsWindow: false, height: 800, offsetTop: 0 }
   }
   const viewport = window.visualViewport
   return appViewportGeometry({
@@ -4583,6 +4583,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [shortcutOverrides, setShortcutOverrides] = useState<
     Partial<Record<ShortcutId, ShortcutBinding>>
   >(() => readStoredShortcuts())
+  const [viewportFillsWindow, setViewportFillsWindow] = useState(() =>
+    currentAppViewportGeometry(false).fillsWindow,
+  )
   const [viewportHeight, setViewportHeight] = useState(() =>
     currentAppViewportGeometry(false).height,
   )
@@ -4596,6 +4599,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           window.innerHeight,
           window.visualViewport?.height || 0,
         ),
+  )
+  // The layout width the baseline was taken at; turning the phone changes it.
+  const viewportBaselineWidthRef = useRef(
+    typeof document === 'undefined' ? 0 : document.documentElement.clientWidth,
   )
   // Preferences that follow you to every device on this hub. This device's
   // copy renders at once; the hub's profile and other devices' changes
@@ -6365,6 +6372,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         activeElement.matches('input, textarea, select, [contenteditable="true"]')
       const visibleHeight = viewport?.height || window.innerHeight
       const viewportOffsetTop = viewport?.offsetTop || 0
+      // A baseline from before the phone turned is the other orientation's
+      // height, which can be shorter than what the keyboard leaves now. The
+      // layout viewport does not give way to the keyboard, so it stands in
+      // until a baseline can be taken with no editor focused.
+      const layoutWidth = document.documentElement.clientWidth
+      if (layoutWidth !== viewportBaselineWidthRef.current) {
+        viewportBaselineWidthRef.current = layoutWidth
+        viewportBaselineHeightRef.current = Math.max(
+          window.innerHeight,
+          visibleHeight,
+          document.documentElement.clientHeight,
+        )
+      }
       const focusGapActive =
         !editorFocused &&
         Date.now() < keyboardFocusGapUntilRef.current
@@ -6384,6 +6404,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       keyboardOpenRef.current = open
       const geometry = currentAppViewportGeometry(open)
       setKeyboardOpen(open)
+      setViewportFillsWindow(geometry.fillsWindow)
       setViewportHeight(geometry.height)
       setViewportOffsetTop(geometry.offsetTop)
     }
@@ -6408,15 +6429,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : 0
       handleViewportChange()
     }
+    // Coming back to the app or turning the phone can change the window,
+    // or put the keyboard away, without a resize event.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleViewportChange()
+    }
     window.visualViewport?.addEventListener('resize', handleViewportChange)
     window.visualViewport?.addEventListener('scroll', handleViewportChange)
     window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('orientationchange', handleViewportChange)
+    window.addEventListener('pageshow', handleViewportChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
     return () => {
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('scroll', handleViewportChange)
       window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('orientationchange', handleViewportChange)
+      window.removeEventListener('pageshow', handleViewportChange)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
       for (const timer of timers) {
@@ -14715,7 +14747,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     <div
       className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
-      } ${signInExpired ? 'app-shell--signed-out' : ''} ${
+      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        signInExpired ? 'app-shell--signed-out' : ''
+      } ${
         oracleOpen &&
         oracleIndicator.available &&
         effectiveOraclePlacement === 'docked'
@@ -14733,8 +14767,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       onTouchStart={sidebarTouchStart}
       style={
         {
-          '--visual-viewport-height': `${viewportHeight}px`,
-          '--visual-viewport-top': `${viewportOffsetTop}px`,
+          // A window the shell fills gets no pixel height: the one it reports
+          // can be wrong, and what reads these falls back to the window's.
+          ...(viewportFillsWindow
+            ? {}
+            : {
+                '--visual-viewport-height': `${viewportHeight}px`,
+                '--visual-viewport-top': `${viewportOffsetTop}px`,
+              }),
           '--sidebar-width': `${sidebarWidth}px`,
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
         } as CSSProperties

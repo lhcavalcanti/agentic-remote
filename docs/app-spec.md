@@ -2413,6 +2413,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - Search MUST be scoped to the currently viewed folder.
 - Search MUST bound file count, result count, individual text size, and total
   text bytes, and SHOULD skip generated dependency/build directories.
+- Preview and search reads MUST stay bounded if a file grows after its size
+  was checked. Search MUST charge the total budget for bytes actually read,
+  even from files later refused.
 - Insert path and Ask agent about file MUST update the draft without auto-send.
   File references MUST belong to the current online owning computer and session.
   A history preview MUST NOT replace the hidden unsent text or collapsed pastes
@@ -2684,7 +2687,8 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
   - **Skills**: per-computer skill discovery and explicitly confirmed enable/disable changes.
-  - **App**: Display name, Settings sync, Health, Hub connection (native app only), App updates.
+  - **App**: Display name, Settings sync, Health, Hub connection (retained
+    compatibility shell only), App updates.
 - Each section whose scope is not obvious MUST say whether it is **Synced** or
   kept on **This device**.
 - Searchable categories and a content pane MUST provide access to each group. Phones MUST offer a category list and an All settings button on each category page.
@@ -2725,7 +2729,7 @@ people sharing a hub share its profile. See
 
 ## 10. Notifications
 
-- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change push or native-shell delivery policy.
+- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change Web Push delivery policy.
 - A notification admission failure MUST be logged without dropping core session, computer, error, or Oracle socket events. A failed write MUST NOT produce a notification invalidation claiming durable success.
 - Failure to persist notification read marks after a successful session open MUST be logged without failing the session access.
 - Notification-center deduplication MUST be bounded to 10,000 identities and 30 days. At capacity it MUST evict the oldest identity fences not needed by retained records, breaking timestamp ties by identity, rather than reject new notifications. Retained read/dismissed records MUST keep their identity fences; deduplication outside the retained horizon is not guaranteed.
@@ -2765,12 +2769,6 @@ people sharing a hub share its profile. See
 - Canonical schedule notifications MUST originate at the hub scheduler. Nodes MUST NOT forward hub-only schedule notification events, including while hub feature flags are disabled.
 - One event MUST belong to one category, so a single event never sends both a
   session and an Oracle notification.
-- The native shell has no Web Push. It MUST apply the same scope and Oracle
-  rules to the notifications it raises itself, hub alerts included.
-  - Its notifications have no click target yet, so tapping one brings the app
-    forward.
-  - Only iOS and Android let it withdraw them; desktop platforms offer no API.
-  - Both limits already apply to its session notifications.
 - There are no quiet hours. Browser permission behaviour is unchanged.
 - Per-session mute MUST persist on the hub and synchronize across devices.
 - Question and permission notifications MUST use high urgency.
@@ -2818,9 +2816,9 @@ Priority order:
 - In installed standalone mode with the keyboard closed, the shell MUST use
   the full window height rather than leaving a browser-chrome-sized empty band
   when iOS reports a shorter idle visual viewport.
-- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon,
-  manifest icon, native icon, and Apple touch icon. App settings MUST NOT
-  expose icon style or icon color controls.
+- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon, and
+  manifest icon. App settings MUST NOT expose icon style or icon color
+  controls.
 - The credentialed Web App Manifest MUST be the sole Home Screen icon source;
   the HTML head and website root MUST NOT define Apple-touch icons that take
   precedence over it. The manifest MUST declare new opaque full-bleed Relay

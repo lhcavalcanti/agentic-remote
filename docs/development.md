@@ -52,8 +52,8 @@ pnpm screens -- --output-dir docs/images --scale 2 --viewport phone \
 
 ## Icons
 
-After changing `src/app-icon-design.ts`, regenerate the committed PWA and
-native bundle icons:
+After changing `src/app-icon-design.ts`, regenerate the committed PWA icons and
+the retained compatibility-shell icons:
 
 ```bash
 pnpm icons:pwa

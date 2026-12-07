@@ -82,6 +82,30 @@ processes, and provider history remain on the computer that owns each session,
 and a session never moves to another computer. See
 [Architecture](docs/architecture.md) for routing and ownership.
 
+## Choose who can access the hub
+
+The hub has no login of its own. **Anyone who can reach it can control agent
+sessions, read or change files, and run tools and commands on connected
+computers.** It serves one trusted-administrator group, not separate tenants.
+Use separate OS accounts, state, and pairings for different trust groups.
+Separate accounts do not isolate a loopback listener on a shared host: other
+local users can reach it unless access to the listener is separately
+restricted. See the [deployment boundary](SECURITY.md#deployment-boundary).
+
+For one operator on the hub computer, choose the local-only setup below. Before
+sharing a pilot with additional trusted administrators:
+
+- Use only disposable data.
+- Require authenticated HTTPS for every page, HTTP API request, and WebSocket
+  connection. Before running LAN setup, configure the host firewall so only
+  the authenticated reverse proxy can reach the hub listener on port `4317`.
+  Never expose the listener directly to the internet.
+- Keep paired nodes private. Pilot users connect only through the hub's
+  authenticated HTTPS URL, not directly to a node or the hub's HTTP listener.
+
+Preview and feature switches are not access controls. These setup choices do
+not change tool-approval defaults.
+
 ## Quick start
 
 You need:
@@ -95,23 +119,41 @@ You need:
 Agentic Remote uses those existing sign-ins. It does not copy or store GitHub,
 Copilot, or Claude credentials.
 
-Run this once on the computer that should serve the app:
+Setup builds the app, publishes an immutable release, installs the dictation
+model, and starts `agentic-remote.service`.
+
+### Local-only: one operator
+
+Run this on the hub computer and open <http://127.0.0.1:4317/> there:
 
 ```bash
 ./bin/agentic-remote setup \
   --role hub \
   --name agent-hub \
-  --host 192.168.1.10 \
+  --host 127.0.0.1 \
   --port 4317
 ```
 
-Setup builds the app, publishes an immutable release, installs the dictation
-model, and starts `agentic-remote.service`. Open <http://192.168.1.10:4317/>.
+### Shared HTTPS pilot: additional trusted administrators
 
-> [!IMPORTANT]
-> The hub has no login of its own. Keep it on a private network or behind an
-> authenticated reverse proxy, and never expose it directly to the internet.
-> See the [security policy](SECURITY.md).
+For this example, configure the proxy to preserve the public `Host` header
+(`agent-hub.example.com`), not rewrite it to the backend address. Only after
+the firewall and authenticated proxy are in place, run setup with the exact
+HTTPS browser origin in `AGENTIC_REMOTE_ALLOWED_ORIGINS`. An explicit list
+replaces the defaults, so include any other origins you intentionally use.
+The allowlist is not a substitute for gateway authentication.
+
+```bash
+AGENTIC_REMOTE_ALLOWED_ORIGINS=https://agent-hub.example.com \
+  ./bin/agentic-remote setup \
+    --role hub \
+    --name agent-hub \
+    --host 192.168.1.10 \
+    --port 4317
+```
+
+Give pilot users only the proxy URL, such as <https://agent-hub.example.com/>.
+The HTTP listener at `192.168.1.10:4317` is for the proxy, not pilot users.
 
 ### Add another computer
 
@@ -146,6 +188,22 @@ in `AGENTIC_REMOTE_ALLOWED_ORIGINS`: Dev Tunnels forwards a bare `Host: localhos
 by default. Keep `devtunnel host` running; a restarted temporary tunnel gets a new
 URL. Microsoft limits web uploads to **16 MB per request** (including multipart
 overhead) and bandwidth to **5 GB per user per month**.
+
+## Use on a phone or desktop
+
+The browser and installed Progressive Web App (PWA) are the only supported
+clients. Open the hub URL in a current browser on either a phone or desktop.
+The installed PWA uses the same web app and stays current with the hub.
+
+- **iPhone or iPad:** open the HTTPS hub URL in Safari, choose **Share → Add to
+  Home Screen**, then launch Agentic Remote from the Home Screen.
+- **Desktop:** open the HTTPS hub URL in a current browser. Use its install-app
+  action when available, or keep using the app in a browser tab.
+
+PWA installation requires HTTPS, except for browser-recognized local
+development origins. The PWA is only a client: it does not run the server or
+providers, even when opened on the hub computer. Those runtimes stay on the
+hub and paired computers.
 
 ## Documentation
 

@@ -58,7 +58,7 @@ The tool is read-only in Ask, Delegate, voice, and proactive turns. The producti
 
 Only a hub with both `hostMonitor` and `notificationCenter` enabled constructs `HostAlertMonitor`. It starts under `hostAlerts.start` and stops before notification storage is flushed. It polls snapshots through ComputerManager every 15 seconds after the previous poll settles, with at most four concurrent node reads. It never requests process inventories, opens live viewers, or raises idle sampling to one second. Missing capabilities, disabled nodes, connection failures, and offline computers provide unavailable observations rather than invented resource readings.
 
-Resource observations enter `NotificationCenterService.host` and the canonical notification classifier/store. They create warning-severity `host.alert` records only; they do not add a new push/native delivery path or change existing error-severity health alerts.
+Resource observations enter `NotificationCenterService.host` and the canonical notification classifier/store. They create warning-severity `host.alert` records only; they do not add a new Web Push delivery path or change existing error-severity health alerts.
 
 Freshness is evaluated at classification time, adding elapsed hub queue time to the sample age captured when the hub received the snapshot. The receipt timestamp belongs to the hub, so paired-computer clock skew cannot make queued data look newer.
 

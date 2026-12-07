@@ -4084,6 +4084,9 @@ describe('App', () => {
   })
 
   it('does not let an older failed refresh make newer authoritative data stale', async () => {
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     const listingsBefore = vi.mocked(listSessionListing).mock.calls.length
@@ -4329,6 +4332,9 @@ describe('App', () => {
   })
 
   it('retries a computers-list gateway failure even when the session list refused first', async () => {
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
@@ -4376,6 +4382,9 @@ describe('App', () => {
   })
 
   it('shows a session-detail refusal without stopping retries after a Dreamer gateway failure', async () => {
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })

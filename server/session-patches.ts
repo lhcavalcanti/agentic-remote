@@ -44,6 +44,7 @@ interface TaskPublication {
   tasks: Map<string, PublishedTask>
   runningCount: number
   supported: boolean
+  hasRunningBackgroundAgent?: boolean
   /** Serialized once, for every socket sent the whole list. */
   whole?: string
 }
@@ -288,7 +289,8 @@ export class SessionPublications {
   private taskPublication(event: SessionTasksUpdated, previous: TaskPublication | undefined): TaskPublication {
     const tasks = new Map<string, PublishedTask>()
     let changed = !previous || previous.runningCount !== event.runningCount ||
-      previous.supported !== event.supported
+      previous.supported !== event.supported ||
+      previous.hasRunningBackgroundAgent !== event.hasRunningBackgroundAgent
     for (const task of event.tasks) {
       const fingerprint = taskFingerprint(task)
       const before = previous?.tasks.get(task.id)
@@ -307,6 +309,7 @@ export class SessionPublications {
       tasks,
       runningCount: event.runningCount,
       supported: event.supported,
+      hasRunningBackgroundAgent: event.hasRunningBackgroundAgent,
     }
   }
 
@@ -339,6 +342,7 @@ export class SessionPublications {
       sessionId: current.sessionId,
       runningCount: current.runningCount,
       supported: current.supported,
+      hasRunningBackgroundAgent: current.hasRunningBackgroundAgent,
       patch,
     })
   }
@@ -351,6 +355,7 @@ export class SessionPublications {
       tasks: [...publication.tasks.values()].map((entry) => entry.summary),
       runningCount: publication.runningCount,
       supported: publication.supported,
+      hasRunningBackgroundAgent: publication.hasRunningBackgroundAgent,
       summary: true,
       patchVersion: publication.version,
     })

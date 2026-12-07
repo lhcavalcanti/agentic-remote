@@ -30,7 +30,7 @@ function pushSubscriptionFor(name: string): PushSubscription {
 async function pushFixture() {
   const directory = await mkdtemp(path.join(tmpdir(), 'push-service-test-'))
   directories.push(directory)
-  const sender = vi.fn(async (_subscription: PushSubscription) => ({
+  const sender = vi.fn(async (_subscription: PushSubscription, _payload?: string | Buffer | null) => ({
     statusCode: 201, headers: {}, body: '',
   }))
   const service = new PushNotificationService(directory, sender)
@@ -588,6 +588,69 @@ describe('PushNotificationService', () => {
       )
     } finally {
       finishRecording()
+      service.stop()
+    }
+  })
+
+  it.each([
+    { retirement: 'close', muted: true, revokeDevice: false },
+    { retirement: 'clear', muted: true, revokeDevice: false },
+    { retirement: 'unpair', muted: true, revokeDevice: false },
+    { retirement: 'close', muted: false, revokeDevice: false },
+    { retirement: 'close', muted: false, revokeDevice: true },
+  ])('checks retirement during a queued completion ($retirement, muted: $muted, revoke: $revokeDevice)', async ({
+    retirement, muted, revokeDevice,
+  }) => {
+    const { sender, service } = await pushFixture()
+    const existing = await service.enrollDevice(pushSubscriptionFor('existing'))
+    const hub = new EventEmitter<{ event: [HubEvent] }>()
+    service.attach(hub)
+    const session: ManagedSession = {
+      id: 'session', computerId: 'computer', computerName: 'development',
+      cwd: '/tmp', title: 'Project', updatedAt: new Date().toISOString(),
+      status: 'running', isOpen: true, messages: [],
+    }
+
+    let started!: () => void
+    let finish!: () => void
+    const writing = new Promise<void>((resolve) => { started = resolve })
+    const release = new Promise<void>((resolve) => { finish = resolve })
+    const writer = service as unknown as { persistSnapshot(state: unknown): Promise<void> }
+    const persist = writer.persistSnapshot.bind(writer)
+    vi.spyOn(writer, 'persistSnapshot').mockImplementationOnce(async (state) => {
+      started()
+      await release
+      await persist(state)
+    })
+    const write = service.subscribe(pushSubscriptionFor('new-device'))
+    try {
+      await writing
+      hub.emit('event', { type: 'session.upserted', session })
+      hub.emit('event', { type: 'session.upserted', session: { ...session, status: 'idle' } })
+      // Let the completion reach push admission while the device write is held.
+      await new Promise<void>((resolve) => { setImmediate(resolve) })
+      expect(sender).not.toHaveBeenCalled()
+      const mute = service.setSessionMuted(session.computerId, session.id, muted)
+      hub.emit('event', retirement === 'unpair'
+        ? { type: 'computer.removed', computerId: session.computerId }
+        : {
+            type: 'session.removed', computerId: session.computerId, sessionId: session.id,
+            ...(retirement === 'clear' ? { replacedBy: 'replacement' } : {}),
+          })
+      const revoke = revokeDevice ? service.revokeDevice(existing.managementId) : undefined
+      finish()
+      await mute
+      await revoke
+      await service.sendTestNotification()
+      const tags = sender.mock.calls.map(([, payload]) => JSON.parse(String(payload)).tag as string)
+      expect(tags).toEqual([
+        ...(muted || revokeDevice ? [] : ['agentic-finished-computer-session']),
+        'agentic-remote-test',
+        ...(revokeDevice ? [] : ['agentic-remote-test']),
+      ])
+    } finally {
+      finish()
+      await write
       service.stop()
     }
   })

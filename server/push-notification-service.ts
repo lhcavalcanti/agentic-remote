@@ -108,7 +108,7 @@ interface DeviceAdmission {
 interface SessionDelivery {
   key: string
   mutedAtEvent: boolean | Promise<boolean>
-  mutedAtRemoval?: boolean
+  mutedAtRemoval?: boolean | Promise<boolean>
   admit?: () => boolean
 }
 
@@ -605,10 +605,9 @@ export class PushNotificationService {
   }
 
   private moveMutedSession(fromKey: string, toKey: string): void {
-    const sealDeliveries = this.sealPendingDeliveries((key) => key === fromKey)
+    this.sealPendingDeliveries((key) => key === fromKey)
     const transfer = Symbol()
     void this.updateMuteState([fromKey, toKey], (state) => {
-      sealDeliveries()
       // Earlier writes may not have installed the source mute when the
       // removal event arrived. Decide against the state at the queue head.
       if (!state.mutedSessions.includes(fromKey) && !this.pendingMutedSessions.has(fromKey)) {
@@ -633,9 +632,12 @@ export class PushNotificationService {
   }
 
   private sessionDelivery(key: string): SessionDelivery {
+    return { key, mutedAtEvent: this.captureSessionMute(key) }
+  }
+
+  private captureSessionMute(key: string): boolean | Promise<boolean> {
     const pending = this.pendingMuteWrites.get(key)
-    const mutedAtEvent = pending ? pending.then((muted) => muted.has(key)) : this.isSessionMuted(key)
-    return { key, mutedAtEvent }
+    return pending ? pending.then((muted) => muted.has(key)) : this.isSessionMuted(key)
   }
 
   private updateMuteState<T>(
@@ -670,14 +672,13 @@ export class PushNotificationService {
     }
   }
 
-  private sealPendingDeliveries(matches: (key: string) => boolean): () => void {
-    const closed = [...this.pendingSessionDeliveries].filter(([key]) => matches(key))
-    for (const [key] of closed) this.pendingSessionDeliveries.delete(key)
-    return () => {
-      for (const [key, deliveries] of closed) {
-        if (!this.isSessionMuted(key)) continue
-        for (const delivery of deliveries) delivery.mutedAtRemoval = true
-      }
+  private sealPendingDeliveries(matches: (key: string) => boolean): void {
+    for (const [key, deliveries] of this.pendingSessionDeliveries) {
+      if (!matches(key)) continue
+      // Publish the decision before cleanup queues its own mute write.
+      const mutedAtRemoval = this.captureSessionMute(key)
+      for (const delivery of deliveries) delivery.mutedAtRemoval = mutedAtRemoval
+      this.pendingSessionDeliveries.delete(key)
     }
   }
 
@@ -688,9 +689,8 @@ export class PushNotificationService {
       ...this.pendingMutedSessions.keys(),
       ...this.pendingMuteWrites.keys(),
     ])].filter(matches)
-    const sealDeliveries = this.sealPendingDeliveries(matches)
+    this.sealPendingDeliveries(matches)
     void this.updateMuteState(keys, (state) => {
-      sealDeliveries()
       for (const key of this.pendingMutedSessions.keys()) {
         if (matches(key)) this.pendingMutedSessions.delete(key)
       }
@@ -787,7 +787,13 @@ export class PushNotificationService {
     const admission = this.admissionQueue.then(async () => {
       if (!persisted && delivery && await delivery.mutedAtEvent) return []
       await this.writeQueue
-      if (delivery?.mutedAtRemoval) return []
+      const mutedAtRemoval = delivery?.mutedAtRemoval
+      if (mutedAtRemoval === true) return []
+      if (mutedAtRemoval) {
+        if (await mutedAtRemoval) return []
+        // A device write may have queued while the retirement decision was pending.
+        await this.writeQueue
+      }
       let admitted: boolean | undefined
       return candidates.map(async (candidate) => {
         const device = this.requireState().devices.find((entry) =>

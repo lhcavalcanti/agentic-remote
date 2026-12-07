@@ -275,7 +275,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   seconds of recovery, MUST NOT replace another error, and MUST clear itself
   once the hub answers. A delayed gateway notice MUST say the hub may be
   restarting and that retries continue. Other errors still show at once and
-  MUST NOT be cleared by that recovery; writes MUST NOT be retried. Outside
+  MUST NOT be cleared by that recovery. Each retryable read failure MUST
+  trigger recovery without waiting for sibling reads. An actionable refusal in
+  the same refresh MUST NOT prevent retries. Writes MUST NOT be retried. Outside
   recovery, including while hidden, an unreachable hub is reported at once.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none

@@ -4328,6 +4328,70 @@ describe('App', () => {
     }
   })
 
+  it('retries a computers-list gateway failure even when the session list refused first', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
+    let rejectComputers!: (error: Error) => void
+    vi.mocked(listComputers).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectComputers = reject
+    }))
+    vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub refused this session list'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+    const freshness = screen.getByRole('status', { name: 'Session data freshness' })
+    await waitFor(() => expect(freshness).toHaveTextContent('The hub refused this session list'))
+    await act(async () => {
+      rejectComputers(Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }))
+    })
+    expect(freshness).toHaveTextContent('The hub refused this session list')
+    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
+  })
+
+  it('keeps retrying after a snapshot timeout while Oracle is still pending', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
+    vi.mocked(getManager).mockResolvedValue(oracle)
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await act(async () => undefined)
+    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
+    let resolveOracle!: (value: typeof oracle) => void
+    vi.mocked(getManager).mockResolvedValueOnce(oracle).mockImplementationOnce(() => new Promise((resolve) => {
+      resolveOracle = resolve
+    }))
+    vi.mocked(listSessionListing)
+      .mockRejectedValueOnce(Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }))
+      .mockRejectedValueOnce(Object.assign(new Error('Snapshot timed out'), { hubUnreachable: true }))
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await waitFor(() => expect(resolveOracle).toBeDefined(), { timeout: 4_000 })
+      await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 3), { timeout: 4_000 })
+      expect(screen.queryAllByText('Snapshot timed out')).toHaveLength(0)
+    } finally {
+      await act(async () => { resolveOracle?.(oracle) })
+    }
+  })
+
+  it('shows a session-detail refusal without stopping retries after a Dreamer gateway failure', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
+    vi.mocked(getSession).mockRejectedValueOnce(new SubmissionError('The hub refused the session detail', 403))
+    vi.mocked(getDreamer).mockRejectedValueOnce(
+      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
+      .toHaveTextContent('The hub refused the session detail'))
+    expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
+    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
+  })
+
   it('keeps a background-task request that cannot reach the hub on returning out of the error banner', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],

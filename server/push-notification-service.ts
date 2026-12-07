@@ -107,7 +107,7 @@ interface DeviceAdmission {
 
 interface SessionDelivery {
   key: string
-  mutedAtEvent: Promise<boolean>
+  mutedAtEvent: boolean | Promise<boolean>
   mutedAtRemoval?: boolean
   admit?: () => boolean
 }
@@ -134,6 +134,7 @@ export class PushNotificationService {
   private readonly actions = new Map<string, { notified: boolean }>()
   private readonly sessionStatuses = new Map<string, ManagedSession['status']>()
   private readonly pendingMutedSessions = new Map<string, symbol>()
+  private readonly pendingMuteWrites = new Map<string, Promise<unknown>>()
   private readonly pendingSessionDeliveries = new Map<string, Set<SessionDelivery>>()
 
   constructor(
@@ -422,7 +423,7 @@ export class PushNotificationService {
     muted: boolean,
   ): Promise<{ mutedSessions: string[] }> {
     const key = this.sessionKey(computerId, sessionId)
-    const fallback = await this.updateState((state) => {
+    const mutation = this.updateState((state) => {
       const release = muted ? undefined : this.pendingMutedSessions.get(key)
       const mutedSessions = new Set(state.mutedSessions)
       if (muted) mutedSessions.add(key)
@@ -434,10 +435,12 @@ export class PushNotificationService {
       }
       state.mutedSessions = next
       return { changed: true, value: release }
+    }).then((fallback) => {
+      if (fallback && this.pendingMutedSessions.get(key) === fallback) {
+        this.pendingMutedSessions.delete(key)
+      }
     })
-    if (fallback && this.pendingMutedSessions.get(key) === fallback) {
-      this.pendingMutedSessions.delete(key)
-    }
+    await this.trackMuteWrite([key], mutation)
     return this.settings()
   }
 
@@ -605,8 +608,7 @@ export class PushNotificationService {
   private moveMutedSession(fromKey: string, toKey: string): void {
     const sealDeliveries = this.sealPendingDeliveries((key) => key === fromKey)
     const transfer = Symbol()
-    if (this.isSessionMuted(fromKey)) this.pendingMutedSessions.set(toKey, transfer)
-    void this.updateState((state) => {
+    const mutation = this.updateState((state) => {
       sealDeliveries()
       // Earlier writes may not have installed the source mute when the
       // removal event arrived. Decide against the state at the queue head.
@@ -621,7 +623,8 @@ export class PushNotificationService {
       return { changed: true, value: undefined }
     }).then(() => {
       if (this.pendingMutedSessions.get(toKey) === transfer) this.pendingMutedSessions.delete(toKey)
-    }, (error: unknown) => {
+    })
+    void this.trackMuteWrite([fromKey, toKey], mutation).catch((error: unknown) => {
       console.warn('Unable to persist notification mute transfer:', error)
     })
   }
@@ -632,8 +635,21 @@ export class PushNotificationService {
   }
 
   private sessionDelivery(key: string): SessionDelivery {
-    // Read after earlier mute changes but before later cleanup or unmute.
-    return { key, mutedAtEvent: this.writeQueue.then(() => this.isSessionMuted(key)) }
+    // Only earlier changes to this session can affect its event-time mute.
+    const mutedAtEvent = this.pendingMuteWrites.has(key)
+      ? this.writeQueue.then(() => this.isSessionMuted(key))
+      : this.isSessionMuted(key)
+    return { key, mutedAtEvent }
+  }
+
+  private trackMuteWrite<T>(keys: readonly string[], write: Promise<T>): Promise<T> {
+    const tracked = write.finally(() => {
+      for (const key of keys) {
+        if (this.pendingMuteWrites.get(key) === tracked) this.pendingMuteWrites.delete(key)
+      }
+    })
+    for (const key of keys) this.pendingMuteWrites.set(key, tracked)
+    return tracked
   }
 
   private trackSessionDelivery(delivery: SessionDelivery): () => void {
@@ -661,8 +677,13 @@ export class PushNotificationService {
 
   private removeMutedSessions(value: string, exact: boolean): void {
     const matches = (key: string) => exact ? key === value : key.startsWith(value)
+    const keys = exact ? [value] : [...new Set([
+      ...this.requireState().mutedSessions,
+      ...this.pendingMutedSessions.keys(),
+      ...this.pendingMuteWrites.keys(),
+    ])].filter(matches)
     const sealDeliveries = this.sealPendingDeliveries(matches)
-    void this.updateState((state) => {
+    const mutation = this.updateState((state) => {
       sealDeliveries()
       for (const key of this.pendingMutedSessions.keys()) {
         if (matches(key)) this.pendingMutedSessions.delete(key)
@@ -673,7 +694,8 @@ export class PushNotificationService {
       }
       state.mutedSessions = remaining
       return { changed: true, value: undefined }
-    }).catch((error: unknown) => {
+    })
+    void this.trackMuteWrite(keys, mutation).catch((error: unknown) => {
       console.warn('Unable to persist notification mute cleanup:', error)
     })
   }

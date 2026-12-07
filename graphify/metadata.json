@@ -772,9 +772,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 315,
+  "communities": 308,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30787,
+  "edges": 30792,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -815,7 +815,7 @@
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
     "docs/app-spec.md": "64cd0c15f9db99493bfcc8d3f2758219adf5ab8517c948f560bf5daa92d38a2b",
-    "docs/architecture.md": "aed9bb24801d36052b2377d0457cef8c8ca113b9a82c1bf81bd25a0d9d4b2cc3",
+    "docs/architecture.md": "e14352cb67293c555d88d5dec7ffd0eda343a4a908a53436ccc8a12789ed9ee9",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
@@ -1295,8 +1295,8 @@
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "637cdb20efe3625d36504bd6d375b275d642ef99478a34fb4c3664f7f620f2d0",
-    "server/notification-center-service.ts": "780162fff23d50335ae1fd3ed06fc4c8be67870c2c6ef4586ac004c951b423c3",
-    "server/notification-center.integration.test.ts": "1df8b9cb19dc293cf1ae41b16c4594699aef2752e890d6ba814a42a2c21e9e4f",
+    "server/notification-center-service.ts": "9c3bfd782ccc1234f17f3287b737d4db6c979da79c38c6dea470bf679127ed74",
+    "server/notification-center.integration.test.ts": "b2b4a4aaadb29aaa17b8d1637450cc60458d316587a03ffc62429043b1bbdef4",
     "server/notification-classifier.test.ts": "b47a44cc82c64eff5db1a6da4609600f107eeb4b860f39cdc2d2bb8fe5fec547",
     "server/notification-classifier.ts": "d6b2c0085fb4ed64d0ba6b711bed6c9c935690c59397a8a8eb4d11102a5ac41b",
     "server/notification-routes.ts": "8ee691ec627588ccb4ccb2d3909848e1788170c64fffd715c75f7b89b127b3ca",
@@ -1346,7 +1346,7 @@
     "server/provider-session-service.test.ts": "9858522f1fc384034c2c737dca572e34037f0cd8be8887a5db94329ffdb0d29a",
     "server/provider-session-service.ts": "9427cb986fd7b4d276fced43fd5731336b6a2712e5073e07c3fe19865ba41879",
     "server/push-notification-service.test.ts": "c4e889eeda58a42966c3fe9d67990a32660b568dd930d4348088324519dce088",
-    "server/push-notification-service.ts": "d3f1ff0a100d5b19798ec915cada15288f3839fdb289f601a9aeb07cc6b311ee",
+    "server/push-notification-service.ts": "3e09bcab6b0d45d972d9c1962bcb910f6d9dbe66a998e6d0d85e4b72d3a993f8",
     "server/push-routes.test.ts": "d150b6f4a6122d23f8cd1f4acf8e7662ef0fab0496e8afbf2c860f3ce0750495",
     "server/push-routes.ts": "a997cde3a9a8f6e9e6287421625689665fb2080a3f3dc9407b36d8ce178dd5a7",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
@@ -1857,7 +1857,7 @@
     "vite.config.ts": "fce1bfd291aa3ca033d522fe45c40e16b21395c3025e8eda706537fba6b83843"
   },
   "mode": "local-ast-only",
-  "nodes": 10725,
+  "nodes": 10727,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2167,35 +2167,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "9d4fefcb814b53cdecff48792b5ebd3691d9def29a702f9b42d22ed5d0d3e56a",
-    "communities.json": "fa80f21e4fdd91cb5492dd3de4b6a98cae623252cb12982536d0330dca6456a9",
-    "graph.html": "63852d0834bb9d3b6ad61193d90cf384f6132507fb1ad7d6555ce4385833ea0d",
-    "graph.json": "6d5ba9bc5de404d2f07bc02fa8570381c37680b0a6342da9284a7691aab4eba4"
+    "GRAPH_REPORT.md": "2e00c8059153d8fb8a8e9064f9b8c5ee4504fe5ca92bcc3617e001c6c0a34995",
+    "communities.json": "d8e68ccb1d511c70f54251647801d199fc84ff33b7e6446e62f880fe8795109f",
+    "graph.html": "3567c63be60aa50a5f6eb1f2893236d6bcd48670c248a07854a11a222c78c9d3",
+    "graph.json": "1e6f98cd140e40bc4c0a1cdb9cf562e965e77603854f96c98dd8b22498d1b478"
   },
   "schema_version": 1,
-  "source_commit": "4693548486a55bb568a6c6cb302e168b185adfbb",
-  "source_fingerprint": "6812e97b8e59765f8237409e891be5a18218fe1b307d4cd63bc59a35991b76ed",
+  "source_commit": "a3219617e141058536779a57317a746f0d3ae7a4",
+  "source_fingerprint": "dddafec3a006f9491eaa28754807ff07e14e6914348024ee685bb6c0471372d6",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "docs/architecture.md",
-    "docs/design/notification-center.md",
-    "e2e/hub-restart.pw.ts",
-    "server/api-origin.test.ts",
-    "server/app.ts",
     "server/notification-center-service.ts",
     "server/notification-center.integration.test.ts",
-    "server/push-notification-service.ts",
-    "server/release-publication.test.ts",
-    "shared/hub-read-failure.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/OracleDreamer.test.tsx",
-    "src/OracleDreamer.tsx",
-    "src/api.test.ts",
-    "src/api.ts",
-    "src/dreamer-api.test.ts",
-    "src/dreamer-api.ts",
-    "src/hub-reachability.ts"
+    "server/push-notification-service.ts"
   ]
 }

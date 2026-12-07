@@ -315,6 +315,59 @@ describe('hub notification center', () => {
     )
   })
 
+  it('admits unrelated records and socket events while a session mute write is held', async () => {
+    const { runtime, emit } = await hub('on')
+    await runtime.app.ready()
+    const push = runtime.pushService!
+    const center = runtime.notificationCenter!
+    const socket = await runtime.app.injectWS('/api/events', { headers: trusted })
+    const published: HubEvent[] = []
+    socket.on('message', (raw) => published.push(JSON.parse(String(raw)) as HubEvent))
+    let started!: () => void
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { started = resolve })
+    const release = new Promise<void>((resolve) => { finish = resolve })
+    const writer = push as unknown as { persistSnapshot(state: unknown): Promise<void> }
+    const persist = writer.persistSnapshot.bind(writer)
+    vi.spyOn(writer, 'persistSnapshot').mockImplementationOnce(async (state) => {
+      started()
+      await release
+      await persist(state)
+    })
+    const active = session('held-mute')
+    const mute = push.setSessionMuted(active.computerId, active.id, true)
+    const statuses = (id: string) => published.flatMap((event) =>
+      event.type === 'session.upserted' && !event.summary && event.session.id === id ? [event.session.status] : [])
+    try {
+      await saving
+      emit({ type: 'session.upserted', session: active })
+      emit({ type: 'session.upserted', session: { ...active, status: 'idle' } })
+      const unrelated = session('unrelated-mute')
+      emit({ type: 'session.upserted', session: unrelated })
+      emit({ type: 'session.upserted', session: { ...unrelated, status: 'idle' } })
+      emit({ type: 'error', notify: true, computerId: 'computer', message: 'Health alert' })
+      await vi.waitFor(() => {
+        expect(statuses(unrelated.id)).toEqual(['running', 'idle'])
+        expect(published.some((event) => event.type === 'error' && event.message === 'Health alert')).toBe(true)
+      })
+      expect(statuses(active.id)).toEqual([])
+      expect(await center.store.list()).toContainEqual(expect.objectContaining({
+        kind: 'session.completed', sessionId: unrelated.id, muted: false,
+      }))
+      finish()
+      await mute
+      await vi.waitFor(() => expect(statuses(active.id)).toEqual(['running', 'idle']))
+      expect(await center.store.list()).toContainEqual(expect.objectContaining({
+        kind: 'session.completed', sessionId: active.id, muted: true,
+      }))
+    } finally {
+      finish()
+      await mute
+      await center.flush()
+      socket.terminate()
+    }
+  })
+
   it('continues recording session outcomes and sending pushes after the dedupe cache reaches capacity', async () => {
     const { runtime, sender, emit, list } = await hub('on')
     await runtime.app.ready()

@@ -2408,6 +2408,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - Search MUST be scoped to the currently viewed folder.
 - Search MUST bound file count, result count, individual text size, and total
   text bytes, and SHOULD skip generated dependency/build directories.
+- Preview and search reads MUST stay bounded if a file grows after its size
+  was checked. Search MUST charge the total budget for bytes actually read,
+  even from files later refused.
 - Insert path and Ask agent about file MUST update the draft without auto-send.
   File references MUST belong to the current online owning computer and session.
   A history preview MUST NOT replace the hidden unsent text or collapsed pastes

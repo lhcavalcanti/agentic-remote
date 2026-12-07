@@ -585,6 +585,21 @@ export interface PushSettings {
   mutedSessions: string[]
 }
 
+export interface PushDeviceSummary {
+  managementId: string
+  label: string
+  generic: boolean
+}
+
+export interface PushDeviceEnrollment {
+  managementId: string
+  grant: string
+}
+
+export interface PushDeviceEnrollmentResult extends PushDeviceEnrollment {
+  created: boolean
+}
+
 export interface NodeInfo {
   id: string
   name: string

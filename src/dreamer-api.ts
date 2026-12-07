@@ -76,9 +76,11 @@ async function request(
     | DreamerTaskCompletion
     | DreamerTaskDisposition,
   method: 'PUT' | 'POST' = 'PUT',
+  signal?: AbortSignal,
 ): Promise<DreamerSnapshot> {
   const response = await hubFetch(`/api/manager/dreamer${path}`, {
     cache: 'no-store',
+    ...(signal ? { signal } : {}),
     ...(input ? {
       method,
       headers: { 'content-type': 'application/json' },
@@ -117,7 +119,7 @@ async function request(
   return snapshot
 }
 
-export const getDreamer = () => request('')
+export const getDreamer = (signal?: AbortSignal) => request('', undefined, undefined, signal)
 export const saveDreamerSettings = (input: DreamerSettingsEdit) => request('/settings', input)
 export const updateDreamerPlan = (input: DreamerPlanEdit) => request('/plan', input)
 export const dispatchDreamerTask = (taskId: string, input: DreamerTaskDispatch) =>

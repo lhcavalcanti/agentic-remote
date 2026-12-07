@@ -115,7 +115,7 @@ import type {
 } from '../shared/settings-profile'
 import { HubSignInExpiredError, hubFetch } from './hub-sign-in'
 import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
-import { hubReadUnavailable, hubUnreachable } from './hub-reachability'
+import { hubReadUnavailable, withinHubSnapshotTimeout } from './hub-reachability'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import {
   TRANSCRIPT_WINDOW,
@@ -209,29 +209,10 @@ export async function request<TResult>(
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
 
-export const HUB_SNAPSHOT_TIMEOUT_MS = 15_000
+export { HUB_SNAPSHOT_TIMEOUT_MS } from './hub-reachability'
 
-async function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
-  const controller = new AbortController()
-  let timedOut = false
-  const timeout = globalThis.setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, HUB_SNAPSHOT_TIMEOUT_MS)
-  try {
-    return await request<TResult>(path, {
-      signal: controller.signal,
-    })
-  } catch (error) {
-    if (timedOut) {
-      throw hubUnreachable(new Error(
-        'Agentic Remote did not answer within 15 seconds. Check the hub service and tunnel, then retry.',
-      ))
-    }
-    throw error
-  } finally {
-    globalThis.clearTimeout(timeout)
-  }
+function hubSnapshotRequest<TResult>(path: string): Promise<TResult> {
+  return withinHubSnapshotTimeout((signal) => request<TResult>(path, { signal }))
 }
 
 async function requestVoid(path: string, init: RequestInit): Promise<void> {
@@ -1286,7 +1267,7 @@ export async function listBackgroundTasks(
   computerId: string,
   sessionId: string,
 ): Promise<BackgroundTaskSnapshot> {
-  return request<BackgroundTaskSnapshot>(
+  return hubSnapshotRequest<BackgroundTaskSnapshot>(
     `${sessionPath(computerId, sessionId)}/tasks?summary=1`,
   )
 }
@@ -1437,8 +1418,8 @@ export async function deletePushSubscription(endpoint: string): Promise<void> {
   })
 }
 
-export async function getPushSettings(): Promise<PushSettings> {
-  return request<PushSettings>('/api/push/settings')
+export async function getPushSettings(signal?: AbortSignal): Promise<PushSettings> {
+  return request<PushSettings>('/api/push/settings', signal ? { signal } : undefined)
 }
 
 export async function setSessionNotificationsMuted(
@@ -1459,8 +1440,8 @@ export async function sendTestPushNotification(): Promise<{ sent: number }> {
   })
 }
 
-export function getManager(): Promise<ManagerSnapshot> {
-  return request<ManagerSnapshot>('/api/manager')
+export function getManager(signal?: AbortSignal): Promise<ManagerSnapshot> {
+  return request<ManagerSnapshot>('/api/manager', signal ? { signal } : undefined)
 }
 
 export async function uploadManagerFile(file: File): Promise<ManagerAttachment> {

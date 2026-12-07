@@ -3907,7 +3907,7 @@ describe('App', () => {
     await waitFor(() => expect(getSession).toHaveBeenCalledWith(
       session.computerId,
       session.id,
-      undefined,
+      expect.any(AbortSignal),
       { passive: true },
     ))
   })
@@ -3974,10 +3974,7 @@ describe('App', () => {
     expect(cancelBackgroundTask).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['uses coordinated authoritative refresh when retrying Dreamer evidence', false],
-    ['reports a Dreamer evidence listing refusal without waiting for mute settings', true],
-  ] as const)('%s', async (_name, refused) => {
+  it('uses coordinated authoritative refresh when retrying Dreamer evidence', async () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(getManager).mockResolvedValue({
       available: true,
@@ -4014,7 +4011,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     fireEvent.click((await screen.findAllByRole('button', { name: 'Oracle' })).at(-1)!)
-    const oracle = await screen.findByRole('dialog', { name: 'Oracle' })
+    await screen.findByRole('dialog', { name: 'Oracle' })
     fireEvent.click(await screen.findByText('Morning plan'))
     const retry = await screen.findByRole('button', {
       name: 'Retry evidence for Session needs attention',
@@ -4023,22 +4020,6 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockClear()
     vi.mocked(getDreamer).mockClear()
     vi.mocked(listBackgroundTasks).mockClear()
-
-    if (refused) {
-      let finishMuteSettings: (() => void) | undefined
-      vi.mocked(getPushSettings).mockImplementationOnce(() => new Promise((resolve) => {
-        finishMuteSettings = () => resolve({ mutedSessions: [] })
-      }))
-      vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub refused the evidence session list'))
-      try {
-        fireEvent.click(retry)
-        expect(await within(oracle).findByRole('alert'))
-          .toHaveTextContent('The hub refused the evidence session list')
-      } finally {
-        await act(async () => { finishMuteSettings?.() })
-      }
-      return
-    }
 
     fireEvent.click(retry)
 
@@ -4067,7 +4048,7 @@ describe('App', () => {
     await waitFor(() => expect(getSession).toHaveBeenCalledWith(
       session.computerId,
       session.id,
-      undefined,
+      expect.any(AbortSignal),
       { passive: true },
     ))
     act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
@@ -4103,9 +4084,6 @@ describe('App', () => {
   })
 
   it('does not let an older failed refresh make newer authoritative data stale', async () => {
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     const listingsBefore = vi.mocked(listSessionListing).mock.calls.length
@@ -4216,6 +4194,126 @@ describe('App', () => {
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
   })
 
+  it('retries the whole read-only refresh quietly after a gateway response', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    const composer = await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.change(composer, { target: { value: 'Keep my release draft' } })
+    await act(async () => undefined)
+    const listingReads = vi.mocked(listSessionListing).mock.calls.length
+    const computerReads = vi.mocked(listComputers).mock.calls.length
+    const oracleReads = vi.mocked(getManager).mock.calls.length
+    const listing = vi.mocked(listSessionListing).getMockImplementation()!
+    const restartNotice = /hub.*may be restarting.*retrying automatically/i
+    vi.mocked(listSessionListing).mockRejectedValue(
+      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent('reconnecting to the hub')
+      expect(listSessionListing).toHaveBeenCalledTimes(listingReads + 2)
+      expect(listComputers).toHaveBeenCalledTimes(computerReads + 2)
+      expect(getManager).toHaveBeenCalledTimes(oracleReads + 2)
+      await act(async () => { await vi.advanceTimersByTimeAsync(28_999) })
+      expect(screen.queryAllByText('Gateway unavailable')).toHaveLength(0)
+      expect(screen.queryAllByText(restartNotice)).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(screen.getAllByText(restartNotice).length).toBeGreaterThan(0)
+
+      vi.mocked(listSessionListing).mockImplementation(listing)
+      await act(async () => { window.dispatchEvent(new Event('online')) })
+      expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
+      expect(screen.queryAllByText(restartNotice)).toHaveLength(0)
+      expect(composer).toHaveValue('Keep my release draft')
+      expect(sendMessage).not.toHaveBeenCalled()
+      expect(sendManagerMessage).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops automatic recovery for an actionable refusal without replacing a send error', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Send failed'))
+    const { unmount } = render(<App />)
+    const composer = await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.change(composer, { target: { value: 'Unsent work' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findAllByText('Send failed')
+    const before = vi.mocked(listSessionListing).mock.calls.length
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.mocked(listComputers).mockRejectedValueOnce(new SubmissionError('Computer listing refused', 403))
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' }))
+        .toHaveTextContent('Computer listing refused')
+      expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
+      expect(listSessionListing).toHaveBeenCalledTimes(before + 1)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('bounds a stalled Oracle read and retries the full refresh', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
+    vi.mocked(getManager).mockResolvedValue(oracle)
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await act(async () => undefined)
+    const before = vi.mocked(listSessionListing).mock.calls.length
+    let finishOracle!: (value: typeof oracle) => void
+    vi.mocked(getManager).mockImplementationOnce(() => new Promise((resolve) => {
+      finishOracle = resolve
+    }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' }))
+        .toHaveTextContent('reconnecting to the hub')
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(listSessionListing).toHaveBeenCalledTimes(before + 2)
+      expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
+    } finally {
+      unmount()
+      finishOracle?.(oracle)
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not retry a standalone startup listing failure', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      Object.assign(new Error('Startup listing gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    const { unmount } = render(<App />)
+    expect(await screen.findByText('Startup listing gateway unavailable')).toBeVisible()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(listSessionListing).toHaveBeenCalledOnce()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('treats a hub the page cannot reach on returning as reconnecting and retries without an error', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
@@ -4282,228 +4380,6 @@ describe('App', () => {
     expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
   })
 
-  it('quietly retries a transient hub read and only shows restart guidance after the grace period', async () => {
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    render(<App />)
-    const textarea = await screen.findByRole('textbox', { name: 'Message' })
-    fireEvent.change(textarea, { target: { value: 'Draft during the release' } })
-    const realNow = Date.now.bind(Date)
-    let offset = 0
-    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
-    const listing = vi.mocked(listSessionListing).getMockImplementation()!
-    const failure = Object.assign(new Error('The hub may be restarting. Try again shortly.'), {
-      hubReadUnavailable: true,
-    })
-    vi.mocked(listSessionListing).mockRejectedValue(failure)
-    const refresh = screen.getByRole('button', { name: 'Refresh sessions and Oracle' })
-    fireEvent.click(refresh)
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
-      .toHaveTextContent('reconnecting to the hub'))
-    expect(screen.queryAllByText(/may be restarting/i)).toHaveLength(0)
-    expect(textarea).toHaveValue('Draft during the release')
-
-    offset = 31_000
-    expect((await screen.findAllByText(/may be restarting.*retrying automatically/i, undefined, { timeout: 4_000 })).length)
-      .toBeGreaterThan(0)
-    vi.mocked(listSessionListing).mockImplementation(listing)
-    act(() => { window.dispatchEvent(new Event('online')) })
-    await waitFor(() => expect(screen.queryAllByText(/may be restarting/i)).toHaveLength(0))
-    expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
-    expect(textarea).toHaveValue('Draft during the release')
-    expect(sendMessage).not.toHaveBeenCalled()
-  })
-
-  it('retries a Dreamer gateway failure even while a sibling session read is pending', async () => {
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    let finish: ((value: ManagedSession) => void) | undefined
-    const stalled = new Promise<ManagedSession>((resolve) => { finish = resolve })
-    const read = vi.mocked(getSession).getMockImplementation()!
-    let pending = true
-    vi.mocked(getSession).mockImplementation((...args) => {
-      if (pending && args[3]?.passive) {
-        pending = false
-        return stalled
-      }
-      return read(...args)
-    })
-    vi.mocked(getDreamer).mockRejectedValueOnce(
-      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
-    )
-    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
-    try {
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-      await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
-        .toHaveTextContent('reconnecting to the hub'))
-      await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
-      expect(pending).toBe(false)
-      expect(screen.queryAllByText('Gateway unavailable')).toHaveLength(0)
-    } finally {
-      await act(async () => { finish?.(session) })
-    }
-  })
-
-  it('retries a computers-list gateway failure even when the session list refused first', async () => {
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
-    let rejectComputers!: (error: Error) => void
-    vi.mocked(listComputers).mockImplementationOnce(() => new Promise((_resolve, reject) => {
-      rejectComputers = reject
-    }))
-    vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub refused this session list'))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-    const freshness = screen.getByRole('status', { name: 'Session data freshness' })
-    await waitFor(() => expect(freshness).toHaveTextContent('The hub refused this session list'))
-    await act(async () => {
-      rejectComputers(Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }))
-    })
-    expect(freshness).toHaveTextContent('The hub refused this session list')
-    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2), { timeout: 4_000 })
-  })
-
-  it('starts recovery for a late gateway failure after a startup listing refusal', async () => {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
-    let rejectComputers!: (error: Error) => void
-    vi.mocked(listComputers).mockImplementationOnce(() => new Promise((_resolve, reject) => {
-      rejectComputers = reject
-    }))
-    vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub refused the startup listing'))
-    render(<App />)
-    expect(await screen.findByText('The hub refused the startup listing')).toBeVisible()
-
-    await act(async () => {
-      rejectComputers(Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }))
-    })
-    await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(2), { timeout: 4_000 })
-    expect(await screen.findByRole('textbox', { name: 'Message' })).toBeVisible()
-  })
-
-  it('keeps retrying after a snapshot timeout while Oracle is still pending', async () => {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
-    vi.mocked(getManager).mockResolvedValue(oracle)
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    await act(async () => undefined)
-    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
-    let resolveOracle!: (value: typeof oracle) => void
-    vi.mocked(getManager).mockResolvedValueOnce(oracle).mockImplementationOnce(() => new Promise((resolve) => {
-      resolveOracle = resolve
-    }))
-    vi.mocked(listSessionListing)
-      .mockRejectedValueOnce(Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }))
-      .mockRejectedValueOnce(Object.assign(new Error('Snapshot timed out'), { hubUnreachable: true }))
-
-    try {
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-      await waitFor(() => expect(resolveOracle).toBeDefined(), { timeout: 4_000 })
-      await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 3), { timeout: 4_000 })
-      expect(screen.queryAllByText('Snapshot timed out')).toHaveLength(0)
-    } finally {
-      await act(async () => { resolveOracle?.(oracle) })
-    }
-  })
-
-  it('retries again and shows restart guidance even when a recovery attempt hangs', async () => {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
-    vi.mocked(getManager).mockResolvedValue(oracle)
-    const { unmount } = render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    await act(async () => undefined)
-    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
-    let finishOracle!: (value: typeof oracle) => void
-    const stalled = new Promise<typeof oracle>((resolve) => { finishOracle = resolve })
-    vi.mocked(getManager).mockResolvedValueOnce(oracle).mockReturnValue(stalled)
-    vi.mocked(listSessionListing).mockRejectedValueOnce(
-      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
-    )
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-    try {
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-      await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
-      expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThanOrEqual(listingCalls + 3)
-      expect(screen.getAllByText(/hub may be restarting.*retrying automatically/i).length).toBeGreaterThan(0)
-    } finally {
-      unmount()
-      finishOracle(oracle)
-      vi.useRealTimers()
-    }
-  })
-
-  it('shows a session-detail refusal without stopping retries after a Dreamer gateway failure', async () => {
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    const listingCalls = vi.mocked(listSessionListing).mock.calls.length
-    let finishDetail!: (value: ManagedSession) => void
-    vi.mocked(getSession)
-      .mockRejectedValueOnce(new SubmissionError('The hub refused the session detail', 403))
-      .mockImplementationOnce(() => new Promise((resolve) => { finishDetail = resolve }))
-    const dreamer = { available: true, revision: 3, settings: { enabled: false, timeZone: 'UTC' } }
-    let finishDreamer!: (value: typeof dreamer) => void
-    vi.mocked(getDreamer).mockRejectedValueOnce(
-      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
-    ).mockImplementationOnce(() => new Promise((resolve) => { finishDreamer = resolve }))
-
-    const freshness = () => screen.getByRole('status', { name: 'Session data freshness' })
-    try {
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-      await waitFor(() => expect(freshness()).toHaveTextContent('The hub refused the session detail'))
-      expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
-      await waitFor(() => expect(finishDetail).toBeDefined(), { timeout: 4_000 })
-      expect(listSessionListing).toHaveBeenCalledTimes(listingCalls + 2)
-      expect(freshness()).toHaveTextContent('The hub refused the session detail')
-
-      await act(async () => { finishDetail(session) })
-      expect(freshness()).not.toHaveTextContent('The hub refused the session detail')
-    } finally {
-      await act(async () => {
-        finishDetail?.(session)
-        finishDreamer?.(dreamer)
-      })
-    }
-  })
-
-  it('retries a mute-settings gateway failure without marking the session listing failed', async () => {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    vi.mocked(getManager).mockResolvedValue({
-      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
-    })
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    const readsBefore = vi.mocked(getPushSettings).mock.calls.length
-    vi.mocked(getPushSettings).mockRejectedValueOnce(
-      Object.assign(new Error('Mute settings gateway unavailable'), { hubReadUnavailable: true }),
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
-      .toHaveTextContent('reconnecting to the hub'))
-    expect(screen.queryByRole('button', { name: 'Retry loading sessions' })).not.toBeInTheDocument()
-    await waitFor(() => expect(getPushSettings).toHaveBeenCalledTimes(readsBefore + 2), { timeout: 4_000 })
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument())
-  })
-
   it('keeps a background-task request that cannot reach the hub on returning out of the error banner', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
@@ -4564,10 +4440,8 @@ describe('App', () => {
     await act(async () => undefined)
     vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-    expect((await screen.findAllByText('Failed to fetch')).length).toBeGreaterThan(0)
-    // Nothing retries outside a return, so the data is not shown as reconnecting.
-    expect(screen.getByRole('status', { name: 'Session data freshness' }))
-      .not.toHaveTextContent('reconnecting to the hub')
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
+      .toHaveTextContent('Data may be stale: Failed to fetch'))
   })
 
   it('keeps recovering when a newer refresh supersedes the one on returning and also cannot reach the hub', async () => {
@@ -4595,10 +4469,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.queryAllByText("Can't reach the hub. Retrying automatically…")).toHaveLength(0))
   })
 
-  it.each([
-    [new TypeError('Failed to fetch'), "Can't reach the hub. Retrying automatically…"],
-    [Object.assign(new Error('Hub request failed'), { hubReadUnavailable: true }), /may be restarting.*retrying automatically/i],
-  ] as const)('never replaces a newer error during read recovery (%s)', async (failure, message) => {
+  it('never replaces a newer error while the hub stays unreachable after returning', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
     })
@@ -4610,12 +4481,12 @@ describe('App', () => {
     let offset = 0
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
     const listing = vi.mocked(listSessionListing).getMockImplementation()
-    vi.mocked(listSessionListing).mockRejectedValue(failure)
+    vi.mocked(listSessionListing).mockRejectedValue(new TypeError('Failed to fetch'))
     fireEvent(document, new Event('visibilitychange'))
     await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
       .toHaveTextContent('reconnecting to the hub'))
     offset = 31_000
-    await screen.findAllByText(message, undefined, { timeout: 4_000 })
+    await screen.findAllByText("Can't reach the hub. Retrying automatically…", undefined, { timeout: 4_000 })
     fireEvent.change(textarea, { target: { value: 'Unsent work' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     await screen.findAllByText('Send failed')
@@ -4623,7 +4494,7 @@ describe('App', () => {
     act(() => { window.dispatchEvent(new Event('online')) })
     await waitFor(() => expect(vi.mocked(listSessionListing).mock.calls.length).toBeGreaterThan(before))
     await act(async () => undefined)
-    expect(screen.queryAllByText(message)).toHaveLength(0)
+    expect(screen.queryAllByText("Can't reach the hub. Retrying automatically…")).toHaveLength(0)
     expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
     vi.mocked(listSessionListing).mockImplementation(listing!)
     act(() => { window.dispatchEvent(new Event('online')) })
@@ -4741,7 +4612,7 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub stopped answering'))
     fireEvent(document, new Event('visibilitychange'))
     expect((await screen.findAllByText('The hub stopped answering'))[0]).toBeVisible()
-    expect(screen.getAllByRole('button', { name: 'Dismiss error' })).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Retry loading sessions' })).toBeInTheDocument()
   })
 
   it('asks to sign in again instead of reporting what the expired sign-in broke', async () => {
@@ -14330,7 +14201,7 @@ describe('App', () => {
     await waitFor(() => expect(getSession).toHaveBeenLastCalledWith(
       computer.id,
       session.id,
-      undefined,
+      expect.any(AbortSignal),
       { passive: true },
     ))
     expect(screen.getByText('Hello agent')).toBeInTheDocument()
@@ -20599,7 +20470,7 @@ describe('App', () => {
     await act(async () => { socket.onopen!() })
     await waitFor(() => {
       expect(getSession).toHaveBeenCalledTimes(2)
-      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, undefined, { passive: true })
+      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, expect.any(AbortSignal), { passive: true })
     }, { timeout: 10_000 })
     act(() => {
       socket.onmessage!({

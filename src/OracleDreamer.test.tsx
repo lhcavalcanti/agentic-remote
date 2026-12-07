@@ -3,11 +3,14 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  authoritativeRefresh,
   dispatchAuthoritativeRefresh,
   DreamerMorningPlan,
   DreamerRefreshOwner,
   DreamerSettings,
+  waitUntilAuthoritativeRefresh,
 } from './OracleDreamer'
+import { HUB_SNAPSHOT_TIMEOUT_MS, isHubReadTimeout, isHubReadUnavailable } from './hub-reachability'
 import {
   completeDreamerTask,
   dispatchDreamerTask,
@@ -978,6 +981,35 @@ describe('Dreamer settings and morning review', () => {
     expect(screen.getByRole('status', { name: 'Dreamer data freshness' }))
       .toHaveTextContent('Data may be stale')
     expect(screen.getByRole('alert')).toHaveTextContent('Hub offline.')
+  })
+
+  it('bounds a stalled Dreamer participant in a coordinated snapshot', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let readSignal: AbortSignal | undefined
+    vi.mocked(getDreamer).mockImplementationOnce((signal) => {
+      readSignal = signal
+      return new Promise(() => undefined)
+    })
+    render(<DreamerRefreshOwner />)
+    const snapshot = dispatchAuthoritativeRefresh(isHubReadTimeout).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(HUB_SNAPSHOT_TIMEOUT_MS)
+    expect(readSignal?.aborted).toBe(true)
+    expect(await snapshot).toMatchObject({ hubUnreachable: true })
+  })
+
+  it('returns an actionable refusal ahead of a sibling gateway error in a snapshot', async () => {
+    vi.mocked(getDreamer).mockRejectedValueOnce(
+      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
+    )
+    render(<DreamerRefreshOwner />)
+    const refusal = new DreamerApiError('The hub refused refresh', 403)
+    const refuse = (event: Event) => waitUntilAuthoritativeRefresh(event, Promise.reject(refusal))
+    window.addEventListener(authoritativeRefresh, refuse)
+    try {
+      await expect(dispatchAuthoritativeRefresh(isHubReadUnavailable)).rejects.toBe(refusal)
+    } finally {
+      window.removeEventListener(authoritativeRefresh, refuse)
+    }
   })
 
   it('settles the authoritative refresh for a hub without Dreamer but not for a failing one', async () => {

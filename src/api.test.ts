@@ -596,6 +596,21 @@ describe('API request headers', () => {
     })
   })
 
+  it('aborts a hung background-task listing within the snapshot deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let signal: AbortSignal | undefined
+    vi.stubGlobal('fetch', vi.fn((_path: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      })
+    }))
+    const listing = listBackgroundTasks('computer', 'session').catch((caught: unknown) => caught)
+    await vi.advanceTimersByTimeAsync(HUB_SNAPSHOT_TIMEOUT_MS)
+    expect(signal?.aborted).toBe(true)
+    expect(await listing).toMatchObject({ hubUnreachable: true })
+  })
+
   it('reads one background task whole from its owning session without caching it', async () => {
     const task = {
       id: 'task/id', type: 'agent', description: 'Review', status: 'running',

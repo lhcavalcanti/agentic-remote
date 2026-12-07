@@ -264,25 +264,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   entry, including selections made by shortcut before an earlier session
   finishes loading. Startup selection and stale-link correction MUST NOT push
   an entry, and Back and Forward follow the existing entries.
-- After visibility return (unlock or wake), a refresh whose requests never
-  reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
-  only mark the data stale as reconnecting and retry with backoff while the
-  page stays visible, whichever refresh (return, reconnect or manual) meets
-  that failure, including background-task reads already in flight. A read-only
-  refresh that gets a transient gateway `502`, `503`, or `504` MUST enter the
-  same recovery on a visible page, even without a visibility return. An
-  app-wide error MUST appear only if the hub is still unreachable after 30
-  seconds of recovery, MUST NOT replace another error, and MUST clear itself
-  once the hub answers. A delayed gateway notice MUST say the hub may be
-  restarting and that retries continue. Other errors still show at once and
-  MUST NOT be cleared by that recovery. Each retryable read failure MUST
-  trigger recovery without waiting for sibling reads. An actionable refusal in
-  the same refresh MUST remain visible until its read succeeds, without
-  preventing retries. A stuck attempt MUST NOT delay another retry or the
-  grace-period notice. A gateway failure reading notification mute settings
-  MUST also retry without reporting a failed session listing. Writes MUST NOT
-  be retried. Outside recovery, including while hidden, an unreachable hub
-  is reported at once.
+- A coordinated read-only refresh (manual, reconnect, or visibility return)
+  MUST bound its requests. A gateway `502`, `503`, or `504` or a read timeout
+  MUST mark the data stale as reconnecting and retry the whole refresh with
+  backoff while the page is visible. The same applies to a network failure
+  after visibility return. Only a complete successful refresh is fresh.
+  An actionable refusal MUST be shown at the read that failed and stop
+  automatic retries, even if a sibling read also failed transiently. A notice
+  after 30 seconds of recovery MUST say the hub may be restarting for a
+  gateway response or timeout and MUST NOT replace an unrelated error.
+  Standalone startup, mute, and pane reads and all writes keep their existing
+  error handling.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
@@ -337,6 +329,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   factory.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
+- Moving MUST use the settled SDK tool permissions after the SDK disconnects,
+  including changes recorded during the task check or disconnect. Legacy
+  unset permissions MUST resolve to Ask before launch and stay Ask on recovery.
 - The move-to-tmux action MUST appear only when the owning computer explicitly
   advertises migration support; legacy nodes MUST fail closed without the
   action.

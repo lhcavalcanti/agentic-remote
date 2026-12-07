@@ -368,11 +368,11 @@ import {
 } from './hub-sign-in'
 import {
   hubReadErrorMessage,
-  hubUnreachable,
-  hubReadRecoveryRequested,
+  isHubReadTimeout,
   isHubReadUnavailable,
   isHubUnreachable,
-  requestHubReadRecovery,
+  preferredRefreshFailure,
+  withinHubSnapshotTimeout,
 } from './hub-reachability'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
@@ -3944,15 +3944,13 @@ function startupSessionKey(
   return fallbackSessionKey(sessions, closing)
 }
 
-// Wake and release-time outages start quiet recovery before any app-wide error.
+// After the page returns (unlock, wake), requests can fail before the network or
+// tunnel is back. Such failures only mark the data stale and retry; an error is
+// shown only if the hub stays unreachable this long after the page returned.
 const HUB_UNREACHABLE_GRACE_MS = 30_000
-const HUB_RECOVERY_ATTEMPT_MS = 15_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
-
-type RefreshRead = 'sessions' | 'computers' | 'detail' | 'mutes' | 'tasks' | 'related' | 'snapshot'
-type ObserveRefreshRead = (source: RefreshRead, failure?: { reason: unknown }) => void
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
@@ -6286,7 +6284,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   )
 
   const loadBackgroundTasks = useCallback(
-    async (session: ManagedSession, force = false): Promise<void> => {
+    async (session: ManagedSession, force = false, reportFailure = true): Promise<void> => {
       const key = sessionKey(session)
       if (
         !supportsBackgroundTasks(
@@ -6327,9 +6325,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         } catch (caught) {
           failure = caught
-          const recovering = resumeRecoveringRef.current && isHubUnreachable(caught)
-          if (!recovering && !requestHubReadRecovery(caught)) {
-            setError(hubReadErrorMessage(caught))
+          // While the page recovers from a return, unreachability is retried, not shown.
+          if (reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
+            setError(caught instanceof Error ? caught.message : String(caught))
           }
         } finally {
           backgroundTaskRequestsRef.current.delete(key)
@@ -6341,7 +6339,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         }
         if (queuedBackgroundTaskRefreshesRef.current.delete(key)) {
-          return loadBackgroundTasks(session, true)
+          return loadBackgroundTasks(session, true, reportFailure)
         }
         if (failure) throw failure
       })()
@@ -7617,18 +7615,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // applies last and reinstates whatever the newer one already replaced.
     const asked = ++snapshotGeneration.current
     const startedAtSequence = eventSequenceRef.current
-    const observed = new Set<unknown>()
-    const reportStartupFailure = (caught: unknown) => {
-      if (!active || observed.has(caught)) return
-      observed.add(caught)
-      if (isHubReadUnavailable(caught) && asked <= snapshotApplied.current) return
-      if (!requestHubReadRecovery(caught)) setSessionLoadError(hubReadErrorMessage(caught))
-    }
-    const watchStartupRead = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
-      reportStartupFailure(caught)
-      throw caught
-    })
-    void Promise.all([watchStartupRead(listSessionListing()), watchStartupRead(listComputers())])
+    void Promise.all([listSessionListing(), listComputers()])
       .then(([listing, loadedComputers]) => {
         if (!active) {
           return
@@ -7719,7 +7706,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           new Set(listing.answeredComputerIds),
         )
       })
-      .catch(reportStartupFailure)
+      .catch((caught: unknown) => {
+        if (active) {
+          setSessionLoadError(
+            caught instanceof Error ? caught.message : String(caught),
+          )
+        }
+      })
       .finally(() => {
         if (active) {
           setLoading(false)
@@ -7933,25 +7926,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Set while reconnects wait for the sign-in to be renewed.
     let paused = false
     let reconnectDelay = 1_000
-    // A visible page retries reads after wake or a transient gateway failure.
+    // One recovery loop owns the retry and notice for the whole refresh.
     let resumeSince: number | undefined
     let resumeRetry: number | undefined
-    let resumeAttempt: number | undefined
     let resumeNotice: number | undefined
     let resumeDelay = 1_000
     let resumeMayBeRestarting = false
-    // Starting another attempt does not answer a previously refused read.
-    const refusals = new Map<RefreshRead, string>()
     // The error this recovery showed; it only ever replaces nothing or itself.
     let resumeError: string | undefined
-    const clearResumeAttempt = () => {
-      if (resumeAttempt !== undefined) window.clearTimeout(resumeAttempt)
-      resumeAttempt = undefined
-    }
     const stopResumeRetry = () => {
       if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
       if (resumeNotice !== undefined) window.clearTimeout(resumeNotice)
-      clearResumeAttempt()
       resumeRetry = undefined
       resumeNotice = undefined
       resumeDelay = 1_000
@@ -7974,7 +7959,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
 
     const refreshSnapshot = async (
-      observeRead: ObserveRefreshRead,
+      retryable: (error: unknown) => boolean,
       onListingFailed?: (caught: unknown) => void,
     ): Promise<ManagedSession[]> => {
       // Refreshes overlap: a reconnect and a tab becoming visible can each
@@ -8012,29 +7997,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return { generation: asked, whole: false, speaksFor: new Set(mine) }
       }
       const startedAtSequence = eventSequenceRef.current
-      const startedAtMuteRevision = muteRevisionRef.current
-      // Either listing can start recovery before its sibling answers.
-      const watchListing = <T,>(source: 'sessions' | 'computers', read: Promise<T>) => read.then(
-        (value) => { observeRead(source); return value },
-        (caught: unknown) => {
-          observeRead(source, { reason: caught })
-          onListingFailed?.(caught)
-          throw caught
-        },
-      )
-      const listings = Promise.allSettled([
-        watchListing('sessions', listSessionListing()),
-        watchListing('computers', listComputers()),
-      ])
-      const pushSettingsRead = getPushSettings().catch((caught: unknown) => {
-        observeRead('mutes', { reason: caught })
-        console.warn('Unable to refresh notification mute settings:', caught)
-        return undefined
-      })
-      const [sessionListing, computerListing] = await listings
-      if (sessionListing.status === 'rejected') throw sessionListing.reason
-      if (computerListing.status === 'rejected') throw computerListing.reason
-      const pushSettings = await pushSettingsRead
+      const listings = await Promise.allSettled([listSessionListing(), listComputers()])
+      const [sessionListing, computerListing] = listings
+      if (sessionListing.status === 'rejected' || computerListing.status === 'rejected') {
+        const { reason } = preferredRefreshFailure(listings, retryable)!
+        onListingFailed?.(reason)
+        throw reason
+      }
       const listing = sessionListing.value
       const loadedComputers = computerListing.value
       setSessionLoadError(undefined)
@@ -8181,15 +8150,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // As above: the links a rejected session carries are still the truth
       // about what it replaced, and they are what a deep link follows.
       recordReplacementLinks(loadedSessions)
-      // The silences this answer captured go in before the lineage is claimed.
-      // Claiming first meant migration read a list that did not yet hold the
-      // ancestor's mute, marked it adopted without moving it, and the settings
-      // were then installed under a session that had already been replaced --
-      // the replacement left unmuted, notifying on a conversation the reader
-      // had silenced.
-      if (pushSettings) {
-        applyMutedSessions(pushSettings.mutedSessions, startedAtMuteRevision)
-      }
       claimReplacedSessions(reconciledForClaim)
       // Whichever load arrives first is the one that has to answer the
       // address. The socket opening starts a refresh of its own, and when it
@@ -8235,8 +8195,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const followedSelection = selectedAtRefresh
         ? followReplacements(sessionKey(selectedAtRefresh))
         : undefined
-      if (!selectedStillExists || (followedSelection && selectedAtRefresh &&
-          followedSelection !== sessionKey(selectedAtRefresh))) observeRead('detail')
       if (
         selectedAtRefresh &&
         followedSelection &&
@@ -8250,13 +8208,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const detailStartedAtSequence = eventSequenceRef.current
         let detail: ManagedSession
         try {
-          detail = await getSession(
+          detail = await withinHubSnapshotTimeout((signal) => getSession(
             selectedAtRefresh.computerId,
             selectedAtRefresh.id,
-            undefined,
+            signal,
             { passive: true },
-          )
-          observeRead('detail')
+          ))
         } catch (caught) {
           const goneKey = sessionKey(selectedAtRefresh)
           if (
@@ -8264,10 +8221,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !selectedAtRefresh.archivedAt ||
             snapshotSessions.some((session) => sessionKey(session) === goneKey)
           ) {
-            observeRead('detail', { reason: caught })
             throw caught
           }
-          observeRead('detail')
           if (
             generation < snapshotApplied.current ||
             (sessionEventSequenceRef.current.get(goneKey) || 0) > detailStartedAtSequence
@@ -8326,103 +8281,61 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Only the listing failing is a failure to load sessions. The selected
     // session's detail, Oracle and Dreamer only leave the data stale; Oracle
     // and Dreamer also report their own failures.
-    const shouldRetryRead = (caught: unknown) =>
-      !stopped && document.visibilityState === 'visible' &&
-      (isHubReadUnavailable(caught) || (resumeSince !== undefined && isHubUnreachable(caught)))
-    const recoverRead = (caught: unknown) => {
-      if (!shouldRetryRead(caught)) return false
-      resumeSince ??= Date.now()
-      resumeMayBeRestarting ||= isHubReadUnavailable(caught)
-      resumeRecoveringRef.current = true
-      setRefreshState('stale')
-      setRefreshMessage((current) => current ?? HUB_RECONNECTING_MESSAGE)
-      continueResume()
-      return true
-    }
-    const handleReadRecoveryRequest = (event: Event) => {
-      if (recoverRead((event as CustomEvent<unknown>).detail)) event.preventDefault()
-    }
-
     const refreshAllAuthoritativeState = async (
       onSessionListFailed?: (message: string, caught: unknown) => void,
     ) => {
-      const generation = authoritativeRefreshGeneration.current + 1
-      authoritativeRefreshGeneration.current = generation
-      const seen = new Set<unknown>()
-      const failures: { retrying: boolean; actionable?: { reason: unknown } } = { retrying: false }
+      const generation = ++authoritativeRefreshGeneration.current
       const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
-      const showReadMessage = () => setRefreshMessage(
-        refusals.values().next().value ?? (resumeSince === undefined ? undefined : HUB_RECONNECTING_MESSAGE),
-      )
-      const observeRead: ObserveRefreshRead = (source, failure) => {
-        if (!isCurrent()) return
-        if (!failure) {
-          if (refusals.delete(source)) showReadMessage()
-          return
-        }
-        const caught = failure.reason
-        if (source === 'mutes') {
-          if (isHubReadUnavailable(caught) && recoverRead(caught)) failures.retrying = true
-          return
-        }
-        if (seen.has(caught)) return
-        seen.add(caught)
-        if (recoverRead(caught)) {
-          failures.retrying = true
-        } else {
-          failures.actionable ??= failure
-          refusals.set(source, hubReadErrorMessage(caught))
-          setRefreshState('stale')
-          showReadMessage()
-        }
+      const retryable = (caught: unknown) => isHubReadUnavailable(caught) || isHubReadTimeout(caught) ||
+        (resumeSince !== undefined && isHubUnreachable(caught))
+      if (resumeRetry !== undefined) {
+        window.clearTimeout(resumeRetry)
+        resumeRetry = undefined
       }
-      const watchRead = <T,>(source: RefreshRead, read: Promise<T>) => read.then(
-        (value) => { observeRead(source); return value },
-        (caught: unknown) => { observeRead(source, { reason: caught }); throw caught },
-      )
-      clearResumeAttempt()
-      if (resumeSince !== undefined && document.visibilityState === 'visible') {
-        resumeAttempt = window.setTimeout(() => {
-          if (!isCurrent()) return
-          resumeAttempt = undefined
-          recoverRead(hubUnreachable(new Error('Authoritative refresh timed out')))
-        }, HUB_RECOVERY_ATTEMPT_MS)
-      }
-      if (refusals.size === 0) {
-        setRefreshState('refreshing')
-        setRefreshMessage(undefined)
-      }
+      setRefreshState('refreshing')
+      setRefreshMessage(undefined)
       // Beside the snapshot, not part of it: an unreadable list of closed
       // sessions must not mark the open ones stale.
       void recentlyClosedRef.current.refresh()
-      await Promise.allSettled([
-        watchRead('snapshot', refreshSnapshot(observeRead, (caught) => {
-          if (isCurrent() && !shouldRetryRead(caught)) {
+      const startedAtMuteRevision = muteRevisionRef.current
+      const settled = await Promise.allSettled([
+        refreshSnapshot(retryable, (caught) => {
+          if (isCurrent() && (!retryable(caught) || document.visibilityState !== 'visible')) {
             onSessionListFailed?.(hubReadErrorMessage(caught), caught)
           }
-        }).then(async (refreshedSessions) => {
-          const tasks = await Promise.allSettled(refreshedSessions.map((session) =>
-            loadBackgroundTasks(session, true).catch((caught: unknown) => {
-              observeRead('tasks', { reason: caught })
-              throw caught
-            })))
-          if (tasks.every(({ status }) => status === 'fulfilled')) observeRead('tasks')
-        })),
-        watchRead('related', dispatchAuthoritativeRefresh((reason) => observeRead('related', { reason }))),
+        }).then(async (sessions) => {
+          const tasks = await Promise.allSettled(sessions.map((session) => loadBackgroundTasks(session, true, false)))
+          const failed = preferredRefreshFailure(tasks, retryable)
+          if (failed) throw failed.reason
+        }),
+        dispatchAuthoritativeRefresh(retryable),
+        withinHubSnapshotTimeout(getPushSettings).then((settings) => {
+          if (settings && isCurrent()) {
+            // Mutes may arrive after this refresh has applied replacement links.
+            applyMutedSessions(settings.mutedSessions.map(followReplacements), startedAtMuteRevision)
+          }
+        }),
       ])
       if (!isCurrent()) return
-      clearResumeAttempt()
-      if (failures.actionable) {
-        const { reason } = failures.actionable
-        // A refusal proves reachability only if no sibling read still needs recovery.
-        if (!failures.retrying && !isHubUnreachable(reason) && !isHubReadUnavailable(reason)) endResume()
-        throw reason
+      const failed = preferredRefreshFailure(settled, retryable)
+      if (!failed) {
+        setRefreshState('fresh')
+        endResume()
+        return
       }
-      if (failures.retrying) return
-      refusals.clear()
-      setRefreshMessage(undefined)
-      setRefreshState('fresh')
+      setRefreshState('stale')
+      if (retryable(failed.reason) && document.visibilityState === 'visible') {
+        resumeSince ??= Date.now()
+        resumeMayBeRestarting ||= isHubReadUnavailable(failed.reason) || isHubReadTimeout(failed.reason)
+        resumeRecoveringRef.current = true
+        setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+        continueResume()
+        return
+      }
+      // A refusal ends the automatic loop; it is not a successful refresh.
       endResume()
+      setRefreshMessage(hubReadErrorMessage(failed.reason))
+      throw failed.reason
     }
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
     const handleCoordinatedAuthoritativeRefresh = (event: Event) => {
@@ -8715,8 +8628,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
     const refreshAfterResume = () => {
       resumeRetry = undefined
-      void refreshAllAuthoritativeState(setError).catch(() => undefined)
+      void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
     }
+    // Called by any refresh that could not reach the hub during a resume episode.
     function continueResume() {
       if (resumeSince === undefined || stopped || document.visibilityState !== 'visible') return
       const warn = () => {
@@ -8724,22 +8638,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
         }
       }
-      const noticeIn = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
-      if (noticeIn <= 0) {
-        warn()
-      } else if (resumeNotice === undefined) {
-        resumeNotice = window.setTimeout(() => {
-          resumeNotice = undefined
-          warn()
-        }, noticeIn)
-      }
+      const remaining = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
+      if (remaining <= 0) warn()
+      else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
       if (resumeRetry !== undefined) return
       resumeRetry = window.setTimeout(refreshAfterResume, resumeDelay)
       resumeDelay = Math.min(resumeDelay * 2, 10_000)
     }
     const handleVisibility = () => {
       stopResumeRetry()
-      resumeMayBeRestarting = false
       if (document.visibilityState === 'visible') {
         resumeSince = Date.now()
         resumeRecoveringRef.current = true
@@ -8752,8 +8659,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
-      if (resumeRetry === undefined && resumeAttempt === undefined) return
-      if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
+      if (resumeRetry === undefined) return
+      window.clearTimeout(resumeRetry)
       refreshAfterResume()
     }
     // Renewed, perhaps in another tab: catch up on what was refused meanwhile.
@@ -8764,7 +8671,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reconnectDelay = 1_000
         connect()
       } else {
-        void refreshAllAuthoritativeState(setError).catch(() => undefined)
+        void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
@@ -8774,7 +8681,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       coordinatedAuthoritativeRefresh,
       handleCoordinatedAuthoritativeRefresh,
     )
-    window.addEventListener(hubReadRecoveryRequested, handleReadRecoveryRequest)
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('online', handleOnline)
     return () => {
@@ -8782,7 +8688,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       stopResumeRetry()
       resumeRecoveringRef.current = false
       window.removeEventListener('online', handleOnline)
-      window.removeEventListener(hubReadRecoveryRequested, handleReadRecoveryRequest)
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
         authoritativeRefreshRef.current = async () => undefined
       }

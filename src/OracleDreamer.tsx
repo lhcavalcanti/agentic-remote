@@ -18,7 +18,7 @@ import {
 } from './dreamer-api'
 import type { DreamerPlanEdit } from './dreamer-api'
 import { createBrowserUuid } from './browser-uuid'
-import { hubReadErrorMessage, isHubReadUnavailable, requestHubReadRecovery } from './hub-reachability'
+import { preferredRefreshFailure, withinHubSnapshotTimeout } from './hub-reachability'
 import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
@@ -28,39 +28,44 @@ export const authoritativeRefresh = 'agentic-remote:authoritative-refresh'
 export const coordinatedAuthoritativeRefresh = 'agentic-remote:coordinated-authoritative-refresh'
 let activeDreamerViews = 0
 
+type RetryableRead = (error: unknown) => boolean
+type AuthoritativeRead = (signal?: AbortSignal, retryable?: RetryableRead) => Promise<unknown>
+
 class AuthoritativeRefreshRequest extends Event {
   readonly pending: Promise<unknown>[] = []
+  readonly retryable?: RetryableRead
+
+  constructor(type: string, retryable?: RetryableRead) {
+    super(type)
+    this.retryable = retryable
+  }
 
   waitUntil(work: Promise<unknown>) {
     this.pending.push(work)
   }
 }
 
-export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknown>) {
-  if (event instanceof AuthoritativeRefreshRequest) {
-    event.waitUntil(work)
-  } else {
-    void work.catch(() => undefined)
-  }
+export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknown> | AuthoritativeRead) {
+  const request = event instanceof AuthoritativeRefreshRequest ? event : undefined
+  const start = typeof work === 'function' ? work : () => work
+  const retryable = request?.retryable
+  const pending = retryable
+    ? withinHubSnapshotTimeout((signal) => start(signal, (error) => signal.aborted || retryable(error)))
+    : start()
+  if (request) request.waitUntil(pending)
+  else void pending.catch(() => undefined)
 }
 
-async function settleAuthoritativeRefresh(
-  event: AuthoritativeRefreshRequest,
-  onFailure?: (error: unknown) => void,
-): Promise<void> {
-  const settled = await Promise.allSettled(event.pending.map((work) => work.catch((error: unknown) => {
-    onFailure?.(error)
-    throw error
-  })))
-  const failures = settled.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-  const failed = failures.find(({ reason }) => !isHubReadUnavailable(reason)) ?? failures[0]
+async function settleAuthoritativeRefresh(event: AuthoritativeRefreshRequest): Promise<void> {
+  const settled = await Promise.allSettled(event.pending)
+  const failed = preferredRefreshFailure(settled, event.retryable)
   if (failed) throw failed.reason
 }
 
-export async function dispatchAuthoritativeRefresh(onFailure?: (error: unknown) => void): Promise<void> {
-  const event = new AuthoritativeRefreshRequest(authoritativeRefresh)
+export async function dispatchAuthoritativeRefresh(retryable?: RetryableRead): Promise<void> {
+  const event = new AuthoritativeRefreshRequest(authoritativeRefresh, retryable)
   window.dispatchEvent(event)
-  await settleAuthoritativeRefresh(event, onFailure)
+  await settleAuthoritativeRefresh(event)
 }
 
 export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
@@ -74,9 +79,9 @@ export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
 }
 
 /** A hub without Dreamer answers 503: that is its answer, not a failed refresh. */
-function unlessUnavailable(work: Promise<unknown>): Promise<unknown> {
+function unlessUnavailable(work: Promise<unknown>, retryable?: RetryableRead): Promise<unknown> {
   return work.catch((caught: unknown) => {
-    if (caught instanceof DreamerApiError && caught.status === 503 && !isHubReadUnavailable(caught)) return undefined
+    if (caught instanceof DreamerApiError && caught.status === 503 && !retryable?.(caught)) return undefined
     throw caught
   })
 }
@@ -85,7 +90,7 @@ export function DreamerRefreshOwner() {
   useEffect(() => {
     const update = (event: Event) => {
       if (activeDreamerViews === 0) {
-        waitUntilAuthoritativeRefresh(event, unlessUnavailable(getDreamer()))
+        waitUntilAuthoritativeRefresh(event, (signal, retryable) => unlessUnavailable(getDreamer(signal), retryable))
       }
     }
     window.addEventListener(authoritativeRefresh, update)
@@ -122,21 +127,19 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
       setUnavailable(true)
     }
   }, [])
-  const refresh = useCallback(async (rejectOnError = false) => {
+  const refresh = useCallback(async (rejectOnError = false, signal?: AbortSignal, retryable?: RetryableRead) => {
     const request = ++current.current
     setRefreshing(true)
     try {
-      const next = await getDreamer()
+      const next = await getDreamer(signal)
       if (request === current.current) {
         if (acceptSnapshot(next) && next.available) onRefreshed?.()
         return latest.current
       }
       return undefined
     } catch (caught) {
-      const isCurrent = request === current.current
-      const reconnecting = isCurrent && requestHubReadRecovery(caught)
-      if (isCurrent && !reconnecting) {
-        setError(isHubReadUnavailable(caught) ? hubReadErrorMessage(caught) : reason(caught))
+      if (request === current.current && !retryable?.(caught)) {
+        setError(reason(caught))
         setStale(Boolean(latest.current))
         if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
       }
@@ -153,7 +156,9 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     void Promise.resolve().then(() => { if (!disposed) void refresh() })
     const update = () => { if (!disposed) void refresh() }
     const refreshAuthoritative = (event: Event) => {
-      if (!disposed) waitUntilAuthoritativeRefresh(event, unlessUnavailable(refresh(true)))
+      if (!disposed) {
+        waitUntilAuthoritativeRefresh(event, (signal, retryable) => unlessUnavailable(refresh(true, signal, retryable), retryable))
+      }
     }
     const timer = window.setInterval(update, 30_000)
     window.addEventListener(dreamerChanged, update)

@@ -21687,7 +21687,13 @@ describe('App', () => {
     }
     expect(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` })).toBeVisible()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
-    expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Live remote chat')
+    if (changed === 're-added computer') {
+      // Remove retires the selection with the old pairing, even when Add
+      // and the new session arrive in the same socket batch.
+      expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Project chat')
+      fireEvent.click(await screen.findByRole('button', { name: /^Live remote chat,/ }))
+    }
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Live remote chat'))
   })
 
   it('does not let a transcription that finishes after a local removal recreate the removed draft', async () => {

@@ -47,7 +47,7 @@ import {
 } from './computer-registry.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { normalizeNodeUrl, RemoteNodeClient } from './remote-node-client.js'
-import { RemoteNodeRequestError } from './remote-node-errors.js'
+import { InvalidRemoteNodeIdentityError, RemoteNodeRequestError } from './remote-node-errors.js'
 import { launchIdentitySchema, cancellationAckSchema, type TerminationAcknowledgement } from '../shared/launch-identity.js'
 import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './launch-identity.js'
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
@@ -290,7 +290,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       const stored = this.registry.list().find((entry) => entry.id === id)
       if (!stored) throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
-      const { info } = await this.probe(stored)
+      const { info } = await this.probe(stored).catch((error: unknown) => {
+        if (error instanceof InvalidRemoteNodeIdentityError) this.disableMismatchedClient(stored)
+        throw error
+      })
       if (info.id !== stored.id) {
         this.disableMismatchedClient(stored)
         throw Object.assign(

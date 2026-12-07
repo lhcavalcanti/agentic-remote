@@ -59,6 +59,7 @@ import { LONGEST_TRANSCRIPTION_MS } from './transcription-service.js'
 import { parseSubmissionReceipt } from '../shared/submission-error.js'
 import { TERMINAL_REQUEST_TIMEOUT_MS } from '../shared/terminal-timing.js'
 import {
+  InvalidRemoteNodeIdentityError,
   RemoteNodeCapabilityError,
   RemoteNodeRedirectError,
   RemoteNodeRequestError,
@@ -204,7 +205,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       false,
     )
     if (typeof info?.id !== 'string' || !info.id || info.id !== info.id.trim()) {
-      throw new RemoteNodeRequestError('The paired endpoint did not return a valid computer ID', 502)
+      this.identityVerified = false
+      this.onIdentityMismatch?.()
+      throw new InvalidRemoteNodeIdentityError()
     }
     if (this.onIdentityMismatch && info.id !== this.computer.id) {
       this.identityVerified = false

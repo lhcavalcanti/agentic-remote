@@ -27,8 +27,11 @@ afterEach(async () => {
 })
 
 describe('computer pairing lifecycle', () => {
-  it('only routes requests for a managed binding after verifying its peer identity', async () => {
-    let nodeId = 'peer-a'
+  it.each([
+    ['a different identity', 'other-peer', 409],
+    ['a missing identity', undefined, 502],
+  ] as const)('stops routing a managed binding that rechecks as %s', async (_name, invalidId, statusCode) => {
+    let nodeId: string | undefined = 'peer-a'
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
       new URL(String(input)).pathname === '/node-api/info'
         ? Response.json({ id: nodeId, name: 'Synthetic peer', version: 'test' })
@@ -43,8 +46,8 @@ describe('computer pairing lifecycle', () => {
     expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
       '/node-api/info', '/node-api/sessions', '/node-api/sessions',
     ])
-    nodeId = 'other-peer'
-    await expect(client.getInfo()).rejects.toMatchObject({ statusCode: 409 })
+    nodeId = invalidId
+    await expect(client.getInfo()).rejects.toMatchObject({ statusCode })
     fetch.mockClear()
     await expect(client.listSessions()).rejects.toMatchObject({ statusCode: 503 })
     expect(mismatch).toHaveBeenCalledOnce()
@@ -428,11 +431,11 @@ describe('computer pairing lifecycle', () => {
     manager.stop()
   })
 
-  it('keeps the existing pairing when Replace receives node info without an identity', async () => {
+  it.each(['replace', 'reconnect'] as const)('preserves the stored registration when %s receives node info without an identity', async (operation) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
     vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
       new URL(String(input)).hostname === 'peer-a.test'
         ? Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
         : Response.json({ name: 'Incomplete node info', version: 'test' }))
@@ -446,14 +449,19 @@ describe('computer pairing lifecycle', () => {
     try {
       const peer = await manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'token-a' })
       const original = manager['clients'].get(peer.id)
-      await expect(manager.replaceComputer(peer.id, {
-        baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true,
-        expectedLifecycleGeneration: peer.lifecycleGeneration!,
-      })).rejects.toMatchObject({ statusCode: 502, message: expect.stringMatching(/computer ID/i) })
+      if (operation === 'replace') {
+        await expect(manager.replaceComputer(peer.id, {
+          baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true,
+          expectedLifecycleGeneration: peer.lifecycleGeneration!,
+        })).rejects.toMatchObject({ statusCode: 502, message: expect.stringMatching(/computer ID/i) })
+      } else {
+        fetch.mockResolvedValueOnce(Response.json({ name: 'Incomplete node info', version: 'test' }))
+        await expect(manager.reconnectComputer(peer.id)).rejects.toMatchObject({ statusCode: 502 })
+      }
       expect(registry.list()).toEqual([expect.objectContaining({
         id: peer.id, baseUrl: 'http://peer-a.test', lifecycleGeneration: peer.lifecycleGeneration,
       })])
-      expect(manager['clients'].get(peer.id)).toBe(original)
+      expect(manager['clients'].get(peer.id)).toBe(operation === 'replace' ? original : undefined)
     } finally {
       manager.stop()
     }

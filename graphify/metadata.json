@@ -787,7 +787,7 @@
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-12-report.md": "2304e949b2a567547acea0bce1391c2ef9cc1e28031cec4d9b1febfb2155f49a",
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-9-report.md": "ac55441561d6ec7420901aa98bf892c545ebb5b8c9919db34eabdca53cde729f",
     "LICENSE": "e4ab62476ac56875016485266f64f70fd18fbb0fa0a0df295d8ffe69b5d85e91",
-    "README.md": "ec8ef0bb0ba799150e4c6ea42a0be8ec9c565d54a8e21c707ae42db881b47082",
+    "README.md": "09fd497c154e5739a883e9abd6c18808004e371339e2cc80eb5ee164fabf1e12",
     "SECURITY.md": "9ab540cc7b4028f8aea1643ebf09ec2223f3f76a1558b9cc2e90a4b6e59a7326",
     "bin/agentic-remote": "fbe3b6cd12b445912a6f0f857417f26ffbbac820d264ad3e6d9ea3bc601a84fa",
     "bin/agentic-remote-gate": "7e70b9ee2259c7d9de3d5a9d184122756cf8f4603693478c1cc8c3b45d86bd06",
@@ -815,7 +815,7 @@
     "docs/design/oracle-dreamer.md": "c641c69c99e492eb0f15f9b93888a2d3cabf1d92d95d4be2ed75c1578f1844e4",
     "docs/design/oracle-durable-ux.md": "a8c54d5090f2bd23cdae442d99d59cd269ab041ea627ff2e798b1a462cc50ea9",
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
-    "docs/design/scheduler.md": "dc42889ff7ebd15b5343ecd75d7034f2f0f06e90cc6a6fd7ee94e24e34fb035a",
+    "docs/design/scheduler.md": "85ebe7b8b6a4267738bfb3cb355c518463b9e9ad6e15654c9adb78c24d741b91",
     "docs/design/session-manager.md": "ce5b96a86d19e2c5b22825402dc8dc6bb8204a2c7872fd70143e647a17d5e98b",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
@@ -2117,37 +2117,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "44e72b832d62aabf89c3260d7f8d5a130f2902924c63980305b14b566c6a08c0",
+    "GRAPH_REPORT.md": "7d8530737647291a26b855723f75eb3ef1052a079fe5ee8800ff99d86ee9be36",
     "communities.json": "4eee2896558eeed8875612c639e2eb80222dea92c3870715ee3f3ff638f6115a",
-    "graph.html": "493bb58d3f6a60e7bc1ac149c6ba18272816e183541dab9db3b032b9ead73d19",
-    "graph.json": "9b811466eb4614179974eff94b497a74ea569395dc67e5025d8c42a748cccc98"
+    "graph.html": "8f27ec66bcfd366cfc6ea092f8b5b2fb10d421b6c6e7c5f9ee470675c8446569",
+    "graph.json": "c4a52532ecd3c5bc13032d9a0b5ad6259e5295ede3e70edd36384357f4901f35"
   },
   "schema_version": 1,
-  "source_commit": "1d466c4f46b819d35659816cc1af9b5fbec54c17",
-  "source_fingerprint": "6ac1b8b38cc2d65b3ff457af6eb5fbd29adaca25ce10e2ba90e6dd129257dded",
+  "source_commit": "ae8e4adfd3ea0bda8830e77a16f7b0d6827a00dc",
+  "source_fingerprint": "c10604330fdbe03177ce54d6e05ab785757e5bde96d2266eb7006abaf95784ba",
   "working_tree_changes": [
-    ".github/dependabot.yml",
-    ".github/skills/agentic-remote-navigation/SKILL.md",
     "README.md",
-    "bin/agentic-remote-gate",
-    "docs/app-spec.md",
-    "docs/deployment-promotion.md",
-    "docs/development.md",
-    "docs/operations.md",
-    "e2e/oracle-attachments.pw.ts",
-    "e2e/session-navigation-history.pw.ts",
-    "package.json",
-    "server/full-gate.test.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/OracleAttachments.tsx",
-    "src/api.test.ts",
-    "src/api.ts",
-    "src/dev-tunnels-upload.ts",
-    "src/use-oracle-attachments.ts",
-    "vite.config.ts"
+    "docs/design/scheduler.md"
   ]
 }

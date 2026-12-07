@@ -159,8 +159,9 @@ The installed PWA uses the same web app and stays current with the hub.
   action when available, or keep using the app in a browser tab.
 
 PWA installation requires HTTPS, except for browser-recognized local
-development origins. The server and provider runtimes stay on the hub and
-paired computers, not on the device running the PWA.
+development origins. The PWA is only a client: it does not run the server or
+providers, even when opened on the hub computer. Those runtimes stay on the
+hub and paired computers.
 
 ## Documentation
 

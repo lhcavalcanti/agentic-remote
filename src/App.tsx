@@ -14887,6 +14887,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     computerAdded(computer)
   }
 
+  function applyComputerRemoveReply(computerId: string, generation?: string) {
+    const current = computersRef.current.find(({ id }) => id === computerId)
+    if (generation !== undefined) {
+      rememberRetiredPairing(computerId, generation)
+      if (current?.lifecycleGeneration !== generation) return
+    } else {
+      const submitted = computers.find(({ id }) => id === computerId)
+      if (!current || current !== submitted) return
+    }
+    computerRemoved(computerId)
+  }
+
   function computerRemoved(computerId: string) {
     rememberRetiredPairing(computerId)
     eventSequenceRef.current = nextSessionEventSequence()
@@ -16603,7 +16615,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onComputerAdded={applyComputerAddReply}
         onComputerReconnected={applyComputerReconnectReply}
         onComputerReplaced={computerReplaced}
-        onComputerRemoved={computerRemoved}
+        onComputerRemoved={applyComputerRemoveReply}
         onCheckComputerConnections={checkComputerConnections}
         onOpenHostMonitor={hostMonitorView ? () => {
           setSettingsOpen(false)

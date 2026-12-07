@@ -6147,15 +6147,28 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('drains a prompt queued during a tmux move refused by a running shell', async () => {
+  it.each([
+    ['is refused by a running shell', 'refused'],
+    ['succeeds', 'migrated'],
+    ['restores the SDK owner after a launch failure', 'restored'],
+  ] as const)('drains a prompt queued during a tmux move that %s', async (_name, outcome) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
     const store = new SessionStore(path.join(directory, 'state'))
+    let terminalActive = false
+    const terminalPrompts: string[] = []
     const terminal = {
-      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
-      has: vi.fn(async () => false),
-      send: vi.fn(async () => false),
+      create: vi.fn(async () => {
+        if (outcome === 'restored') throw new Error('Synthetic tmux launch failure')
+        terminalActive = true
+        return { sessionName: 'agentic-remote', windowId: '@30' }
+      }),
+      has: vi.fn(async () => terminalActive),
+      send: async (_id: string, prompt: string) => {
+        if (terminalActive) terminalPrompts.push(prompt)
+        return terminalActive
+      },
       cancel: vi.fn(async () => true),
     }
     const service = new AgentService(
@@ -6164,9 +6177,11 @@ describe('AgentService deletion', () => {
     )
     await service.start()
     const created = await service.createSession(directory, false)
-    client.session.backgroundTasks.push({
-      type: 'shell', id: 'detached-shell', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
-    })
+    if (outcome === 'refused') {
+      client.session.backgroundTasks.push({
+        type: 'shell', id: 'detached-shell', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+      })
+    }
     let releaseRoster!: () => void
     const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
     const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
@@ -6177,17 +6192,26 @@ describe('AgentService deletion', () => {
     try {
       await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
       const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
-      await service.sendMessage(created.id, 'Continue on SDK', true)
+      await service.sendMessage(created.id, 'Continue on the settled owner', true)
       await vi.waitFor(() => expect(wake).toHaveBeenCalledWith(created.id))
       await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
       expect(client.session.sentPrompts).toEqual([])
       expect(store.get(created.id)?.queuedCount).toBe(1)
 
       releaseRoster()
-      expect(await move).toHaveProperty('message', expect.stringContaining('once its background tasks finish'))
-      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue on SDK']))
-      expect(store.backend(created.id)).toBe('sdk')
-      expect(client.session.disconnectCount).toBe(0)
+      const result = await move
+      if (outcome === 'migrated') {
+        expect(result).toHaveProperty('executionMode', 'tmux')
+        await vi.waitFor(() => expect(terminalPrompts).toEqual(['Continue on the settled owner']))
+        expect(client.session.sentPrompts).toEqual([])
+        expect(store.backend(created.id)).toBe('terminal')
+      } else {
+        const reason = outcome === 'refused' ? 'once its background tasks finish' : 'Synthetic tmux launch failure'
+        expect(result).toHaveProperty('message', expect.stringContaining(reason))
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue on the settled owner']))
+        expect(store.backend(created.id)).toBe('sdk')
+        expect(client.session.disconnectCount).toBe(outcome === 'refused' ? 0 : 1)
+      }
     } finally {
       releaseRoster()
       await move

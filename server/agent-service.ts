@@ -2884,6 +2884,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly awaitedTranscriptEchoes = new Map<string, number>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
+  private readonly movingSdkToTerminal = new Set<string>()
   private discoveryGeneration = 0
   private readonly eventLogFingerprints = new Map<string, string>()
   private readonly eventLogVersions = new Map<string, string>()
@@ -4673,6 +4674,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.terminalController.create) {
       throw new Error('Terminal-backed sessions are not available')
     }
+    this.movingSdkToTerminal.add(id)
+    try {
+      return await this.completeMoveToTerminal(id, this.terminalController.create)
+    } finally {
+      this.movingSdkToTerminal.delete(id)
+      if (this.store.inspect(id, (session) => Boolean(session.queuedPrompts?.length))) {
+        if (this.externalSessionIds.has(id)) {
+          this.sdkDrainRequested.delete(id)
+          this.wakeTerminalQueue(id)
+        } else if (this.sessions.has(id)) {
+          this.wakeSdkQueue(id)
+        }
+      }
+    }
+  }
+
+  private async completeMoveToTerminal(
+    id: string,
+    create: NonNullable<TerminalSessionController['create']>,
+  ): Promise<SessionDetail> {
     const loading = this.loadingSessions.get(id)
     if (loading) {
       await loading
@@ -4681,22 +4702,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (active) {
       // Disconnection would abandon live SDK work. Only a fresh full roster
       // can clear the owner, not the capped and possibly stale task panel.
-      try {
-        const sync = this.syncSdkBackgroundRoster(id, active, false)
-        const requested = sync.roster
-        const roster = await requested.catch(() => undefined)
-        const current = this.backgroundTaskSyncs.get(id)
-        if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
-          throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
-        }
-        if (roster.listed?.some((task) => task.status === 'running' || task.status === 'queued')) {
-          throw new Error('Session can only move to tmux once its background tasks finish')
-        }
-      } catch (error) {
-        if (this.sessions.get(id) === active && this.store.inspect(id, (session) => Boolean(session.queuedPrompts?.length))) {
-          this.wakeSdkQueue(id)
-        }
-        throw error
+      const sync = this.syncSdkBackgroundRoster(id, active, false)
+      const requested = sync.roster
+      const roster = await requested.catch(() => undefined)
+      const current = this.backgroundTaskSyncs.get(id)
+      if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
+        throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
+      }
+      if (roster.listed?.some((task) => task.status === 'running' || task.status === 'queued')) {
+        throw new Error('Session can only move to tmux once its background tasks finish')
       }
       await active.disconnect()
       this.removeSdkOwner(id, active)
@@ -4718,7 +4732,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           }
         })
       }
-      await this.terminalController.create(
+      await create.call(this.terminalController,
         id,
         launch.cwd,
         launch.title,
@@ -5645,6 +5659,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     await this.store.readAfterWrites(sessionId)
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
     this.assertTerminalQueueSettled(sessionId)
+    if (this.movingSdkToTerminal.has(sessionId)) {
+      if (enqueue) return this.enqueuePrompt(sessionId, content, false, answers, delivery)
+      throw queueConflict('The session is moving to tmux. Queue this message or try again when the move finishes.')
+    }
     if (this.store.recoverySeed(sessionId)) {
       if (enqueue) return this.enqueuePrompt(sessionId, content, false, answers, delivery)
       throw queueConflict('The recovery brief must be admitted before other work can run. Queue this message instead.')
@@ -11758,7 +11776,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private wakeSdkQueue(sessionId: string): void {
-    if (this.stopped || this.deletingSessions.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
+    if (this.stopped || this.deletingSessions.has(sessionId) || this.externalSessionIds.has(sessionId) ||
+        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
     this.sdkDrainRequested.add(sessionId)
     if (!this.admissions.canEnter(sessionId)) return
     if (this.drainingSessions.has(sessionId) || this.sdkQueueWakeups.has(sessionId)) return
@@ -11789,7 +11808,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async drainSdkQueue(sessionId: string): Promise<void> {
-    if (this.stopped || this.deletingSessions.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
+    if (this.stopped || this.deletingSessions.has(sessionId) || this.externalSessionIds.has(sessionId) ||
+        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
     if (!this.admissions.canEnter(sessionId)) {
       this.sdkDrainRequested.add(sessionId)
       return

@@ -77,6 +77,7 @@ import {
   preparePrompt,
   queueConflict,
   QueuedDelivery,
+  QueuedSubmissionDeferredError,
   QueuedDispatches,
   terminalRefused,
 } from './queued-dispatch.js'
@@ -446,6 +447,8 @@ const TRANSCRIPT_SYNC_CONCURRENCY = 4
 const TRANSCRIPT_PACE_COST_FACTOR = 8
 // How long a message handed to a terminal is watched for in its event log.
 const TRANSCRIPT_ECHO_WAIT_MS = 5_000
+const SDK_ROSTER_RETRY_MS = 250
+const SDK_ROSTER_RETRY_MAX_MS = 5_000
 const TERMINAL_STEER_RETRY_MS = 250
 // A folder's terminal command catalog needs a temporary SDK session to read.
 // It is fresh for a minute, then served while one background read replaces
@@ -2698,6 +2701,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly runningSdkBackgroundAgents = new WeakSet<CopilotSessionLike>()
   private readonly unresolvedSdkBackgroundRosters = new WeakSet<CopilotSessionLike>()
   private readonly sdkQueuesAwaitingRoster = new WeakSet<CopilotSessionLike>()
+  private readonly sdkRosterRetries = new Map<string, {
+    owner: CopilotSessionLike
+    delay: number
+    timer?: NodeJS.Timeout
+  }>()
   private readonly backgroundTaskSyncs = new Map<
     string,
     Promise<BackgroundTaskSnapshot>
@@ -3598,6 +3606,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalUpdateChecks.clear()
     this.answeredTerminalPermissions.clear()
     this.answeredTerminalInputs.clear()
+    for (const { timer } of this.sdkRosterRetries.values()) clearTimeout(timer)
+    this.sdkRosterRetries.clear()
     this.backgroundTaskSyncs.clear()
     this.backgroundTaskResyncNeeded.clear()
     this.backgroundTaskGenerations.clear()
@@ -10718,7 +10728,49 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const owner = this.sessions.get(sessionId)
     if (!owner || !this.unresolvedSdkBackgroundRosters.has(owner)) return false
     this.sdkQueuesAwaitingRoster.add(owner)
+    if (!this.backgroundTaskSyncs.has(sessionId)) this.retrySdkBackgroundRoster(sessionId, owner)
     return true
+  }
+
+  private clearSdkRosterRetry(sessionId: string): void {
+    clearTimeout(this.sdkRosterRetries.get(sessionId)?.timer)
+    this.sdkRosterRetries.delete(sessionId)
+  }
+
+  private retrySdkBackgroundRoster(sessionId: string, owner: CopilotSessionLike): void {
+    const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
+    const generation = this.backgroundTaskGenerations.get(sessionId)
+    const needsRoster = () =>
+      !this.stopped && !this.deletingSessions.has(sessionId) &&
+      !this.externalSessionIds.has(sessionId) &&
+      this.sessions.get(sessionId) === owner &&
+      this.sdkOwnerGenerations.get(sessionId) === ownerGeneration &&
+      this.backgroundTaskGenerations.get(sessionId) === generation &&
+      this.store.inspect(sessionId, (session) => Boolean(
+        session.queuedPrompts?.length ||
+        (session.queuedDispatch && this.sdkQueuesAwaitingRoster.has(owner)),
+      ))
+    if (!needsRoster()) return
+    let retry = this.sdkRosterRetries.get(sessionId)
+    if (retry?.owner !== owner) {
+      this.clearSdkRosterRetry(sessionId)
+      retry = { owner, delay: SDK_ROSTER_RETRY_MS }
+      this.sdkRosterRetries.set(sessionId, retry)
+    }
+    if (retry.timer) return
+    const delay = retry.delay
+    retry.delay = Math.min(delay * 2, SDK_ROSTER_RETRY_MAX_MS)
+    const retryState = retry
+    retry.timer = setTimeout(() => {
+      if (this.sdkRosterRetries.get(sessionId) !== retryState) return
+      retryState.timer = undefined
+      if (!needsRoster()) {
+        this.clearSdkRosterRetry(sessionId)
+        return
+      }
+      void this.syncBackgroundTasks(sessionId, owner).catch(() => undefined)
+    }, delay)
+    retry.timer.unref()
   }
 
   private syncBackgroundTasks(
@@ -10735,6 +10787,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
     if (sdkSession?.rpc.tasks?.list && this.sessions.get(sessionId) === sdkSession) {
       this.unresolvedSdkBackgroundRosters.add(sdkSession)
+      const retry = this.sdkRosterRetries.get(sessionId)
+      if (retry?.timer && retry.owner === sdkSession) {
+        clearTimeout(retry.timer)
+        retry.timer = undefined
+      }
     }
     let sync: Promise<BackgroundTaskSnapshot>
     sync = (async () => {
@@ -10752,15 +10809,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation &&
         this.sessions.get(sessionId) === sdkSession &&
         this.sdkOwnerGenerations.get(sessionId) === ownerGeneration
-      do {
+      for (;;) {
         if (owns()) {
           this.backgroundTaskResyncNeeded.delete(sessionId)
         }
-        read = await this.readBackgroundTasks(sessionId, sdkSession, owns)
+        try {
+          read = await this.readBackgroundTasks(sessionId, sdkSession, owns)
+        } catch (error) {
+          if (owns()) {
+            if (this.backgroundTaskResyncNeeded.has(sessionId)) continue
+            if (sdkSession) this.retrySdkBackgroundRoster(sessionId, sdkSession)
+          }
+          throw error
+        }
         sawRunning = sawRunning || read.runningAgent
-      } while (owns() && this.backgroundTaskResyncNeeded.has(sessionId))
+        if (!owns() || !this.backgroundTaskResyncNeeded.has(sessionId)) break
+      }
       // Neither an empty interim answer nor a failed roster resolves the barrier.
       if (owns()) {
+        this.clearSdkRosterRetry(sessionId)
         if (sdkSession) this.unresolvedSdkBackgroundRosters.delete(sdkSession)
         if (!read.runningAgent) {
           if (sdkSession) this.runningSdkBackgroundAgents.delete(sdkSession)
@@ -11063,6 +11130,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId = session.sessionId,
     generation = 0,
   ): void {
+    this.clearSdkRosterRetry(sessionId)
     this.runningSdkBackgroundAgents.delete(session)
     this.unresolvedSdkBackgroundRosters.delete(session)
     this.sdkQueuesAwaitingRoster.delete(session)
@@ -11077,7 +11145,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): boolean {
     if (expected && this.sessions.get(sessionId) !== expected) return false
     const removed = this.sessions.delete(sessionId)
-    if (removed) this.sdkOwnerGenerations.delete(sessionId)
+    if (removed) {
+      this.sdkOwnerGenerations.delete(sessionId)
+      this.clearSdkRosterRetry(sessionId)
+    }
     return removed
   }
 
@@ -11663,18 +11734,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await this.settleQueueAdmission(sessionId)
         if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) return
         const current = await this.store.readAfterWrites(sessionId)
+        const backgroundBlocksDelivery = () =>
+          this.hasRunningSdkBackgroundAgent(sessionId) || this.deferSdkDrainWhileRosterUnresolved(sessionId)
         if (current.interruption || current.archivedAt ||
             current.pendingPermission || current.pendingUserInput || current.failedPrompt ||
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
-            this.hasRunningSdkBackgroundAgent(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
-        if (current.queuedPrompts?.length && this.deferSdkDrainWhileRosterUnresolved(sessionId)) return
+        if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
         const assertIdle = (session: SessionDetail) => {
-          if (session.queuedPrompts?.length && (
-            this.hasRunningSdkBackgroundAgent(sessionId) ||
-            this.deferSdkDrainWhileRosterUnresolved(sessionId)
-          )) {
+          if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {
             throw new StaleQueuedPromptReservationError()
           }
           if (
@@ -11706,6 +11775,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                   sessionId, prompt.content, true, undefined, undefined, delivery,
                 ),
             assertIdle,
+            () => {
+              if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
+            },
           ),
         )
         if (result && result.outcome !== 'sent') {

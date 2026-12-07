@@ -65,6 +65,14 @@ async function preflight<T>(operation: () => Promise<T>, deadline: number): Prom
   }
 }
 
+export class QueuedSubmissionDeferredError extends Error {
+  readonly uncertainDelivery = false
+
+  constructor() {
+    super('Queued delivery is waiting for background task status.')
+  }
+}
+
 export class QueuedDelivery {
   closed = false
   submitted = false
@@ -72,7 +80,7 @@ export class QueuedDelivery {
   refused = false
   readonly messageIds = new Set<string>()
 
-  constructor(readonly attemptId: string) {}
+  constructor(readonly attemptId: string, private readonly beforeSubmit?: () => void) {}
 
   submit(): void {
     if (this.closed) {
@@ -80,6 +88,7 @@ export class QueuedDelivery {
         uncertainDelivery: false,
       })
     }
+    this.beforeSubmit?.()
     this.submitted = true
     this.refused = false
   }
@@ -253,11 +262,12 @@ export class QueuedDispatches {
     normalize: (content: string, command: boolean) => Promise<string>,
     dispatch: (prompt: QueuedPrompt, delivery: QueuedDelivery) => Promise<unknown>,
     assertIdle: (session: SessionDetail) => void,
+    beforeSubmit?: () => void,
   ): Promise<QueuedPromptDispatchResult | undefined> {
     if (this.running.has(sessionId)) throw queueConflict('This queue is already dispatching.')
     this.running.add(sessionId)
     try {
-      return await this.runExclusive(sessionId, target, normalize, dispatch, assertIdle)
+      return await this.runExclusive(sessionId, target, normalize, dispatch, assertIdle, beforeSubmit)
     } finally {
       this.running.delete(sessionId)
     }
@@ -269,6 +279,7 @@ export class QueuedDispatches {
     normalize: (content: string, command: boolean) => Promise<string>,
     dispatch: (prompt: QueuedPrompt, delivery: QueuedDelivery) => Promise<unknown>,
     assertIdle: (session: SessionDetail) => void,
+    beforeSubmit?: () => void,
   ): Promise<QueuedPromptDispatchResult | undefined> {
     const deadline = Date.now() + 20_000
     const before = await this.store.readAfterWrites(sessionId)
@@ -314,7 +325,7 @@ export class QueuedDispatches {
       content,
       command: command || undefined,
     }
-    const delivery = new QueuedDelivery(attemptId)
+    const delivery = new QueuedDelivery(attemptId, beforeSubmit)
     this.active.set(sessionId, attemptId)
     try {
       let claimed: SessionDetail
@@ -456,6 +467,7 @@ export class QueuedDispatches {
               }
             })
             this.publish(restored)
+            if (!target && error instanceof QueuedSubmissionDeferredError) return undefined
             return {
               outcome: 'refused', restored: true, promptId: original.id, attemptId,
               session: this.view(restored),

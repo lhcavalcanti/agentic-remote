@@ -696,7 +696,12 @@ export type HubEvent =
       summary?: true
     }
   | { type: 'computer.updated'; computer: ComputerSummary }
-  | { type: 'computer.removed'; computerId: string }
+  | {
+      type: 'computer.removed'
+      computerId: string
+      /** The retired pairing, not the generation installed by a same-ID Replace. */
+      lifecycleGeneration?: string
+    }
   | {
       type: 'error'
       computerId?: string

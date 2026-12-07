@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { NodeInfo, SessionDetail, WorkspaceFile, WorkspaceListing } from '../shared/contracts.js'
+import type { HubEvent, NodeInfo, SessionDetail, WorkspaceFile, WorkspaceListing } from '../shared/contracts.js'
 import type { LaunchReconciliation, PromptAcceptanceReceipt } from '../shared/launch-identity.js'
 import type { Schedule, ScheduleRun } from '../shared/schedules.js'
 import { buildApp } from './app.js'
@@ -415,7 +415,9 @@ describe('computer pairing lifecycle', () => {
     })
     expect(manager['sessionCache'].has('peer-b')).toBe(false)
     expect(manager['metadataClients'].has('peer-b')).toBe(false)
-    expect(events).toContainEqual({ type: 'computer.removed', computerId: 'peer-b' })
+    expect(events).toContainEqual({
+      type: 'computer.removed', computerId: 'peer-b', lifecycleGeneration: replaced.lifecycleGeneration,
+    })
     vi.mocked(RemoteNodeClient.prototype.getInfo).mockClear()
     await expect(manager.replaceComputer('peer-b', {
       baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true,
@@ -543,6 +545,75 @@ describe('computer pairing lifecycle', () => {
       }
     },
   )
+
+  it('does not publish a queued create upsert after Replace while notification admission is held', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_NOTIFICATION_CENTER', 'on')
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const providers: NodeInfo['providers'] = [
+      { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true },
+    ]
+    vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockResolvedValue({ id: 'peer', name: 'Peer', version: 'test', providers })
+    const runtime = await buildApp({
+      dataDirectory: directory, logger: false, managerAgent: false,
+      transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
+    })
+    const manager = runtime.manager!
+    const headers = { host: 'localhost', origin: 'http://localhost' }
+    const oldSession: SessionDetail = {
+      id: 'same-session-id', cwd: '/synthetic', title: 'Retired create', status: 'idle',
+      updatedAt: '2026-12-07T00:00:00.000Z', messages: [],
+    }
+    const currentSession = { ...oldSession, title: 'Current create' }
+    vi.spyOn(RemoteNodeClient.prototype, 'createSession').mockImplementationOnce(async function (this: RemoteNodeClient) {
+      this.emit('event', { type: 'session.upserted', session: oldSession })
+      return oldSession
+    }).mockResolvedValueOnce(currentSession)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const center = runtime.notificationCenter!
+    const admitted = center.admission.bind(center)
+    let delayed = 0
+    vi.spyOn(center, 'admission').mockImplementation((event) => {
+      if (event.type === 'session.upserted' && event.session.title === oldSession.title) {
+        delayed += 1
+        return held
+      }
+      return admitted(event)
+    })
+    await runtime.app.ready()
+    const socket = await runtime.app.injectWS('/api/events', { headers })
+    const received: HubEvent[] = []
+    socket.on('message', (message) => received.push(JSON.parse(message.toString())))
+    const create = (generation: string) => runtime.app.inject({
+      method: 'POST', url: '/api/computers/peer/sessions',
+      headers: { ...headers, 'x-agentic-remote-pairing-generation': generation }, payload: { cwd: oldSession.cwd },
+    })
+    try {
+      const peer = await manager.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
+      expect((await create(peer.lifecycleGeneration!)).statusCode).toBe(201)
+      expect(delayed).toBeGreaterThanOrEqual(2) // Both the owner and the HTTP route have queued an upsert.
+      const replacement = await manager.replaceComputer('peer', {
+        baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
+        expectedLifecycleGeneration: peer.lifecycleGeneration!,
+      })
+      release()
+      expect((await create(replacement.lifecycleGeneration!)).statusCode).toBe(201)
+      const titles = () => received.flatMap((event) => event.type === 'session.upserted' && event.session.id === oldSession.id
+        ? [event.session.title] : [])
+      await vi.waitFor(() => expect(titles()).toContain(currentSession.title))
+      expect(titles()).not.toContain(oldSession.title)
+      expect(received).toContainEqual(expect.objectContaining({ type: 'computer.removed', computerId: 'peer' }))
+    } finally {
+      release()
+      socket.terminate()
+      await runtime.app.close()
+    }
+  })
 
   it('keeps an unresolved Stop fence on stored-credential reconnect but not on Replace', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))

@@ -327,7 +327,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       // is never asked to stop its work; only the hub's binding is retired.
       await this.registry.replace(id, computer, () => this.swapClient(id, computer, info, true))
       const summary = this.computerSummary(computer)
-      this.emit('event', { type: 'computer.removed', computerId: id })
+      this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration: previous.lifecycleGeneration })
       this.emit('event', { type: 'computer.updated', computer: summary })
       return summary
     }))
@@ -338,6 +338,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (id === this.identity.info.id) {
         throw new Error('The local hub cannot be removed')
       }
+      const lifecycleGeneration = this.registry.list().find((entry) => entry.id === id)?.lifecycleGeneration
       await this.registry.remove(id, () => {
         const client = this.clients.get(id)
         this.clients.delete(id)
@@ -347,7 +348,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         this.metadataClients.delete(id)
         this.remoteStopFences.delete(id)
       })
-      this.emit('event', { type: 'computer.removed', computerId: id })
+      this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration })
     }))
   }
 

@@ -5330,6 +5330,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // sessions. Ordinary status changes are tracked separately.
   const computerEventSequenceRef = useRef(new Map<string, number>())
   const computerRecordSequenceRef = useRef(new Map<string, number>())
+  const retiredByReplaceReply = useRef(new Map<string, Set<string>>())
   const upsertSession = useCallback((current: ManagedSession[], incoming: ManagedSession) => {
     const key = sessionKey(incoming)
     const startedAt = sessionResponseStartedAt(incoming)
@@ -8388,7 +8389,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }).catch(() => undefined)
       }
       socket.onmessage = (message) => {
-        const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
+        const wireEvent = JSON.parse(message.data as string) as HubWireEvent
+        if (wireEvent.type === 'computer.updated' && wireEvent.computer.lifecycleGeneration !== undefined &&
+          retiredByReplaceReply.current.get(wireEvent.computer.id)?.has(wireEvent.computer.lifecycleGeneration)) return
+        if (wireEvent.type === 'computer.removed' && wireEvent.lifecycleGeneration !== undefined) {
+          const retired = retiredByReplaceReply.current.get(wireEvent.computerId)
+          retired?.delete(wireEvent.lifecycleGeneration)
+          if (retired?.size === 0) retiredByReplaceReply.current.delete(wireEvent.computerId)
+          // A Replace reply can install the new owner before this event lands.
+          // Don't invalidate that pairing's drafts or socket patch bases.
+          const current = computersRef.current.find(({ id }) => id === wireEvent.computerId)
+          if (current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) return
+        }
+        const event = patches.receive(wireEvent)
         if (!event) return
         publishFeatureEvent(event)
         if (isManagerEvent(event)) {
@@ -8623,6 +8636,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       socket.onclose = () => {
         if (eventSocketRef.current === current) {
           eventSocketRef.current = undefined
+          retiredByReplaceReply.current.clear()
           setEventSocketOpen(false)
         }
         if (!stopped) {
@@ -14703,8 +14717,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const previous = computersRef.current.find(({ id }) => id === previousComputerId)
     const destination = computersRef.current.find(({ id }) => id === computer.id)
     if (!computer.lifecycleGeneration) return
-    const sourceMatches = submitted?.lifecycleGeneration !== undefined &&
-      previous?.lifecycleGeneration === submitted.lifecycleGeneration
+    const submittedGeneration = submitted?.lifecycleGeneration
+    const sourceMatches = submittedGeneration !== undefined && previous?.lifecycleGeneration === submittedGeneration
+    if (eventSocketRef.current && submittedGeneration !== undefined &&
+      (previousComputerId !== computer.id || submittedGeneration !== computer.lifecycleGeneration)) {
+      // Status updates already queued on the socket precede the removal.
+      // Until that event arrives, don't let them reinstall this owner.
+      const retired = retiredByReplaceReply.current.get(previousComputerId) ?? new Set<string>()
+      retired.add(submittedGeneration)
+      retiredByReplaceReply.current.set(previousComputerId, retired)
+    }
     // The reply proves that the original source generation retired even if
     // only the destination's event arrived. Leave a re-paired source alone.
     if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)

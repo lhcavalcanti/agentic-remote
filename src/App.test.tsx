@@ -14797,6 +14797,56 @@ describe('App', () => {
       .map((item) => item.textContent)
     const sentContents = () => vi.mocked(sendMessage).mock.calls.map(([, , input]) => input.content)
 
+    it.each([false, true])('keeps new-owner starts after a delayed removal for the old pairing (queued status: %s)', async (queuedStatus) => {
+      const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+      const replacement = { ...remote, lifecycleGeneration: 'new-pairing', name: 'New pairing' }
+      const old = started({ computerId: remote.id, computerName: remote.name, id: 'old-session', title: 'Retired pairing chat' })
+      const fresh = started({ computerId: replacement.id, computerName: replacement.name, title: 'New owner chat' })
+      const creation = slowCreation()
+      vi.mocked(listComputers).mockResolvedValue([computer, remote])
+      vi.mocked(listSessions).mockResolvedValue([session, old])
+      vi.mocked(replaceComputer).mockResolvedValueOnce(replacement)
+      answerAs(old, fresh)
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: /^Retired pairing chat,/ }))
+      write('Draft from the retired pairing')
+
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+      fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+      await within(dialog).findByText(replacement.name, { exact: true })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+
+      await startSession(replacement.id)
+      send('Held for the new pairing')
+      write('Draft for the new pairing')
+      act(() => {
+        if (queuedStatus) {
+          MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+            type: 'computer.updated', computer: { ...remote, online: false },
+          }) } as MessageEvent)
+        }
+        MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+          type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+        }) } as MessageEvent)
+      })
+      const main = screen.getByRole('main')
+      expect(within(main).getByRole('status', { name: 'Starting session' })).toBeVisible()
+      expect(heldTexts()).toEqual(['Held for the new pairing'])
+
+      await creation.finish(fresh)
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(
+        replacement.id, fresh.id, expect.objectContaining({ content: 'Held for the new pairing' }), replacement.lifecycleGeneration,
+      ))
+      expect(sendMessage).toHaveBeenCalledOnce()
+      expect(message()).toHaveValue('Draft for the new pairing')
+      expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+    })
+
     it('parks active and queued starts when their computer is replaced', async () => {
       const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
       const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
@@ -14814,7 +14864,9 @@ describe('App', () => {
 
       act(() => {
         const socket = MockWebSocket.instances[0]
-        socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.removed', computerId: remote.id }) } as MessageEvent)
+        socket?.onmessage?.({ data: JSON.stringify({
+          type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+        }) } as MessageEvent)
         socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: replacement }) } as MessageEvent)
       })
       await first.finish(old)

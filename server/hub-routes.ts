@@ -1540,9 +1540,14 @@ export async function registerHubRoutes(
       publications.broadcast(outgoing)
       return
     }
-    const admitted = notifications.admission(event)
     const computerId = event.type === 'session.upserted' ? event.session.computerId
       : event.type === 'computer.updated' ? event.computer.id : 'computerId' in event ? event.computerId : undefined
+    // Both the owner and the create handler can enqueue an upsert before
+    // retirement. Capture its pairing when the original event is emitted.
+    const pairing = event.type === 'session.upserted'
+      ? manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration
+      : undefined
+    const admitted = notifications.admission(event)
     const sessionId = event.type === 'session.upserted' ? event.session.id : 'sessionId' in event ? event.sessionId : undefined
     const computerKey = JSON.stringify(['computer', computerId])
     const key = sessionId ? JSON.stringify(['session', computerId, sessionId])
@@ -1564,6 +1569,7 @@ export async function registerHubRoutes(
         } catch (error) {
           app.log.error({ err: error }, 'Could not persist the notification for a hub event')
         }
+        if (pairing !== undefined && manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration !== pairing) return
         publications.broadcast(outgoing)
       }).catch((error: unknown) => {
         app.log.error({ err: error }, 'Could not broadcast a hub event')

@@ -302,6 +302,35 @@ it('does not link a root to a same-ID session that replaced its owner during roo
   }
 })
 
+it.each([false, true])('keeps post-replacement confinement after interrupted finalization (late cleanup: %s)', async (lateCleanup) => {
+  const first = await fixture({ manager: workerPairing('old-pairing') })
+  expect((await first.put(first.secondRoot.id, 0, 'worker')).statusCode).toBe(200)
+  await first.app.close()
+
+  const next = await fixture({ directory: first.directory, manager: workerPairing('new-pairing') })
+  const unconfined = await next.knowledge.addRoot({
+    computerId: 'worker', computerName: 'Worker', lifecycleGeneration: 'new-pairing',
+    name: 'Notes', path: '/projects/current/notes',
+  })
+  const reserve = next.knowledge.reserveRoot.bind(next.knowledge)
+  vi.spyOn(next.knowledge, 'reserveRoot').mockImplementationOnce(async (...args) => {
+    const reservation = await reserve(...args)
+    if (lateCleanup) await next.store.removeComputer('worker', true)
+    return {
+      ...reservation,
+      async finalize() { throw new Error('Simulated stop before confinement finalization') },
+    }
+  })
+  const pending = await next.putPath('notes', 0, 'worker')
+  expect(pending.statusCode).toBe(503)
+  expect(pending.json().binding).toMatchObject({ rootId: unconfined.id, revision: 2 })
+  await next.app.close()
+
+  const restarted = await fixture({ directory: first.directory, manager: workerPairing('new-pairing') })
+  expect(restarted.knowledge.getRootConfinement(unconfined.id)).toBe('/projects/current')
+  expect((await restarted.get('worker')).json().binding).toMatchObject({ rootId: unconfined.id, revision: 2, available: true })
+})
+
 function gate() {
   let start!: () => void
   let finish!: () => void

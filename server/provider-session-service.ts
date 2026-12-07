@@ -188,6 +188,9 @@ export class ProviderSessionService
     assertActive?: () => void,
   ): Promise<SessionDetail> {
     const service = provider === 'claude' ? this.claude : this.copilot
+    const launchArguments: [launchId?: string, assertActive?: () => void] = assertActive
+      ? [launchId, assertActive]
+      : launchId !== undefined ? [launchId] : []
     const create = () => service.createSession(
       cwd,
       terminalBacked,
@@ -197,7 +200,7 @@ export class ProviderSessionService
       reasoningEffort,
       contextTier,
       mode,
-      ...(assertActive ? [launchId, assertActive] as const : launchId !== undefined ? [launchId] as const : []),
+      ...launchArguments,
     )
     if (launchId === undefined) return create()
     launchIdentitySchema.parse(launchId)

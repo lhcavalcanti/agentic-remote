@@ -26,7 +26,7 @@ import {
   normalizeKnowledgeRelativePath,
   rebaseKnowledgeRelativePath,
 } from '../shared/knowledge-path.js'
-import { ComputerManager } from './computer-manager.js'
+import { captureSessionCreationPairing, type ComputerManager } from './computer-manager.js'
 import { toolCallIdSchema } from './activity-details.js'
 import { KnowledgeStore } from './knowledge-store.js'
 import { noteRefusalReason } from './refusal-metrics.js'
@@ -444,6 +444,17 @@ export async function registerHubRoutes(
   lastOpenedSession?: LastOpenedSessionStore,
 ): Promise<void> {
   const projection = sessionProvenanceProjection(provenance, scheduler)
+  function requestPairingGuard(computerId: string, generationHeader: string | string[] | undefined) {
+    if (generationHeader === undefined) return undefined
+    const generation = z.string().min(1).max(200).parse(generationHeader)
+    return () => {
+      if (manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration !== generation) {
+        throw Object.assign(new Error('The computer pairing changed. Reload before sending work.'), {
+          statusCode: 409, uncertainDelivery: false,
+        })
+      }
+    }
+  }
   app.addHook('preSerialization', async (_request, _reply, payload) => projection.reply(payload))
   // A browser that holds a window of each transcript says so on every request,
   // and the session a change answers with is cut to that window, rather than
@@ -989,9 +1000,20 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions',
     async (request, reply) => {
       const input = createSessionSchema.parse(request.body)
-      const session = await manager.createSession(request.params.computerId, input)
-      try { await provenance?.recordUserSession?.(session) }
-      catch (error) { app.log.error({ err: error }, 'Session was created but its launch origin could not be saved') }
+      const { computerId } = request.params
+      const requestPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
+      requestPairing?.()
+      const assertCreatedPairing = captureSessionCreationPairing(manager, computerId)
+      const session = await (requestPairing
+        ? manager.createSession(computerId, input, requestPairing)
+        : manager.createSession(computerId, input))
+      assertCreatedPairing()
+      try { await provenance?.recordUserSession?.(session, assertCreatedPairing) }
+      catch (error) {
+        assertCreatedPairing()
+        app.log.error({ err: error }, 'Session was created but its launch origin could not be saved')
+      }
+      assertCreatedPairing()
       manager.emit('event', { type: 'session.upserted', session })
       // Listed in the custom order before the browser hears back, so what it
       // does with the session next, such as putting it in a category, finds
@@ -999,13 +1021,17 @@ export async function registerHubRoutes(
       // session or its computer has gone since; one it still cannot save
       // leaves the session created, and placing it refused with the reason.
       await orderWork
+      assertCreatedPairing()
       if (
         sessionOrder && sessionOrder.indexOf(session.computerId, session.id) < 0 &&
         !retiredSessions.has(`${session.computerId}:${session.id}`) && !retiredComputers.has(session.computerId)
       ) {
-        await queueOrderChange((store) =>
-          seatSession(store, session.computerId, session.id, session.replacedSessionIds))
+        await queueOrderChange((store) => {
+          assertCreatedPairing()
+          return seatSession(store, session.computerId, session.id, session.replacedSessionIds)
+        })
       }
+      assertCreatedPairing()
       return reply.code(201).send({
         session,
       })
@@ -1279,6 +1305,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/commands',
     async (request) => {
       const input = executeCommandSchema.parse(request.body)
+      requestPairingGuard(request.params.computerId, request.headers['x-agentic-remote-pairing-generation'])?.()
       return {
         session: await manager.executeCommand(
           request.params.computerId,
@@ -1293,11 +1320,12 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/messages',
     async (request, reply) => {
       const input = sendMessageSchema.parse(request.body)
-      const session = await manager.sendMessage(
-        request.params.computerId,
-        request.params.sessionId,
-        input,
-      )
+      const { computerId, sessionId } = request.params
+      const assertPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
+      assertPairing?.()
+      const session = await (assertPairing
+        ? manager.sendMessage(computerId, sessionId, input, assertPairing)
+        : manager.sendMessage(computerId, sessionId, input))
       return reply.code(202).send({
         session,
         ...(input.deliveryId !== undefined ? {

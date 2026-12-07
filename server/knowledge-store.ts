@@ -54,6 +54,7 @@ interface KnowledgeRootReservationOptions {
     computerId: string
     sessionId: string
     expectedRevision: number
+    reservedRevision?: number
     rootPath?: string
     committed?: {
       rootId: string | null
@@ -63,15 +64,17 @@ interface KnowledgeRootReservationOptions {
   }
 }
 
-function committedRevision(expectedRevision: number): number {
+function committedRevision(expectedRevision: number, reservedRevision?: number): number {
   if (
     !Number.isSafeInteger(expectedRevision) ||
     expectedRevision < 0 ||
-    expectedRevision >= Number.MAX_SAFE_INTEGER
+    expectedRevision >= Number.MAX_SAFE_INTEGER ||
+    (reservedRevision !== undefined &&
+      (!Number.isSafeInteger(reservedRevision) || reservedRevision <= expectedRevision))
   ) {
     throw new RangeError('The Knowledge binding revision cannot advance.')
   }
-  return expectedRevision + 1
+  return reservedRevision ?? expectedRevision + 1
 }
 
 export interface KnowledgeRootReservation {
@@ -430,7 +433,7 @@ export class KnowledgeStore {
             sessionId: binding.sessionId,
             committedRevision: alreadyCommitted
               ? binding.expectedRevision
-              : committedRevision(binding.expectedRevision),
+              : committedRevision(binding.expectedRevision, binding.reservedRevision),
             rootPath,
           }
           const next = {
@@ -471,6 +474,7 @@ export class KnowledgeStore {
             sessionId: options.binding.sessionId,
             committedRevision: committedRevision(
               options.binding.expectedRevision,
+              options.binding.reservedRevision,
             ),
             rootPath: options.binding.rootPath ?? '.',
           }
@@ -515,6 +519,7 @@ export class KnowledgeStore {
                 sessionId: options.binding.sessionId,
                 committedRevision: committedRevision(
                   options.binding.expectedRevision,
+                  options.binding.reservedRevision,
                 ),
                 rootPath: options.binding.rootPath ?? '.',
               }],

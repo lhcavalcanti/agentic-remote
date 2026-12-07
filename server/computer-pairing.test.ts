@@ -10,8 +10,10 @@ import { buildApp } from './app.js'
 import { ComputerManager } from './computer-manager.js'
 import { ComputerRegistry } from './computer-registry.js'
 import { KnowledgeStore } from './knowledge-store.js'
+import { ManagerStore } from './manager-store.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { RemoteNodeClient } from './remote-node-client.js'
+import { SessionOrderStore } from './session-order-store.js'
 import type { SessionService } from './session-service.js'
 
 const directories: string[] = []
@@ -458,6 +460,90 @@ describe('computer pairing lifecycle', () => {
     }
   })
 
+  it.each(['owner response', 'provenance', 'order'] as const)(
+    'does not publish or return an old session if Replace commits during create %s', async (phase) => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+      directories.push(directory)
+      vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
+      vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
+      vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+      vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+      const providers: NodeInfo['providers'] = [
+        { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true },
+      ]
+      vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockResolvedValue({ id: 'peer', name: 'Peer', version: 'test', providers })
+      const runtime = await buildApp({
+        dataDirectory: directory, logger: false, managerAgent: false,
+        transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
+      })
+      const manager = runtime.manager!
+      const headers = { host: 'localhost', origin: 'http://localhost' }
+      const session: SessionDetail = {
+        id: 'old-pairing-session', cwd: '/synthetic', title: 'Old pairing session', status: 'idle',
+        updatedAt: '2026-12-07T00:00:00.000Z', messages: [],
+      }
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      let markHeld!: () => void
+      const entered = new Promise<void>((resolve) => { markHeld = resolve })
+      const waitAt = async (step: typeof phase) => {
+        if (phase !== step) return
+        markHeld()
+        await held
+      }
+      vi.spyOn(RemoteNodeClient.prototype, 'createSession').mockImplementation(async (_input, assertActive) => {
+        assertActive?.()
+        await waitAt('owner response')
+        return session
+      })
+      const record = ManagerStore.prototype.recordUserSession
+      const provenance = vi.spyOn(ManagerStore.prototype, 'recordUserSession').mockImplementation(async function (this: ManagerStore, ...args) {
+        await waitAt('provenance')
+        return record.apply(this, args)
+      })
+      const append = SessionOrderStore.prototype.appendSession
+      vi.spyOn(SessionOrderStore.prototype, 'appendSession').mockImplementation(async function (this: SessionOrderStore, ...args) {
+        if (args[1] === session.id) await waitAt('order')
+        return append.apply(this, args)
+      })
+      let replaced = false
+      const staleUpsert = vi.fn()
+      manager.on('event', (event) => {
+        if (event.type === 'computer.removed' && event.computerId === 'peer') replaced = true
+        if (replaced && event.type === 'session.upserted' && event.session.id === session.id) staleUpsert()
+      })
+      try {
+        const peer = await manager.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
+        const createHeaders = phase === 'owner response'
+          ? headers : { ...headers, 'x-agentic-remote-pairing-generation': peer.lifecycleGeneration! }
+        const creating = runtime.app.inject({
+          method: 'POST', url: '/api/computers/peer/sessions', headers: createHeaders, payload: { cwd: session.cwd },
+        })
+        try {
+          await entered
+          await manager.replaceComputer('peer', {
+            baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
+            expectedLifecycleGeneration: peer.lifecycleGeneration!,
+          })
+        } finally { release() }
+        const response = await creating
+        expect(response.statusCode).toBe(409)
+        expect(response.json()).toMatchObject({ uncertainDelivery: true })
+        expect(response.json()).not.toHaveProperty('session')
+        expect(staleUpsert).not.toHaveBeenCalled()
+        if (phase === 'owner response') expect(provenance).not.toHaveBeenCalled()
+        if (phase !== 'order') {
+          const reopened = new ManagerStore(path.join(directory, 'manager'))
+          await reopened.initializeSessionRegistry()
+          expect(reopened.sessionOrigin('peer', session.id)).toBeUndefined()
+        }
+      } finally {
+        release()
+        await runtime.app.close()
+      }
+    },
+  )
+
   it('keeps an unresolved Stop fence on stored-credential reconnect but not on Replace', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
@@ -659,6 +745,22 @@ describe('computer pairing lifecycle', () => {
       expect(newRoster.json().sessions).not.toEqual(expect.arrayContaining([
         expect.objectContaining({ id: 'old.test-1' }),
       ]))
+      const staleHeaders = { ...headers, 'x-agentic-remote-pairing-generation': peer.lifecycleGeneration! }
+      const staleStart = await runtime.app.inject({
+        method: 'POST', url: `/api/computers/${id}/sessions`, headers: staleHeaders,
+        payload: { cwd: '/synthetic/repo', provider: 'copilot', terminalBacked: false },
+      })
+      expect(staleStart.statusCode).toBe(409)
+      const staleSend = await runtime.app.inject({
+        method: 'POST', url: `/api/computers/${id}/sessions/old.test-1/messages`, headers: staleHeaders,
+        payload: { content: 'Do not move this old draft', enqueue: true },
+      })
+      expect(staleSend.statusCode).toBe(409)
+      const staleCommand = await runtime.app.inject({
+        method: 'POST', url: `/api/computers/${id}/sessions/old.test-1/commands`, headers: staleHeaders,
+        payload: { command: '/synthetic', enqueue: true },
+      })
+      expect(staleCommand.statusCode).toBe(409)
       const fenced = await run()
       expect(fenced.status).toBe('missed')
       expect(fenced.error).toMatch(/pairing changed/i)
@@ -676,6 +778,15 @@ describe('computer pairing lifecycle', () => {
       expect(delivered).toEqual([
         { host: 'old.test', content: schedule.prompt }, { host: 'new.test', content: schedule.prompt },
       ])
+      const currentSessionId = runtime.scheduler!.store.getRun(last.id).sessionId
+      expect(currentSessionId).toBe('new.test-1')
+      const currentSend = await runtime.app.inject({
+        method: 'POST', url: `/api/computers/${id}/sessions/${currentSessionId}/messages`,
+        headers: { ...headers, 'x-agentic-remote-pairing-generation': generation },
+        payload: { content: 'Work for the current pairing', deliveryId: 'current-pairing-send', enqueue: true },
+      })
+      expect(currentSend.statusCode).toBe(202)
+      expect(delivered.at(-1)).toEqual({ host: 'new.test', content: 'Work for the current pairing' })
     } finally {
       await runtime.app.close()
     }

@@ -177,6 +177,14 @@ function rollbackRoot(root: KnowledgeRoot): PersistedBinding['root'] {
   return { id, computerId, computerName, path, name, createdAt }
 }
 
+function nextBindingRevision(previous: number): number {
+  const revision = previous + 1
+  if (!Number.isSafeInteger(revision)) {
+    throw new SessionKnowledgeReferenceError('The Knowledge binding revision cannot advance.', 409)
+  }
+  return revision
+}
+
 export class SessionKnowledgeConflictError extends Error {
   readonly statusCode = 409
 
@@ -300,12 +308,20 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     return this.state.bindings.filter((binding) => this.bindingIsCurrent(binding)).map((binding) => this.snapshot(binding))
   }
 
+  nextUpdateRevision(computerId: string, sessionId: string, expectedRevision: number): number {
+    this.requireReadable()
+    const stored = this.state.bindings.find((binding) =>
+      binding.computerId === computerId && binding.sessionId === sessionId,
+    )
+    return nextBindingRevision(Math.max(expectedRevision, stored?.revision ?? 0))
+  }
+
   update(
     computerId: string,
     sessionId: string,
     input: UpdateSessionKnowledgeRootInput,
     validate?: () => void,
-    options: { force?: boolean; root?: KnowledgeRoot } = {},
+    options: { force?: boolean; root?: KnowledgeRoot; reservedRevision?: number } = {},
   ): Promise<SessionKnowledgeBinding> {
     const identity = { computerId, sessionId }
     return this.change((next) => {
@@ -348,9 +364,10 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
       const ownerGeneration = this.pairingPolicy.ownerGeneration(computerId)
       // Do not reuse the tuple of a hidden binding: both revisions must be
       // distinguishable while the sidecar and the rollback file commit.
-      const previousRevision = stored?.revision ?? 0
-      if (previousRevision === Number.MAX_SAFE_INTEGER) {
-        throw new SessionKnowledgeReferenceError('The Knowledge binding revision cannot advance.', 409)
+      const minimumRevision = nextBindingRevision(stored?.revision ?? 0)
+      const revision = options.reservedRevision ?? minimumRevision
+      if (!Number.isSafeInteger(revision) || revision < minimumRevision) {
+        throw new SessionKnowledgeConflictError(current)
       }
       if (
         !options.force &&
@@ -370,7 +387,7 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
         ...identity,
         rootId: input.rootId,
         rootPath,
-        revision: previousRevision + 1,
+        revision,
         ownerGeneration,
         ...(root ? { root: rollbackRoot(root) } : {}),
       }

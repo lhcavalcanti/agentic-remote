@@ -456,7 +456,7 @@ import {
   StaleInteractionRecoveryCard,
   UserInputCard,
 } from './features/prompts/PromptCards'
-import { NewSessionDialog } from './session-setup/NewSessionDialog'
+import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewSessionDialog'
 import { RuntimeDialog } from './session-setup/RuntimeDialog'
 import {
   compactTokens,
@@ -480,6 +480,7 @@ import {
   resumeHeldDelivery,
   settleHeldDelivery,
   takeHeldMessage,
+  type CapturedPairing,
   type HeldDeliveryOutcome,
   type HeldMessage,
   type HeldQueues,
@@ -619,6 +620,7 @@ function newLaunchId(): string {
 
 /** A held message on its way to the session it was written for. */
 type HeldSubmission = { session: ManagedSession; message: HeldMessage }
+const retiredPairingMessage = 'The computer pairing changed. Start a new session to use the current pairing.'
 /** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 
@@ -4937,8 +4939,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sessionCreationQueues = useRef(new Map<string, Promise<void>>())
   // What each session being started sends, and sends again on Try again.
   const sessionStartRequests = useRef(new Map<string, {
-    computerId: string
-    request: (launchId: string | undefined) => Promise<ManagedSession>
+    pairing: CapturedPairing
+    request: SessionStartRequest
     /** Every attempt's, so one whose answer was lost is found again rather than made twice. */
     launchId?: string
     /** What follows once it exists, such as putting it in a category. */
@@ -4946,6 +4948,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     /** What was open before it, for Discard to go back to. */
     previousKey?: string
     inFlight: boolean
+    retired?: boolean
   }>())
   const newSessionOpenRef = useRef(false)
   const backgroundTaskRequestsRef = useRef(new Map<string, Promise<void>>())
@@ -11449,8 +11452,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * session's once it exists, wherever the reader has gone by then.
    */
   function startSessionCreation(
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'>,
-    request: (launchId: string | undefined) => Promise<ManagedSession>,
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
+    request: SessionStartRequest,
     started?: (session: ManagedSession) => void,
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
@@ -11459,7 +11462,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const launchId = computerProviders(computer).find((entry) => entry.id === creation.provider)
       ?.supportsLaunchIdentity === true ? newLaunchId() : undefined
     sessionStartRequests.current.set(id, {
-      computerId: creation.computerId,
+      pairing: {
+        computerId: creation.computerId,
+        lifecycleGeneration: creation.lifecycleGeneration,
+        intakeSequence: eventSequenceRef.current,
+      },
       request,
       launchId,
       started,
@@ -11479,9 +11486,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   async function sendSessionCreation(id: string) {
     const entry = sessionStartRequests.current.get(id)
-    if (!entry || entry.inFlight) return
+    if (!entry || entry.inFlight || entry.retired) return
     entry.inFlight = true
-    const { computerId } = entry
+    const { computerId, lifecycleGeneration } = entry.pairing
     const turn =
       sessionCreationQueues.current.get(computerId) ?? Promise.resolve()
     let finish = () => {}
@@ -11495,23 +11502,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         sessionCreationQueues.current.delete(computerId)
       }
     })
-    let session: ManagedSession
+    const assertPairingCurrent = () => {
+      if (entry.retired || sessionStartRequests.current.get(id) !== entry || !isCurrentPairing(entry.pairing)) {
+        throw new Error(retiredPairingMessage)
+      }
+    }
     try {
       await turn
-      session = await entry.request(entry.launchId)
+      assertPairingCurrent()
+      const session = await entry.request({
+        launchId: entry.launchId, expectedLifecycleGeneration: lifecycleGeneration, assertPairingCurrent,
+      })
+      assertPairingCurrent()
+      if (session.computerId !== computerId) throw new Error('The session did not start on the requested computer.')
+      sessionCreated(id, session)
+      entry.started?.(session)
     } catch (caught) {
+      if (sessionStartRequests.current.get(id) !== entry || entry.retired) return
+      if (!isCurrentPairing(entry.pairing)) retireSessionCreation(id)
+      else sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
+    } finally {
       entry.inFlight = false
       finish()
-      sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
-      return
     }
-    entry.inFlight = false
-    try {
-      sessionCreated(id, session)
-    } finally {
-      finish()
-    }
-    entry.started?.(session)
   }
 
   function sessionCreated(id: string, session: ManagedSession) {
@@ -11536,10 +11549,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  function sessionCreationFailed(id: string, message: string) {
+  function sessionCreationFailed(id: string, message: string, pairingRetired = false) {
     setPendingSessionCreations((current) =>
       current.map((pending) =>
-        pending.id === id ? { ...pending, failure: message } : pending,
+        pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
     // Its own view says why; anywhere else it is said where the reader is.
@@ -11551,10 +11564,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  function retireSessionCreation(id: string) {
+    const entry = sessionStartRequests.current.get(id)
+    if (!entry || entry.retired) return
+    entry.retired = true
+    entry.inFlight = false
+    updateHeldQueues((current) =>
+      current[id] ? { ...current, [id]: { ...current[id], parked: true } } : current)
+    sessionCreationFailed(id, retiredPairingMessage, true)
+  }
+
   /** Sends the same request again, with what is written and held for it kept. */
   function retrySessionCreation(id: string) {
     const entry = sessionStartRequests.current.get(id)
-    if (!entry || entry.inFlight) return
+    if (!entry || entry.inFlight || entry.retired) return
     setPendingSessionCreations((current) =>
       current.map((pending) =>
         pending.id === id
@@ -11654,6 +11677,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : undefined
     const text = draft?.text ?? ''
     if (!text.trim()) return
+    const pending = sessionStartRequests.current.get(key)
+    const session = pending ? undefined : sessionsRef.current.find((entry) => sessionKey(entry) === key)
+    const computer = session && computersRef.current.find(({ id }) => id === session.computerId)
+    const pairing = pending?.pairing ?? (computer && {
+      computerId: computer.id, lifecycleGeneration: computer.lifecycleGeneration, intakeSequence: eventSequenceRef.current,
+    })
+    if (!pairing || pending?.retired || !isCurrentPairing(pairing)) {
+      setError(retiredPairingMessage)
+      return
+    }
     const pastes = activeComposerPastes(text, draft?.pastes || [])
     const refusal = heldMessageRefusal(
       expandComposerPastes(text, pastes),
@@ -11664,7 +11697,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     retireAttachments(attachmentsInContent(key, text))
-    const message: HeldMessage = { id: newCollapsedPasteKey(), text, pastes, enqueue }
+    const message: HeldMessage = { id: newCollapsedPasteKey(), text, pastes, enqueue, pairing }
     updateHeldQueues((current) => holdMessage(current, key, message))
     updateComposerDrafts([key], (current) =>
       writeComposerContent(
@@ -11702,7 +11735,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Held messages go to their session one at a time, in order, through the
   // same send as the composer's: one at the head that the session refuses
   // stays there, with those behind it, until it is tried again.
-  const heldDeliveryRef = useRef<string | undefined>(undefined)
+  const heldDeliveryRef = useRef<{ key: string; message: HeldMessage } | undefined>(undefined)
   const [heldDeliveryTurn, setHeldDeliveryTurn] = useState(0)
   const submitMessageRef = useRef(submitMessage)
   useEffect(() => {
@@ -11728,11 +11761,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const message = nextHeldMessage(queue)
       const session = message
-        ? sessions.find((entry) => sessionKey(entry) === key)
+        ? sessionsRef.current.find((entry) => sessionKey(entry) === key)
         : undefined
       // Never beside another send to the same session; it goes once that settles.
-      if (!message || !session || submissionInFlight(key)) continue
-      heldDeliveryRef.current = key
+      if (!message || !session) continue
+      if (message.pairing.computerId !== session.computerId || !isCurrentPairing(message.pairing)) {
+        updateHeldQueues((current) => dropHeldQueue(current, key))
+        return
+      }
+      if (submissionInFlight(key)) continue
+      const delivery = { key, message }
+      heldDeliveryRef.current = delivery
       updateHeldQueues((current) => beginHeldDelivery(current, key, message.id))
       // Only the first goes as it was sent. Later ones, and any to a session
       // already busy, wait behind the turn it started rather than steering it.
@@ -11748,16 +11787,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }),
         )
         .then((outcome) => {
+          if (!isCurrentPairing(message.pairing)) return
           const liveKey = followReplacementsRef.current(key)
           updateHeldQueues((current) => settleHeldDelivery(current, liveKey, message.id, outcome))
         })
         .finally(() => {
+          if (heldDeliveryRef.current !== delivery) return
           heldDeliveryRef.current = undefined
           setHeldDeliveryTurn((turn) => turn + 1)
         })
       return
     }
-  }, [heldQueues, heldDeliveryTurn, loading, sending, sessions])
+  }, [computers, heldQueues, heldDeliveryTurn, loading, sending, sessions])
 
   async function submitMessage(
     enqueue = false,
@@ -11790,6 +11831,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const targetKey = sessionKey(target)
+    const heldPairingIsCurrent = () => !held || (
+      held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
+    )
+    if (!heldPairingIsCurrent()) return
     const viewing = Boolean(
       selectedRef.current && sessionKey(selectedRef.current) === targetKey,
     )
@@ -12023,6 +12068,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         enqueue: shouldEnqueue,
         appLocalCommand,
       })
+      if (!heldPairingIsCurrent()) return
+      const generation = held?.message.pairing.lifecycleGeneration
+      const pairingArgument: [generation?: string] = generation === undefined ? [] : [generation]
       const response = await (isCommand
         ? executeCommand(target.computerId, target.id, {
             // A restored prompt can be a slash command, and it answers the
@@ -12030,14 +12078,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             acknowledgesFailure: acknowledgedFailure,
             command: content,
             ...sendOptions,
-          })
+          }, ...pairingArgument)
         : sendMessage(target.computerId, target.id, {
             // Whatever they were handed back is answered by this, whether
             // they sent it as it was, edited it, or replaced it outright.
             acknowledgesFailure: acknowledgedFailure,
             content,
             ...sendOptions,
-          }))
+          }, ...pairingArgument))
+      if (!heldPairingIsCurrent()) return
+      if (held && response.computerId !== target.computerId) throw new Error('The reply belongs to a different computer.')
       const updated = currentSessionResponse(response)
       if (!composerMounted.current) {
         return
@@ -12112,7 +12162,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       outcome = { accepted: true }
     } catch (caught) {
-      if (!composerMounted.current) {
+      if (!composerMounted.current || !heldPairingIsCurrent()) {
         return
       }
       // The open session's hand-off, which a held message to another is not.
@@ -12213,7 +12263,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         outcome = refusal
       }
     } finally {
-      if (composerMounted.current) {
+      if (composerMounted.current && heldPairingIsCurrent()) {
         const liveKey = followReplacementsRef.current(targetKey)
         settleSubmission()
         if (!held) setSending(false)
@@ -12246,6 +12296,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   /** Unpairing discards a computer's drafts, even if it is paired again before queued work runs. */
   function unpairedSince(computerId: string, intakeSequence: number) {
     return (computerEventSequenceRef.current.get(computerId) || 0) > intakeSequence
+  }
+
+  function isCurrentPairing(pairing: CapturedPairing) {
+    const computer = computersRef.current.find(({ id }) => id === pairing.computerId)
+    return computer !== undefined && computer.lifecycleGeneration === pairing.lifecycleGeneration &&
+      !unpairedSince(pairing.computerId, pairing.intakeSequence)
   }
 
   async function transcribeFile(
@@ -14377,13 +14433,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         cwd,
         executionMode: terminalBacked ? 'tmux' : 'sdk',
         provider,
+        lifecycleGeneration: computer.lifecycleGeneration,
       },
-      async (launchId) => {
+      async ({ launchId, expectedLifecycleGeneration, assertPairingCurrent }) => {
         // As in New session, a configured model is checked against the ones
         // the provider offers on that computer.
         const models = runtime.model.trim()
           ? (await getProviderRuntimeOptions(computer.id, provider)).models
           : undefined
+        assertPairingCurrent()
+        const pairingArgument: [generation?: string] = expectedLifecycleGeneration === undefined ? [] : [expectedLifecycleGeneration]
         return createSession(computer.id, {
           cwd,
           provider,
@@ -14391,7 +14450,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           allowAllPermissions: true,
           ...newSessionRuntimeInput(runtime, models),
           ...(launchId ? { launchId } : {}),
-        })
+        }, ...pairingArgument)
       },
       (session) => changeCategories(
         { type: 'move', sessions: [sessionKey(session)], categoryId },
@@ -14607,15 +14666,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setComputers(computersRef.current)
   }
 
+  const settingsReplyRenderSequence = eventSequenceRef.current
   function applyComputerSettingsReply(computer: ComputerSummary) {
     // Add cannot return an already paired ID, so a displayed record means
     // Reconnect. Keep a newer live record (or its removal) rather than upserting
     // the reply; the dialog keeps this render's callback while it awaits it.
     const submitted = computers.find(({ id }) => id === computer.id)
-    if (submitted && (
-      submitted !== computersRef.current.find(({ id }) => id === computer.id) ||
-      submitted.lifecycleGeneration !== computer.lifecycleGeneration
-    )) return
+    const current = computersRef.current.find(({ id }) => id === computer.id)
+    if (submitted) {
+      if (submitted !== current || submitted.lifecycleGeneration !== computer.lifecycleGeneration) return
+    } else if (current || unpairedSince(computer.id, settingsReplyRenderSequence)) {
+      // An Add event already installs its pairing. Its HTTP reply must not
+      // overwrite that record or resurrect a pairing that subsequently went.
+      return
+    }
     computerAdded(computer)
   }
 
@@ -14681,6 +14745,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function discardComputerLocalState(computerId: string) {
     const owned = (key: string) => key.startsWith(`${computerId}:`)
+    for (const [id, entry] of sessionStartRequests.current) {
+      if (entry.pairing.computerId === computerId) retireSessionCreation(id)
+    }
+    sessionCreationQueues.current.delete(computerId)
+    updateHeldQueues((current) =>
+      Object.keys(current).filter(owned).reduce((queues, key) => dropHeldQueue(queues, key), current))
+    const delivery = heldDeliveryRef.current
+    if (delivery?.message.pairing.computerId === computerId) {
+      heldDeliveryRef.current = undefined
+      submissionsInFlight.current.delete(delivery.key)
+      submissionAnchors.current.delete(delivery.key)
+    }
     for (const key of Object.keys(restoredDraftStamps.current)) {
       if (owned(key)) {
         forgetRestoredDraft(key)

@@ -933,15 +933,21 @@ export async function listCommands(
   return response.commands
 }
 
+function pairingGenerationHeader(generation?: string): HeadersInit | undefined {
+  return generation === undefined ? undefined : { 'x-agentic-remote-pairing-generation': generation }
+}
+
 export async function createSession(
   computerId: string,
   input: CreateSessionInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     sessionPath(computerId),
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
@@ -1209,12 +1215,14 @@ export async function sendMessage(
   computerId: string,
   sessionId: string,
   input: SendMessageInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/messages`,
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
@@ -1272,12 +1280,14 @@ export async function executeCommand(
   computerId: string,
   sessionId: string,
   input: ExecuteCommandInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/commands`,
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session

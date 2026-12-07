@@ -408,7 +408,9 @@ export async function registerSessionKnowledgeRoutes(
         let reservation: Awaited<
           ReturnType<KnowledgeStore['reserveRoot']>
         >
+        let reservedRevision: number
         try {
+          reservedRevision = store.nextUpdateRevision(computerId, sessionId, input.expectedRevision)
           reservation = await knowledge.reserveRoot({
             computerId,
             computerName: computer.name,
@@ -421,6 +423,7 @@ export async function registerSessionKnowledgeRoutes(
               computerId,
               sessionId,
               expectedRevision: input.expectedRevision,
+              reservedRevision,
               committed: {
                 rootId: committed.rootId,
                 rootPath: committed.rootPath ?? '.',
@@ -429,7 +432,7 @@ export async function registerSessionKnowledgeRoutes(
             },
           })
         } catch (error) {
-          if (error instanceof KnowledgeRootConfinementConflictError) {
+          if (error instanceof KnowledgeRootConfinementConflictError || error instanceof SessionKnowledgeReferenceError) {
             throw error
           }
           if (error instanceof RangeError) {
@@ -463,7 +466,7 @@ export async function registerSessionKnowledgeRoutes(
               expectedRevision: input.expectedRevision,
             },
             validate,
-            { force: reservation.requiresBindingCommit },
+            { force: reservation.requiresBindingCommit, reservedRevision },
           )
         } catch (error) {
           try {

@@ -118,6 +118,20 @@ function managedSession(
   }
 }
 
+/** Capture before dispatch; assert only once creation may have happened. */
+export function captureSessionCreationPairing(manager: Pick<ComputerManager, 'listComputers'>, computerId: string): () => void {
+  const target = () => manager.listComputers().find((computer) => computer.id === computerId)
+  const creating = target()
+  return () => {
+    const current = target()
+    if (!creating || !current || current.lifecycleGeneration !== creating.lifecycleGeneration) {
+      throw Object.assign(new Error('Computer pairing changed while creating the session. Reload sessions before continuing.'), {
+        statusCode: 409, uncertainDelivery: true,
+      })
+    }
+  }
+}
+
 function sessionAtLeastAsNew(
   incoming: ManagedSession,
   current: ManagedSession | undefined,
@@ -441,7 +455,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       .listSessions()
       .map((session) => managedSession(session, localComputer))
     const remote = await Promise.all(
-      paired.map(async (computer): Promise<RemoteSessionListing> => {
+      paired.map(async (computer): Promise<Pick<RemoteSessionListing, 'sessions' | 'authoritative'>> => {
         const client = this.clients.get(computer.id)
         const cached = () => ({
           sessions: this.sessionCache.get(computer.id) ?? [], authoritative: false,
@@ -887,6 +901,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   ): Promise<ManagedSession> {
     return withSessionCreateBoundary(async (beginCreate) => {
       const computer = this.requireComputer(computerId)
+      const assertPairing = captureSessionCreationPairing(this, computerId)
       const provider = input.provider || 'copilot'
       const capability = computer.providers?.find(
         (candidate) => candidate.id === provider,
@@ -902,6 +917,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         )
       }
       const client = computerId === this.identity.info.id ? undefined : this.requireClient(computerId)
+      const launchArguments: [launchId?: string, assertActive?: () => void] = assertActive
+        ? [input.launchId, assertActive]
+        : input.launchId !== undefined ? [input.launchId] : []
       assertActive?.()
       // A guarded remote launch is still unattempted while the client verifies
       // its peer. Mark it attempted at the same boundary that rechecks Stop.
@@ -919,9 +937,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             input.reasoningEffort,
             input.contextTier,
             input.mode,
-            ...(assertActive ? [input.launchId, assertActive] as const
-              : input.launchId !== undefined ? [input.launchId] as const : []),
+            ...launchArguments,
           )
+      assertPairing()
       return managedSession(session, computer)
     })
   }

@@ -10738,7 +10738,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     let sync: Promise<BackgroundTaskSnapshot>
     sync = (async () => {
-      let read: Awaited<ReturnType<typeof this.readBackgroundTasks>>
+      let read: Awaited<ReturnType<AgentService['readBackgroundTasks']>>
       // Reads are coalesced, so a whole run of an agent can begin and end
       // inside one sync. Whether anything was seen running is carried across
       // the loop: judging it by the state this sync opened on missed a turn

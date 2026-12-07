@@ -2134,7 +2134,7 @@ describe('App', () => {
 
   })
 
-  it('fills the installed window when the idle visual viewport is shorter', async () => {
+  it('fills the installed window from its edges while the keyboard is closed', async () => {
     const originalVisualViewport = window.visualViewport
     const originalMatchMedia = window.matchMedia
     const originalInnerHeight = window.innerHeight
@@ -2170,10 +2170,10 @@ describe('App', () => {
     const rendered = render(<App />)
     const shell = document.querySelector<HTMLElement>('.app-shell')
     try {
-      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '852px',
-      )
-      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('0px')
+      // The window's own edges size the shell; the height it reports does not.
+      expect(shell).toHaveClass('app-shell--fills-window')
+      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe('')
+      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('')
 
       document.body.append(editor)
       document.body.append(nextEditor)
@@ -2194,6 +2194,7 @@ describe('App', () => {
       })
       act(() => visualViewport.dispatchEvent(new Event('resize')))
       expect(shell).toHaveClass('app-shell--keyboard-open')
+      expect(shell).not.toHaveClass('app-shell--fills-window')
       expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
         '510px',
       )
@@ -2236,10 +2237,9 @@ describe('App', () => {
       await waitFor(() =>
         expect(shell).not.toHaveClass('app-shell--keyboard-open'),
       )
-      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '852px',
-      )
-      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('0px')
+      expect(shell).toHaveClass('app-shell--fills-window')
+      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe('')
+      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('')
     } finally {
       editor.remove()
       nextEditor.remove()

@@ -9005,6 +9005,14 @@ button {
     height: var(--visual-viewport-height, 100dvh);
   }
 
+  /* An installed app with the keyboard closed fills its window from both
+     edges, not from a height the window reports (see appViewportGeometry). */
+  .app-shell--fills-window {
+    top: 0;
+    bottom: 0;
+    height: auto;
+  }
+
   .dialog-backdrop,
   .dialog,
   .workspace--docked .knowledge-panel,
@@ -11186,6 +11194,13 @@ button {
     width: 100vw;
     height: var(--visual-viewport-height, 100dvh);
     border-left: 0;
+  }
+
+  /* Like the shell it covers. */
+  .app-shell--fills-window .manager-panel {
+    top: 0;
+    bottom: 0;
+    height: auto;
   }
 
   /* 16px keeps a phone from zooming into the field. */

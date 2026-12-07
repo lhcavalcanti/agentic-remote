@@ -4581,6 +4581,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [shortcutOverrides, setShortcutOverrides] = useState<
     Partial<Record<ShortcutId, ShortcutBinding>>
   >(() => readStoredShortcuts())
+  const [viewportFillsWindow, setViewportFillsWindow] = useState(() =>
+    currentAppViewportGeometry(false).fillsWindow,
+  )
   const [viewportHeight, setViewportHeight] = useState(() =>
     currentAppViewportGeometry(false).height,
   )
@@ -6382,6 +6385,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       keyboardOpenRef.current = open
       const geometry = currentAppViewportGeometry(open)
       setKeyboardOpen(open)
+      setViewportFillsWindow(geometry.fillsWindow)
       setViewportHeight(geometry.height)
       setViewportOffsetTop(geometry.offsetTop)
     }
@@ -6406,15 +6410,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : 0
       handleViewportChange()
     }
+    // Coming back to the app or turning the phone can change the window,
+    // or put the keyboard away, without a resize event.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleViewportChange()
+    }
     window.visualViewport?.addEventListener('resize', handleViewportChange)
     window.visualViewport?.addEventListener('scroll', handleViewportChange)
     window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('orientationchange', handleViewportChange)
+    window.addEventListener('pageshow', handleViewportChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
     return () => {
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('scroll', handleViewportChange)
       window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('orientationchange', handleViewportChange)
+      window.removeEventListener('pageshow', handleViewportChange)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
       for (const timer of timers) {
@@ -14652,7 +14667,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     <div
       className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
-      } ${signInExpired ? 'app-shell--signed-out' : ''} ${
+      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        signInExpired ? 'app-shell--signed-out' : ''
+      } ${
         oracleOpen &&
         oracleIndicator.available &&
         effectiveOraclePlacement === 'docked'
@@ -14670,8 +14687,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       onTouchStart={sidebarTouchStart}
       style={
         {
-          '--visual-viewport-height': `${viewportHeight}px`,
-          '--visual-viewport-top': `${viewportOffsetTop}px`,
+          // A window the shell fills gets no pixel height: the one it reports
+          // can be wrong, and what reads these falls back to the window's.
+          ...(viewportFillsWindow
+            ? {}
+            : {
+                '--visual-viewport-height': `${viewportHeight}px`,
+                '--visual-viewport-top': `${viewportOffsetTop}px`,
+              }),
           '--sidebar-width': `${sidebarWidth}px`,
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
         } as CSSProperties

@@ -340,8 +340,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
 - Before disconnecting a live SDK owner, moving MUST verify its current task
-  roster. A running or queued task, or an unreadable roster, MUST prevent the
-  move. SDK tasks reported as idle, pending, or waiting count as queued.
+  roster. A running or queued task, or a roster that is unavailable or cannot
+  be read, MUST prevent the move. SDK tasks reported as idle, pending, or
+  waiting count as queued.
 - While the move is in progress, Send now from the queue editor MUST be
   refused without removing the original item or discarding the rewrite.
   Saved edits stay queued, and eligible delivery resumes on the settled owner.
@@ -487,11 +488,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - A running SDK background agent MUST make the session row read as active even
   when no foreground turn is open. The composer MUST keep immediate Send
   available and MUST offer Queue; queued text waits for the tracked background
-  agent, while detached background shells do not block a new turn. Likewise, a
-  tmux session MUST deliver a queued prompt once its turn ends, even while
-  Copilot still waits for background shells. Copilot's event log, not its
-  cut-to-fit footer, decides that only shells remain; background agents still
-  hold the prompt.
+  agent even when it is outside the task panel's capped list. Detached
+  background shells do not block a new turn. After an SDK restart, the roster,
+  not the panel's progress reads, MUST determine when eligible queued text
+  can continue. Likewise, a tmux session MUST deliver a queued prompt once its
+  turn ends, even while Copilot still waits for background shells. Copilot's
+  event log, not its cut-to-fit footer, decides that only shells remain;
+  background agents still hold the prompt.
 - Background task reads and cancellation MUST remain scoped to the owning
   computer and session. Task state MUST resynchronize after a reconnect
   instead of relying on a transient event count.

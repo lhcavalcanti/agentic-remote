@@ -22634,6 +22634,38 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '0 background tasks running' })).toBeInTheDocument()
   })
 
+  it('offers Queue for an idle SDK session whose running agent is outside the task panel', async () => {
+    const sdkSession = { ...session, executionMode: 'sdk' as const }
+    vi.mocked(listSessions).mockResolvedValue([sdkSession])
+    vi.mocked(getSession).mockResolvedValue(sdkSession)
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    const snapshot = {
+      tasks: [{
+        id: 'visible-shell', type: 'shell' as const, description: 'Run checks', status: 'running' as const,
+        executionMode: 'background' as const, startedAt: '2026-08-31T18:00:00.000Z', canCancel: false,
+      }],
+      runningCount: 1, supported: true, hasRunningBackgroundAgent: true,
+    }
+    vi.mocked(listBackgroundTasks).mockResolvedValue(snapshot)
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Wait for the hidden review' } })
+    expect(await screen.findByRole('button', { name: 'Queue message' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+
+    const event = { type: 'session.tasks.updated', computerId: 'computer-1', sessionId: 'session-1' }
+    const send = (payload: unknown) => act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent)
+    })
+    send({ ...event, ...snapshot, summary: true, patchVersion: 1 })
+    expect(screen.getByRole('button', { name: 'Queue message' })).toBeEnabled()
+    send({
+      ...event, type: 'session.tasks.patched', runningCount: 1, supported: true,
+      hasRunningBackgroundAgent: false, patch: { from: 1, to: 2, count: 1, tasks: [], removed: [] },
+    })
+    expect(screen.queryByRole('button', { name: 'Queue message' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+  })
+
   it('offers Queue while an SDK background agent runs', async () => {
     const sdkSession = {
       ...session,

@@ -2600,6 +2600,10 @@ describe('AgentService deletion', () => {
     }))
     client.session.backgroundTasks.push(backgroundAgent, ...newerTasks)
     const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress')
+    const taskUpdates: ServerEvent[] = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated') taskUpdates.push(event)
+    })
     try {
       const displayed = await service.listBackgroundTasks(created.id)
       const expected = newerTaskCount
@@ -2607,6 +2611,7 @@ describe('AgentService deletion', () => {
         : [backgroundAgent.id]
       expect(displayed.tasks.map(({ id }) => id)).toEqual(expected)
       expect(progress).toHaveBeenCalledTimes(expected.length)
+      expect(displayed).toHaveProperty('hasRunningBackgroundAgent', true)
 
       const queued = await service.sendMessage(
         created.id,
@@ -2636,6 +2641,8 @@ describe('AgentService deletion', () => {
         ]),
       )
       expect(service.store.get(created.id)?.queuedCount).toBe(0)
+      expect(await service.listBackgroundTasks(created.id)).toHaveProperty('hasRunningBackgroundAgent', false)
+      expect(taskUpdates.at(-1)).toMatchObject({ hasRunningBackgroundAgent: false })
     } finally {
       client.session.resolvePrompt()
       await service.stop()
@@ -3385,6 +3392,62 @@ describe('AgentService deletion', () => {
 
     client.session.resolvePrompt()
     await service.stop()
+  })
+
+  it.each([false, true])('drains a restarted SDK queue independently of shell progress (live agent=%s)', async (hasAgent) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(store, client, async () => [], async () => undefined)
+    await service.start()
+    const created = await service.createSession(directory, false)
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background',
+      startedAt: '2026-09-08T14:00:00.000Z',
+    }
+    client.session.backgroundTasks.push(review)
+    await service.listBackgroundTasks(created.id)
+    await service.sendMessage(created.id, 'Continue after restart', true)
+    await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+
+    const owner = new DeferredSession(created.id)
+    owner.backgroundTasks.push({
+      type: 'shell', id: 'stalled-shell', status: 'running',
+      startedAt: '2026-09-08T14:01:00.000Z',
+    })
+    if (hasAgent) owner.backgroundTasks.push(review)
+    vi.spyOn(client, 'resumeSession').mockResolvedValueOnce(owner)
+    let releaseProgress!: () => void
+    const progressBarrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    const progress = vi.spyOn(owner.rpc.tasks, 'getProgress').mockImplementation(async ({ id }) => {
+      if (id === 'stalled-shell') await progressBarrier
+      return { progress: undefined }
+    })
+    let restarted: SessionDetail | undefined
+    const restart = service.restartSession(created.id).then((session) => { restarted = session })
+    try {
+      await vi.waitFor(() => expect(progress).toHaveBeenCalledWith({ id: 'stalled-shell' }))
+      await vi.waitFor(() => expect(restarted).toMatchObject({ id: created.id, executionMode: 'sdk' }))
+      if (hasAgent) {
+        await vi.waitFor(() => expect(service['sdkQueueWakeups'].has(created.id)).toBe(false))
+        expect(owner.sentPrompts).toEqual([])
+        expect(store.get(created.id)?.queuedCount).toBe(1)
+        review.status = 'completed'
+        owner.emit({
+          type: 'session.background_tasks_changed', id: 'review-completed', parentId: null,
+          timestamp: '2026-09-08T14:02:00.000Z', data: {},
+        } as SessionEvent)
+      }
+      await vi.waitFor(() => expect(owner.sentPrompts).toEqual(['Continue after restart']))
+      expect(store.get(created.id)?.queuedCount).toBe(0)
+      expect(client.session.sentPrompts).toEqual([])
+    } finally {
+      releaseProgress()
+      await restart
+      owner.resolvePrompt()
+      await service.stop()
+    }
   })
 
   it('drops a task read that a restart has already overtaken', async () => {
@@ -6096,8 +6159,10 @@ describe('AgentService deletion', () => {
     ['an SDK idle task', 'idle'],
     ['an SDK pending task', 'pending'],
     ['an SDK waiting task', 'waiting'],
-    ['an unreadable task roster', undefined],
-  ] as const)('refuses to move to tmux with %s and no cached tasks', async (_scenario, status) => {
+    ['an unreadable task roster', 'unreadable'],
+    ['an absent task roster method', 'absent'],
+    ['an unsupported task roster method', 'unsupported'],
+  ] as const)('refuses to move to tmux with %s and no cached tasks', async (_scenario, state) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -6119,11 +6184,17 @@ describe('AgentService deletion', () => {
     let panel: ReturnType<AgentService['listBackgroundTasks']> | undefined
     let move: Promise<void> | undefined
     try {
-      if (status === undefined) {
-        vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(new Error('SDK task read failed'))
+      const unavailable = state === 'absent' || state === 'unsupported' || state === 'unreadable'
+      if (state === 'absent') {
+        Reflect.deleteProperty(client.session.rpc.tasks, 'list')
+      } else if (unavailable) {
+        const error = state === 'unsupported'
+          ? Object.assign(new Error('Method not found'), { code: -32601 })
+          : new Error('SDK task read failed')
+        vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValue(error)
       } else {
         client.session.backgroundTasks.push({
-          type: 'shell', id: 'unreported-task', status, startedAt: '2026-09-08T14:01:00.000Z',
+          type: 'shell', id: 'unreported-task', status: state, startedAt: '2026-09-08T14:01:00.000Z',
         })
         const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async () => {
           await barrier
@@ -6140,9 +6211,10 @@ describe('AgentService deletion', () => {
       )
       await vi.waitFor(() => expect(outcome).toBeDefined())
       expect(outcome).toBeInstanceOf(Error)
-      expect(outcome).toHaveProperty('message', expect.stringContaining(status === undefined
+      expect(outcome).toHaveProperty('message', expect.stringContaining(unavailable
         ? 'verify that background tasks have finished'
         : 'once its background tasks finish'))
+      if (unavailable) expect(outcome).toHaveProperty('statusCode', 409)
       expect(client.session.disconnectCount).toBe(0)
       expect(terminal.create).not.toHaveBeenCalled()
       expect(store.backend(created.id)).toBe('sdk')

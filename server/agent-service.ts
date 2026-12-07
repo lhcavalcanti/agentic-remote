@@ -4629,9 +4629,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw error
       }
       this.externalSessionIds.delete(id)
-      await this.syncBackgroundTasks(id, attached, false).catch((error: unknown) =>
+      const sync = this.syncSdkBackgroundRoster(id, attached, false)
+      void this.syncBackgroundTasks(id, attached, sync).catch((error: unknown) =>
         this.publishError(id, error),
       )
+      // The restarted queue needs the new owner's roster, not its progress output.
+      await sync.roster.catch(() => undefined)
     }
     if (stored.failedPrompt) {
       await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt)
@@ -4707,10 +4710,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const requested = sync.roster
       const roster = await requested.catch(() => undefined)
       const current = this.backgroundTaskSyncs.get(id)
-      if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
+      if (
+        roster?.listed === undefined || !roster.owns() ||
+        sync.roster !== requested || (current && current.roster !== requested)
+      ) {
         throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
       }
-      if (roster.listed?.some((task) => {
+      if (roster.listed.some((task) => {
         const status = normalizeBackgroundTaskStatus(task.status)
         return status === 'running' || status === 'queued'
       })) {
@@ -10830,9 +10836,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private syncBackgroundTasks(
     sessionId: string,
     sdkSession = this.sessions.get(sessionId),
-    wakeQueue = true,
+    sync = this.syncSdkBackgroundRoster(sessionId, sdkSession, true),
   ): Promise<BackgroundTaskSnapshot> {
-    const sync = this.syncSdkBackgroundRoster(sessionId, sdkSession, wakeQueue)
     if (sync.panel) return sync.panel
     const refreshPanel = async (): Promise<BackgroundTaskSnapshot> => {
       try {
@@ -10982,8 +10987,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     listed: CopilotTaskInfo[] | undefined,
     owns: () => boolean,
   ): Promise<BackgroundTaskSnapshot> {
-    const install = (tasks: BackgroundTask[], supported: boolean) => owns()
-      ? this.replaceBackgroundTasks(sessionId, tasks, supported)
+    const install = (tasks: BackgroundTask[], supported: boolean, hasRunningBackgroundAgent?: boolean) => owns()
+      ? this.replaceBackgroundTasks(sessionId, tasks, supported, hasRunningBackgroundAgent)
       : this.backgroundTaskTracker.get(sessionId)
     const tasks = sdkSession?.rpc.tasks
     if (!listed || !tasks) return install([], false)
@@ -11027,7 +11032,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (result.status === 'rejected') throw result.reason
       return result.value
     })
-    return install(normalized, true)
+    return install(normalized, true, this.hasRunningSdkBackgroundAgent(sessionId))
   }
 
   /**
@@ -11062,6 +11067,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     tasks: BackgroundTask[],
     supported: boolean,
+    hasRunningBackgroundAgent?: boolean,
   ): BackgroundTaskSnapshot {
     // An externally owned session is projected from its event log, so there is
     // no channel to cancel a task through however that projection was
@@ -11076,6 +11082,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       sessionId,
       owned,
       supported,
+      hasRunningBackgroundAgent,
     )
     if (update.changed) {
       const snapshot = update.snapshot

@@ -8623,6 +8623,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             tasks: event.tasks,
             runningCount: event.runningCount,
             supported: event.supported,
+            hasRunningBackgroundAgent: event.hasRunningBackgroundAgent,
             ...(event.summary ? { summary: true as const } : {}),
           },
           }))

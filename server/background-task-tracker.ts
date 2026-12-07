@@ -86,13 +86,16 @@ export class BackgroundTaskTracker {
     sessionId: string,
     tasks: BackgroundTask[],
     supported: boolean,
+    hasRunningBackgroundAgent?: boolean,
   ): BackgroundTaskUpdate {
     const next = backgroundTaskSnapshot(tasks, supported)
+    if (hasRunningBackgroundAgent !== undefined) next.hasRunningBackgroundAgent = hasRunningBackgroundAgent
     const previous = this.snapshots.get(sessionId)
     const changed =
       !previous ||
       previous.supported !== next.supported ||
       previous.runningCount !== next.runningCount ||
+      previous.hasRunningBackgroundAgent !== next.hasRunningBackgroundAgent ||
       previous.tasks.length !== next.tasks.length ||
       previous.tasks.some(
         (task, index) => taskFingerprint(task) !== taskFingerprint(next.tasks[index]),

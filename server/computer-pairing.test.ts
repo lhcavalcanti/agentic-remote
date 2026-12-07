@@ -428,6 +428,37 @@ describe('computer pairing lifecycle', () => {
     manager.stop()
   })
 
+  it('keeps the existing pairing when Replace receives node info without an identity', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      new URL(String(input)).hostname === 'peer-a.test'
+        ? Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+        : Response.json({ name: 'Incomplete node info', version: 'test' }))
+    const registry = new ComputerRegistry(directory)
+    const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const identity = {
+      info: { id: 'hub', name: 'Hub', version: 'test' }, lifecycleGeneration: 'hub-generation',
+    } as unknown as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, registry)
+    await manager.initialize()
+    try {
+      const peer = await manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'token-a' })
+      const original = manager['clients'].get(peer.id)
+      await expect(manager.replaceComputer(peer.id, {
+        baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true,
+        expectedLifecycleGeneration: peer.lifecycleGeneration!,
+      })).rejects.toMatchObject({ statusCode: 502, message: expect.stringMatching(/computer ID/i) })
+      expect(registry.list()).toEqual([expect.objectContaining({
+        id: peer.id, baseUrl: 'http://peer-a.test', lifecycleGeneration: peer.lifecycleGeneration,
+      })])
+      expect(manager['clients'].get(peer.id)).toBe(original)
+    } finally {
+      manager.stop()
+    }
+  })
+
   it('does not report a prior Replace cleanup failure as a failure to Remove', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
@@ -546,7 +577,7 @@ describe('computer pairing lifecycle', () => {
     },
   )
 
-  it('does not publish a queued create upsert after Replace while notification admission is held', async () => {
+  it('does not publish queued session frames from a retired pairing after notification admission', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
@@ -579,7 +610,9 @@ describe('computer pairing lifecycle', () => {
     const admitted = center.admission.bind(center)
     let delayed = 0
     vi.spyOn(center, 'admission').mockImplementation((event) => {
-      if (event.type === 'session.upserted' && event.session.title === oldSession.title) {
+      if ((event.type === 'session.upserted' && event.session.title === oldSession.title) ||
+        (event.type === 'session.tasks.updated' && event.sessionId === oldSession.id) ||
+        (event.type === 'error' && event.failedPrompt === 'Retired prompt')) {
         delayed += 1
         return held
       }
@@ -596,7 +629,14 @@ describe('computer pairing lifecycle', () => {
     try {
       const peer = await manager.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
       expect((await create(peer.lifecycleGeneration!)).statusCode).toBe(201)
-      expect(delayed).toBeGreaterThanOrEqual(2) // Both the owner and the HTTP route have queued an upsert.
+      const original = manager['clients'].get('peer')!
+      original.emit('event', {
+        type: 'session.tasks.updated', sessionId: oldSession.id, tasks: [], runningCount: 0, supported: true,
+      })
+      original.emit('event', {
+        type: 'error', sessionId: oldSession.id, message: 'Retired failure', failedPrompt: 'Retired prompt',
+      })
+      expect(delayed).toBeGreaterThanOrEqual(4)
       const replacement = await manager.replaceComputer('peer', {
         baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
         expectedLifecycleGeneration: peer.lifecycleGeneration!,
@@ -608,10 +648,19 @@ describe('computer pairing lifecycle', () => {
       await vi.waitFor(() => expect(titles()).toContain(currentSession.title))
       expect(titles()).not.toContain(oldSession.title)
       expect(received).toContainEqual(expect.objectContaining({ type: 'computer.removed', computerId: 'peer' }))
+      expect(received.some((event) =>
+        event.type === 'session.tasks.updated' || (event.type === 'error' && event.failedPrompt === 'Retired prompt'),
+      )).toBe(false)
       expect(received).toContainEqual(expect.objectContaining({
         type: 'session.upserted', lifecycleGeneration: replacement.lifecycleGeneration,
         session: expect.objectContaining({ id: currentSession.id }),
       }))
+      manager['clients'].get('peer')!.emit('event', {
+        type: 'error', sessionId: currentSession.id, message: 'Current failure', failedPrompt: 'Current prompt',
+      })
+      await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({
+        type: 'error', lifecycleGeneration: replacement.lifecycleGeneration, failedPrompt: 'Current prompt',
+      })))
       manager['clients'].get('peer')!.emit('event', { type: 'session.removed', sessionId: currentSession.id })
       await vi.waitFor(() => expect(received).toContainEqual(expect.objectContaining({
         type: 'session.removed', computerId: 'peer', sessionId: currentSession.id, lifecycleGeneration: replacement.lifecycleGeneration,

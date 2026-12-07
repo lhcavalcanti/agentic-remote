@@ -1540,13 +1540,15 @@ export async function registerHubRoutes(
     ? manager.computerPairingGeneration(computerId)
     : manager.listComputers?.().find(({ id }) => id === computerId)?.lifecycleGeneration
   const broadcast = (event: HubEvent) => {
-    const sessionEvent = event.type === 'session.upserted' || event.type === 'session.removed' ? event : undefined
-    const ownerId = sessionEvent?.type === 'session.upserted' ? sessionEvent.session.computerId : sessionEvent?.computerId
+    const scoped = event.type === 'session.upserted' || event.type === 'session.removed' ||
+      event.type === 'session.tasks.updated' || event.type === 'error' ? event : undefined
+    const ownerId = event.type === 'computer.updated' ? event.computer.id
+      : scoped?.type === 'session.upserted' ? scoped.session.computerId : scoped?.computerId
     // Capture at intake, not after notification admission or an earlier frame.
     const currentPairing = ownerId === undefined ? undefined : generationOf(ownerId)
-    const pairing = sessionEvent?.lifecycleGeneration ?? currentPairing
+    const pairing = (event.type === 'computer.updated' ? event.computer.lifecycleGeneration : scoped?.lifecycleGeneration) ?? currentPairing
     if (pairing !== undefined && pairing !== currentPairing) return
-    const stamped = sessionEvent && pairing !== undefined ? { ...sessionEvent, lifecycleGeneration: pairing } : event
+    const stamped = scoped && pairing !== undefined ? { ...scoped, lifecycleGeneration: pairing } : event
     const outgoing = projection.reply(scheduler && stamped.type === 'session.upserted'
       ? { ...stamped, session: sessionForClient(stamped.session) } : stamped)
     if (!notifications) {

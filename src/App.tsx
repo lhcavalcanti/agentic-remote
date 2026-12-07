@@ -8365,7 +8365,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       watchdog = undefined
       if (eventSocketRef.current === current) {
         eventSocketRef.current = undefined
-        retiredByReplaceReply.current.clear()
       }
       setEventSocketOpen(false)
       return true
@@ -8454,10 +8453,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           const current = computersRef.current.find(({ id }) => id === wireEvent.computerId)
           if (current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) return
         }
-        if ((wireEvent.type === 'session.upserted' || wireEvent.type === 'session.patched' ||
-          wireEvent.type === 'session.removed') && wireEvent.lifecycleGeneration !== undefined) {
-          const computerId = wireEvent.type === 'session.removed'
-            ? wireEvent.computerId : wireEvent.session.computerId
+        if ('lifecycleGeneration' in wireEvent && wireEvent.type !== 'computer.removed' &&
+          wireEvent.lifecycleGeneration !== undefined) {
+          const computerId = 'session' in wireEvent ? wireEvent.session.computerId : wireEvent.computerId
+          if (computerId === undefined) return
           const current = computersRef.current.find(({ id }) => id === computerId)
           // A frame serialized before Replace can arrive after its HTTP reply.
           // Reject it before it can populate or invalidate the new patch base.

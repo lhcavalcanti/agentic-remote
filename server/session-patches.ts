@@ -40,6 +40,7 @@ interface TaskPublication {
   version: number
   computerId: string
   sessionId: string
+  lifecycleGeneration?: string
   /** By id, in list order. */
   tasks: Map<string, PublishedTask>
   runningCount: number
@@ -184,14 +185,12 @@ export class SessionPublications {
     }
     if (event.type === 'session.removed') {
       const key = sessionKey(event.computerId, event.sessionId)
-      const pairing = this.publications.get(key)?.lifecycleGeneration
-      if (pairing !== undefined && event.lifecycleGeneration !== undefined && pairing !== event.lifecycleGeneration) return
+      if (this.holdsOtherPairing(key, event.lifecycleGeneration)) return
       this.forget((candidate) => candidate === key)
     } else if (event.type === 'computer.removed') {
       this.forget((key) => {
         if (!key.startsWith(`${event.computerId}:`)) return false
-        const pairing = this.publications.get(key)?.lifecycleGeneration
-        return pairing === undefined || event.lifecycleGeneration === undefined || pairing === event.lifecycleGeneration
+        return !this.holdsOtherPairing(key, event.lifecycleGeneration)
       })
     }
     this.sendAll(JSON.stringify(event))
@@ -246,6 +245,11 @@ export class SessionPublications {
     }
   }
 
+  private holdsOtherPairing(key: string, generation?: string): boolean {
+    return generation !== undefined && [this.publications.get(key), this.taskPublications.get(key)]
+      .some((entry) => entry?.lifecycleGeneration !== undefined && entry.lifecycleGeneration !== generation)
+  }
+
   private forget(matches: (key: string) => boolean): void {
     for (const publications of [this.publications, this.taskPublications]) {
       for (const key of [...publications.keys()]) {
@@ -285,7 +289,8 @@ export class SessionPublications {
         socket.send(whole)
         continue
       }
-      const holds = previous !== undefined && socket.taskVersions.get(key) === previous.version
+      const holds = previous !== undefined && previous.lifecycleGeneration === event.lifecycleGeneration &&
+        socket.taskVersions.get(key) === previous.version
       if (holds && current === previous) continue
       socket.taskVersions.set(key, current!.version)
       if (holds) patch ??= this.taskPatch(previous!, current!)
@@ -296,7 +301,8 @@ export class SessionPublications {
   /** The publication `event` makes, or `previous` when nothing in it changed. */
   private taskPublication(event: SessionTasksUpdated, previous: TaskPublication | undefined): TaskPublication {
     const tasks = new Map<string, PublishedTask>()
-    let changed = !previous || previous.runningCount !== event.runningCount ||
+    let changed = !previous || previous.lifecycleGeneration !== event.lifecycleGeneration ||
+      previous.runningCount !== event.runningCount ||
       previous.supported !== event.supported
     for (const task of event.tasks) {
       const fingerprint = taskFingerprint(task)
@@ -313,6 +319,7 @@ export class SessionPublications {
       version: (previous?.version ?? 0) + 1,
       computerId: event.computerId,
       sessionId: event.sessionId,
+      lifecycleGeneration: event.lifecycleGeneration,
       tasks,
       runningCount: event.runningCount,
       supported: event.supported,
@@ -346,6 +353,7 @@ export class SessionPublications {
       type: 'session.tasks.patched',
       computerId: current.computerId,
       sessionId: current.sessionId,
+      lifecycleGeneration: current.lifecycleGeneration,
       runningCount: current.runningCount,
       supported: current.supported,
       patch,
@@ -357,6 +365,7 @@ export class SessionPublications {
       type: 'session.tasks.updated',
       computerId: publication.computerId,
       sessionId: publication.sessionId,
+      lifecycleGeneration: publication.lifecycleGeneration,
       tasks: [...publication.tasks.values()].map((entry) => entry.summary),
       runningCount: publication.runningCount,
       supported: publication.supported,

@@ -14817,7 +14817,7 @@ describe('App', () => {
       .map((item) => item.textContent)
     const sentContents = () => vi.mocked(sendMessage).mock.calls.map(([, , input]) => input.content)
 
-    it.each([false, true])('keeps new-owner starts after a delayed removal for the old pairing (queued status: %s)', async (queuedStatus) => {
+    it.each(['none', 'same socket', 'after reconnect'] as const)('keeps new-owner starts after a delayed removal for the old pairing (queued status: %s)', async (queuedStatus) => {
       const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
       const replacement = { ...remote, lifecycleGeneration: 'new-pairing', name: 'New pairing' }
       const old = started({ computerId: remote.id, computerName: remote.name, id: 'old-session', title: 'Retired pairing chat' })
@@ -14841,13 +14841,20 @@ describe('App', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
       expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
 
+      if (queuedStatus === 'after reconnect') {
+        vi.mocked(listComputers).mockResolvedValue([computer, replacement])
+        vi.mocked(listSessions).mockResolvedValue([session])
+        act(() => window.dispatchEvent(new Event('online')))
+        expect(MockWebSocket.instances).toHaveLength(2)
+        await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
+      }
       await startSession(replacement.id)
       send('Held for the new pairing')
       write('Draft for the new pairing')
-      const socket = MockWebSocket.instances[0]!
+      const socket = MockWebSocket.instances.at(-1)!
       const publish = (event: unknown) => socket.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
       act(() => {
-        if (queuedStatus) {
+        if (queuedStatus !== 'none') {
           publish({
             type: 'computer.updated', computer: { ...remote, online: false },
           })
@@ -14878,13 +14885,29 @@ describe('App', () => {
       expect(sendMessage).toHaveBeenCalledOnce()
       expect(message()).toHaveValue('Draft for the new pairing')
       expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+      write('')
       act(() => {
         publish({
           type: 'session.removed', computerId: replacement.id, sessionId: fresh.id,
           lifecycleGeneration: remote.lifecycleGeneration,
         })
+        publish({
+          type: 'session.tasks.patched', computerId: replacement.id, sessionId: fresh.id,
+          lifecycleGeneration: remote.lifecycleGeneration, runningCount: 0, supported: true,
+          patch: { from: 1, to: 2, count: 0, tasks: [], removed: [] },
+        })
+        publish({
+          type: 'error', computerId: replacement.id, sessionId: fresh.id,
+          lifecycleGeneration: remote.lifecycleGeneration,
+          message: 'Retired failure', failedPrompt: 'Retired prompt',
+        })
       })
       expect(screen.getByRole('button', { name: /^New owner chat,/ })).toBeVisible()
+      expect(socket.send).not.toHaveBeenCalledWith(
+        expect.stringContaining(`"type":"session.tasks.resync","computerId":"${replacement.id}","sessionId":"${fresh.id}"`),
+      )
+      expect(screen.queryByText('Retired failure')).not.toBeInTheDocument()
+      expect(message()).toHaveValue('')
     })
 
     it('parks active and queued starts when their computer is replaced', async () => {

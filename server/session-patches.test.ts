@@ -710,6 +710,24 @@ describe('task publications', () => {
     expect(legacy.sent).toHaveLength(0)
   })
 
+  it('keeps task patch and resync frames within their pairing generation', () => {
+    const publications = new SessionPublications()
+    const browser = new Browser(true, 500, true)
+    publications.add(browser.socket)
+    publications.broadcast({ ...listed([running('a'), task('b')]), lifecycleGeneration: 'old' })
+    publications.broadcast({ ...listed([running('a'), task('b')]), lifecycleGeneration: 'new' })
+    publications.broadcast({ ...listed([running('a', { pid: 7 }), task('b')]), lifecycleGeneration: 'new' })
+    publications.broadcast({ type: 'computer.removed', computerId: 'local', lifecycleGeneration: 'old' })
+    publications.resyncTasks(browser.socket, 'local', 'a')
+    expect(frames(browser).map((frame) => [frame.type, 'lifecycleGeneration' in frame ? frame.lifecycleGeneration : undefined])).toEqual([
+      ['session.tasks.updated', 'old'],
+      ['session.tasks.updated', 'new'],
+      ['session.tasks.patched', 'new'],
+      ['computer.removed', 'old'],
+      ['session.tasks.updated', 'new'],
+    ])
+  })
+
   it('forgets task lists with their session, their computer, and the last socket that asked', () => {
     const publications = new SessionPublications()
     const browser = new Browser(false, undefined, true)
@@ -838,11 +856,11 @@ describe('task patch receiver', () => {
   const task = (id: string, change: Partial<BackgroundTask> = {}): BackgroundTask => ({
     id, type: 'shell', description: id, status: 'running', startedAt: at, canCancel: false, ...change,
   })
-  const whole = (tasks: BackgroundTask[], patchVersion?: number): HubWireEvent => ({
+  const whole = (tasks: BackgroundTask[], patchVersion?: number): Extract<HubWireEvent, { type: 'session.tasks.updated' }> => ({
     type: 'session.tasks.updated', computerId: 'local', sessionId: 'a', tasks, runningCount: tasks.length,
     supported: true, summary: true, ...(patchVersion === undefined ? {} : { patchVersion }),
   })
-  const patch = (from: number, to: number, change: Partial<{ count: number; tasks: BackgroundTask[]; removed: string[] }> = {}): HubWireEvent => ({
+  const patch = (from: number, to: number, change: Partial<{ count: number; tasks: BackgroundTask[]; removed: string[] }> = {}): Extract<HubWireEvent, { type: 'session.tasks.patched' }> => ({
     type: 'session.tasks.patched', computerId: 'local', sessionId: 'a', runningCount: 1, supported: true,
     patch: { from, to, count: 2, tasks: [], removed: [], ...change },
   })
@@ -879,6 +897,18 @@ describe('task patch receiver', () => {
     receiver.receive(whole([task('a'), task('b')], 1))
     expect(receiver.receive(patch(1, 2, { count: 3, tasks: [task('a', { pid: 1 })] }))).toBeUndefined()
     expect(requests).toEqual([{ type: 'session.tasks.resync', computerId: 'local', sessionId: 'a' }])
+  })
+
+  it('rejects a task patch for another pairing even when its version matches', () => {
+    const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
+    const receiver = new SessionPatchReceiver((request) => requests.push(request))
+    const tasks = [task('a'), task('b')]
+    receiver.receive({ ...whole(tasks, 4), lifecycleGeneration: 'current' })
+    expect(receiver.receive({ ...patch(4, 5), lifecycleGeneration: 'retired' })).toBeUndefined()
+    expect(requests).toEqual([{ type: 'session.tasks.resync', computerId: 'local', sessionId: 'a' }])
+    receiver.receive({ ...whole(tasks, 6), lifecycleGeneration: 'current' })
+    expect(receiver.receive({ ...patch(6, 7), lifecycleGeneration: 'current' }))
+      .toMatchObject({ type: 'session.tasks.updated', lifecycleGeneration: 'current' })
   })
 
   it('passes a whole list without a version through, and holds no base for it', () => {

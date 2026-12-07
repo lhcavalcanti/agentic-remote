@@ -20,6 +20,7 @@ interface Base {
 interface TaskBase {
   version: number
   tasks: BackgroundTask[]
+  lifecycleGeneration?: string
 }
 
 /**
@@ -122,16 +123,17 @@ export class SessionPatchReceiver {
       if (patchVersion === undefined) {
         this.taskBases.delete(key)
       } else {
-        this.taskBases.set(key, { version: patchVersion, tasks: event.tasks })
+        this.taskBases.set(key, { version: patchVersion, tasks: event.tasks, lifecycleGeneration: event.lifecycleGeneration })
         this.awaitingTasks.delete(key)
       }
       return updated
     }
     if (event.type === 'session.tasks.patched') {
-      const { computerId, sessionId, runningCount, supported, patch } = event
+      const { computerId, sessionId, runningCount, supported, patch, lifecycleGeneration } = event
       const key = `${computerId}:${sessionId}`
       const base = this.taskBases.get(key)
-      const tasks = base?.version === patch.from ? applyTaskPatch(base.tasks, patch) : undefined
+      const tasks = base?.version === patch.from && base.lifecycleGeneration === lifecycleGeneration
+        ? applyTaskPatch(base.tasks, patch) : undefined
       if (!tasks || tasks.length !== patch.count) {
         this.taskBases.delete(key)
         if (!this.awaitingTasks.has(key)) {
@@ -140,9 +142,10 @@ export class SessionPatchReceiver {
         }
         return undefined
       }
-      this.taskBases.set(key, { version: patch.to, tasks })
+      this.taskBases.set(key, { version: patch.to, tasks, lifecycleGeneration })
       return {
         type: 'session.tasks.updated', computerId, sessionId, tasks, runningCount, supported, summary: true,
+        ...(lifecycleGeneration === undefined ? {} : { lifecycleGeneration }),
       }
     }
     if (event.type === 'session.removed') {

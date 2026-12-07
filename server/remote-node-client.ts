@@ -203,6 +203,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       signal ? 0 : 15_000,
       false,
     )
+    if (typeof info?.id !== 'string' || !info.id || info.id !== info.id.trim()) {
+      throw new RemoteNodeRequestError('The paired endpoint did not return a valid computer ID', 502)
+    }
     if (this.onIdentityMismatch && info.id !== this.computer.id) {
       this.identityVerified = false
       this.onIdentityMismatch()

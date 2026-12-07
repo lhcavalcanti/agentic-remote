@@ -691,6 +691,7 @@ export type HubEvent =
       type: 'session.tasks.updated'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       tasks: BackgroundTask[]
       runningCount: number
       supported: boolean
@@ -708,6 +709,7 @@ export type HubEvent =
       type: 'error'
       computerId?: string
       sessionId?: string
+      lifecycleGeneration?: string
       message: string
       /** See the node event above. */
       notify?: boolean
@@ -780,6 +782,7 @@ export type HubWireEvent =
       type: 'session.tasks.patched'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       runningCount: number
       supported: boolean
       patch: BackgroundTasksPatch

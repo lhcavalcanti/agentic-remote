@@ -1355,7 +1355,7 @@
     "server/refusal-metrics-routes.test.ts": "d0a4305b5ffdbce843687ce50c234f267389bc6855fe805d18cc47054a2def6f",
     "server/refusal-metrics.test.ts": "4d9a0e2fde3d031e593a84b599f799eb3faf1bd653f0d5e955f1c92cb2c9e8fe",
     "server/refusal-metrics.ts": "6cbcd4af0401f56016a44cf3c09d3455fe267f46a39b903058b74a473d36da58",
-    "server/release-publication.test.ts": "38130724fdee7f9d20dc67342527c5bf275776e14f9788502a2d0610f03ed90b",
+    "server/release-publication.test.ts": "31efc810ed41a61d3cec4a623b3fbe96fbb0f3e7fe5a9137b5f3bc80c4c95d06",
     "server/remote-dictation-client.test.ts": "2b732dd95224e0e325e7237823eaa1f6fdf6e0fee5905f6600f33436b1c39b9d",
     "server/remote-dictation-client.ts": "c5715950b555ce5e22b7f9a12a402749b953c821b309c9f08787ed6d766e5652",
     "server/remote-node-client.test.ts": "3e6200c40ec301cde8097cc602051cccc9007170f5c4a3a846132c22b74fae17",
@@ -2155,36 +2155,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "606a39c3756db2febb507c08e0d1005db7440787116d57b0827bca6e6e01c7a4",
+    "GRAPH_REPORT.md": "c5274f5910a3fc7afe01716c58fea99215a6f5bab4c207b3a10645522237dc44",
     "communities.json": "d32d006bae99fcc08736d1327623975b3140660e5e21afae6d0bea76fc079d6f",
-    "graph.html": "71c04f9bbdf42c5737cd24812160c415e2fe60da3e83d713c83f7c74498d4a5a",
-    "graph.json": "9ac3fa789ac55ff385e51bc46fed9655e22f4e4b76e20dc38a29dace42fd2e0e"
+    "graph.html": "c8028600eecacdccf8ee52871284d31e950da5ff098325c465f48f38b9ad15e2",
+    "graph.json": "2cd1406dffebfbe7a67b88673f2571d78d7abb18cc845a74c196a395789f1f5f"
   },
   "schema_version": 1,
-  "source_commit": "4970d440e3334d36f4634bdcba35abcb979babdf",
-  "source_fingerprint": "5fa705bd256a17e26e8fb2ffa5aadb070155622e0baa865a8bfabebb2b6f6514",
+  "source_commit": "977f8b758e82c519233c748a6fc40f614969cdcc",
+  "source_fingerprint": "a99b3856d0e2ffac3591dee54707763693a9e40e36fcdd3d73a588d6c888bb4d",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/event-reconnect.pw.ts",
-    "package.json",
-    "server/app.ts",
-    "server/computer-manager.ts",
-    "server/event-socket-heartbeat.ts",
-    "server/event-socket-liveness.test.ts",
-    "server/hub-routes.ts",
-    "server/remote-node-client.test.ts",
-    "server/remote-node-client.ts",
-    "server/workspace-browser.test.ts",
-    "server/workspace-browser.ts",
-    "shared/event-socket.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/ActivityRow.test.tsx",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/hub-event-watchdog.test.ts",
-    "src/hub-event-watchdog.ts",
-    "vite.config.ts"
+    "server/release-publication.test.ts"
   ]
 }

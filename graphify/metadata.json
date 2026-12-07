@@ -1558,8 +1558,8 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "13766478a7f7deaa07731942bde2336be35941cee68acd2380feaa1a37a38301",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "52b4e15560655e395842205cd21538052e443fee0dfe166e1561b6b5a0a1b4ed",
-    "src/App.tsx": "746dcdf20bd5697e72e7d32783d7c0a83827b12df81b72c7c977c92135ee86af",
+    "src/App.test.tsx": "46516603e51d4d065f05602bbca8fdaea318d6e947fdbd91a6048b5b8b188520",
+    "src/App.tsx": "c8ff9dc54eab7b489cba3cce5d280d656ba7bc47f543492fa4df974ffa1fbb84",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2143,27 +2143,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f644dd43bb95e29488864fe07164ebc1795ba19d7ae61468e64d3a098fc64e9b",
+    "GRAPH_REPORT.md": "7fda3b67afab2a348c3abe73072fae0dfdb6fd096005e0e27d77ff6c601497ec",
     "communities.json": "92678e2d1e39882b924afedaab08d34a98427c2e83ef6970fbc93b3e0c613961",
-    "graph.html": "b9cf0a1f29ba6fcd6b8ac780b36ce501790f687e003b167388a3b6a80f44ab0b",
-    "graph.json": "5f8d224f8dc85998f2f2aaf6e927d9ffe641d5b6afded8ef8e3ef22f780440b9"
+    "graph.html": "e6cf0990709423174b767cd8ee8c58e11a926920a37088178f2035d73a02584a",
+    "graph.json": "b470335b63fb3e924e76e5519413161a1845bdf913cbea918aecdd22998abc9a"
   },
   "schema_version": 1,
-  "source_commit": "6f1af693cf50c2d569cd0c1c33a8921977c2ef9d",
-  "source_fingerprint": "7e456673afaf732927a9e8786e33f29d1f4b8b2a1da41b3e7464d7b58c9ef163",
+  "source_commit": "4887b783678673e6118cb3a2be0718a067b2232d",
+  "source_fingerprint": "50af48323661d4dbab0d506131067d4275d686533f96c92d63f6ad23d75c4785",
   "working_tree_changes": [
-    "server/computer-manager-metadata.test.ts",
-    "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/computer-registry.ts",
-    "server/hub-routes.ts",
-    "server/launch-identity.test.ts",
-    "server/remote-node-client.ts",
-    "server/schedule-launcher.test.ts",
-    "server/schedule-launcher.ts",
-    "server/session-launcher.test.ts",
-    "server/session-launcher.ts",
-    "server/session-resource-routes.test.ts",
     "src/App.test.tsx",
     "src/App.tsx"
   ]

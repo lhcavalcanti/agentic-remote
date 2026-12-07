@@ -20574,6 +20574,7 @@ describe('App', () => {
     ['different ID superseded', false, 'replaced'],
     ['different ID retired', false, 'retired'],
     ['same ID removal seen without announcement', true, 'unannounced'],
+    ['different ID destination seen without source removal', false, 'destination-only'],
   ] as const)('keeps current pairing state after a delayed Replace reply (%s)', async (_scenario, sameId, followUp) => {
     const source = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
     const reply = {
@@ -20581,18 +20582,25 @@ describe('App', () => {
       name: 'HTTP pairing name', lifecycleGeneration: 'replacement-pairing',
     }
     const announced = { ...reply, name: 'Socket pairing name' }
-    const current = followUp === 'none' || followUp === 'unannounced' ? announced : {
+    const current = followUp === 'none' || followUp === 'unannounced' || followUp === 'destination-only' ? announced : {
       ...announced, id: followUp === 'retired' ? 'current-node' : announced.id,
       lifecycleGeneration: 'current-pairing', name: 'Current pairing',
     }
     const currentSession = { ...secondSession, computerId: current.id, computerName: current.name, title: 'Current pairing chat' }
+    const oldSession = { ...secondSession, id: 'old-pairing-session', computerId: source.id, computerName: source.name, title: 'Old pairing chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, source])
-    vi.mocked(getSession).mockImplementation(async (id) => id === current.id ? currentSession : session)
+    if (followUp === 'destination-only') vi.mocked(listSessions).mockResolvedValue([session, oldSession])
+    vi.mocked(getSession).mockImplementation(async (id) =>
+      id === current.id ? currentSession : id === source.id ? oldSession : session,
+    )
     let finishReplace!: (computer: ComputerSummary) => void
     vi.mocked(replaceComputer).mockReturnValueOnce(new Promise((resolve) => { finishReplace = resolve }))
 
     render(<App />)
     await screen.findByRole('button', { name: /^Project chat,/ })
+    if (followUp === 'destination-only') {
+      expect(await screen.findByRole('button', { name: /^Old pairing chat,/ })).toBeVisible()
+    }
     const openRemoteMachines = async () => {
       fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
       const dialog = await screen.findByRole('dialog', { name: 'App settings' })
@@ -20610,7 +20618,7 @@ describe('App', () => {
 
     const publish = (event: unknown) => MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
     act(() => {
-      publish({ type: 'computer.removed', computerId: source.id })
+      if (followUp !== 'destination-only') publish({ type: 'computer.removed', computerId: source.id })
       if (followUp !== 'unannounced') publish({ type: 'computer.updated', computer: announced })
     })
     if (followUp === 'unannounced') {
@@ -20621,7 +20629,7 @@ describe('App', () => {
       expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
       return
     }
-    if (followUp !== 'none') {
+    if (followUp !== 'none' && followUp !== 'destination-only') {
       act(() => {
         publish({ type: 'computer.removed', computerId: announced.id })
         publish({ type: 'computer.updated', computer: current })
@@ -20633,6 +20641,9 @@ describe('App', () => {
 
     await act(async () => { finishReplace(reply) })
     expect(screen.getByLabelText('Message')).toHaveValue('Draft for the current pairing')
+    if (followUp === 'destination-only') {
+      expect(screen.queryByRole('button', { name: /^Old pairing chat,/ })).not.toBeInTheDocument()
+    }
     const currentDialog = await openRemoteMachines()
     expect(within(currentDialog).getByText(current.name, { exact: true })).toBeVisible()
     expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()

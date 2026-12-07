@@ -14586,7 +14586,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const submitted = computers.find(({ id }) => id === previousComputerId)
     const previous = computersRef.current.find(({ id }) => id === previousComputerId)
     const destination = computersRef.current.find(({ id }) => id === computer.id)
-    if (!computer.lifecycleGeneration || destination?.lifecycleGeneration === computer.lifecycleGeneration) return
+    if (!computer.lifecycleGeneration) return
+    const sourceMatches = submitted?.lifecycleGeneration !== undefined &&
+      previous?.lifecycleGeneration === submitted.lifecycleGeneration
+    // The reply proves that the original source generation retired even if
+    // only the destination's event arrived. Leave a re-paired source alone.
+    if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
+    if (destination?.lifecycleGeneration === computer.lifecycleGeneration) return
     const retiredSinceSubmission =
       (computerEventSequenceRef.current.get(computer.id) || 0) > replacementRenderSequence
     if (retiredSinceSubmission && !destination && previousComputerId === computer.id) {
@@ -14597,13 +14603,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (
       !submitted?.lifecycleGeneration ||
-      (previous && previous.lifecycleGeneration !== submitted.lifecycleGeneration) ||
+      (previous && !sourceMatches) ||
       (destination && destination.id !== previousComputerId) ||
       retiredSinceSubmission
     ) {
       return
     }
-    if (previous) computerRemoved(previousComputerId)
+    if (computer.id === previousComputerId && sourceMatches) computerRemoved(previousComputerId)
     computerAdded(computer)
   }
 

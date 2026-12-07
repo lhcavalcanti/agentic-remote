@@ -1596,7 +1596,7 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "0baae49bdeba8ba6db44bb471d729a2b9dec96be697d60e3dd3ccfbcd5ed2f71",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "fcbacb1ab05dc07ab9943bd96fd5aa825e035cc3eb49ec81a0ddd93df6bf6a5a",
+    "src/App.test.tsx": "22f814204caa3ffac1ef9b6e45d84c554e05b3dc6b18cce3307375aadd348d04",
     "src/App.tsx": "c3227eb2abe1c019466ae8243a2a2365bd6150e5999a44f12855f8c5038ce6ff",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2189,23 +2189,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8e7652a91e86afb8263a8baa7c7bce919c8151436fa4258b85f1816112d62646",
+    "GRAPH_REPORT.md": "154f7b50b48a691756528be73e311be4243517222a7a794ad8523d99b0fa062d",
     "communities.json": "42b7da33b8eee69f46035f4ab616656b25acfe2995a113d5a7b82fa08157939e",
-    "graph.html": "90ed9446a92150d4385ef3089555a3fba119233dfe05c4343daa1dacf8182a02",
-    "graph.json": "6574a31d7e62ee6595335dd34d80748763b7d7631ca5e8e5e255cc055f6c5722"
+    "graph.html": "a2d389077c3dc499ed3b6485bc3a678a65df13af768d0af9ba5e210437f0b49e",
+    "graph.json": "96e3a9c8ba3febef740ad2ded06821b2103d19f5d7518429fbf275d283981cf5"
   },
   "schema_version": 1,
-  "source_commit": "c715b85f6d2b70e612371f65a6b40b43a75a7a92",
-  "source_fingerprint": "ffb2674df92a5412229f2f2e5963ba5ddc623d5c1997cd368653b9de25e8e4f6",
+  "source_commit": "bc99d81555ea36c729dafd944ef830479409f1ba",
+  "source_fingerprint": "73f01140e4dc98f82d7549bb6e430b7a9bb579d6dec89fc7743b67d70bb6c7ae",
   "working_tree_changes": [
-    "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/hub-routes.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/api.ts",
-    "src/computers/ComputersDialog.test.tsx",
-    "src/computers/ComputersDialog.tsx",
-    "src/voice-recorder.test.ts"
+    "src/App.test.tsx"
   ]
 }

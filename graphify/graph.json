@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "c715b85f6d2b70e612371f65a6b40b43a75a7a92",
+  "built_at_commit": "bc99d81555ea36c729dafd944ef830479409f1ba",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -309693,7 +309693,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24273",
+      "source_location": "L24279",
       "target": "src_app_test_get",
       "weight": 1.0
     },
@@ -309814,7 +309814,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24029",
+      "source_location": "L24035",
       "target": "src_app_test_mockguideknowledge",
       "weight": 1.0
     },
@@ -309847,7 +309847,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24333",
+      "source_location": "L24339",
       "target": "src_app_test_mocksessiondocuments",
       "weight": 1.0
     },
@@ -309869,7 +309869,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24051",
+      "source_location": "L24057",
       "target": "src_app_test_openknowledgereadme",
       "weight": 1.0
     },
@@ -309880,7 +309880,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24460",
+      "source_location": "L24466",
       "target": "src_app_test_opennote",
       "weight": 1.0
     },
@@ -309902,7 +309902,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24344",
+      "source_location": "L24350",
       "target": "src_app_test_opensessionreadme",
       "weight": 1.0
     },
@@ -309968,7 +309968,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24405",
+      "source_location": "L24411",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -310100,7 +310100,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24276",
+      "source_location": "L24282",
       "target": "src_app_test_set",
       "weight": 1.0
     },
@@ -310594,7 +310594,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24038",
+      "source_location": "L24044",
       "target": "src_api_listknowledgeentries",
       "weight": 1.0
     },
@@ -310606,7 +310606,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24041",
+      "source_location": "L24047",
       "target": "src_api_readknowledgefile",
       "weight": 1.0
     },
@@ -310618,7 +310618,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24038",
+      "source_location": "L24044",
       "target": "src_app_test_knowledgelistings",
       "weight": 1.0
     },
@@ -310630,7 +310630,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24030",
+      "source_location": "L24036",
       "target": "src_app_test_mockknowledgeroots",
       "weight": 1.0
     },
@@ -310687,7 +310687,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mocksessiondocuments",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24334",
+      "source_location": "L24340",
       "target": "src_api_readworkspacefile",
       "weight": 1.0
     },
@@ -310721,7 +310721,7 @@
       "relation": "calls",
       "source": "src_app_test_openknowledgereadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24052",
+      "source_location": "L24058",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -310733,7 +310733,7 @@
       "relation": "calls",
       "source": "src_app_test_opensessionreadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24345",
+      "source_location": "L24351",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -310793,7 +310793,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24103",
+      "source_location": "L24109",
       "target": "src_markdown_document_pipeline_documentparts",
       "weight": 1.0
     },
@@ -310805,7 +310805,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24003",
+      "source_location": "L24009",
       "target": "src_markdown_document_pipeline_documentrenderevents",
       "weight": 1.0
     },
@@ -310817,7 +310817,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24101",
+      "source_location": "L24107",
       "target": "src_markdown_document_pipeline_renderdocumenttree",
       "weight": 1.0
     },
@@ -476037,7 +476037,7 @@
       "label": "get()",
       "norm_label": "get()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24273"
+      "source_location": "L24279"
     },
     {
       "_origin": "ast",
@@ -476163,7 +476163,7 @@
       "label": "mockGuideKnowledge()",
       "norm_label": "mockguideknowledge()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24029"
+      "source_location": "L24035"
     },
     {
       "_callable": true,
@@ -476236,7 +476236,7 @@
       "label": "mockSessionDocuments()",
       "norm_label": "mocksessiondocuments()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24333"
+      "source_location": "L24339"
     },
     {
       "_callable": true,
@@ -476285,7 +476285,7 @@
       "label": "openKnowledgeReadme()",
       "norm_label": "openknowledgereadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24051"
+      "source_location": "L24057"
     },
     {
       "_callable": true,
@@ -476297,7 +476297,7 @@
       "label": "openNote()",
       "norm_label": "opennote()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24460"
+      "source_location": "L24466"
     },
     {
       "_callable": true,
@@ -476321,7 +476321,7 @@
       "label": "openSessionReadme()",
       "norm_label": "opensessionreadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24344"
+      "source_location": "L24350"
     },
     {
       "_callable": true,
@@ -476394,7 +476394,7 @@
       "label": "render()",
       "norm_label": "render()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24002"
+      "source_location": "L24008"
     },
     {
       "_callable": true,
@@ -476535,7 +476535,7 @@
       "label": "set()",
       "norm_label": "set()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24276"
+      "source_location": "L24282"
     },
     {
       "_callable": true,

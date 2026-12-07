@@ -1560,8 +1560,8 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "13766478a7f7deaa07731942bde2336be35941cee68acd2380feaa1a37a38301",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "4d3ea03846ee5f107bdec3f1dc65786c848a475512deb00c1c308699307a53e1",
-    "src/App.tsx": "4c2b094b0e7241e198d67d7c1e799236e7228d5eee15c47d8383efc7da830e0f",
+    "src/App.test.tsx": "81978cf25556b3a598f6ed5dc87c2d80508f335916b0dbe32be4efe6dfd106a8",
+    "src/App.tsx": "0e07ae9dc5fbcabef5b5cd803bec4f338fbb60e7887327be5acf58b07bb1ccf3",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2145,33 +2145,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4f3aa1f41936c18078e50d95e14417900b33b0d390acca19cee5f3f548a59b26",
+    "GRAPH_REPORT.md": "c3d683476700c53e6b655061fdde30cff1302e5dc24719361656c4dab5923e75",
     "communities.json": "913916e9233855fa25f3d96abff414915b115e4b2675edee71e0a456bf9e9d98",
-    "graph.html": "35ecfb3df9fd93ad8798390ecc632f7cab138024c3f9f1520e6715bbb279fa3f",
-    "graph.json": "00e14152417ed98afedf003d6a6d8699ce80bbfd821e8eb5e40ea66437a3743e"
+    "graph.html": "31d1d3733ecc2f8b94985ca3b0b407472c6f6c4588089f18be8f1c292509e9e0",
+    "graph.json": "f8e6a6b830d0f2c2b924e38cbfb5988d43f5aad2596d434216521d497281c1a3"
   },
   "schema_version": 1,
-  "source_commit": "139ae386a641f4efea6c5025af7941ae0b3d88f9",
-  "source_fingerprint": "efab4bc3887c0162fe037ba1eca6d18bd2145a83ff391cd1c73384f993699ab9",
+  "source_commit": "4a3d0fb8e25626fc98a3defdaaf9b101f3efde76",
+  "source_fingerprint": "a6e1f5742eed4952278750a4991b2bf2fa6b531da79c6e43dbf3ed870f03b0b1",
   "working_tree_changes": [
-    ".github/skills/agentic-remote-navigation/SKILL.md",
-    "README.md",
-    "docs/app-spec.md",
-    "docs/design/host-monitor.md",
-    "docs/design/notification-center.md",
-    "docs/design/scheduler.md",
-    "docs/design/session-manager.md",
-    "docs/development.md",
-    "docs/sdk-architecture-roadmap.md",
-    "package.json",
-    "server/version-policy.test.ts",
-    "server/workspace-browser.test.ts",
-    "server/workspace-browser.ts",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/src/lib.rs",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.test.tsx"
+    "src/App.test.tsx",
+    "src/App.tsx"
   ]
 }

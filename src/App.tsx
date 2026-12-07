@@ -7995,18 +7995,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onListingFailed?.(caught)
         throw caught
       })
-      const [[sessionListing, computerListing], pushSettings] = await Promise.all([
-        Promise.allSettled([
-          watchListing(listSessionListing()),
-          watchListing(listComputers()),
-        ]),
-        getPushSettings().catch((caught: unknown) => {
-          console.warn('Unable to refresh notification mute settings:', caught)
-          return undefined
-        }),
+      const listings = Promise.allSettled([
+        watchListing(listSessionListing()),
+        watchListing(listComputers()),
       ])
+      const pushSettingsRead = getPushSettings().catch((caught: unknown) => {
+        console.warn('Unable to refresh notification mute settings:', caught)
+        return undefined
+      })
+      const [sessionListing, computerListing] = await listings
       if (sessionListing.status === 'rejected') throw sessionListing.reason
       if (computerListing.status === 'rejected') throw computerListing.reason
+      const pushSettings = await pushSettingsRead
       const listing = sessionListing.value
       const loadedComputers = computerListing.value
       setSessionLoadError(undefined)

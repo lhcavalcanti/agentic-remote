@@ -3974,7 +3974,10 @@ describe('App', () => {
     expect(cancelBackgroundTask).not.toHaveBeenCalled()
   })
 
-  it('uses coordinated authoritative refresh when retrying Dreamer evidence', async () => {
+  it.each([
+    ['uses coordinated authoritative refresh when retrying Dreamer evidence', false],
+    ['reports a Dreamer evidence listing refusal without waiting for mute settings', true],
+  ] as const)('%s', async (_name, refused) => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(getManager).mockResolvedValue({
       available: true,
@@ -4011,7 +4014,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
     fireEvent.click((await screen.findAllByRole('button', { name: 'Oracle' })).at(-1)!)
-    await screen.findByRole('dialog', { name: 'Oracle' })
+    const oracle = await screen.findByRole('dialog', { name: 'Oracle' })
     fireEvent.click(await screen.findByText('Morning plan'))
     const retry = await screen.findByRole('button', {
       name: 'Retry evidence for Session needs attention',
@@ -4020,6 +4023,22 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockClear()
     vi.mocked(getDreamer).mockClear()
     vi.mocked(listBackgroundTasks).mockClear()
+
+    if (refused) {
+      let finishMuteSettings: (() => void) | undefined
+      vi.mocked(getPushSettings).mockImplementationOnce(() => new Promise((resolve) => {
+        finishMuteSettings = () => resolve({ mutedSessions: [] })
+      }))
+      vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub refused the evidence session list'))
+      try {
+        fireEvent.click(retry)
+        expect(await within(oracle).findByRole('alert'))
+          .toHaveTextContent('The hub refused the evidence session list')
+      } finally {
+        await act(async () => { finishMuteSettings?.() })
+      }
+      return
+    }
 
     fireEvent.click(retry)
 

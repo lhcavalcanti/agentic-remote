@@ -1357,7 +1357,7 @@
     "server/refusal-metrics-routes.test.ts": "d0a4305b5ffdbce843687ce50c234f267389bc6855fe805d18cc47054a2def6f",
     "server/refusal-metrics.test.ts": "4d9a0e2fde3d031e593a84b599f799eb3faf1bd653f0d5e955f1c92cb2c9e8fe",
     "server/refusal-metrics.ts": "6cbcd4af0401f56016a44cf3c09d3455fe267f46a39b903058b74a473d36da58",
-    "server/release-publication.test.ts": "38130724fdee7f9d20dc67342527c5bf275776e14f9788502a2d0610f03ed90b",
+    "server/release-publication.test.ts": "31efc810ed41a61d3cec4a623b3fbe96fbb0f3e7fe5a9137b5f3bc80c4c95d06",
     "server/remote-dictation-client.test.ts": "2b732dd95224e0e325e7237823eaa1f6fdf6e0fee5905f6600f33436b1c39b9d",
     "server/remote-dictation-client.ts": "c5715950b555ce5e22b7f9a12a402749b953c821b309c9f08787ed6d766e5652",
     "server/remote-node-client.test.ts": "3e6200c40ec301cde8097cc602051cccc9007170f5c4a3a846132c22b74fae17",
@@ -2157,19 +2157,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "39026c317d33b339fbb39810a0c9f6be8fdd1ed7238baeadbe08af91ca53e109",
+    "GRAPH_REPORT.md": "161e8fca7a0b6b884d6eacdecd24e3c0ff85c12ff5edc4351d066e1bfff2d96c",
     "communities.json": "5a4e180e976596867102b1a938c55a4f0b2f0c6e226483933b20869c7cfb450d",
-    "graph.html": "db378a5f4ea646bf7bf1b49d67e889ee0dee9e6c20312bcdcac493482cf40ae7",
-    "graph.json": "e6df5e75d355d0c6c8d6500bd6ff27432d17984c43a75a5c3960b53ebcc40828"
+    "graph.html": "41679bc51f75eb25c3a3c892e78e0c93100e6b3be20d8e65b78f6c61bb1c10b9",
+    "graph.json": "61e4b5faf2392b57cdc48f0b60ad1cdef4421bcbf0427de67315fb024659eea1"
   },
   "schema_version": 1,
-  "source_commit": "c23ce40c8b09014e7112e72b7a1e576759f812c7",
-  "source_fingerprint": "61007000af2b618c37a5adc19345f685cc93038859abdb0f748c722d8d62c864",
+  "source_commit": "d36937164ec549f633afae259e84e072eeff976a",
+  "source_fingerprint": "e0d285749375cd114561ef50db1ab6f21a12fe586e736af4f95f5f79dd731637",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
-    "server/background-task-tracker.ts",
-    "server/session-patches.test.ts"
+    "server/release-publication.test.ts"
   ]
 }

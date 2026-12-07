@@ -1358,7 +1358,7 @@
     "server/refusal-metrics-routes.test.ts": "d0a4305b5ffdbce843687ce50c234f267389bc6855fe805d18cc47054a2def6f",
     "server/refusal-metrics.test.ts": "4d9a0e2fde3d031e593a84b599f799eb3faf1bd653f0d5e955f1c92cb2c9e8fe",
     "server/refusal-metrics.ts": "6cbcd4af0401f56016a44cf3c09d3455fe267f46a39b903058b74a473d36da58",
-    "server/release-publication.test.ts": "38130724fdee7f9d20dc67342527c5bf275776e14f9788502a2d0610f03ed90b",
+    "server/release-publication.test.ts": "31efc810ed41a61d3cec4a623b3fbe96fbb0f3e7fe5a9137b5f3bc80c4c95d06",
     "server/remote-dictation-client.test.ts": "2b732dd95224e0e325e7237823eaa1f6fdf6e0fee5905f6600f33436b1c39b9d",
     "server/remote-dictation-client.ts": "c5715950b555ce5e22b7f9a12a402749b953c821b309c9f08787ed6d766e5652",
     "server/remote-node-client.test.ts": "3e6200c40ec301cde8097cc602051cccc9007170f5c4a3a846132c22b74fae17",
@@ -2159,16 +2159,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f4a2fc8cab3f22deaa98a64714f77355bdfe9d3c2bff337ad6c85909a9c506fe",
+    "GRAPH_REPORT.md": "b6a0997f714c116fd373fce91d20f4401686560deed44c1388f76f3517c64274",
     "communities.json": "a8e585744d241ee6745649a190273a351d6e5f0766a573afa72c63f7d6bf2a4a",
-    "graph.html": "b26dcbb305c6399ed8eb98eb879c151cafe9e2023bc81e9f7c0e096091bdf82d",
-    "graph.json": "e6b9806a4247e7360e00c8f9068e149a3105242a5d801126e1499f13bd58d8de"
+    "graph.html": "8ecff44d2c4d2db524e2dbb014d5de15ecc7c7fb9f41376dcc26efbcfc4f97d5",
+    "graph.json": "6fbe0dde2eaa90a08ec8e302ad6f5b99bf3177de83202e55cda529cd748148fd"
   },
   "schema_version": 1,
-  "source_commit": "6159e1776ecf55d3038210bb004a68db300c005b",
-  "source_fingerprint": "2d315fa356778719842c4d2f75b1bfacf5a894e627675b20dadef4b1d1e29153",
+  "source_commit": "35a16bf830c465c7b582c3e604b63ac715ae359b",
+  "source_fingerprint": "8bf9cf597c68599f099c9a0069a1a1d3fcd20d4d84a3ae8680dcebd5764a53d0",
   "working_tree_changes": [
-    "src/App.test.tsx",
-    "src/OracleDreamer.tsx"
+    "server/release-publication.test.ts"
   ]
 }

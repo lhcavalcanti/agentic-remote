@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "6159e1776ecf55d3038210bb004a68db300c005b",
+  "built_at_commit": "35a16bf830c465c7b582c3e604b63ac715ae359b",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -182978,7 +182978,7 @@
       "relation": "contains",
       "source": "server_release_publication_test",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L164",
+      "source_location": "L169",
       "target": "server_release_publication_test_installpartialpromotionlifecyclefixture",
       "weight": 1.0
     },
@@ -182989,7 +182989,7 @@
       "relation": "contains",
       "source": "server_release_publication_test",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L122",
+      "source_location": "L127",
       "target": "server_release_publication_test_installpromotionlifecyclefixture",
       "weight": 1.0
     },
@@ -183011,7 +183011,7 @@
       "relation": "contains",
       "source": "server_release_publication_test",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L180",
+      "source_location": "L185",
       "target": "server_release_publication_test_publicationsyncevent",
       "weight": 1.0
     },
@@ -183022,7 +183022,7 @@
       "relation": "contains",
       "source": "server_release_publication_test",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L188",
+      "source_location": "L193",
       "target": "server_release_publication_test_publicationsynctrace",
       "weight": 1.0
     },
@@ -418948,7 +418948,7 @@
       "label": "installPartialPromotionLifecycleFixture()",
       "norm_label": "installpartialpromotionlifecyclefixture()",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L164"
+      "source_location": "L169"
     },
     {
       "_callable": true,
@@ -418960,7 +418960,7 @@
       "label": "installPromotionLifecycleFixture()",
       "norm_label": "installpromotionlifecyclefixture()",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L122"
+      "source_location": "L127"
     },
     {
       "_callable": true,
@@ -418985,7 +418985,7 @@
       "label": "PublicationSyncEvent",
       "norm_label": "publicationsyncevent",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L180"
+      "source_location": "L185"
     },
     {
       "_callable": true,
@@ -418997,7 +418997,7 @@
       "label": "publicationSyncTrace()",
       "norm_label": "publicationsynctrace()",
       "source_file": "server/release-publication.test.ts",
-      "source_location": "L188"
+      "source_location": "L193"
     },
     {
       "_origin": "ast",

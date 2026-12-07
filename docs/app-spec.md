@@ -2804,7 +2804,9 @@ Priority order:
 - Keyboard-open sizing MUST follow `visualViewport.height` and `offsetTop`.
   Detection MUST compare the current visible height with a stable unfocused
   baseline rather than assuming `innerHeight` remains unchanged while the
-  keyboard opens.
+  keyboard opens. A baseline taken at another layout width, before the phone
+  turned, MUST give way to the layout viewport's height until a new one can
+  be taken with no editor focused.
 - In browser and split-size modes, the entire mobile shell MUST follow the
   current visual viewport height and offset even when the keyboard is closed;
   it MUST NOT assume full-screen dimensions.

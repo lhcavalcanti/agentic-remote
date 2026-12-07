@@ -4598,6 +4598,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           window.visualViewport?.height || 0,
         ),
   )
+  // The layout width the baseline was taken at; turning the phone changes it.
+  const viewportBaselineWidthRef = useRef(
+    typeof document === 'undefined' ? 0 : document.documentElement.clientWidth,
+  )
   // Preferences that follow you to every device on this hub. This device's
   // copy renders at once; the hub's profile and other devices' changes
   // arrive through the client.
@@ -6366,6 +6370,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         activeElement.matches('input, textarea, select, [contenteditable="true"]')
       const visibleHeight = viewport?.height || window.innerHeight
       const viewportOffsetTop = viewport?.offsetTop || 0
+      // A baseline from before the phone turned is the other orientation's
+      // height, which can be shorter than what the keyboard leaves now. The
+      // layout viewport does not give way to the keyboard, so it stands in
+      // until a baseline can be taken with no editor focused.
+      const layoutWidth = document.documentElement.clientWidth
+      if (layoutWidth !== viewportBaselineWidthRef.current) {
+        viewportBaselineWidthRef.current = layoutWidth
+        viewportBaselineHeightRef.current = Math.max(
+          window.innerHeight,
+          visibleHeight,
+          document.documentElement.clientHeight,
+        )
+      }
       const focusGapActive =
         !editorFocused &&
         Date.now() < keyboardFocusGapUntilRef.current

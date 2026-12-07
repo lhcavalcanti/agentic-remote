@@ -756,9 +756,8 @@ describe('owning-computer launch transport', () => {
     const old = nodes[0]
     const providers = old.service.providers.bind(old.service)
     vi.spyOn(old.service, 'providers').mockImplementation(() => providers().map((entry) => ({ ...entry, supportsLaunchIdentity: undefined })))
-    // Re-pair to refresh the old capability snapshot instead of trusting version strings.
-    const port = (old.app.server.address() as AddressInfo).port
-    await hub.manager!.registerComputer({ baseUrl: `http://127.0.0.1:${port}`, token: old.identity.token })
+    // Reconnect with the saved pairing to refresh capabilities instead of trusting version strings.
+    await hub.manager!.reconnectComputer(old.identity.info.id)
     await vi.waitFor(() => {
       const provider = hub.manager!.listComputers().find((computer) => computer.id === old.identity.info.id)
         ?.providers?.find((provider) => provider.id === 'claude')

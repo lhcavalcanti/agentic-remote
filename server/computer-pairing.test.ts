@@ -1,0 +1,676 @@
+import { EventEmitter } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { NodeInfo, SessionDetail, WorkspaceFile, WorkspaceListing } from '../shared/contracts.js'
+import type { LaunchReconciliation, PromptAcceptanceReceipt } from '../shared/launch-identity.js'
+import type { Schedule, ScheduleRun } from '../shared/schedules.js'
+import { buildApp } from './app.js'
+import { ComputerManager } from './computer-manager.js'
+import { ComputerRegistry } from './computer-registry.js'
+import { KnowledgeStore } from './knowledge-store.js'
+import { NodeIdentityStore } from './node-identity.js'
+import { RemoteNodeClient } from './remote-node-client.js'
+import type { SessionService } from './session-service.js'
+
+const directories: string[] = []
+
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  await Promise.all(directories.splice(0).map((directory) =>
+    rm(directory, { recursive: true, force: true }),
+  ))
+})
+
+describe('computer pairing lifecycle', () => {
+  it('only routes requests for a managed binding after verifying its peer identity', async () => {
+    let nodeId = 'peer-a'
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      new URL(String(input)).pathname === '/node-api/info'
+        ? Response.json({ id: nodeId, name: 'Synthetic peer', version: 'test' })
+        : Response.json({ sessions: [] }))
+    const mismatch = vi.fn(() => client.stop())
+    const client: RemoteNodeClient = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, mismatch)
+    // No event socket has opened. HTTP should verify the peer before handing
+    // it any other request, including requests from the scheduler.
+    await expect(Promise.all([client.listSessions(), client.listSessions()])).resolves.toEqual([[], []])
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/node-api/info', '/node-api/sessions', '/node-api/sessions',
+    ])
+    nodeId = 'other-peer'
+    await expect(client.getInfo()).rejects.toMatchObject({ statusCode: 409 })
+    fetch.mockClear()
+    await expect(client.listSessions()).rejects.toMatchObject({ statusCode: 503 })
+    expect(mismatch).toHaveBeenCalledOnce()
+    expect(fetch).not.toHaveBeenCalled()
+    client.stop()
+  })
+
+  it('reports a failed peer check as definite non-delivery before creating a session', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('Synthetic timeout', 'TimeoutError'))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.createSession({ cwd: '/synthetic' })).rejects.toMatchObject({
+      statusCode: 503, uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    client.stop()
+  })
+
+  it('stops waiting at a caller abort without cancelling the shared peer check', async () => {
+    let provideInfo!: (response: Response) => void
+    const held = new Promise<Response>((resolve) => { provideInfo = resolve })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(held)
+      .mockImplementation(async () => Response.json({ sessions: [] }))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    const controller = new AbortController()
+    let refused: unknown
+    const cancelled = client.listHistory(controller.signal).catch((error: unknown) => { refused = error })
+    const remaining = client.listSessions()
+    const matchingPeer = () => Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+    try {
+      controller.abort()
+      await vi.waitFor(() => expect(refused).toMatchObject({ uncertainDelivery: false }), { timeout: 500 })
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+      provideInfo(matchingPeer())
+      await expect(remaining).resolves.toEqual([])
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        '/node-api/info', '/node-api/sessions',
+      ])
+    } finally {
+      provideInfo(matchingPeer())
+      await Promise.allSettled([cancelled, remaining])
+      client.stop()
+    }
+  })
+
+  it('refuses an operation when the binding retires after verification but before dispatch', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    const verify = client['verifyIdentity'].bind(client)
+    vi.spyOn(client as unknown as { verifyIdentity: typeof verify }, 'verifyIdentity')
+      .mockImplementation(async (signal) => { await verify(signal); client.stop() })
+
+    const outcome = await client.createSession({ cwd: '/synthetic' }).catch((error: unknown) => error)
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    expect(outcome).toMatchObject({ statusCode: 503, uncertainDelivery: false })
+  })
+
+  it('aborts in-flight HTTP for a retired registration', async () => {
+    let releaseResponse!: (response: Response) => void
+    const response = new Promise<Response>((resolve) => { releaseResponse = resolve })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(response)
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn(), { id: 'peer-a', name: 'Peer A', version: 'test' })
+    const read = client.listSessions()
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+      client.stop()
+      expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+      releaseResponse(Response.json({ sessions: [] }))
+      await expect(read).rejects.toThrow()
+    } finally {
+      releaseResponse(Response.json({ sessions: [] }))
+      await Promise.allSettled([read])
+      client.stop()
+    }
+  })
+
+  it.each(['send', 'approve trust', 'create'] as const)('checks Stop again before remote %s leaves peer verification', async (operation) => {
+    let provideInfo!: (response: Response) => void
+    const identity = new Promise<Response>((resolve) => { provideInfo = resolve })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(identity)
+      .mockImplementation(async () => Response.json({}))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    let stopping = false
+    const assertActive = () => { if (stopping) throw new Error('Synthetic stop intent') }
+    const perform = {
+      send: () => client.sendMessage('session', { content: 'Do not dispatch' }, assertActive),
+      'approve trust': () => client.replyPermission('session', 'trust', { optionId: 'terminal:allow' }, assertActive),
+      create: () => client.createSession({ cwd: '/synthetic' }, assertActive),
+    }
+    const result = perform[operation]().catch((error: unknown) => error)
+    const matchingPeer = () => Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+    try {
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+      stopping = true
+      provideInfo(matchingPeer())
+      const outcome = await result
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+      expect(outcome).toMatchObject({ message: 'Synthetic stop intent' })
+    } finally {
+      provideInfo(matchingPeer())
+      await result
+      client.stop()
+    }
+  })
+
+  it.each([401, 403])('preserves a %i credential refusal before dispatching a queued prompt', async (statusCode) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ error: 'Pairing credential refused', uncertainDelivery: true }, { status: statusCode }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).rejects.toMatchObject({
+      statusCode, message: 'Pairing credential refused', uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    client.stop()
+  })
+
+  it('keeps final-URL guidance when the peer check is redirected', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 308, headers: { location: 'https://other.invalid' } }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.createSession({ cwd: '/synthetic' })).rejects.toMatchObject({
+      statusCode: 502, message: expect.stringContaining('Configure the final node URL'), uncertainDelivery: false,
+    })
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).rejects.toMatchObject({
+      name: 'RemoteNodeRedirectError', statusCode: 502, uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info', '/node-api/info'])
+    client.stop()
+  })
+
+  it.each(['listSkills', 'listMcpServers'] as const)('keeps final-URL guidance in %s when verification redirects', async (read) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 308, headers: { location: 'https://other.invalid' } }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client[read]('session', 'copilot')).rejects.toMatchObject({
+      name: 'RemoteNodeRedirectError', statusCode: 502,
+      message: expect.stringContaining('Configure the final node URL'),
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    client.stop()
+  })
+
+  it('distinguishes a missing identity endpoint from a missing session', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ error: 'Identity endpoint not found' }, { status: 404 }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.getSession('session')).rejects.toMatchObject({ statusCode: 503, uncertainDelivery: false })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+
+    fetch.mockResolvedValueOnce(Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' }))
+      .mockResolvedValueOnce(Response.json({ error: 'Session not found' }, { status: 404 }))
+    await expect(client.getSession('session')).rejects.toMatchObject({ statusCode: 404, message: 'Session not found' })
+    client.stop()
+  })
+
+  it('does not make queued delivery uncertain when the identity check sends no dispatch', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ error: 'Identity endpoint not found' }, { status: 404 }),
+    )
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).rejects.toMatchObject({
+      statusCode: 503, uncertainDelivery: false,
+    })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+    const receipt = { outcome: 'sent', promptId: 'queued', attemptId: '12345678-0000-4000-8000-012345678900' }
+    fetch.mockResolvedValueOnce(Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' }))
+      .mockResolvedValueOnce(Response.json(receipt))
+    await expect(client.dispatchQueuedPrompt('session', 'queued', 'Continue')).resolves.toEqual(receipt)
+    client.stop()
+  })
+
+  it('gives node Stop its full transport budget after peer verification', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    let provideInfo!: (response: Response) => void
+    const held = new Promise<Response>((resolve) => { provideInfo = resolve })
+    const stopAck = { sessionId: 'session', outcome: 'stopped', checkedAt: '2026-12-06T17:00:00Z', scope: 'provider-owned' }
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(held)
+      .mockImplementation(async () => Response.json(stopAck))
+    const client = new RemoteNodeClient({
+      id: 'peer-a', name: 'Peer A', baseUrl: 'http://peer-a.test', token: 'synthetic-only',
+    }, vi.fn())
+    const stopping = client.cancelWithAck('session', 10_000)
+    const matchingPeer = () => Response.json({ id: 'peer-a', name: 'Peer A', version: 'test' })
+    try {
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(timeout.mock.calls).toEqual([[15_000]])
+      provideInfo(matchingPeer())
+      await expect(stopping).resolves.toEqual(stopAck)
+      expect(timeout.mock.calls).toEqual([[15_000], [15_000]])
+    } finally {
+      provideInfo(matchingPeer())
+      await Promise.allSettled([stopping])
+      client.stop()
+    }
+  })
+
+  it('refuses old same-ID Knowledge roots in flight, during failed cleanup, and after restart', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockResolvedValue({ id: 'peer-a', name: 'Peer A', version: 'test' })
+    const list = vi.spyOn(RemoteNodeClient.prototype, 'listKnowledge')
+      .mockResolvedValue({ path: '.', entries: [] })
+    const read = vi.spyOn(RemoteNodeClient.prototype, 'readKnowledgeFile')
+      .mockRejectedValue(new Error('Synthetic stale route was contacted'))
+    const boot = (knowledgeStore: KnowledgeStore) => buildApp({
+      dataDirectory: directory, knowledgeStore, logger: false, managerAgent: false,
+      transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
+    })
+    const catalog = new KnowledgeStore(directory)
+    const runtime = await boot(catalog)
+    const headers = { host: 'localhost', origin: 'http://localhost' }
+    let rejectCleanup: ((error: Error) => void) | undefined
+    let releaseList!: (value: WorkspaceListing) => void
+    let releaseFile!: (value: WorkspaceFile) => void
+    const listing = { path: '.', entries: [] }
+    const file = {
+      name: 'note.md', path: 'note.md', kind: 'markdown' as const, size: 10,
+      mimeType: 'text/markdown', content: 'Old folder',
+    }
+    try {
+      const peer = await runtime.manager!.registerComputer({ baseUrl: 'http://peer-a.test', token: 'synthetic-old' })
+      const root = await catalog.addRoot({
+        computerId: 'peer-a', computerName: 'Peer A', path: '/synthetic/folder', name: 'Old root',
+        lifecycleGeneration: peer.lifecycleGeneration,
+      })
+      const url = `/api/knowledge/roots/${root.id}`
+      expect((await runtime.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(200)
+      list.mockClear()
+      list.mockReturnValueOnce(new Promise((resolve) => { releaseList = resolve }))
+      read.mockReturnValueOnce(new Promise((resolve) => { releaseFile = resolve }))
+      const pendingList = runtime.app.inject({ url: `${url}/entries`, headers }).then((response) => response)
+      const pendingFile = runtime.app.inject({ url: `${url}/file?path=note.md`, headers }).then((response) => response)
+      await vi.waitFor(() => {
+        expect(list).toHaveBeenCalledOnce()
+        expect(read).toHaveBeenCalledOnce()
+      })
+      vi.spyOn(catalog, 'removeRootsForComputer').mockImplementationOnce(() =>
+        new Promise((_resolve, reject) => { rejectCleanup = reject }))
+      const replacement = runtime.app.inject({
+        method: 'POST', url: '/api/computers/peer-a/replace', headers,
+        payload: {
+          baseUrl: 'http://peer-b.test', token: 'synthetic-new', confirm: true,
+          expectedLifecycleGeneration: peer.lifecycleGeneration,
+        },
+      }).then((response) => response)
+      await vi.waitFor(() => expect(rejectCleanup).toBeDefined())
+      expect((await runtime.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(404)
+      expect((await runtime.app.inject({ url: `${url}/file?path=note.md`, headers })).statusCode).toBe(404)
+      releaseList(listing)
+      releaseFile(file)
+      expect((await pendingList).statusCode).toBe(404)
+      expect((await pendingFile).statusCode).toBe(404)
+      rejectCleanup?.(new Error('Synthetic catalog write failure'))
+      expect((await replacement).statusCode).toBe(200)
+      expect(list).toHaveBeenCalledOnce()
+      expect(read).toHaveBeenCalledOnce()
+      list.mockClear()
+      await runtime.app.close()
+      const restarted = await boot(new KnowledgeStore(directory))
+      try {
+        expect((await restarted.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(404)
+        expect((await restarted.app.inject({ url: '/api/knowledge/roots', headers })).json().roots).toEqual([])
+        expect(list).not.toHaveBeenCalled()
+      } finally {
+        await restarted.app.close()
+      }
+    } finally {
+      releaseList?.(listing)
+      releaseFile?.(file)
+      rejectCleanup?.(new Error('Synthetic catalog cleanup cancelled'))
+      await runtime.app.close()
+    }
+  })
+
+  it('keeps Add non-destructive, rejects reconnect substitution, and rotates Replace generation', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    const peers: Record<string, NodeInfo> = {
+      'http://peer-a.test': { id: 'peer-a', name: 'Peer A', version: 'test' },
+      'http://peer-b.test': { id: 'peer-b', name: 'Peer B', version: 'test' },
+      'http://peer-c.test': { id: 'peer-b', name: 'Peer B replacement', version: 'test' },
+    }
+    vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockImplementation(async function (this: RemoteNodeClient) {
+      const info = peers[this.computer.baseUrl]
+      if (!info) throw new Error('Unknown synthetic peer')
+      return info
+    })
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const transfers = vi.spyOn(RemoteNodeClient.prototype, 'listKnowledge')
+      .mockRejectedValue(new Error('Synthetic stale route was contacted'))
+    const registry = new ComputerRegistry(directory)
+    const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const identity = {
+      info: { id: 'hub', name: 'Hub', version: 'test' },
+      lifecycleGeneration: 'hub-generation',
+    } as unknown as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, registry)
+    await manager.initialize()
+
+    const added = await manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'token-a', name: 'Build peer' })
+      .catch((error: unknown) => { throw error })
+    const firstGeneration = added.lifecycleGeneration
+    const firstClient = manager['clients'].get('peer-a')
+    await expect(manager.addComputer({ baseUrl: 'http://peer-a.test', token: 'token-a', name: 'Changed name' }))
+      .rejects.toMatchObject({ statusCode: 409 })
+    await expect(manager.registerComputer({ baseUrl: 'http://peer-a.test', token: 'substitute-token', name: 'Changed name' }))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(manager['clients'].get('peer-a')).toBe(firstClient)
+    expect(manager.listComputers().find((computer) => computer.id === 'peer-a')).toMatchObject({
+      name: 'Build peer', lifecycleGeneration: firstGeneration,
+    })
+
+    peers['http://peer-a.test'] = peers['http://peer-b.test']
+    await expect(manager.reconnectComputer('peer-a')).rejects.toMatchObject({ statusCode: 409 })
+    expect(manager.listComputers().find((computer) => computer.id === 'peer-a')).toMatchObject({
+      online: false, lifecycleGeneration: firstGeneration,
+    })
+    expect(registry.get('peer-a')).toMatchObject({ baseUrl: 'http://peer-a.test', lifecycleGeneration: firstGeneration })
+    await expect(manager.listKnowledge('peer-a', '/synthetic')).rejects.toThrow()
+    expect(transfers).not.toHaveBeenCalled()
+
+    const replaced = await manager.replaceComputer('peer-a', {
+      baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true, expectedLifecycleGeneration: firstGeneration!,
+    })
+    expect(replaced.id).toBe('peer-b')
+    expect(replaced.lifecycleGeneration).not.toBe(firstGeneration)
+    expect(registry.list().map((computer) => computer.id)).toEqual(['peer-b'])
+
+    const currentClient = manager['clients'].get('peer-b')!
+    manager['sessionCache'].set('peer-b', [])
+    manager['metadataClients'].set('peer-b', currentClient)
+    const events: Array<{ type: string; computerId?: string }> = []
+    manager.on('event', (event) => {
+      if (event.type === 'computer.removed') events.push(event)
+    })
+    await manager.replaceComputer('peer-b', {
+      baseUrl: 'http://peer-c.test', token: 'token-c', confirm: true,
+      expectedLifecycleGeneration: replaced.lifecycleGeneration!,
+    })
+    expect(manager['sessionCache'].has('peer-b')).toBe(false)
+    expect(manager['metadataClients'].has('peer-b')).toBe(false)
+    expect(events).toContainEqual({ type: 'computer.removed', computerId: 'peer-b' })
+    vi.mocked(RemoteNodeClient.prototype.getInfo).mockClear()
+    await expect(manager.replaceComputer('peer-b', {
+      baseUrl: 'http://peer-b.test', token: 'token-b', confirm: true,
+      expectedLifecycleGeneration: replaced.lifecycleGeneration!,
+    })).rejects.toMatchObject({ statusCode: 409 })
+    expect(RemoteNodeClient.prototype.getInfo).not.toHaveBeenCalled()
+    expect(registry.get('peer-b')?.baseUrl).toBe('http://peer-c.test')
+    manager.stop()
+  })
+
+  it('does not report a prior Replace cleanup failure as a failure to Remove', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockResolvedValue({ id: 'peer', name: 'Peer', version: 'test' })
+    const runtime = await buildApp({
+      dataDirectory: directory, logger: false, managerAgent: false,
+      transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
+    })
+    const headers = { host: 'localhost', origin: 'http://localhost' }
+    try {
+      const peer = await runtime.manager!.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
+      const cleanup = vi.spyOn(runtime.sessionKnowledgeStore!, 'removeComputer')
+        .mockRejectedValueOnce(new Error('Synthetic Replace cleanup failure'))
+      const replacement = await runtime.app.inject({
+        method: 'POST', url: '/api/computers/peer/replace', headers,
+        payload: {
+          baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
+          expectedLifecycleGeneration: peer.lifecycleGeneration,
+        },
+      })
+      expect(replacement.statusCode).toBe(200)
+      const removed = await runtime.app.inject({ method: 'DELETE', url: '/api/computers/peer', headers })
+      expect(removed.statusCode).toBe(204)
+      expect(cleanup).toHaveBeenCalledTimes(2)
+      expect(runtime.manager!.listComputers().some(({ id }) => id === 'peer')).toBe(false)
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
+  it('keeps an unresolved Stop fence on stored-credential reconnect but not on Replace', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const providers: NodeInfo['providers'] = [
+      { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true },
+    ]
+    const mutations: string[] = []
+    const session = { id: 'same-session-id', cwd: '/synthetic', title: 'Synthetic', status: 'idle',
+      updatedAt: '2026-12-07T00:00:00.000Z', messages: [] }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/node-api/info') return Response.json({ id: 'peer', name: 'Peer', version: 'test', providers })
+      if (url.pathname.endsWith('/cancel-with-ack')) throw new TypeError('Fixture Stop never reached owner')
+      if (init?.method === 'POST' && url.pathname.endsWith('/messages')) mutations.push(url.host)
+      return Response.json({ session, sessions: [] })
+    })
+    const registry = new ComputerRegistry(directory)
+    const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const identity = { info: { id: 'hub', name: 'Hub', version: 'test' }, lifecycleGeneration: 'hub-generation' } as unknown as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, registry)
+    await manager.initialize()
+    try {
+      const old = await manager.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
+      await expect(manager.cancelWithAck('peer', session.id, 100)).resolves.toMatchObject({ outcome: 'unknown' })
+      await manager.reconnectComputer('peer')
+      await expect(manager.sendMessage('peer', session.id, { content: 'Do not dispatch' })).rejects.toMatchObject({
+        statusCode: 409, uncertainDelivery: false,
+      })
+      expect(mutations).toEqual([])
+      await manager.replaceComputer('peer', {
+        baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
+        expectedLifecycleGeneration: old.lifecycleGeneration!,
+      })
+      await manager.sendMessage('peer', session.id, { content: 'Independent new pairing' })
+      expect(mutations).toEqual(['new.test'])
+    } finally {
+      manager.stop()
+    }
+  })
+
+  it('does not send an identified prompt to the replacement while its old session is being checked', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const providers: NodeInfo['providers'] = [
+      { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true },
+    ]
+    vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockResolvedValue({
+      id: 'peer', name: 'Peer', version: 'test', providers,
+    })
+    const registry = new ComputerRegistry(directory)
+    const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const identity = { info: { id: 'hub', name: 'Hub', version: 'test' }, lifecycleGeneration: 'hub-generation' } as unknown as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, registry)
+    const session = {
+      id: 'same-session', computerId: 'peer', computerName: 'Peer', cwd: '/synthetic', title: 'Synthetic',
+      status: 'idle' as const, updatedAt: '2026-12-07T00:00:00.000Z', messages: [],
+    }
+    let provideSession!: (value: typeof session) => void
+    const checked = new Promise<typeof session>((resolve) => { provideSession = resolve })
+    const read = vi.spyOn(manager, 'readSession').mockReturnValueOnce(checked)
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) =>
+      init?.method === 'POST'
+        ? Response.json({ error: 'Unexpected synthetic dispatch' }, { status: 500 })
+        : Response.json({ sessions: [] }),
+    )
+    await manager.initialize()
+    try {
+      const peer = await manager.addComputer({ baseUrl: 'http://old.test', token: 'old-fixture' })
+      const send = manager.sendMessage('peer', session.id, { content: 'Old pairing only', deliveryId: 'synthetic-root' })
+      const outcome = send.catch((error: unknown) => error)
+      try {
+        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce())
+        await manager.replaceComputer('peer', {
+          baseUrl: 'http://new.test', token: 'new-fixture', confirm: true,
+          expectedLifecycleGeneration: peer.lifecycleGeneration!,
+        })
+        provideSession(session)
+        const result = await outcome
+        expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([])
+        expect(result).toMatchObject({ uncertainDelivery: false })
+      } finally {
+        provideSession(session)
+        await outcome
+      }
+    } finally {
+      manager.stop()
+    }
+  })
+
+  it('sends a saved schedule to the original peer after duplicate Add and to its replacement only after retargeting', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'on')
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_NOTIFICATION_CENTER', 'off')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const id = 'same-computer'
+    const now = '2026-12-07T00:00:00.000Z'
+    const providers: NodeInfo['providers'] = [
+      { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true },
+    ]
+    const peers = new Map([
+      ['old.test', { token: 'old-fixture', sessions: new Map<string, SessionDetail>() }],
+      ['new.test', { token: 'new-fixture', sessions: new Map<string, SessionDetail>() }],
+    ])
+    const launches: string[] = []
+    const delivered: Array<{ host: string; content: string }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { host, pathname } = new URL(String(input))
+      const peer = peers.get(host)
+      if (!peer || new Headers(init?.headers).get('authorization') !== `Bearer ${peer.token}`) {
+        return Response.json({ error: 'Unexpected synthetic pairing credential' }, { status: 401 })
+      }
+      if (pathname === '/node-api/info') return Response.json({ id, name: host, version: 'test', providers })
+      if (pathname === '/node-api/directories/validate') return Response.json({ path: '/synthetic/repo' })
+      if (pathname === '/node-api/sessions' && init?.method === 'POST') {
+        const { launchId, cwd } = JSON.parse(String(init.body)) as { launchId: string; cwd: string }
+        launches.push(host)
+        const session: SessionDetail = {
+          id: `${host}-${peer.sessions.size + 1}`, cwd, launchId, provider: 'copilot', title: 'Scheduled',
+          status: 'idle', isOpen: true, updatedAt: now, messages: [],
+        }
+        peer.sessions.set(session.id, session)
+        return Response.json({ session })
+      }
+      if (pathname === '/node-api/sessions') return Response.json({ sessions: [...peer.sessions.values()] })
+      const launchPath = /^\/node-api\/launches\/([^/]+)$/.exec(pathname)
+      if (launchPath) {
+        const launchId = decodeURIComponent(launchPath[1]!)
+        const session = [...peer.sessions.values()].find((candidate) => candidate.launchId === launchId)
+        const launch: LaunchReconciliation | null = session ? {
+          launchId, sessionId: session.id, receipts: session.promptReceipts ?? [],
+        } : null
+        return Response.json({ launch })
+      }
+      const sessionPath = /^\/node-api\/sessions\/([^/]+)(?:\/(messages|tasks))?$/.exec(pathname)
+      if (sessionPath) {
+        const session = peer.sessions.get(decodeURIComponent(sessionPath[1]!))
+        if (!session) return Response.json({ error: 'Synthetic session not found' }, { status: 404 })
+        if (sessionPath[2] === 'messages' && init?.method === 'POST') {
+          const { deliveryId, content } = JSON.parse(String(init.body)) as { deliveryId: string; content: string }
+          const receipt: PromptAcceptanceReceipt = {
+            deliveryId, sessionId: session.id, promptId: `${session.id}-root`,
+            acceptedAt: now, state: 'delivered', outcome: 'succeeded',
+          }
+          session.promptReceipts = [receipt]
+          delivered.push({ host, content })
+        }
+        if (sessionPath[2] === 'tasks') return Response.json({ supported: true, runningCount: 0, tasks: [] })
+        return Response.json({ session })
+      }
+      return Response.json({ error: 'Unexpected synthetic route' }, { status: 404 })
+    })
+    const runtime = await buildApp({
+      dataDirectory: directory, logger: false, managerAgent: false,
+      transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
+    })
+    const headers = { host: 'localhost', origin: 'http://localhost' }
+    const original = { baseUrl: 'http://old.test', token: 'old-fixture' }
+    const replacement = { baseUrl: 'http://new.test', token: 'new-fixture' }
+    try {
+      const peer = await runtime.manager!.addComputer(original)
+      const saved = await runtime.app.inject({ method: 'POST', url: '/api/schedules', headers, payload: {
+        name: 'Synthetic pairing check', prompt: 'Check the synthetic repository',
+        target: { computerId: id, folder: '/synthetic/repo', provider: 'copilot' },
+        recurrence: { type: 'daily', time: '09:00' }, enabled: false,
+      } })
+      expect(saved.statusCode).toBe(201)
+      const { schedule } = saved.json<{ schedule: Schedule }>()
+      expect(schedule.target.lifecycleGeneration).toBe(peer.lifecycleGeneration)
+      const run = async () => {
+        const response = await runtime.app.inject({ method: 'POST', url: `/api/schedules/${schedule.id}/run`, headers })
+        expect(response.statusCode).toBe(202)
+        return response.json<{ run: ScheduleRun }>().run
+      }
+
+      expect((await runtime.app.inject({
+        method: 'POST', url: '/api/computers', headers, payload: replacement,
+      })).statusCode).toBe(409)
+      const first = await run()
+      await vi.waitFor(() => expect(runtime.scheduler!.store.getRun(first.id).status).toBe('succeeded'))
+      expect(launches).toEqual(['old.test'])
+      expect(delivered).toEqual([{ host: 'old.test', content: schedule.prompt }])
+
+      const replace = await runtime.app.inject({
+        method: 'POST', url: `/api/computers/${id}/replace`, headers,
+        payload: { ...replacement, confirm: true, expectedLifecycleGeneration: peer.lifecycleGeneration },
+      })
+      expect(replace.statusCode).toBe(200)
+      const generation = replace.json().computer.lifecycleGeneration as string
+      expect(generation).not.toBe(peer.lifecycleGeneration)
+      const fenced = await run()
+      expect(fenced.status).toBe('missed')
+      expect(fenced.error).toMatch(/pairing changed/i)
+      expect(launches).toEqual(['old.test'])
+      expect(delivered).toHaveLength(1)
+
+      const retargeted = await runtime.app.inject({
+        method: 'PATCH', url: `/api/schedules/${schedule.id}`, headers,
+        payload: { revision: schedule.revision, target: { ...schedule.target, lifecycleGeneration: generation } },
+      })
+      expect(retargeted.statusCode).toBe(200)
+      const last = await run()
+      await vi.waitFor(() => expect(runtime.scheduler!.store.getRun(last.id).status).toBe('succeeded'))
+      expect(launches).toEqual(['old.test', 'new.test'])
+      expect(delivered).toEqual([
+        { host: 'old.test', content: schedule.prompt }, { host: 'new.test', content: schedule.prompt },
+      ])
+    } finally {
+      await runtime.app.close()
+    }
+  })
+})

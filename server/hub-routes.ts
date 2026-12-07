@@ -8,6 +8,7 @@ import {
 } from './side-question.js'
 import type {
   HubEvent,
+  KnowledgeRoot,
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
   ManagedSession,
@@ -96,6 +97,10 @@ const addComputerSchema = z.object({
   baseUrl: z.string().trim().url().max(2048),
   token: z.string().trim().min(1).max(500),
   name: z.string().trim().min(1).max(100).optional(),
+})
+const replaceComputerSchema = addComputerSchema.extend({
+  confirm: z.literal(true),
+  expectedLifecycleGeneration: z.string().min(1).max(200),
 })
 
 const sideQuestionSchema = z.object({
@@ -557,9 +562,38 @@ export async function registerHubRoutes(
 
   app.post('/api/computers', async (request, reply) => {
     const input = addComputerSchema.parse(request.body)
-    const computer = await manager.registerComputer(input)
+    const computer = await manager.addComputer(input)
     return reply.code(201).send({ computer })
   })
+
+  app.post<{ Params: { computerId: string } }>(
+    '/api/computers/:computerId/reconnect',
+    async (request) => ({
+      computer: await manager.reconnectComputer(request.params.computerId),
+    }),
+  )
+
+  app.post<{ Params: { computerId: string } }>(
+    '/api/computers/:computerId/replace',
+    async (request) => {
+      const input = replaceComputerSchema.parse(request.body)
+      const computer = await manager.replaceComputer(request.params.computerId, input)
+      const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
+      // Generation filtering already makes retired roots unavailable, even
+      // if housekeeping cannot finish or a new root is added during cleanup.
+      try {
+        await knowledge.removeRootsForComputer(request.params.computerId, true)
+      } catch (error) {
+        request.log.warn({ err: error }, 'Could not remove retired Knowledge roots')
+      }
+      try {
+        await finishKnowledgeRemoval?.()
+      } catch (error) {
+        request.log.warn({ err: error }, 'Could not remove retired session Knowledge bindings')
+      }
+      return { computer }
+    },
+  )
 
   app.delete<{ Params: { computerId: string } }>(
     '/api/computers/:computerId',
@@ -599,6 +633,16 @@ export async function registerHubRoutes(
       return reply.code(404).send({ error: 'Computer is not registered' })
     }
     const registrationIsCurrent = manager.captureComputerRegistration(input.computerId)
+    const lifecycleGeneration = computer.isLocal ? undefined : computer.lifecycleGeneration
+    const registrationRefused = (step: 'validating' | 'saving') => {
+      const registered = manager.listComputers().some((entry) => entry.id === input.computerId)
+      noteRefusalReason(request, registered ? 'knowledge-root.pairing-changed' : 'not-registered')
+      return reply.code(registered ? 409 : 404).send({
+        error: registered
+          ? `Computer pairing changed while ${step} this folder. Choose the computer again.`
+          : 'Computer is not registered',
+      })
+    }
     const roots = knowledge.listRoots()
     const submittedRoot = roots.find(
       (root) =>
@@ -618,6 +662,7 @@ export async function registerHubRoutes(
         input.path,
         submittedConfinement,
       )
+      if (!registrationIsCurrent()) return registrationRefused('validating')
       const existingRoot = submittedRoot ?? roots.find(
         (root) =>
           root.computerId === input.computerId &&
@@ -642,19 +687,11 @@ export async function registerHubRoutes(
       }
       throw error
     }
-    if (!registrationIsCurrent()) {
-      const registered = manager.listComputers()
-        .some((entry) => entry.id === input.computerId)
-      noteRefusalReason(request, registered ? 'knowledge-root.pairing-changed' : 'not-registered')
-      return reply.code(registered ? 409 : 404).send({
-        error: registered
-          ? 'Computer pairing changed while validating this folder. Choose the computer again.'
-          : 'Computer is not registered',
-      })
-    }
+    if (!registrationIsCurrent()) return registrationRefused('validating')
     const reservation = await knowledge.reserveRoot({
       computerId: input.computerId,
       computerName: computer.name,
+      lifecycleGeneration,
       path: canonicalPath,
       name:
         input.name?.trim() ||
@@ -665,16 +702,7 @@ export async function registerHubRoutes(
     // The registration decision runs inside the store's serialized finalize
     // operation. Nothing can replace this pairing while finalization waits
     // behind another Knowledge write and then slip through with stale data.
-    if (!(await reservation.finalize(registrationIsCurrent))) {
-      const registered = manager.listComputers()
-        .some((entry) => entry.id === input.computerId)
-      noteRefusalReason(request, registered ? 'knowledge-root.pairing-changed' : 'not-registered')
-      return reply.code(registered ? 409 : 404).send({
-        error: registered
-          ? 'Computer pairing changed while saving this folder. Choose the computer again.'
-          : 'Computer is not registered',
-      })
-    }
+    if (!(await reservation.finalize(registrationIsCurrent))) return registrationRefused('saving')
     return reply.code(201).send({ root, listing })
   })
 
@@ -689,13 +717,22 @@ export async function registerHubRoutes(
     },
   )
 
+  async function readCurrentKnowledgeRoot<T>(
+    id: string, read: (root: KnowledgeRoot) => Promise<T>,
+  ): Promise<T> {
+    const root = knowledge.getRoot(id)
+    const missing = () => Object.assign(new Error('Knowledge root not found'), { statusCode: 404 })
+    if (!root) throw missing()
+    try {
+      return await read(root)
+    } finally {
+      if (!knowledge.getRoot(id)) throw missing()
+    }
+  }
+
   app.get<{ Params: { rootId: string }; Querystring: { path?: string } }>(
     '/api/knowledge/roots/:rootId/entries',
-    async (request, reply) => {
-      const root = knowledge.getRoot(request.params.rootId)
-      if (!root) {
-        return reply.code(404).send({ error: 'Knowledge root not found' })
-      }
+    (request) => readCurrentKnowledgeRoot(request.params.rootId, async (root) => {
       const query = knowledgePathSchema.parse(request.query)
       const listing = await manager.listKnowledge(
         root.computerId,
@@ -704,17 +741,13 @@ export async function registerHubRoutes(
         knowledge.getRootConfinement(root.id),
       )
       return scopeKnowledgeListing(listing, query.basePath)
-    },
+    }),
   )
 
   app.get<{ Params: { rootId: string }; Querystring: { path?: string } }>(
     '/api/knowledge/roots/:rootId/file',
     { config: { compress: false } },
-    async (request, reply) => {
-      const root = knowledge.getRoot(request.params.rootId)
-      if (!root) {
-        return reply.code(404).send({ error: 'Knowledge root not found' })
-      }
+    (request) => readCurrentKnowledgeRoot(request.params.rootId, async (root) => {
       const query = knowledgeFileSchema.parse(request.query)
       const file = await manager.readKnowledgeFile(
         root.computerId,
@@ -723,7 +756,7 @@ export async function registerHubRoutes(
         knowledge.getRootConfinement(root.id),
       )
       return scopeKnowledgeFile(file, query.basePath)
-    },
+    }),
   )
 
   app.get<{

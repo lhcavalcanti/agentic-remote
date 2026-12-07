@@ -113,6 +113,7 @@ import {
   validateSessionDirectory,
   moveSessionToTmux,
   removeQueuedPrompt,
+  replaceComputer,
   reorderQueuedPrompts,
   updateQueuedPrompt,
   renameSession,
@@ -370,6 +371,7 @@ vi.mock('./api', async (importOriginal) => ({
   listSessionSkills: vi.fn(),
   listSessionMcpServers: vi.fn(),
   addComputer: vi.fn(),
+  replaceComputer: vi.fn(),
   removeComputer: vi.fn(),
   createSession: vi.fn(),
   configureRuntime: vi.fn(),
@@ -20517,8 +20519,9 @@ describe('App', () => {
     expect(within(dialog).queryByRole('button', { name: `Remove ${secondComputer.name}` })).not.toBeInTheDocument()
   })
 
-  it('removes unpaired computer sessions and task cache on a connection check', async () => {
-    const remote = { ...secondComputer, providers: taskComputer.providers }
+  it.each(['unpaired', 'replaced outside this browser', 'replaced through this browser'] as const)('removes sessions, drafts and task cache for a computer %s', async (change) => {
+    const remote = { ...secondComputer, providers: taskComputer.providers, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing', name: 'New pairing' }
     const remoteSession = { ...session, id: 'remote-task-session', computerId: remote.id, computerName: remote.name, title: 'Remote task chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
@@ -20531,12 +20534,22 @@ describe('App', () => {
     vi.mocked(listBackgroundTasks).mockResolvedValue(tasks)
     render(<App />)
     await screen.findByRole('button', { name: 'View background tasks for Remote task chat' })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Draft for the old pairing' } })
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'App settings' })
     fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
-    vi.mocked(listComputers).mockResolvedValue([computer])
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Check connection' })).toBeEnabled())
+    if (change === 'replaced through this browser') {
+      vi.mocked(replaceComputer).mockResolvedValueOnce(replacement)
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Replace$/ }))
+      fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+      await within(dialog).findByText(replacement.name, { exact: true })
+    } else {
+      vi.mocked(listComputers).mockResolvedValue(change === 'unpaired' ? [computer] : [computer, replacement])
+      vi.mocked(listSessions).mockResolvedValue([session])
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Check connection' })).toBeEnabled())
+    }
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Project chat'))
     let finish!: (value: BackgroundTaskSnapshot) => void
@@ -20544,12 +20557,172 @@ describe('App', () => {
     vi.mocked(listBackgroundTasks).mockReturnValue(pending)
     const before = vi.mocked(listBackgroundTasks).mock.calls.length
     act(() => {
-      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: remote }) } as MessageEvent)
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: replacement }) } as MessageEvent)
       MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: remoteSession }) } as MessageEvent)
     })
     await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledTimes(before + 1))
     expect(screen.queryByRole('button', { name: 'View background tasks for Remote task chat' })).not.toBeInTheDocument()
     await act(async () => { finish({ supported: true, runningCount: 0, tasks: [] }) })
+    fireEvent.click(await screen.findByRole('button', { name: /^Remote task chat,/ }))
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+  })
+
+  it.each([
+    ['same ID already announced', true, 'none'],
+    ['different ID already announced', false, 'none'],
+    ['same ID superseded', true, 'replaced'],
+    ['different ID superseded', false, 'replaced'],
+    ['different ID retired', false, 'retired'],
+    ['same ID removal seen without announcement', true, 'unannounced'],
+    ['different ID destination seen without source removal', false, 'destination-only'],
+  ] as const)('keeps current pairing state after a delayed Replace reply (%s)', async (_scenario, sameId, followUp) => {
+    const source = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const reply = {
+      ...source, id: sameId ? source.id : 'replacement-node',
+      name: 'HTTP pairing name', lifecycleGeneration: 'replacement-pairing',
+    }
+    const announced = { ...reply, name: 'Socket pairing name' }
+    const current = followUp === 'none' || followUp === 'unannounced' || followUp === 'destination-only' ? announced : {
+      ...announced, id: followUp === 'retired' ? 'current-node' : announced.id,
+      lifecycleGeneration: 'current-pairing', name: 'Current pairing',
+    }
+    const currentSession = { ...secondSession, computerId: current.id, computerName: current.name, title: 'Current pairing chat' }
+    const oldSession = { ...secondSession, id: 'old-pairing-session', computerId: source.id, computerName: source.name, title: 'Old pairing chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, source])
+    if (followUp === 'destination-only') vi.mocked(listSessions).mockResolvedValue([session, oldSession])
+    vi.mocked(getSession).mockImplementation(async (id) =>
+      id === current.id ? currentSession : id === source.id ? oldSession : session,
+    )
+    let finishReplace!: (computer: ComputerSummary) => void
+    vi.mocked(replaceComputer).mockReturnValueOnce(new Promise((resolve) => { finishReplace = resolve }))
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    if (followUp === 'destination-only') {
+      expect(await screen.findByRole('button', { name: /^Old pairing chat,/ })).toBeVisible()
+    }
+    const openRemoteMachines = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+      return dialog
+    }
+    const dialog = await openRemoteMachines()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+    fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+    expect(replaceComputer).toHaveBeenCalledWith(source.id, expect.objectContaining({
+      expectedLifecycleGeneration: source.lifecycleGeneration,
+    }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    const publish = (event: unknown) => MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    act(() => {
+      if (followUp !== 'destination-only') publish({ type: 'computer.removed', computerId: source.id })
+      if (followUp !== 'unannounced') publish({ type: 'computer.updated', computer: announced })
+    })
+    if (followUp === 'unannounced') {
+      vi.mocked(listComputers).mockResolvedValue([computer, current])
+      await act(async () => { finishReplace(reply) })
+      const currentDialog = await openRemoteMachines()
+      expect(await within(currentDialog).findByText(current.name, { exact: true })).toBeVisible()
+      expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+      return
+    }
+    if (followUp !== 'none' && followUp !== 'destination-only') {
+      act(() => {
+        publish({ type: 'computer.removed', computerId: announced.id })
+        publish({ type: 'computer.updated', computer: current })
+      })
+    }
+    act(() => { publish({ type: 'session.upserted', session: currentSession }) })
+    fireEvent.click(await screen.findByRole('button', { name: /^Current pairing chat,/ }))
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Draft for the current pairing' } })
+
+    await act(async () => { finishReplace(reply) })
+    expect(screen.getByLabelText('Message')).toHaveValue('Draft for the current pairing')
+    if (followUp === 'destination-only') {
+      expect(screen.queryByRole('button', { name: /^Old pairing chat,/ })).not.toBeInTheDocument()
+    }
+    const currentDialog = await openRemoteMachines()
+    expect(within(currentDialog).getByText(current.name, { exact: true })).toBeVisible()
+    expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+  })
+
+  it('refetches the session roster after reconnect detects a same-ID pairing replacement', async () => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+    const old = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Old pairing session' }
+    const fresh = { ...old, title: 'Replacement pairing session' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, old])
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? old : session)
+    window.history.replaceState({}, '', `/?computer=${remote.id}&session=${old.id}`)
+    render(<App />)
+    const composer = await screen.findByLabelText('Message')
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(old.title))
+    fireEvent.change(composer, { target: { value: 'Old pairing draft' } })
+
+    vi.mocked(listComputers).mockResolvedValue([computer, replacement])
+    vi.mocked(listSessionListing)
+      .mockResolvedValueOnce({ sessions: [session, old], answeredComputerIds: [computer.id, remote.id] })
+      .mockResolvedValue({ sessions: [session, fresh], answeredComputerIds: [computer.id, remote.id] })
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? fresh : session)
+    act(() => MockWebSocket.instances.at(-1)?.onopen?.())
+    const row = await screen.findByRole('button', { name: /^Replacement pairing session,/ })
+    expect(screen.queryByRole('button', { name: /^Old pairing session,/ })).not.toBeInTheDocument()
+    fireEvent.click(row)
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+  })
+
+  it.each(['startup', 'reconnect'] as const)('does not use a retired pairing from an overtaken %s listing', async (source) => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+    const stable = { ...secondComputer, id: 'stable-node', name: 'Stable node', lifecycleGeneration: 'stable-pairing' }
+    const fresh = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Current pairing chat' }
+    const old = { ...fresh, id: 'retired-session', title: 'Retired pairing chat', replacedSessionIds: [fresh.id] }
+    const stableSession = { ...secondSession, computerId: stable.id, computerName: stable.name, title: 'Stable pairing chat' }
+    const hubOnly = { sessions: [session], answeredComputerIds: [computer.id] }
+    let finishOlder!: (value: Awaited<ReturnType<typeof listSessionListing>>) => void
+    const olderListing = new Promise<Awaited<ReturnType<typeof listSessionListing>>>((resolve) => { finishOlder = resolve })
+    vi.mocked(getSession).mockImplementation(async (id, sessionId) =>
+      id === stable.id ? stableSession : id === remote.id ? (sessionId === fresh.id ? fresh : old) : session,
+    )
+    if (source === 'reconnect') {
+      vi.mocked(listComputers).mockResolvedValueOnce([computer, remote, stable])
+      vi.mocked(listSessionListing).mockResolvedValueOnce(hubOnly)
+    }
+    vi.mocked(listComputers)
+      .mockResolvedValueOnce([computer, remote, stable])
+      .mockResolvedValue([computer, replacement, stable])
+    vi.mocked(listSessionListing).mockReturnValueOnce(olderListing).mockResolvedValue(hubOnly)
+
+    render(<App />)
+    if (source === 'reconnect') {
+      await screen.findByRole('button', { name: /^Project chat,/ })
+      act(() => { MockWebSocket.instances[0]?.onopen?.() })
+      await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(2))
+    }
+    await act(async () => { MockWebSocket.instances[0]?.onopen?.() })
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: fresh }),
+      } as MessageEvent)
+    })
+    await act(async () => {
+      finishOlder({ sessions: [old, stableSession], answeredComputerIds: [remote.id, stable.id] })
+    })
+    expect(await screen.findByRole('button', { name: /^Stable pairing chat,/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+
+    // The old roster must not redirect a link into the new pairing.
+    const currentRow = await screen.findByRole('button', { name: /^Current pairing chat,/ })
+    act(() => {
+      window.history.replaceState({}, '', `/?computer=${remote.id}&session=${fresh.id}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await waitFor(() => expect(currentRow).toHaveAttribute('aria-current', 'page'))
   })
 
   it('drops side answers for a computer a connection check finds unpaired', async () => {

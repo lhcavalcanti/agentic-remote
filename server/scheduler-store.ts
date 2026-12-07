@@ -15,7 +15,7 @@ import {
 } from '../shared/schedule-proposals.js'
 import {
   scheduleCreateSchema, scheduleRunSchema, scheduleSchema, scheduleUpdateSchema, scheduleProviderUnavailableReason, SCHEDULE_ABANDONED_REASON,
-  type Schedule, type ScheduleCreate, type ScheduleRun, type ScheduleRunPage,
+  type Schedule, type ScheduleCreate, type ScheduleRun, type ScheduleRunPage, type ScheduleTarget,
   type ScheduleRunStatus, type ScheduleUpdate, type SchedulerChanged,
 } from '../shared/schedules.js'
 
@@ -149,6 +149,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         Object.keys(next.cursors).some((id) => !ids.has(id)) ||
         next.runs.some((run) => !ids.has(run.scheduleId) || next.runSchedules[run.id]?.id !== run.scheduleId ||
           next.runSchedules[run.id]?.target.computerId !== run.computerId ||
+          next.runSchedules[run.id]?.target.lifecycleGeneration !== run.lifecycleGeneration ||
           next.occurrences[occurrenceKey(run.scheduleId, run.occurrenceAt)] !== run.id)) {
       throw new Error('Invalid scheduler identities')
     }
@@ -245,8 +246,15 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     return structuredClone(proposal)
   }
 
-  async propose(input: ScheduleProposalInput, allowAll = false): Promise<ScheduleProposal> {
+  async propose(
+    input: ScheduleProposalInput, allowAll = false,
+    bindTarget?: (target: ScheduleTarget, explicitRetarget?: boolean) => ScheduleTarget,
+  ): Promise<ScheduleProposal> {
     const parsed = scheduleProposalInputSchema.parse(input)
+    const draft = parsed.operation === 'create' && bindTarget
+      ? { ...parsed, payload: { ...parsed.payload, target: bindTarget(parsed.payload.target) } }
+      : parsed
+    if (draft.operation === 'update' && draft.payload.target !== undefined) bindTarget?.(draft.payload.target, true)
     return this.commit((next) => {
       if (next.proposals.length >= 1000) {
         const oldest = next.proposals.findIndex((entry) => !['pending', 'approved'].includes(entry.status))
@@ -254,7 +262,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         next.proposals.splice(oldest, 1)
       }
       const proposal = scheduleProposalSchema.parse({
-        ...parsed, id: randomUUID(), createdBy: 'oracle', createdAt: this.now(),
+        ...draft, id: randomUUID(), createdBy: 'oracle', createdAt: this.now(),
         expiresAt: new Date(Date.parse(this.now()) + 24 * 60 * 60_000).toISOString(), status: 'pending',
       })
       this.proposalCandidate(next, proposal, allowAll)
@@ -264,7 +272,11 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
   }
 
   /** All approval guards and the schedule mutation share the durable transaction. */
-  async approveProposal(id: string, allowAll = false): Promise<ScheduleProposal> {
+  async approveProposal(
+    id: string,
+    allowAll = false,
+    bindTarget?: (target: ScheduleTarget, explicitRetarget?: boolean) => ScheduleTarget,
+  ): Promise<ScheduleProposal> {
     const proposal = await this.commit((next) => {
       const proposal = next.proposals.find((entry) => entry.id === id)
       if (!proposal) throw failure('Schedule proposal not found', 404)
@@ -275,7 +287,10 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         return { result: proposal, proposalId: id }
       }
       try {
-        const schedule = this.proposalCandidate(next, proposal, allowAll)
+        if (proposal.operation === 'create' && !proposal.payload.target.lifecycleGeneration) {
+          throw failure('This proposal has no pinned pairing; ask Oracle to make a new proposal', 409)
+        }
+        const schedule = this.proposalCandidate(next, proposal, allowAll, bindTarget)
         if (proposal.operation === 'run-now') {
           if (schedule.archived) throw failure('Archived schedules cannot run', 409)
           proposal.status = 'approved'
@@ -346,19 +361,34 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     })
   }
 
-  private proposalCandidate(next: State, proposal: ScheduleProposal, allowAll: boolean): Schedule {
+  private proposalCandidate(
+    next: State,
+    proposal: ScheduleProposal,
+    allowAll: boolean,
+    bindTarget?: (target: ScheduleTarget, explicitRetarget?: boolean) => ScheduleTarget,
+  ): Schedule {
     let schedule: Schedule
     if (proposal.operation === 'create') {
+      bindTarget?.(proposal.payload.target, true)
       schedule = scheduleSchema.parse({
-        ...proposal.payload, id: proposal.id, revision: 1, archived: false, createdBy: 'oracle',
+        ...proposal.payload,
+        id: proposal.id, revision: 1, archived: false, createdBy: 'oracle',
         createdAt: this.now(), updatedAt: this.now(),
       })
     } else {
       const previous = this.requireSchedule(next, proposal.scheduleId, proposal.baseRevision)
-      const changes = proposal.operation === 'update' ? proposal.payload
+      const changes: Partial<Schedule> = proposal.operation === 'update' ? proposal.payload
         : proposal.operation === 'enable' ? { enabled: true }
           : proposal.operation === 'disable' ? { enabled: false }
             : proposal.operation === 'archive' ? { archived: true, enabled: false } : {}
+      const pausing = proposal.operation === 'disable' || proposal.operation === 'archive' ||
+        (proposal.operation === 'update' && proposal.payload.enabled === false && proposal.payload.target === undefined)
+      if (bindTarget && !pausing) {
+        const target = proposal.operation === 'update' && proposal.payload.target !== undefined
+          ? proposal.payload.target
+          : previous.target
+        bindTarget(target, true)
+      }
       schedule = scheduleSchema.parse({
         ...previous, ...changes,
         revision: previous.revision + (proposal.operation === 'run-now' ? 0 : 1), updatedAt: this.now(),
@@ -522,7 +552,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       }
       const run = scheduleRunSchema.parse({
         id: randomUUID(), scheduleId, occurrenceAt, trigger, status,
-        launchId: randomUUID(), computerId: schedule.target.computerId, createdAt: this.now(),
+        launchId: randomUUID(), computerId: schedule.target.computerId,
+        ...(schedule.target.lifecycleGeneration ? { lifecycleGeneration: schedule.target.lifecycleGeneration } : {}),
+        createdAt: this.now(),
         ...(!['pending', 'launching', 'running', 'needs-input', 'stopping'].includes(status) ? { endedAt: this.now() } : {}),
         ...(error ? { error } : {}),
       })
@@ -549,25 +581,46 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     })
   }
 
-  async changeRun(id: string, changes: Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>>): Promise<ScheduleRun> {
+  async changeRun(
+    id: string, changes: Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>>,
+    expectedStatus?: ScheduleRunStatus,
+  ): Promise<ScheduleRun> {
     await this.work
     if (!this.initialized || this.poisoned) throw new Error('Scheduler store is unavailable or its commit outcome is uncertain')
     const existing = this.state.runs.find((run) => run.id === id)
     if (existing && Object.entries(changes).every(([key, value]) => isDeepStrictEqual(Reflect.get(existing, key), value))) {
       return structuredClone(existing)
     }
-    return this.commit((next) => {
-      const position = next.runs.findIndex((run) => run.id === id)
-      if (position < 0) throw failure('Schedule run not found', 404)
-      if (next.runs[position].abandonedAt) return { result: next.runs[position] }
-      const previous = next.runs[position]
-      const notified = !previous.attention && next.notificationFences.includes(
-        notificationIdentity('schedule.run.needs-input', previous.scheduleId, previous.id, 'needs-input'))
-      const attention = changes.attention ?? scheduleAttentionAfterStatus(previous, changes.status ?? previous.status, notified)
-      const run = scheduleRunSchema.parse({ ...previous, ...changes, ...(attention ? { attention } : {}) })
-      next.runs[position] = run
-      return { result: run, scheduleId: run.scheduleId, runId: id }
-    })
+    return this.commit((next) => this.updateRun(next, id, (run) =>
+      expectedStatus === undefined || run.status === expectedStatus ? changes : undefined))
+  }
+
+  beginStop(id: string, at: string, recovering: () => boolean = () => false): Promise<ScheduleRun> {
+    return this.commit((next) => this.updateRun(next, id, (run) => {
+      if (!isInFlight(run) || run.status === 'stopping') return
+      if (run.status === 'pending' && !run.startedAt && !run.sessionId &&
+          !run.rootPromptReceipt && !run.rootPromptAcceptance && !recovering()) {
+        return { status: 'stopped', endedAt: at, outcomeUnknown: undefined }
+      }
+      return { status: 'stopping', outcomeUnknown: true }
+    }))
+  }
+
+  private updateRun(
+    next: State, id: string, update: (run: ScheduleRun) =>
+      Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>> | undefined,
+  ) {
+    const position = next.runs.findIndex((run) => run.id === id)
+    if (position < 0) throw failure('Schedule run not found', 404)
+    const previous = next.runs[position]
+    const changes = previous.abandonedAt ? undefined : update(previous)
+    if (!changes) return { result: previous }
+    const notified = !previous.attention && next.notificationFences.includes(
+      notificationIdentity('schedule.run.needs-input', previous.scheduleId, previous.id, 'needs-input'))
+    const attention = changes.attention ?? scheduleAttentionAfterStatus(previous, changes.status ?? previous.status, notified)
+    const run = scheduleRunSchema.parse({ ...previous, ...changes, ...(attention ? { attention } : {}) })
+    next.runs[position] = run
+    return { result: run, scheduleId: run.scheduleId, runId: id }
   }
 
   async recordSessionAttention(session: ScheduleAttentionSession): Promise<void> {
@@ -616,7 +669,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     })
   }
 
-  applyOverlap(id: string): Promise<ScheduleRun[]> {
+  applyOverlap(id: string, pairingIsCurrent: (run: ScheduleRun) => boolean = () => true): Promise<ScheduleRun[]> {
     return this.commit((next) => {
       const position = next.runs.findIndex((run) => run.id === id)
       if (position < 0) throw failure('Schedule run not found', 404)
@@ -624,9 +677,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       const stopping: ScheduleRun[] = []
       // Overlap can update several runs; invalidate the whole schedule.
       const change = { result: stopping, scheduleId: run.scheduleId, runIds: [] as string[] }
-      if (run.status !== 'pending') return change
+      if (run.status !== 'pending' || !pairingIsCurrent(run)) return change
       const previous = next.runs.slice(0, position).filter((other) =>
-        other.scheduleId === run.scheduleId && isInFlight(other))
+        other.scheduleId === run.scheduleId && isInFlight(other) && pairingIsCurrent(other))
       if (!previous.length) return change
       const policy = next.runSchedules[id].overlap
       const endedAt = this.now()

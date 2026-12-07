@@ -412,6 +412,7 @@ export async function registerSessionKnowledgeRoutes(
           reservation = await knowledge.reserveRoot({
             computerId,
             computerName: computer.name,
+            lifecycleGeneration: computer.isLocal ? undefined : computer.lifecycleGeneration,
             path: location.path,
             name: knowledgeBaseName(location.path),
           }, {
@@ -539,6 +540,7 @@ export async function registerSessionKnowledgeRoutes(
         } catch (error) {
           if (errorStatusCode(error) !== 404) throw error
         }
+        rootIsCurrent?.()
         const listing = await manager.listKnowledge(
           root.computerId,
           canonicalPath,

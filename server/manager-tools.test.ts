@@ -157,10 +157,13 @@ describe('manager tools', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  async function enableSchedulerTools() {
+  async function enableSchedulerTools(
+    bindTarget: Parameters<SchedulerStore['propose']>[2] = (target) => ({ ...target, lifecycleGeneration: 'pair-a' }),
+  ) {
     const store = new SchedulerStore(root, { now: () => Date.parse('2026-11-14T18:00:00Z') })
     await store.initialize()
     host.scheduler = () => store
+    host.schedulerBindTarget = bindTarget
     tools = new Map(createManagerTools(host, (entry) => activities.push(entry)).map((tool) => [tool.name, tool]))
     return store
   }
@@ -205,6 +208,24 @@ describe('manager tools', () => {
     expect(store.allRuns()).toEqual([])
     expect(activities).toHaveLength(6)
     expect(tools.has('delete_schedule')).toBe(false)
+  })
+
+  it('pins an Oracle create proposal before the same computer ID is paired again', async () => {
+    let generation = 'pair-a'
+    const bindTarget: NonNullable<Parameters<SchedulerStore['propose']>[2]> = (target) => {
+      if (target.lifecycleGeneration && target.lifecycleGeneration !== generation) throw new Error('Older pairing')
+      return { ...target, lifecycleGeneration: generation }
+    }
+    const store = await enableSchedulerTools(bindTarget)
+    const { proposalId } = JSON.parse(await call('create_schedule', scheduleInput()) as string)
+    generation = 'pair-b'
+
+    await expect(store.approveProposal(proposalId, false, bindTarget))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(store.proposal(proposalId)).toMatchObject({
+      status: 'failed', payload: { target: { computerId: 'hub', lifecycleGeneration: 'pair-a' } },
+    })
+    expect(store.list()).toEqual([])
   })
 
   it.each(['typed', 'voice', 'proactive', 'task'] as const)('allows bounded schedule reads in %s and Ask mode', async (kind) => {

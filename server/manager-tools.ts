@@ -70,6 +70,7 @@ export interface ManagerToolHost {
   /** Present only on scheduler-enabled hubs. No direct scheduler mutation tools. */
   scheduler?: () => SchedulerStore | undefined
   schedulerAllowAllForOracle?: () => boolean
+  schedulerBindTarget?: Parameters<SchedulerStore['propose']>[2]
   computers(): ComputerSummary[]
   findComputer(nameOrId: string): ComputerSummary | undefined
   /** Undefined targets explicitly report disabled monitoring without reading the host. */
@@ -694,7 +695,9 @@ export function createManagerTools(
       return store
     }
     const propose = async (input: ScheduleProposalInput) => {
-      const proposal = await scheduleStore().propose(input, host.schedulerAllowAllForOracle?.() === true)
+      const bindTarget = host.schedulerBindTarget
+      if (input.operation === 'create' && !bindTarget) throw new ToolFailure('Schedule target binding is unavailable on this hub.')
+      const proposal = await scheduleStore().propose(input, host.schedulerAllowAllForOracle?.() === true, bindTarget)
       const summary = scheduleProposalSummary(proposal)
       onActivity({ tool: `schedule.${input.operation}`, content: `Approval required · ${summary} · proposal ${proposal.id}` })
       return JSON.stringify({ proposalId: proposal.id, status: proposal.status, summary, approvalRequired: true })

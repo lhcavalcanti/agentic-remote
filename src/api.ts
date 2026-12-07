@@ -48,6 +48,7 @@ import type {
   ActivityDetail,
   ActivityDetailText,
   AddComputerInput,
+  ReplaceComputerInput,
   AgentProvider,
   AudioTranscription,
   BackgroundTask,
@@ -624,6 +625,28 @@ export async function addComputer(
     method: 'POST',
     body: JSON.stringify(input),
   })
+  return response.computer
+}
+
+export async function reconnectComputer(computerId: string): Promise<ComputerSummary> {
+  const response = await request<{ computer: ComputerSummary }>(
+    `/api/computers/${encodeURIComponent(computerId)}/reconnect`,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return response.computer
+}
+
+export async function replaceComputer(
+  computerId: string,
+  input: Omit<ReplaceComputerInput, 'confirm'>,
+): Promise<ComputerSummary> {
+  const response = await request<{ computer: ComputerSummary }>(
+    `/api/computers/${encodeURIComponent(computerId)}/replace`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...input, confirm: true }),
+    },
+  )
   return response.computer
 }
 

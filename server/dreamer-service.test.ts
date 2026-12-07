@@ -2423,13 +2423,15 @@ describe('DreamerService', () => {
       enabled: false,
       timeZone: 'UTC',
     })
-    await expect(Promise.race([
-      disabling.then(() => 'done'),
-      new Promise((resolve) => setTimeout(() => resolve('timeout'), 50)),
-    ])).resolves.toBe('done')
-    release?.()
-    await enabling
-    await disabling
+    try {
+      await vi.waitFor(() => expect(disabling).resolves.toMatchObject({
+        settings: { enabled: false },
+      }), { timeout: 10_000, message: 'Disable must finish while the planner is still blocked' })
+    } finally {
+      release?.()
+      await Promise.all([enabling, disabling])
+      await service.stop()
+    }
   })
 
   it('waits for an admitted commit critical section but not a paused planner on stop', async () => {

@@ -60,7 +60,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
-  const [pushDevices, setPushDevices] = useState<PushDeviceSummary[]>([])
+  const [pushDevices, setPushDevices] = useState<PushDeviceSummary[]>()
   const [currentPushDeviceId, setCurrentPushDeviceId] = useState<string>()
   const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
   const pushDeviceInventoryRequest = useRef(0)
@@ -438,7 +438,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     managementId: string,
     updates: { label?: string; generic?: boolean },
   ) {
-    const previousLabel = pushDevices.find(
+    const previousLabel = pushDevices?.find(
       (device) => device.managementId === managementId,
     )?.label
     setBusyPushDeviceId(managementId)
@@ -460,7 +460,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   }
 
   async function revokeDevice(managementId: string) {
-    const label = pushDevices.find(
+    const label = pushDevices?.find(
       (device) => device.managementId === managementId,
     )?.label
     setBusyPushDeviceId(managementId)
@@ -468,7 +468,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     setPushDeviceMessage(undefined)
     try {
       await revokePushDevice(managementId)
-      setPushDevices((devices) => devices.filter((device) => device.managementId !== managementId))
+      setPushDevices((devices) => devices?.filter((device) => device.managementId !== managementId))
       setPushDeviceMessage(`Push notifications revoked for ${label ?? 'this device'}.`)
       let currentId: string | undefined
       try {

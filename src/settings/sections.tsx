@@ -49,7 +49,7 @@ export type SettingsSectionProps = AppSettingsDialogProps & {
   testNotification: () => Promise<void>
   testMessage?: string
   error?: string
-  pushDevices: PushDeviceSummary[]
+  pushDevices: PushDeviceSummary[] | undefined
   currentPushDeviceId?: string
   pushDevicesLoading: boolean
   busyPushDeviceId?: string

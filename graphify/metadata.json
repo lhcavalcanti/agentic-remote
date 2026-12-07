@@ -770,9 +770,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 289,
+  "communities": 314,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30719,
+  "edges": 30721,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -813,7 +813,7 @@
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
     "docs/app-spec.md": "5344a81c96a026baee5ef8e9506e8c934966ba5a218fd4812b079cb0c06cfd59",
-    "docs/architecture.md": "c68f19a4bfddea547818173f19dc9d343f3d1f30ffec76778ba5ab1ec7adfdc6",
+    "docs/architecture.md": "ff4630da713aacbcc465486abc0dfe234dea01dba8545ba2831f34c2ffa98f71",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
     "docs/background-tasks-running.svg": "d89bfcfd46ce5b83500e7cd4320de812c5729bd41ae063351138d61d38b716df",
@@ -1755,8 +1755,8 @@
     "src/pending-echo.test.ts": "e5e9bba62308e6f6138baac3aad6681aef6c8d5d609a6cdac7dc72b0f624ee92",
     "src/pending-echo.ts": "c849513fe390207585811f40ae2c95d458cd9355d1acadf11bc8c0dc92e87274",
     "src/preview-features.ts": "6f3c6656229465a0538db5cd57a360a4823552fd904e8ba467633c45975d725d",
-    "src/pwa.test.ts": "178468260fbcb686344960683dac766b681a97a1088c1aec668356c372bda406",
-    "src/pwa.ts": "127d9774305df53579ad53698dd9d83b796c9594ba2b1a8e5f61ef4a2e300848",
+    "src/pwa.test.ts": "376cb5f6754dd626bf1dc7771544d4b4273d76c436fd5525d45fa3a035fc205f",
+    "src/pwa.ts": "7d82a294d071373599fbfecbe1214ad825326d473b3460297d678da923cda614",
     "src/rail/DisplayNameSetting.tsx": "c171806b08dde33e4667cbfccd2f1775d0c3742a54dc39def6723ee3beffebcb",
     "src/rail/ShellNavigation.test.tsx": "0638065ff703bce70a1cf4dd3b70f4fdedc9c50c60372d657a6c36a2095eceee",
     "src/rail/ShellNavigation.tsx": "ac759f96e18213e6a6af753adc41cf31f02e73e665ca7bdf77557daeb2152239",
@@ -1801,15 +1801,15 @@
     "src/session-transcript.ts": "c35003d3cc128a54ed2b7529005fb877dc03c269afdd0a5b50a3134e99a91d85",
     "src/settings-profile.test.ts": "924462183efbf7b00dc81750882a4106d15e0a2fa8ad260cc7ec95842206b178",
     "src/settings-profile.ts": "b980e3077240c22c5dc6d9e209256af615e719d6b8efa42ad25e6e5cb486bf5b",
-    "src/settings/AppSettingsDialog.test.tsx": "ad0bb325d1d322631495a79f4f5c546c76c390d8472906337823b93add654899",
-    "src/settings/AppSettingsDialog.tsx": "18b8e1e7fbcf2f65c43ff49d0e5e70d939cdc618d12cd9359e8e668b37347e5e",
+    "src/settings/AppSettingsDialog.test.tsx": "8147cc26806dba5cc3deb8af4cd42e60c80063b641f9978f11c05c02829db665",
+    "src/settings/AppSettingsDialog.tsx": "d10237fd56f63ee14af618e912b5e10f0499f14d8af2566860a9ebe6e2f0ff5a",
     "src/settings/AppUpdatesSettings.test.tsx": "2ece7971100a39a8d7d9a6320b8ccaadd85ffd8d76b7311268adbc116c7565c3",
     "src/settings/CollapsedCategoriesSetting.test.tsx": "1e270cf75019bda912b995a7df666991bfff257f58933dbce5663b09520f8f2f",
     "src/settings/CollapsedCategoriesSetting.tsx": "676a8a830ec42eba4535f28968b61b8fb89493d1f607a10d32ba738cee17a048",
     "src/settings/HealthCard.test.tsx": "f438fd67eb7414756ed9dfd39be7d64c466759316aca59555cec17380f544687",
     "src/settings/HealthCard.tsx": "dc29aaf8529ce4e4d6eaf16711232c6d7c72ed2e010f8e2381faa588c45dd194",
     "src/settings/PushDeviceInventory.test.tsx": "dee29d0bcaf5e5ddc68e91d9cdce27e13071fac3349366ede3c64421289c9523",
-    "src/settings/PushDeviceInventory.tsx": "ef8a514d5cadc6c6b41893a8b335185aa1745b5e30b2d15bece81f875039939c",
+    "src/settings/PushDeviceInventory.tsx": "234f761ec999d982760bcd189dde213440797c9c42863545514e50cbfc14b245",
     "src/settings/README.md": "f92987cc5d1799170343b62392187403e3602b4572a1c383addd315b0f4c7d57",
     "src/settings/SchedulerPermissionSettings.tsx": "e9da76b0caf0e08c237d13c8598bc355765f5f99a078cd1c1530085729670757",
     "src/settings/SettingsNavigation.test.tsx": "45fcb90551d43b440e50e4421cc5267ca2ec80c609cca1c3dcafc20d7508d1a1",
@@ -1824,7 +1824,7 @@
     "src/settings/options.ts": "adcd00eff434b1ade888a014f730e8321a764d1d36ae7a883374edd71d1105a9",
     "src/settings/runtime-defaults.ts": "049338896a48fe051afa5d017a25e9d37e6eb6cd1b2135068e4849dbff2fae52",
     "src/settings/sections.test.ts": "0b442d41d9f9b5667c4099554bebe8e6e11ccb9d2e6d62308c868858447f82e4",
-    "src/settings/sections.tsx": "5755b1d05bb57a9708ed2ad11e8d8b3ae6071825a1b839734b5e9e91a9f16b9d",
+    "src/settings/sections.tsx": "4be6fd1d6c8dfc46564c127a9274cfbacfbaa516e40278c9f0b85f857fe3f361",
     "src/settings/types.ts": "1908b7fa527b9d5808753905ad85a9a54f3c2a36a1ca7436645de5a07cfae4fa",
     "src/shell-notifications.test.ts": "d571dfa0a8bc77802139ed279df2ec0d0d54a7eca882e79066946cc1dc45e4ce",
     "src/shell-notifications.ts": "b426fa3bbf51df68f3ad7df6b0fbe416062707736db4131f4396d8e4bc7c93bd",
@@ -1853,7 +1853,7 @@
     "vite.config.ts": "fce1bfd291aa3ca033d522fe45c40e16b21395c3025e8eda706537fba6b83843"
   },
   "mode": "local-ast-only",
-  "nodes": 10707,
+  "nodes": 10708,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2163,17 +2163,21 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6fa78b66986c30c5e0eaaafa447ecd395bc88d1e47e6bcb98d1f3d108ddd8e82",
-    "communities.json": "8e30c04699a4c8b76ec2c1c388eabc66be76fb6dea2236fd723e524c4d75de43",
-    "graph.html": "71a5f289820357dd6a1819107c9cf4dff3d57c3a7602b0291900099560441b86",
-    "graph.json": "644f4d8b33da9035de6936fab23e99caa39486afb9c45a1cd111a8cc0d669e75"
+    "GRAPH_REPORT.md": "f981855cf3cfc8781b03abfd7f64d4ba58121ba52bb223b99026cc51dd0e3db0",
+    "communities.json": "ed38ff9e7abd77682dd3eaa9556be066f5d4b96ab230ae99297123dc4700f789",
+    "graph.html": "1f6fecc1befd9fc6438b66d2ac37e53ffa49ff5046fddcf94ad383524280ee88",
+    "graph.json": "2d67add25d61e3baa8afc7ce20fcab272901edd46eefd81ad6d38b5c86657f75"
   },
   "schema_version": 1,
-  "source_commit": "037bc5d2d9305590a49aa13a3e1dd2e14b3ee144",
-  "source_fingerprint": "fa9f7f14ff934017bcc75b740d55794983408831dd907e283a1a2c48bc40c284",
+  "source_commit": "b161e1dfd16f52e9254d63dd507172ebacd97344",
+  "source_fingerprint": "7a4f521f17e1afc8b667757dcea5b53ac1273901f4e7bca18cd42fee18324fcf",
   "working_tree_changes": [
     "docs/architecture.md",
-    "server/push-notification-service.test.ts",
-    "server/push-notification-service.ts"
+    "src/pwa.test.ts",
+    "src/pwa.ts",
+    "src/settings/AppSettingsDialog.test.tsx",
+    "src/settings/AppSettingsDialog.tsx",
+    "src/settings/PushDeviceInventory.tsx",
+    "src/settings/sections.tsx"
   ]
 }

@@ -289,29 +289,52 @@ export function disablePushNotifications(): Promise<void> {
   return withPushSubscriptionLock(disableBrowserPush)
 }
 
+function readablePushDevice(): PushDeviceEnrollment | undefined {
+  try {
+    return storedPushDevice()
+  } catch {
+    return undefined
+  }
+}
+
 async function disableBrowserPush(): Promise<void> {
-  const device = storedPushDevice()
-  let legacyEndpoint: string | undefined
+  const device = readablePushDevice()
+  const hasReplacement = () => {
+    const saved = readablePushDevice()
+    return saved && (saved.managementId !== device?.managementId || saved.grant !== device?.grant)
+  }
+  let endpoint: string | undefined
+  const failures: unknown[] = []
   try {
     const subscription = await pushSubscription()
-    const saved = storedPushDevice()
-    const replaced = saved &&
-      (saved.managementId !== device?.managementId || saved.grant !== device?.grant)
-    if (subscription && !replaced) {
-      if (!device) legacyEndpoint = subscription.endpoint
+    if (subscription && !hasReplacement()) {
+      endpoint = subscription.endpoint
       await subscription.unsubscribe()
     }
-  } finally {
-    if (device) await revokePushDeviceForBrowser(device.managementId)
-    else if (legacyEndpoint) await deletePushSubscription(legacyEndpoint)
+  } catch (error) {
+    failures.push(error)
   }
+
+  const retirements: Promise<void>[] = []
+  if (device) retirements.push(revokePushDeviceForBrowser(device.managementId))
+  // After a v1 re-enrollment, the saved ID can belong to a different endpoint.
+  if (endpoint && !hasReplacement()) retirements.push(deletePushSubscription(endpoint))
+  for (const result of await Promise.allSettled(retirements)) {
+    if (result.status === 'rejected') failures.push(result.reason)
+  }
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, 'Could not finish disabling push notifications')
 }
 
 export async function revokePushDeviceForBrowser(
   managementId: string,
 ): Promise<void> {
   await revokePushDevice(managementId)
-  await cleanupRevokedPushDevice(managementId)
+  try {
+    await cleanupRevokedPushDevice(managementId)
+  } catch {
+    // The confirmed hub revocation does not depend on writable local storage.
+  }
 }
 
 export async function cleanupRevokedPushDevice(managementId: string): Promise<void> {

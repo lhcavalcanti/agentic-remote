@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { PushDeviceSummary } from '../../shared/contracts'
 
 export type PushDeviceInventoryProps = {
-  devices: PushDeviceSummary[]
+  devices: PushDeviceSummary[] | undefined
   currentDeviceId?: string
   loading: boolean
   busyDeviceId?: string
@@ -34,10 +34,10 @@ export function PushDeviceInventory({
         device; notification scope, session mutes, and urgency still apply.
       </p>
       {loading ? <p className="dialog-message" role="status">Loading push devices…</p> : null}
-      {!loading && devices.length === 0 ? (
+      {!loading && !error && devices?.length === 0 ? (
         <p className="dialog-message">No push devices are enrolled.</p>
       ) : null}
-      {devices.length > 0 ? (
+      {devices?.length ? (
         <ul aria-label="Push devices" className="push-device-list">
           {devices.map((device) => (
             <PushDeviceRow

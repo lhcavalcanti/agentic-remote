@@ -99,6 +99,14 @@ it('allows local opt-out when the hub device inventory cannot be loaded', async 
 
   expect(await screen.findByRole('button', { name: 'Disable notifications' })).toBeEnabled()
   expect(screen.getByText('Hub is unreachable')).toBeInTheDocument()
+  expect(screen.queryByText('No push devices are enrolled.')).not.toBeInTheDocument()
+})
+
+it('shows the empty state after the hub successfully returns no devices', async () => {
+  vi.mocked(getPushDevices).mockResolvedValue([])
+  render(<AppSettingsDialog {...props} />)
+
+  expect(await screen.findByText('No push devices are enrolled.')).toBeInTheDocument()
 })
 
 it.each([false, true])('marks the active v1 re-enrollment despite an old saved grant (old row still listed: %s)', async (listed) => {

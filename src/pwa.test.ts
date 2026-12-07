@@ -804,12 +804,74 @@ describe('push subscriptions across a hub change', () => {
         await disabling
         expect(unsubscribe).toHaveBeenCalledTimes(replaced ? 0 : 1)
         expect(pushDeviceManagementId()).toBe(replaced ? claimed.managementId : undefined)
+        const endpointDeletes = vi.mocked(globalThis.fetch).mock.calls.filter(([input, init]) =>
+          String(input) === '/api/push/subscriptions' && init?.method === 'DELETE',
+        )
+        expect(endpointDeletes).toHaveLength(replaced ? 0 : 1)
       } finally {
         releaseLookup(existing)
         await disabling.catch(() => undefined)
       }
     },
   )
+
+  it.each(['malformed', 'blocked', 'blocked on recheck'] as const)(
+    'can disable the actual endpoint when the saved grant is %s', async (failure) => {
+      const { existing, unsubscribe } = install(NEW_KEY, NEW_KEY)
+      const key = 'agentic-remote.push-device.v1'
+      localStorage.setItem(key, failure === 'malformed' ? '{invalid' : JSON.stringify(enrollment))
+      if (failure !== 'malformed') {
+        const getItem = Storage.prototype.getItem
+        let grantReads = 0
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, name) {
+          if (name === key && (++grantReads > 1 || failure === 'blocked')) {
+            throw new DOMException('Storage blocked', 'SecurityError')
+          }
+          return getItem.call(this, name)
+        })
+      }
+
+      await disablePushNotifications()
+
+      expect(unsubscribe).toHaveBeenCalledOnce()
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/push/subscriptions',
+        expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ endpoint: existing!.endpoint }) }),
+      )
+    },
+  )
+
+  it('retires the v1 re-enrolled endpoint even while revoking a stale saved management ID', async () => {
+    const { existing, unsubscribe } = install(NEW_KEY, NEW_KEY)
+    localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    const devices = new Map([
+      [enrollment.managementId, 'https://push.example.test/retired'],
+      [claimed.managementId, existing!.endpoint],
+    ])
+    let finish!: () => void
+    const savedGrantDeletion = new Promise<void>((resolve) => { finish = resolve })
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (String(input) === `/api/push/devices/${enrollment.managementId}`) {
+        await savedGrantDeletion
+        devices.delete(enrollment.managementId)
+      } else if (String(input) === '/api/push/subscriptions' && init?.method === 'DELETE') {
+        const endpoint = (JSON.parse(String(init.body)) as { endpoint: string }).endpoint
+        for (const [id, subscribed] of devices) if (subscribed === endpoint) devices.delete(id)
+      }
+      return new Response(null, { status: 204 })
+    })
+    const disabling = disablePushNotifications()
+    try {
+      await vi.waitFor(() => expect(devices.has(claimed.managementId)).toBe(false))
+      expect(devices.has(enrollment.managementId)).toBe(true)
+      expect(unsubscribe).toHaveBeenCalledOnce()
+    } finally {
+      finish()
+      await disabling
+    }
+    expect(devices.size).toBe(0)
+    expect(pushDeviceManagementId()).toBeUndefined()
+  })
 
   it.each([false, true])('unsubscribes even if the hub is unreachable (saved grant: %s)', async (savedGrant) => {
     const { unsubscribe } = install(NEW_KEY, NEW_KEY)

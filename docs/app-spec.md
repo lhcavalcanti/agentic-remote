@@ -328,6 +328,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   factory.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
+- Moving MUST use the settled SDK tool permissions after the SDK disconnects,
+  including changes recorded during the task check or disconnect. Legacy
+  unset permissions MUST resolve to Ask before launch and stay Ask on recovery.
 - The move-to-tmux action MUST appear only when the owning computer explicitly
   advertises migration support; legacy nodes MUST fail closed without the
   action.

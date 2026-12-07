@@ -5707,7 +5707,7 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('resumes a persisted SDK queue after service restart', async () => {
+  it.each([false, true])('waits for the first roster before releasing a persisted SDK queue (live agent=%s)', async (hasAgent) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const stateDirectory = path.join(directory, 'state')
@@ -5741,14 +5741,47 @@ describe('AgentService deletion', () => {
       async () => undefined,
     )
 
-    await service.start()
-
-    expect(client.session.sentPrompts).toEqual(['Resume after restart'])
-    expect(
-      service.store.get(client.session.sessionId)?.queuedCount ?? 0,
-    ).toBe(0)
-    client.session.resolvePrompt()
-    await service.stop()
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'reattached-review', status: 'running', executionMode: 'background',
+      startedAt: '2026-07-25T01:00:00.000Z',
+    }
+    if (hasAgent) client.session.backgroundTasks.push(review)
+    let releaseRoster!: () => void
+    const rosterBarrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await rosterBarrier
+      return { tasks: client.session.backgroundTasks }
+    })
+    const reports: boolean[] = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated' && event.hasRunningBackgroundAgent !== undefined) {
+        reports.push(event.hasRunningBackgroundAgent)
+      }
+    })
+    try {
+      await service.start()
+      expect(client.resumedSessionIds).toContain(client.session.sessionId)
+      expect(client.session.sentPrompts).toEqual([])
+      expect(service.store.get(client.session.sessionId)?.queuedCount).toBe(1)
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+      releaseRoster()
+      if (hasAgent) {
+        await vi.waitFor(() => expect(reports).toContain(true))
+        expect(client.session.sentPrompts).toEqual([])
+        expect(service.store.get(client.session.sessionId)?.queuedCount).toBe(1)
+        review.status = 'completed'
+        client.session.emit({
+          type: 'session.background_tasks_changed', id: 'reattached-review-completed', parentId: null,
+          timestamp: '2026-07-25T01:01:00.000Z', data: {},
+        } as SessionEvent)
+      }
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Resume after restart']))
+      expect(service.store.get(client.session.sessionId)?.queuedCount ?? 0).toBe(0)
+    } finally {
+      releaseRoster()
+      client.session.resolvePrompt()
+      await service.stop()
+    }
   })
 
   it('creates terminal-backed sessions without starting an SDK session', async () => {

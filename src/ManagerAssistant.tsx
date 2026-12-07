@@ -1021,12 +1021,12 @@ export function ManagerAssistant({
   // Opening is reading: a reply waiting for you is seen once the panel shows.
   if (open && unread) setUnread(false)
 
-  const refreshManager = useCallback(async () => {
+  const refreshManager = useCallback(async (signal?: AbortSignal, retryable?: (error: unknown) => boolean) => {
     const generation = managerRefreshGeneration.current + 1
     managerRefreshGeneration.current = generation
     setRefreshing(true)
     try {
-      const next = await getManager()
+      const next = await getManager(signal)
       if (managerRefreshGeneration.current !== generation) return
       if (!next || typeof next !== 'object' || !Array.isArray(next.messages)) {
         throw new Error('Oracle sent an answer this app cannot read.')
@@ -1036,7 +1036,7 @@ export function ManagerAssistant({
       setLoadError(undefined)
       setSnapshotStale(false)
     } catch (caught) {
-      if (managerRefreshGeneration.current === generation) {
+      if (managerRefreshGeneration.current === generation && !retryable?.(caught)) {
         const detail = caught instanceof Error ? caught.message : String(caught)
         setLoadError(snapshotRef.current
           ? `Oracle refresh failed: ${detail}`
@@ -1058,7 +1058,7 @@ export function ManagerAssistant({
 
   useEffect(() => {
     const refresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshManager())
+      waitUntilAuthoritativeRefresh(event, refreshManager)
     }
     window.addEventListener(authoritativeRefresh, refresh)
     return () => window.removeEventListener(authoritativeRefresh, refresh)

@@ -59,6 +59,16 @@ afterEach(async () => {
 })
 
 describe('canonical API origin enforcement', () => {
+  it('identifies a hub-generated read failure without changing the response body', async () => {
+    vi.spyOn(runtime.manager!, 'listSessionsWithAuthority').mockRejectedValue(
+      Object.assign(new Error('The paired computer is unavailable.'), { statusCode: 503 }),
+    )
+    const response = await runtime.app.inject({ url: '/api/sessions', headers: trusted })
+    expect(response.statusCode).toBe(503)
+    expect(response.headers['x-agentic-remote-hub-error']).toBe('1')
+    expect(response.json()).toEqual({ error: 'The paired computer is unavailable.' })
+  })
+
   it.each(prefixes)('guards skill discovery and confirmed mutations through %s', async (prefix) => {
     const url = `${prefix}/computers/${runtime.identity.info.id}/skills`
     for (const headers of untrusted) {

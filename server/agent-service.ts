@@ -6084,8 +6084,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // through to the SDK or the queue, where it would run behind other work.
     if (answerDelivery) throw terminalAnswerRefused()
     const sdkOwner = terminalBacked ? undefined : this.sessions.get(sessionId)
-    const sdkBackgroundBlocksQueue = sdkOwner !== undefined &&
-      (this.unresolvedSdkBackgroundRosters.has(sdkOwner) || this.runningSdkBackgroundAgents.has(sdkOwner))
+    const sdkBackgroundBlocksQueue = !terminalBacked && (!sdkOwner ||
+      this.unresolvedSdkBackgroundRosters.has(sdkOwner) || this.runningSdkBackgroundAgents.has(sdkOwner))
     if (
       !terminalBacked &&
       current.status === 'error' &&
@@ -9461,7 +9461,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           (this.closingSessions.has(sessionId) || this.store.isClosed(sessionId)) &&
           !this.sessions.has(sessionId)
         ) {
-          this.installSdkOwner(sdkSession, sessionId, ownerGeneration)
+          this.installSdkOwner(sdkSession, sessionId, ownerGeneration, true)
         }
         throw error
       }
@@ -9472,7 +9472,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await sdkSession.disconnect()
       } catch (error) {
         if (!this.sessions.has(sessionId)) {
-          this.installSdkOwner(sdkSession, sessionId, ownerGeneration)
+          this.installSdkOwner(sdkSession, sessionId, ownerGeneration, true)
         }
         throw Object.assign(
           new Error(
@@ -9489,7 +9489,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await sdkSession.disconnect()
       return current
     }
-    this.installSdkOwner(sdkSession, sessionId, ownerGeneration)
+    this.installSdkOwner(sdkSession, sessionId, ownerGeneration, true)
     return sdkSession
   }
 
@@ -11243,10 +11243,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     session: CopilotSessionLike,
     sessionId = session.sessionId,
     generation = 0,
+    reattached = false,
   ): void {
     this.clearSdkRosterRetry(sessionId)
     this.runningSdkBackgroundAgents.delete(session)
     this.unresolvedSdkBackgroundRosters.delete(session)
+    // A resumed owner can already have agents working before its first event.
+    if (reattached && session.rpc.tasks?.list) this.unresolvedSdkBackgroundRosters.add(session)
     this.sdkQueuesAwaitingRoster.delete(session)
     this.sessions.set(sessionId, session)
     this.sdkOwnerGenerations.set(sessionId, generation)
@@ -11858,7 +11861,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
-        if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
+        if (current.queuedPrompts?.length) {
+          await this.ensureLoaded(sessionId)
+          if (backgroundBlocksDelivery()) return
+        }
         const assertIdle = (session: SessionDetail) => {
           if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {
             throw new StaleQueuedPromptReservationError()

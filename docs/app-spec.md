@@ -2387,7 +2387,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - All paths MUST be relative to and confined within that directory.
 - Absolute paths, traversal, hidden path segments, and symlinks escaping the
   root MUST be rejected.
-- Hidden files/directories MUST be omitted by default.
+- Hidden files/directories MUST be omitted by default. Visibility MUST be
+  checked on both the requested path and its canonical target; an alias
+  MUST NOT make a hidden target visible.
 - Markdown and HTML MUST support rendered and raw views labeled Preview and
   Source. HTML MUST be a distinct file kind, not rendered as Markdown.
 - HTML Preview MUST render in an opaque-origin iframe sandbox without scripts,

@@ -69,6 +69,72 @@ Closing a session routes deletion to its owning node. That node disconnects any
 active SDK session, deletes the session from provider storage, removes its local
 rendered-history cache, and emits a removal event.
 
+## Push enrollment grants
+
+The hub's `push-notifications-v2.json` state owns push subscriptions and device
+management metadata. `push-notifications.json` remains a version-1 compatibility
+snapshot so an application rollback can boot; it contains only active
+detailed-text subscriptions and mutes. Generic-only devices are paused while
+the old release runs because it cannot send their generic text. The snapshot
+keeps a checkpoint of its projected mutes and canonical destination hashes;
+the old release preserves this field when it writes. On re-upgrade, the hub
+applies legacy edits relative to that checkpoint, so an interrupted projection cannot
+erase newer v2 state and rollback cannot restore revoked endpoints. Version 1
+is the only supported source format for migration. Each distinct legacy push
+destination becomes one detailed, pending-grant device with a new management ID.
+The current-version browser claims the matching active record
+and saves its management ID and grant locally. Concurrent claims for that
+device return the same grant. Enrollment tells the browser
+whether it created a record, so a failed local save cannot revoke a record it
+only reused. Inventory returns only the management ID,
+label, and generic-text choice; endpoints, encryption keys, and grants never
+leave the hub except for the one enrollment response. A version-1 rollback can
+boot and will not send to devices already revoked in the synced snapshot, but
+does not enforce v2 labels, privacy choices, grant checks, or tombstones.
+Delivery failures are reduced to status-only errors before logging so provider
+details cannot expose endpoints, keys, or grants.
+
+State mutations are serialized. Each v2 mutation is written to a private
+staging file, synced, atomically renamed, and followed by a parent-directory
+sync before success; the v1 compatibility snapshot is then synced as well.
+If the compatibility write fails, a retry repairs it before acknowledging
+success, even when v2 already reflects the operation.
+Revoking a device removes its active subscription and grant hash at the v2
+commit while retaining endpoint hashes as tombstones. Enrollment, refresh, and
+retirement hash the same HTTPS transport destination, so alternate spellings
+cannot create duplicate devices or revive a tombstoned endpoint.
+A browser claim only issues a grant for an already-active matching
+subscription; it cannot create or restore a device. Refresh requires the
+active management ID and matching grant, and rejects active or retired endpoint
+collisions.
+Settings reflects hub revocation independently of local storage. It removes
+only the matching saved grant and leaves the native subscription inert: browser
+unsubscribe can act on the whole registration, including another tab's
+replacement. An explicit Disable on this browser unsubscribes unless a newer
+grant has already been saved. It retires the native endpoint even if local
+storage is unreadable or still names an older grant. Explicit Enable can
+replace a retired endpoint.
+Where browser locks are available, these two actions serialize registration and
+grant changes across tabs. Administrator revocation does not wait on that lock.
+A browser re-enabled under v1 can claim its existing subscription after
+re-upgrade, replacing only the stale grant it started with. An unavailable
+inventory, refresh, or claim does not disable local opt-out.
+
+Delivery snapshots eligible management IDs and canonical destination hashes,
+then rechecks the active device and destination immediately before calling the
+sender. Claiming a grant does not change delivery identity.
+Ready notifications start in order without waiting for unrelated records or
+for an earlier provider response.
+Revocation therefore linearizes at its durable v2 commit: a sender call
+admitted before the commit may finish, while a call checked after it is
+skipped. Expired `404`/`410` responses retire only the endpoint used by that
+send. A replacement session's mute is applied in memory as soon as its
+serialized transfer can observe it, and delivery rechecks the mute after
+the queue, so events cannot bypass an in-flight transfer.
+Generic text is rendered per device at send time, leaving the detailed
+default, category scope, session mutes, and urgency unchanged. Push revocation
+does not alter gateway access.
+
 ## Oracle (session manager agent)
 
 The hub runs a manager agent, shown to you as Oracle: one Copilot SDK conversation in a runtime process

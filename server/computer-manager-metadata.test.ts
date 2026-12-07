@@ -49,6 +49,7 @@ afterEach(() => {
 })
 
 async function fixture() {
+  const retired = new Set<string>()
   const registered = new Map<string, RegisteredComputer>(['worker', 'unrelated'].map((id) => [
     id, { id, name: id, baseUrl: `http://${id}.example.test`, token: 'synthetic-test-token', lifecycleGeneration: `${id}-pairing` },
   ]))
@@ -77,10 +78,11 @@ async function fixture() {
       initialize: async () => undefined,
       list: () => [...registered.values()],
       get: (id: string) => registered.get(id),
-      isRetired: () => false,
+      isRetired: (id: string) => retired.has(id),
       upsert: async (computer: RegisteredComputer) => { registered.set(computer.id, computer) },
       replace: async (id: string, computer: RegisteredComputer, install: () => void) => {
         registered.delete(id)
+        retired.add(id)
         registered.set(computer.id, computer)
         install()
       },

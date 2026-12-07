@@ -775,9 +775,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 294,
+  "communities": 288,
   "community_algorithm": "louvain-seed-42",
-  "edges": 31237,
+  "edges": 31239,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1184,11 +1184,11 @@
     "server/closed-session-sweeper.ts": "c49d4e5b3cd277561542e9c2915df39ed719c069ba82ef4cc525278d6f1222d7",
     "server/command-catalog-cache.test.ts": "3b404c10cc04ceaffb87e873de0bf62501c467b3471e41b6f76352d09db05889",
     "server/composer-layout.test.ts": "0b7caf9e806f4e775c5e60a228c8b780f230a8a61ebabf84a0d3ad1ee4ece80d",
-    "server/computer-manager-metadata.test.ts": "9c808b17c2affc5fa64af94a24b0ba00a4a9d434e01eabc0d8a6f4ae4f11f299",
-    "server/computer-manager.ts": "f678f190d64d5b313cfe191355edf22e3a9a2898590531cf5318aaed268d0917",
-    "server/computer-pairing.test.ts": "a7dba0b9b77d40025e71d59b83e1d020e483128ecd10aeea5b685c0c20aedb2f",
+    "server/computer-manager-metadata.test.ts": "9117681836bdd43899df00a34c00811277a3d1e793a822c8a68f92526695905e",
+    "server/computer-manager.ts": "efe7312e1f9485d9996dfa023e2ceeefebd6a5def72252ec2445c626576bbf64",
+    "server/computer-pairing.test.ts": "774c0b1b518e6b3aded34e7ce22ced90bc1f2f5b6c02962e531aa687be94bc5f",
     "server/computer-registry.test.ts": "1bd45d3a15ca7e58113a1c1e3073de5d2f0a500e76353bb0ec13fc5e0c2ac510",
-    "server/computer-registry.ts": "c097717ccbf393d8c9d2026c29fea93978184b3a2f26c05582819bd2610dfc3f",
+    "server/computer-registry.ts": "e1435e468a180c0edb17870ff703ef50be41edfd2dfe2a412e1de2ef3d02ebb6",
     "server/conversation-recovery.test.ts": "fad449ecc076fe9358ec4900fce359b8e84b03d31e6abf853663c1a1c7c0af0d",
     "server/copilot-sdk-client.test.ts": "a6c8705de67941610f956512c54bb205a31213d57e5ce6dd999a17aa068ffd6c",
     "server/copilot-sdk-client.ts": "50fc9074ceaef59bdd9d4234a79a52c36fea198d2df91fd0a6fe02e20d5757fe",
@@ -1411,7 +1411,7 @@
     "server/session-knowledge-routes.ts": "ff5847bd82d63f8227ca6adc1c4d3ae6a329183390b83fdebe2696908815beee",
     "server/session-knowledge-store.test.ts": "d2f592b28cb44ec0bbbabcd0b8eeb1a1ab5e5be243dd195befbc6f20a44e45d8",
     "server/session-knowledge-store.ts": "7309121521017129a0613fa18294a024e3be7952fcf7a579aad6e74feee8863f",
-    "server/session-launcher.test.ts": "954084835adab426d264323a1d2035ecacc43a6dd046fa9e9c12c5978378e326",
+    "server/session-launcher.test.ts": "8e7796ad749c9c7e07ea55c2430653f953c6c407e71b7fc986a0e82e8ffd08e4",
     "server/session-launcher.ts": "3cdbb3c58dd14064bc7c89035be6d9a46bf5c842c27e2e9153286aa1d3465153",
     "server/session-metadata-provenance.test.ts": "be2c62820258c7847f63664e714b26e4b518e41aa9ef7f02bb3efa7aaef97f66",
     "server/session-order-routes.test.ts": "93382ea523ac968c0f044746ed3ab4e157099a260b3c4572aef9cd5d06563e7c",
@@ -2175,16 +2175,19 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7b38d28e1ea86b1248a67717002fd865e10c729501500d128f8f3b0c9489b2fd",
-    "communities.json": "59b68035da951f278abe510f688b4d9182d4cdf9ca0192958a0cedc04aad0d15",
-    "graph.html": "2ae5e23e3bd58f1ba583df5e0cf4c494aa2cd252019a7fe4cfc82e6accac692b",
-    "graph.json": "b392253378aa455882e42c55d6ddf0c6a8d885c07107f10f747ab63c15550ec3"
+    "GRAPH_REPORT.md": "224be11f37a743416b3e4cd3d962c1401d80375a7a1b721408928b50c63bbaf5",
+    "communities.json": "8414f134525806560440c758251718b9938388d60fcd7b06879a93a9c5bbc86f",
+    "graph.html": "7198cb7cd1f62ddc0c0cf58c2981d89228f8be508187bc85e3fb67e7a31311cf",
+    "graph.json": "ab726530288132bd4291685eab4623039be112aecf9c5db1524b6507732faddc"
   },
   "schema_version": 1,
-  "source_commit": "48a06e13aa8ad945feda0623064717ed33be74e2",
-  "source_fingerprint": "7ecc7081e34c69847b54eff468fe13124b04dd9a3b9fac4ed3bd072f9bc74e51",
+  "source_commit": "7daf442b9df04b78a93b7bfb8741c9297e64a0bd",
+  "source_fingerprint": "e037f901613ffca2b5be9600d34e4b30f1e92f82579a51bc6106b19eaca908a5",
   "working_tree_changes": [
     "server/computer-manager-metadata.test.ts",
-    "src/App.tsx"
+    "server/computer-manager.ts",
+    "server/computer-pairing.test.ts",
+    "server/computer-registry.ts",
+    "server/session-launcher.test.ts"
   ]
 }

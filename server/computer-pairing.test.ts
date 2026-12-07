@@ -424,8 +424,11 @@ describe('computer pairing lifecycle', () => {
     const next = await manager.replaceComputer(replaced.id, {
       baseUrl: 'http://peer-c.test', token: 'token-c', confirm: true,
       expectedLifecycleGeneration: replaced.lifecycleGeneration!,
+      name: replaced.id,
     })
     expect(next.id).not.toBe(replaced.id)
+    expect(manager.findComputer(replaced.id)).toBeUndefined()
+    expect(manager.findComputer(replaced.id.toUpperCase())).toBeUndefined()
     expect(manager['sessionCache'].has(replaced.id)).toBe(false)
     expect(manager['metadataClients'].has(replaced.id)).toBe(false)
     expect(events).toContainEqual({

@@ -93,8 +93,11 @@ export class ComputerRegistry {
     return computer ? structuredClone(computer) : undefined
   }
 
-  isRetired(id: string): boolean {
-    return this.state.retiredComputerIds?.includes(id) ?? false
+  isRetired(id: string, { ignoreCase = false } = {}): boolean {
+    const retired = this.state.retiredComputerIds
+    return (ignoreCase
+      ? retired?.some((entry) => entry.toLowerCase() === id.toLowerCase())
+      : retired?.includes(id)) ?? false
   }
 
   async upsert(computer: RegisteredComputer): Promise<void> {

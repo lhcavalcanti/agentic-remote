@@ -1,7 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Bell, BookOpen, Bot, Clock, Folder, MessageSquare, MonitorCog, Settings, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { AgentProvider, RuntimeModelOption } from '../../shared/contracts'
+import type {
+  AgentProvider,
+  PushDeviceSummary,
+  RuntimeModelOption,
+} from '../../shared/contracts'
 import type { NewSessionBackendSetting, OracleResponseStyle } from '../../shared/settings-profile'
 import { previewFeatureCatalogue, previewFeatureNames } from '../../shared/feature-flags'
 import { SPEECH_MODELS } from '../../shared/transcription-models'
@@ -23,6 +27,7 @@ import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
 import { SkillsSettings } from './SkillsSettings'
 import { TranscriptionSettings } from './TranscriptionSettings'
+import { PushDeviceInventory } from './PushDeviceInventory'
 import { providerName } from '../session-presentation'
 
 export type SettingsSectionProps = AppSettingsDialogProps & {
@@ -44,6 +49,15 @@ export type SettingsSectionProps = AppSettingsDialogProps & {
   testNotification: () => Promise<void>
   testMessage?: string
   error?: string
+  pushDevices: PushDeviceSummary[] | undefined
+  currentPushDeviceId?: string
+  pushDevicesLoading: boolean
+  busyPushDeviceId?: string
+  pushDeviceError?: string
+  pushDeviceMessage?: string
+  onPushDeviceRename: (managementId: string, label: string) => Promise<void>
+  onPushDeviceGenericChange: (managementId: string, generic: boolean) => Promise<void>
+  onPushDeviceRevoke: (managementId: string) => Promise<void>
   checkingUpdate: boolean
   checkForUpdate: () => Promise<void>
   updateMessage?: string
@@ -332,7 +346,11 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     title: 'Notifications',
     icon: Bell,
     scope: 'device',
-    searchLabels: ['Enable notifications', 'Disable notifications', 'Send test notification', 'This device'],
+    searchLabels: [
+      'Enable notifications', 'Disable notifications', 'Send test notification',
+      'This device', 'Push devices', 'Device label', 'Management ID',
+      'Use generic notification text', 'Revoke', 'Gateway access',
+    ],
     render: ({
       supported,
       requiresInstall,
@@ -345,6 +363,15 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       testNotification,
       testMessage,
       error,
+      pushDevices,
+      currentPushDeviceId,
+      pushDevicesLoading,
+      busyPushDeviceId,
+      pushDeviceError,
+      pushDeviceMessage,
+      onPushDeviceRename,
+      onPushDeviceGenericChange,
+      onPushDeviceRevoke,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -370,8 +397,9 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
         ) : (
           <>
             <p className="dialog-message">
-              Let this device receive what you chose above. Individual sessions
-              can be muted from their bell icon.
+              Let this device receive what you chose above. Detailed text is
+              the default; individual sessions can be muted from their bell
+              icon.
             </p>
             <button
               className={
@@ -409,6 +437,17 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
           </>
         )}
         {error ? <p className="form-error">{error}</p> : null}
+        <PushDeviceInventory
+          busyDeviceId={busyPushDeviceId}
+          currentDeviceId={currentPushDeviceId}
+          devices={pushDevices}
+          error={pushDeviceError}
+          loading={pushDevicesLoading}
+          message={pushDeviceMessage}
+          onGenericChange={onPushDeviceGenericChange}
+          onRename={onPushDeviceRename}
+          onRevoke={onPushDeviceRevoke}
+        />
         </section>
         </div>
       </>

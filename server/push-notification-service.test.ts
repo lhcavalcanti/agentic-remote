@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -622,8 +621,8 @@ describe('PushNotificationService', () => {
     service.stop()
   })
 
-  it('uses the same destination identity for enrollment, refresh and retirement', async () => {
-    const { sender, service } = await pushFixture()
+  it('uses one destination for enrollment, refresh and retirement across a v1 rollback', async () => {
+    const { directory, sender, service } = await pushFixture()
     const original = pushSubscriptionFor('phone')
     const equivalent = { ...original, endpoint: 'https://PUSH.example.test:443/phone?#unused' }
     const phone = await service.enrollDevice(original, 'Phone')
@@ -632,11 +631,28 @@ describe('PushNotificationService', () => {
     await expect(service.enrollDevice(equivalent)).resolves.toMatchObject({
       managementId: phone.managementId, created: false,
     })
+    await expect(service.claimDevice(equivalent)).resolves.toMatchObject({
+      managementId: phone.managementId,
+    })
+    await service.refreshDevice(phone.managementId, phone.grant, equivalent)
     await expect(service.refreshDevice(tablet.managementId, tablet.grant, equivalent))
       .rejects.toMatchObject({ statusCode: 409 })
     await service.revokeDevice(phone.managementId)
-    await expect(service.enrollDevice(equivalent)).rejects.toMatchObject({ statusCode: 410 })
-    await expect(service.sendTestNotification()).resolves.toEqual({ sent: 1 })
+
+    // v1 has no retirement records and may contain a different spelling of
+    // the same destination. Re-upgrade must not send to it again.
+    const legacy = await legacySnapshot(directory)
+    await writeFile(path.join(directory, 'push-notifications.json'), JSON.stringify({
+      ...legacy, subscriptions: [...legacy.subscriptions, original],
+    }))
+    const restarted = new PushNotificationService(directory, sender)
+    await restarted.initialize()
+    await expect(restarted.enrollDevice(equivalent)).rejects.toMatchObject({ statusCode: 410 })
+    await expect(restarted.subscribe(original)).rejects.toMatchObject({ statusCode: 410 })
+    await expect(restarted.claimDevice(equivalent)).resolves.toBeUndefined()
+    await expect(restarted.refreshDevice(tablet.managementId, tablet.grant, equivalent))
+      .rejects.toMatchObject({ statusCode: 410 })
+    await expect(restarted.sendTestNotification()).resolves.toEqual({ sent: 1 })
     expect(sender.mock.calls.map(([subscription]) => subscription.endpoint))
       .toEqual([pushSubscriptionFor('tablet').endpoint])
   })
@@ -660,31 +676,18 @@ describe('PushNotificationService', () => {
     migrated.stop()
   })
 
-  it('does not retain delivery from v2 state with an opaque retirement identity', async () => {
-    const { directory, sender, service } = await pushFixture()
-    const original = pushSubscriptionFor('phone')
-    await service.enrollDevice(original, 'Phone')
-    const revoked = await service.enrollDevice(pushSubscriptionFor('retired'), 'Retired entry')
-    await service.revokeDevice(revoked.managementId)
+  it('does not try to migrate an unsupported snapshot from the legacy path', async () => {
+    const { directory, sender } = await pushFixture()
+    const legacy = path.join(directory, 'push-notifications.json')
     const current = path.join(directory, 'push-notifications-v2.json')
-    const old = JSON.parse(await readFile(current, 'utf8')) as {
-      endpointIdentity?: string
-      devices: { managementId: string; endpointHash: string; retiredEndpointHashes: string[] }[]
-    }
-    delete old.endpointIdentity
-    const tombstone = old.devices.find((device) => device.managementId === revoked.managementId)!
-    const opaque = createHash('sha256').update('https://PUSH.example.test:443/phone?#obsolete').digest('hex')
-    tombstone.endpointHash = opaque
-    tombstone.retiredEndpointHashes = [opaque]
-    await writeFile(current, JSON.stringify(old))
+    const unsupported = await readFile(current, 'utf8')
+    await rm(current)
+    await writeFile(legacy, unsupported)
 
     const upgraded = new PushNotificationService(directory, sender)
-    await upgraded.initialize()
-    expect(upgraded.devices()).toEqual([])
-    await expect(upgraded.sendTestNotification()).resolves.toEqual({ sent: 0 })
-    expect((await legacySnapshot(directory)).subscriptions).toEqual([])
-    await expect(upgraded.enrollDevice(original)).rejects.toMatchObject({ statusCode: 410 })
-    upgraded.stop()
+    await expect(upgraded.initialize()).rejects.toThrow('Unsupported push notification state format')
+    expect(await readFile(legacy, 'utf8')).toBe(unsupported)
+    await expect(readFile(current, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('does not acknowledge revoke retries until the rollback snapshot also excludes the device', async () => {

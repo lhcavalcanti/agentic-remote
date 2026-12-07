@@ -79,10 +79,10 @@ the old release runs because it cannot send their generic text. The snapshot
 keeps a checkpoint of its projected mutes and subscription hashes; the old
 release preserves this field when it writes. On re-upgrade, the hub applies
 legacy edits relative to that checkpoint, so an interrupted projection cannot
-erase newer v2 state and rollback cannot restore revoked endpoints. The first
-upgrade has one explicit migration from version 1:
-each legacy subscription becomes a detailed, pending-grant device with a new
-management ID. The current-version browser claims the matching active record
+erase newer v2 state and rollback cannot restore revoked endpoints. Version 1
+is the only supported source format for migration. Each distinct legacy push
+destination becomes one detailed, pending-grant device with a new management ID.
+The current-version browser claims the matching active record
 and saves its management ID and grant locally. Concurrent claims for that
 device return the same grant. Enrollment tells the browser
 whether it created a record, so a failed local save cannot revoke a record it
@@ -100,8 +100,9 @@ sync before success; the v1 compatibility snapshot is then synced as well.
 If the compatibility write fails, a retry repairs it before acknowledging
 success, even when v2 already reflects the operation.
 Revoking a device removes its active subscription and grant hash at the v2
-commit while retaining endpoint hashes as tombstones. Legacy subscription
-refreshes and stale enrollment requests cannot recreate a tombstoned endpoint.
+commit while retaining endpoint hashes as tombstones. Enrollment, refresh, and
+retirement hash the same HTTPS transport destination, so alternate spellings
+cannot create duplicate devices or revive a tombstoned endpoint.
 A browser claim only issues a grant for an already-active matching
 subscription; it cannot create or restore a device. Refresh requires the
 active management ID and matching grant, and rejects active or retired endpoint
@@ -114,8 +115,9 @@ grant has already been saved. Explicit Enable can replace a retired endpoint.
 Where browser locks are available, these two actions serialize registration and
 grant changes across tabs. Administrator revocation does not wait on that lock.
 
-Delivery snapshots eligible management IDs and endpoint hashes, then rechecks
-each active grant and endpoint immediately before calling the sender.
+Delivery snapshots eligible management IDs and canonical destination hashes,
+then rechecks the active device and destination immediately before calling the
+sender. Claiming a grant does not change delivery identity.
 Revocation therefore linearizes at its durable v2 commit: a sender call
 admitted before the commit may finish, while a call checked after it is
 skipped. Expired `404`/`410` responses retire only the endpoint used by that

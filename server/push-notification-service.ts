@@ -41,9 +41,8 @@ function sameSubscription(
 
 function endpointCollision(
   state: PushState,
-  endpoint: string,
+  endpointHash: string,
 ): 'active' | 'retired' | undefined {
-  const endpointHash = hashEndpoint(endpoint)
   if (state.devices.some((device) =>
     !device.revokedAt &&
     device.endpointHash === endpointHash &&
@@ -51,7 +50,7 @@ function endpointCollision(
   )) {
     return 'active'
   }
-  return isKnownEndpoint(state, endpoint) ? 'retired' : undefined
+  return isKnownEndpoint(state, endpointHash) ? 'retired' : undefined
 }
 
 interface OracleEventSource {
@@ -70,7 +69,6 @@ export interface PushPolicy {
 
 interface PushState {
   version: 2
-  endpointIdentity?: 'transport'
   publicKey: string
   privateKey: string
   devices: PushDevice[]
@@ -150,28 +148,11 @@ export class PushNotificationService {
     await mkdir(path.dirname(this.statePath), { recursive: true, mode: 0o700 })
     const current = await readSnapshot(this.migratedStatePath)
     const previous = await readSnapshot(this.statePath)
-    const legacy = previous && previous.version !== 2 ? parseLegacyState(previous) : undefined
-    // Early v2 builds could leave their state at the old path. Preserve it in
-    // the companion file before restoring a readable v1 projection there.
+    const legacy = previous ? parseLegacyState(previous) : undefined
     const state: PushState = current ? parseCurrentState(current)
       : legacy ? migrateLegacyState(legacy)
-        : previous ? parseCurrentState(previous)
-          : { version: 2, ...this.keyGenerator(), devices: [], mutedSessions: [] }
-    const oldIdentities = state.endpointIdentity !== 'transport'
-    const opaqueRetirements = oldIdentities && state.devices.some((device) =>
-      device.revokedAt || device.retiredEndpointHashes.length > 0,
-    )
-    const normalized = normalizeDeviceIdentities(state)
-    const reconciled = current && legacy && reconcileLegacyState(state, legacy)
-    if (opaqueRetirements) {
-      // Old raw hashes do not identify their canonical destination. Existing
-      // grants cannot be carried forward safely when any may be an alias.
-      for (const device of state.devices) {
-        if (!device.revokedAt) revoke(device)
-      }
-    }
-    state.endpointIdentity = 'transport'
-    if (!current || normalized || reconciled || oldIdentities) {
+        : { version: 2, ...this.keyGenerator(), devices: [], mutedSessions: [] }
+    if (!current || (legacy && reconcileLegacyState(state, legacy))) {
       await this.persistSnapshot(state)
     }
     await this.persistLegacySnapshot(state)
@@ -258,7 +239,7 @@ export class PushNotificationService {
         }
         return { changed: false, value: undefined }
       }
-      if (isKnownEndpoint(state, subscription.endpoint)) {
+      if (isKnownEndpoint(state, endpointHash)) {
         throw pushError('This push device has been revoked', 410)
       }
       state.devices.push(createDevice(subscription, 'Legacy device', false))
@@ -306,7 +287,7 @@ export class PushNotificationService {
           value: { managementId: existing.managementId, grant, created: false },
         }
       }
-      if (isKnownEndpoint(state, subscription.endpoint)) {
+      if (isKnownEndpoint(state, endpointHash)) {
         throw pushError('This push device has been revoked', 410)
       }
       const device = createDevice(subscription, normalizedLabel, false)
@@ -365,7 +346,7 @@ export class PushNotificationService {
       }
       const nextHash = hashEndpoint(subscription.endpoint)
       if (device.endpointHash !== nextHash) {
-        const collision = endpointCollision(state, subscription.endpoint)
+        const collision = endpointCollision(state, nextHash)
         if (collision === 'active') {
           throw pushError('Push endpoint is already enrolled', 409)
         }
@@ -981,7 +962,6 @@ function migrateLegacyState(legacy: LegacyPushState): PushState {
   const endpoints = new Set<string>()
   return {
     version: 2,
-    endpointIdentity: 'transport',
     publicKey: legacy.publicKey,
     privateKey: legacy.privateKey,
     mutedSessions: legacy.mutedSessions,
@@ -1051,7 +1031,7 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
   }
   for (const [hash, subscription] of subscriptions) {
     // The old release cannot know about tombstones or the v2 privacy setting.
-    if (checkpoint.subscriptions[hash] !== undefined || isKnownEndpoint(state, subscription.endpoint)) continue
+    if (checkpoint.subscriptions[hash] !== undefined || isKnownEndpoint(state, hashEndpoint(subscription.endpoint))) continue
     state.devices.push(createDevice(subscription, `Legacy device ${state.devices.length + 1}`, false))
     changed = true
   }
@@ -1061,7 +1041,6 @@ function reconcileLegacyState(state: PushState, legacy: LegacyPushState): boolea
 function parseCurrentState(record: Record<string, unknown>): PushState {
   if (
     record.version !== 2 ||
-    (record.endpointIdentity !== undefined && record.endpointIdentity !== 'transport') ||
     typeof record.publicKey !== 'string' || !record.publicKey ||
     typeof record.privateKey !== 'string' || !record.privateKey ||
     !Array.isArray(record.devices) ||
@@ -1072,7 +1051,6 @@ function parseCurrentState(record: Record<string, unknown>): PushState {
   }
   return {
     version: 2,
-    endpointIdentity: record.endpointIdentity as PushState['endpointIdentity'],
     publicKey: record.publicKey,
     privateKey: record.privateKey,
     devices: record.devices.map((value) => {
@@ -1103,8 +1081,7 @@ function parseCurrentState(record: Record<string, unknown>): PushState {
       if (
         (device.revokedAt && subscription) ||
         (!device.revokedAt && !subscription) ||
-        (subscription && hashEndpoint(subscription.endpoint) !== device.endpointHash &&
-          hashLegacyEndpoint(subscription.endpoint) !== device.endpointHash) ||
+        (subscription && hashEndpoint(subscription.endpoint) !== device.endpointHash) ||
         (!device.revokedAt && !device.grantPending && !device.grantHash)
       ) {
         throw new Error('Unsupported push notification state format')
@@ -1123,34 +1100,6 @@ function parseCurrentState(record: Record<string, unknown>): PushState {
     }),
     mutedSessions: record.mutedSessions as string[],
   }
-}
-
-function normalizeDeviceIdentities(state: PushState): boolean {
-  const active = new Map<string, PushDevice[]>()
-  const retired = new Set<string>()
-  let changed = false
-  for (const device of state.devices) {
-    for (const hash of device.retiredEndpointHashes) retired.add(hash)
-    if (!device.subscription) {
-      retired.add(device.endpointHash)
-      continue
-    }
-    const hash = hashEndpoint(device.subscription.endpoint)
-    if (hash !== device.endpointHash) {
-      device.endpointHash = hash
-      changed = true
-    }
-    const devices = active.get(hash)
-    if (devices) devices.push(device)
-    else active.set(hash, [device])
-  }
-  for (const [hash, devices] of active) {
-    // Do not guess which grant or privacy setting should win a preexisting conflict.
-    if (devices.length === 1 && !retired.has(hash)) continue
-    for (const device of devices) revoke(device)
-    changed = true
-  }
-  return changed
 }
 
 function validateSubscription(subscription: PushSubscription): PushSubscription {
@@ -1237,14 +1186,10 @@ function revoke(device: PushDevice): void {
   device.revokedAt = new Date().toISOString()
 }
 
-function isKnownEndpoint(state: PushState, endpoint: string): boolean {
-  const endpointHash = hashEndpoint(endpoint)
-  const legacyHash = hashLegacyEndpoint(endpoint)
+function isKnownEndpoint(state: PushState, endpointHash: string): boolean {
   return state.devices.some((device) =>
     device.endpointHash === endpointHash ||
-    device.endpointHash === legacyHash ||
-    device.retiredEndpointHashes.includes(endpointHash) ||
-    device.retiredEndpointHashes.includes(legacyHash),
+    device.retiredEndpointHashes.includes(endpointHash),
   )
 }
 
@@ -1262,7 +1207,7 @@ function hashGrant(grant: string): string {
 }
 
 function hashEndpoint(endpoint: string): string {
-  return hashLegacyEndpoint(canonicalEndpoint(endpoint))
+  return createHash('sha256').update(canonicalEndpoint(endpoint)).digest('hex')
 }
 
 function hashLegacyEndpoint(endpoint: string): string {

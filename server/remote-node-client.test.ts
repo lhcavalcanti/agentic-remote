@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { createServer, type RequestListener, type Server } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WebSocketServer } from 'ws'
 import { RemoteNodeClient } from './remote-node-client.js'
 import { TERMINAL_REQUEST_TIMEOUT_MS, TERMINAL_STARTUP_TIMEOUT_MS } from '../shared/terminal-timing.js'
 
@@ -51,28 +52,41 @@ describe('host telemetry request safety', () => {
   })
 
   it.each(['snapshot', 'history', 'processes'] as const)('keeps session connectivity online when a slow %s read times out', async (read) => {
-    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(info))
-    const owner = client('http://fixture.invalid')
-    const target = await owner.hostTelemetryTarget()
-    const status = vi.fn()
-    owner.on('status', status)
-    vi.useFakeTimers()
-    const controller = new AbortController()
-    vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce((ms) => {
-      setTimeout(() => controller.abort(new DOMException('Synthetic slow host read', 'TimeoutError')), ms)
-      return controller.signal
-    })
-    fetch.mockImplementationOnce(async (_url, init) => new Promise((_resolve, reject) => {
-      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
-    }))
-    const pending = expect(target[read]()).rejects.toMatchObject({ statusCode: 503 })
-    await vi.advanceTimersByTimeAsync(5001)
-    await pending
-    expect(owner.online).toBe(true)
-    expect(status).not.toHaveBeenCalled()
-    fetch.mockResolvedValueOnce(Response.json({ session }))
-    await expect(owner.getSession(session.id)).resolves.toEqual(session)
-    owner.stop()
+    const url = await listen((_request, response) => { response.writeHead(500).end() })
+    const sockets = new WebSocketServer({ server: servers.at(-1)! })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(info))
+      .mockResolvedValueOnce(Response.json(info))
+    const owner = client(url)
+    try {
+      const online = once(owner, 'status')
+      owner.connect()
+      expect(await online).toEqual([true])
+      const target = await owner.hostTelemetryTarget()
+      const status = vi.fn()
+      owner.on('status', status)
+      vi.useFakeTimers()
+      const controller = new AbortController()
+      vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce((ms) => {
+        setTimeout(() => controller.abort(new DOMException('Synthetic slow host read', 'TimeoutError')), ms)
+        return controller.signal
+      })
+      fetch.mockImplementationOnce(async (_url, init) => new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
+      }))
+      const pending = expect(target[read]()).rejects.toMatchObject({ statusCode: 503 })
+      await vi.advanceTimersByTimeAsync(5001)
+      await pending
+      expect(owner.online).toBe(true)
+      expect(status).not.toHaveBeenCalled()
+      fetch.mockResolvedValueOnce(Response.json({ session }))
+      await expect(owner.getSession(session.id)).resolves.toEqual(session)
+    } finally {
+      vi.useRealTimers()
+      owner.stop()
+      for (const socket of sockets.clients) socket.terminate()
+      await new Promise<void>((resolve) => sockets.close(() => resolve()))
+    }
   })
 
   it('rejects malformed peer snapshots, history and inventories as upstream failures', async () => {
@@ -680,6 +694,6 @@ describe('paired-node redirect isolation', () => {
       authorization: 'Bearer fixture-node-token',
       body: JSON.stringify({ content: 'Direct request' }),
     }])
-    expect(remote.online).toBe(true)
+    expect(remote.online).toBe(false)
   })
 })

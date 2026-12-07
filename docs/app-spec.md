@@ -274,6 +274,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   answers. Errors the hub returns still show at once, and other errors MUST NOT
   be cleared by that recovery. Outside that recovery, including while the page
   is hidden, an unreachable hub MUST still be reported at once.
+- The hub MUST ping the browser event stream and paired-computer event streams
+  every 25 seconds and terminate a socket that misses a pong. HTTP success
+  MUST NOT mark a paired computer online without an open event socket.
+  The hub MUST record unexpected node socket closes without pairing tokens.
+  On visible pages, the browser MUST time out a stalled opening handshake
+  after 60 seconds. Once the hub confirms keepalive support, it MUST also
+  reconnect after 60 seconds with no event or transport keepalive. Browser
+  socket retries use jittered backoff
+  capped at 30 seconds; returning online or becoming visible MUST cancel
+  backoff and reconnect immediately. Reconnect still refreshes authoritative
+  state without sending work or discarding drafts.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
@@ -328,6 +339,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   factory.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
+- Moving MUST use the settled SDK tool permissions after the SDK disconnects,
+  including changes recorded during the task check or disconnect. Legacy
+  unset permissions MUST resolve to Ask before launch and stay Ask on recovery.
 - The move-to-tmux action MUST appear only when the owning computer explicitly
   advertises migration support; legacy nodes MUST fail closed without the
   action.
@@ -2365,7 +2379,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - All paths MUST be relative to and confined within that directory.
 - Absolute paths, traversal, hidden path segments, and symlinks escaping the
   root MUST be rejected.
-- Hidden files/directories MUST be omitted by default.
+- Hidden files/directories MUST be omitted by default. Visibility MUST be
+  checked on both the requested path and its canonical target; an alias
+  MUST NOT make a hidden target visible.
 - Markdown and HTML MUST support rendered and raw views labeled Preview and
   Source. HTML MUST be a distinct file kind, not rendered as Markdown.
 - HTML Preview MUST render in an opaque-origin iframe sandbox without scripts,

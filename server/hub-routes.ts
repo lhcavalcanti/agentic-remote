@@ -46,6 +46,8 @@ import type { ManagerStore } from './manager-store.js'
 import { sessionProvenanceProjection } from './session-provenance.js'
 import { isSessionResourceRoute, resourceRequestHandler } from './session-resources.js'
 import { type PatchSocket, SessionPublications } from './session-patches.js'
+import { keepEventSocketAlive } from './event-socket-heartbeat.js'
+import { HUB_EVENT_KEEPALIVE } from '../shared/event-socket.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { sessionReadOptions, transcriptPageQuerySchema, transcriptWindowParam } from './transcript-window-query.js'
 import { windowSession } from '../shared/transcript-window.js'
@@ -1464,6 +1466,7 @@ export async function registerHubRoutes(
     // The other: a client says what it is showing. Each reader ignores what
     // the other accepts.
     socket.on('message', (data: unknown) => presence?.update(socket, data))
+    keepEventSocketAlive(socket, { keepalive: query?.keepalive === '1' ? HUB_EVENT_KEEPALIVE : undefined })
     publications.add(target)
     socket.on('close', () => {
       publications.delete(target)

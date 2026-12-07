@@ -275,6 +275,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   gateway response or timeout and MUST NOT replace an unrelated error.
   Standalone startup, mute, and pane reads and all writes keep their existing
   error handling.
+- The hub MUST ping the browser event stream and paired-computer event streams
+  every 25 seconds and terminate a socket that misses a pong. HTTP success
+  MUST NOT mark a paired computer online without an open event socket.
+  The hub MUST record unexpected node socket closes without pairing tokens.
+  On visible pages, the browser MUST time out a stalled opening handshake
+  after 60 seconds. Once the hub confirms keepalive support, it MUST also
+  reconnect after 60 seconds with no event or transport keepalive. Browser
+  socket retries use jittered backoff
+  capped at 30 seconds; returning online or becoming visible MUST cancel
+  backoff and reconnect immediately. Reconnect still refreshes authoritative
+  state without sending work or discarding drafts.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
@@ -2369,7 +2380,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - All paths MUST be relative to and confined within that directory.
 - Absolute paths, traversal, hidden path segments, and symlinks escaping the
   root MUST be rejected.
-- Hidden files/directories MUST be omitted by default.
+- Hidden files/directories MUST be omitted by default. Visibility MUST be
+  checked on both the requested path and its canonical target; an alias
+  MUST NOT make a hidden target visible.
 - Markdown and HTML MUST support rendered and raw views labeled Preview and
   Source. HTML MUST be a distinct file kind, not rendered as Markdown.
 - HTML Preview MUST render in an opaque-origin iframe sandbox without scripts,

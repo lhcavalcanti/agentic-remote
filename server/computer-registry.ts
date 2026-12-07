@@ -35,6 +35,8 @@ interface RegistryState {
   retiredComputerIds?: string[]
 }
 
+export type RegistryPublication = (publish: () => Promise<void>) => Promise<unknown>
+
 export class ComputerRegistry {
   private readonly filePath: string
   private state: RegistryState = { version: 2, computers: [] }
@@ -115,7 +117,7 @@ export class ComputerRegistry {
     id: string,
     computer: RegisteredComputer,
     publishClient?: () => void,
-    beforePublish?: () => Promise<unknown>,
+    publishWith?: RegistryPublication,
   ): Promise<void> {
     const durable: DurableRegisteredComputer = {
       ...computer,
@@ -127,7 +129,7 @@ export class ComputerRegistry {
         throw Object.assign(new Error('Replace requires a fresh computer routing ID'), { statusCode: 409 })
       }
       return [durable, ...computers.filter((entry) => entry.id !== id)]
-    }, publishClient, id, beforePublish)
+    }, publishClient, id, publishWith)
   }
 
   async remove(id: string, publishClient?: () => void): Promise<void> {
@@ -138,12 +140,12 @@ export class ComputerRegistry {
     change: (computers: DurableRegisteredComputer[]) => DurableRegisteredComputer[],
     publishClient?: () => void,
     retire?: string,
-    beforePublish?: () => Promise<unknown>,
+    publishWith?: RegistryPublication,
   ): Promise<void> {
     const task = this.writeQueue.then(async () => {
       const next = { ...this.state, computers: change(this.state.computers) }
       if (retire !== undefined) next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]
-      await this.write(next, beforePublish)
+      await this.write(next, publishWith)
       this.state = next
       // No await between publishing the durable generation and swapping routes.
       publishClient?.()
@@ -152,10 +154,11 @@ export class ComputerRegistry {
     return task
   }
 
-  private async write(next: RegistryState, beforePublish?: () => Promise<unknown>): Promise<void> {
+  private async write(next: RegistryState, publishWith?: RegistryPublication): Promise<void> {
     const temporaryPath = `${this.filePath}.tmp`
     await writeFile(temporaryPath, JSON.stringify(next, null, 2), { mode: 0o600 })
-    await beforePublish?.()
-    await rename(temporaryPath, this.filePath)
+    const publish = () => rename(temporaryPath, this.filePath)
+    if (publishWith) await publishWith(publish)
+    else await publish()
   }
 }

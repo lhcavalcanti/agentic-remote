@@ -34,7 +34,7 @@ export interface ScheduleLauncher {
   stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement>
 }
 
-/** Only use for a definitive refusal before any launch side effect. Other errors are uncertain. */
+/** A definitive pre-session refusal that can be retried; a worktree may already exist. */
 export class ScheduleTargetUnavailableError extends Error {}
 
 /** A definitive pre-session refusal, not a lost creation/delivery response. */
@@ -437,8 +437,9 @@ export class SchedulerDispatcher {
   private async fencePending(run: ScheduleRun): Promise<void> {
     if (run.status !== 'pending') return
     const error = 'Target pairing changed; retarget the schedule before delivery'
-    if (!run.startedAt && !run.sessionId && !run.rootPromptReceipt && !run.rootPromptAcceptance &&
-        !run.worktree && !run.worktreeIntent && !run.outcomeUnknown) {
+    // Workspace preparation is not delivery evidence. The store retains the
+    // intent and defers any allocated worktree when the unbound run settles.
+    if (!run.startedAt && !run.sessionId && !run.rootPromptReceipt && !run.rootPromptAcceptance && !run.outcomeUnknown) {
       await this.store.changeRun(run.id, { status: 'missed', endedAt: this.at(), error, retryUntil: undefined }, run.status)
     } else if (run.error !== error || !run.outcomeUnknown) {
       await this.store.changeRun(run.id, { error, outcomeUnknown: true }, run.status)

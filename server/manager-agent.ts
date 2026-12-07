@@ -1058,8 +1058,10 @@ export class ManagerAgent extends EventEmitter<{ event: [ManagerEvent] }> {
       const recoverable = await this.hub.closeSession(confirmation.computerId, confirmation.sessionId).then(
         () => true,
         (error: unknown) => {
-          // Gone already, as when it was deleted elsewhere meanwhile.
-          if (!isNotFound(error)) throw error
+          // A missing session on its own computer proves it was already gone.
+          // A retired route says nothing about the session still running there.
+          if (!isNotFound(error) ||
+            !this.hub.listComputers().some(({ id }) => id === confirmation.computerId)) throw error
           return false
         },
       )

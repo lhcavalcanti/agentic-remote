@@ -259,6 +259,53 @@ describe('schedule runner', () => {
     }
   })
 
+  it.each([
+    ['explicit Stop', 'running', false],
+    ['max runtime', 'idle', true],
+  ] as const)('enforces %s at the pinned owner before the hub receives its root receipt', async (trigger, ownerStatus, ownerAccepted) => {
+    const f = await fixture({
+      maxRuntimeMin: 5, target: { computerId: 'worker', folder: '/fictional/repo', provider: 'copilot' },
+    })
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    let release!: () => void
+    const receiptInFlight = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(f.host.sendMessage).mockImplementationOnce(async () => {
+      f.setLaunch({
+        launchId: f.run.launchId, sessionId: 'session-one', sessionStatus: ownerStatus,
+        receipts: ownerAccepted ? [{ ...f.receipt, state: 'queued' }] : [],
+      })
+      await receiptInFlight
+      return session({ computerId: 'worker', promptReceipts: [f.receipt] })
+    })
+    let now = Date.parse(at)
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner, { now: () => now })
+    dispatchers.push(dispatcher)
+    try {
+      await dispatcher.start()
+      await vi.waitFor(() => expect(f.host.sendMessage).toHaveBeenCalledOnce())
+      expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'launching', sessionId: 'session-one' })
+      expect(f.store.getRun(f.run.id).rootPromptAcceptance).toBeUndefined()
+      if (trigger === 'explicit Stop') await dispatcher.stopRun(f.run.id)
+      else {
+        now += 5 * 60_000
+        await dispatcher.tick()
+      }
+      expect(f.store.getRun(f.run.id).status).toBe('stopped')
+      expect(f.host.cancelWithAck).toHaveBeenCalledExactlyOnceWith('worker', 'session-one', undefined)
+    } finally {
+      release()
+      await manager.withComputerPairingExclusive('worker', async () => {})
+    }
+
+    await dispatcher.tick()
+    expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'stopped', rootPromptAcceptance: f.receipt })
+    expect(f.host.sendMessage).toHaveBeenCalledOnce()
+  })
+
   it('leaves a pairing-blocked launch pending while other computers take the free slots', async () => {
     const f = await fixture()
     const manager = new ComputerManager(

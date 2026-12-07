@@ -583,6 +583,11 @@ describe('task publications', () => {
     const first = { ...listed(hundred()), hasRunningBackgroundAgent: true }
     publications.broadcast(first)
     expect(browser.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', true)
+    const reconnect = new Browser(true, 500, true)
+    publications.add(reconnect.socket)
+    publications.broadcast(first)
+    expect(browser.sent).toHaveLength(1)
+    expect(reconnect.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', true)
     publications.broadcast({ ...first, hasRunningBackgroundAgent: false })
     expect(frames(browser)[1]).toMatchObject({
       type: 'session.tasks.patched',

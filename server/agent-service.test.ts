@@ -14,6 +14,7 @@ import type {
   SessionMetadata,
 } from '@github/copilot-sdk'
 import type { ServerEvent, SessionDetail, UserInputForm } from '../shared/contracts.js'
+import { hasRunningBackgroundAgent } from '../shared/background-tasks.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentService,
@@ -2649,7 +2650,7 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('holds an SDK queue when a hidden agent is listed before progress stalls and fails', async () => {
+  it('publishes the hidden SDK agent to current and reconnecting readers while shell progress stalls and fails', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -2659,30 +2660,69 @@ describe('AgentService deletion', () => {
     await service.start()
     const created = await service.createSession(directory, false)
     client.session.backgroundTasks.push({
+      type: 'shell', id: 'previous-shell', status: 'running', startedAt: '2026-09-08T13:59:00.000Z',
+    })
+    const previous = await service.listBackgroundTasks(created.id)
+    const agent: CopilotTaskInfo = {
       type: 'agent', id: 'hidden-review', status: 'running', executionMode: 'background',
       startedAt: '2026-09-08T14:00:00.000Z',
-    }, ...Array.from({ length: 101 }, (_, index): CopilotTaskInfo => ({
+    }
+    client.session.backgroundTasks.push(agent, ...Array.from({ length: 101 }, (_, index): CopilotTaskInfo => ({
       type: 'shell', id: `shell-${index}`, status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
     })))
-    let failProgress: ((error: Error) => void) | undefined
-    vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementationOnce(() =>
-      new Promise((_resolve, reject) => { failProgress = reject }))
+
+    type TaskEvent = Extract<ServerEvent, { type: 'session.tasks.updated' }>
+    function listen() {
+      const events: TaskEvent[] = []
+      service.on('event', (event) => {
+        if (event.type === 'session.tasks.updated') events.push(event)
+      })
+      return events
+    }
+    const events = listen()
     const failed = new Error('Synthetic progress failure')
+    let releaseProgress!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    const readProgress = client.session.rpc.tasks.getProgress
+    const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async (options) => {
+      if (options.id !== 'shell-0') return readProgress(options)
+      await barrier
+      throw failed
+    })
     const listing = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+    let reconnect: Promise<unknown> | undefined
     try {
-      await vi.waitFor(() => expect(failProgress).toBeDefined())
+      await vi.waitFor(() => expect(progress).toHaveBeenCalledWith({ id: 'shell-0' }))
+      expect(events.at(-1)).toMatchObject({ tasks: previous.tasks, hasRunningBackgroundAgent: true })
+      expect(hasRunningBackgroundAgent(events.at(-1))).toBe(true)
+
+      const reconnected = listen()
+      reconnect = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(reconnected.at(-1)).toMatchObject({
+        tasks: previous.tasks, hasRunningBackgroundAgent: true,
+      }))
       await service.sendMessage(created.id, 'Queue while progress waits', true)
       expect(service.store.get(created.id)?.queuedCount).toBe(1)
       expect(client.session.sentPrompts).toEqual([])
 
-      failProgress?.(failed)
+      releaseProgress()
       expect(await listing).toBe(failed)
-      await service.sendMessage(created.id, 'Queue after progress fails', true)
-      expect(service.store.get(created.id)?.queuedCount).toBe(2)
-      expect(client.session.sentPrompts).toEqual([])
+      expect(await reconnect).toBe(failed)
+      expect(hasRunningBackgroundAgent(events.at(-1))).toBe(true)
+
+      agent.status = 'completed'
+      await expect(service.listBackgroundTasks(created.id)).rejects.toBe(failed)
+      expect(events.at(-1)).toMatchObject({ tasks: previous.tasks, hasRunningBackgroundAgent: false })
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Queue while progress waits']))
+
+      progress.mockRestore()
+      const recovered = await service.listBackgroundTasks(created.id)
+      expect(recovered.hasRunningBackgroundAgent).toBe(false)
+      expect(recovered.tasks).toHaveLength(MAX_BACKGROUND_TASKS)
+      expect(recovered.tasks.every((task) => task.id.startsWith('shell-'))).toBe(true)
     } finally {
-      failProgress?.(failed)
-      await listing
+      releaseProgress()
+      await Promise.all([listing, reconnect])
       client.session.resolvePrompt()
       await service.stop()
     }
@@ -3462,6 +3502,10 @@ describe('AgentService deletion', () => {
     )
     await service.start()
     const created = await service.createSession(directory, false)
+    const reportedAgents: Array<boolean | undefined> = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated') reportedAgents.push(event.hasRunningBackgroundAgent)
+    })
 
     // Only the first read is held: it is the one already in flight when the
     // runtime is replaced, and it still answers for the agent running in it.
@@ -3489,6 +3533,7 @@ describe('AgentService deletion', () => {
     // The restarted runtime has no agent, so the retired answer must not put
     // one back and hold the queue closed again.
     expect(service['backgroundTaskTracker'].get(created.id).tasks).toEqual([])
+    expect(reportedAgents).not.toContain(true)
     await service.stop()
   })
 

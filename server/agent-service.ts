@@ -348,6 +348,7 @@ interface SdkBackgroundTaskSync {
   owner: CopilotSessionLike | undefined
   roster: Promise<SdkBackgroundTaskRoster>
   rosterPending: boolean
+  replayRoster: boolean
   panel?: Promise<BackgroundTaskSnapshot>
 }
 
@@ -4629,7 +4630,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw error
       }
       this.externalSessionIds.delete(id)
-      const sync = this.syncSdkBackgroundRoster(id, attached, false)
+      const sync = this.syncSdkBackgroundRoster(id, attached, { wakeQueue: false })
       void this.syncBackgroundTasks(id, attached, sync).catch((error: unknown) =>
         this.publishError(id, error),
       )
@@ -4706,7 +4707,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (active) {
       // Disconnection would abandon live SDK work. Only a fresh full roster
       // can clear the owner, not the capped and possibly stale task panel.
-      const sync = this.syncSdkBackgroundRoster(id, active, false)
+      const sync = this.syncSdkBackgroundRoster(id, active, { wakeQueue: false })
       const requested = sync.roster
       const roster = await requested.catch(() => undefined)
       const current = this.backgroundTaskSyncs.get(id)
@@ -8111,7 +8112,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // loads, so this is answered rather than left unknown.
       return this.replaceBackgroundTasks(sessionId, [], true)
     }
-    return this.syncBackgroundTasks(sessionId, await this.ensureLoaded(sessionId))
+    const owner = await this.ensureLoaded(sessionId)
+    const sync = this.syncSdkBackgroundRoster(sessionId, owner, { replayRoster: true })
+    return this.syncBackgroundTasks(sessionId, owner, sync)
   }
 
   /**
@@ -10836,7 +10839,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private syncBackgroundTasks(
     sessionId: string,
     sdkSession = this.sessions.get(sessionId),
-    sync = this.syncSdkBackgroundRoster(sessionId, sdkSession, true),
+    sync = this.syncSdkBackgroundRoster(sessionId, sdkSession),
   ): Promise<BackgroundTaskSnapshot> {
     if (sync.panel) return sync.panel
     const refreshPanel = async (): Promise<BackgroundTaskSnapshot> => {
@@ -10876,12 +10879,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private syncSdkBackgroundRoster(
     sessionId: string,
     sdkSession: CopilotSessionLike | undefined,
-    wakeQueue: boolean,
+    { wakeQueue = true, replayRoster = false }: { wakeQueue?: boolean; replayRoster?: boolean } = {},
   ): SdkBackgroundTaskSync {
     const current = this.backgroundTaskSyncs.get(sessionId)
     const existing = current?.owner === sdkSession ? current : undefined
     if (existing?.rosterPending) {
       this.backgroundTaskResyncNeeded.add(sessionId)
+      existing.replayRoster ||= replayRoster
       return existing
     }
     const generation = this.backgroundTaskGenerations.get(sessionId) ?? 0
@@ -10943,6 +10947,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.wakeSdkQueue(sessionId)
         }
       }
+      if (listed !== undefined) {
+        // An explicit read may be from a socket that missed the last publication.
+        // Replay the roster with the last good panel while progress is still pending.
+        const snapshot = this.backgroundTaskTracker.reportSdkRoster(sessionId, runningAgent, sync.replayRoster)
+        if (snapshot) this.publishBackgroundTasks(sessionId, snapshot)
+      }
       return { listed, owns }
     }
     const roster = Promise.resolve().then(refresh).finally(() => {
@@ -10952,9 +10962,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     })
     // The panel may still be reading progress when this roster fails.
     void roster.catch(() => undefined)
-    const sync: SdkBackgroundTaskSync = existing ?? { owner: sdkSession, roster, rosterPending: true }
+    const sync: SdkBackgroundTaskSync = existing ?? { owner: sdkSession, roster, rosterPending: true, replayRoster }
     sync.roster = roster
     sync.rosterPending = true
+    sync.replayRoster = replayRoster
     this.backgroundTaskSyncs.set(sessionId, sync)
     return sync
   }
@@ -10987,8 +10998,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     listed: CopilotTaskInfo[] | undefined,
     owns: () => boolean,
   ): Promise<BackgroundTaskSnapshot> {
-    const install = (tasks: BackgroundTask[], supported: boolean, hasRunningBackgroundAgent?: boolean) => owns()
-      ? this.replaceBackgroundTasks(sessionId, tasks, supported, hasRunningBackgroundAgent)
+    const install = (tasks: BackgroundTask[], supported: boolean) => owns()
+      ? this.replaceBackgroundTasks(sessionId, tasks, supported, { retainSdkRoster: supported })
       : this.backgroundTaskTracker.get(sessionId)
     const tasks = sdkSession?.rpc.tasks
     if (!listed || !tasks) return install([], false)
@@ -11032,7 +11043,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (result.status === 'rejected') throw result.reason
       return result.value
     })
-    return install(normalized, true, this.hasRunningSdkBackgroundAgent(sessionId))
+    return install(normalized, true)
   }
 
   /**
@@ -11067,7 +11078,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     tasks: BackgroundTask[],
     supported: boolean,
-    hasRunningBackgroundAgent?: boolean,
+    options?: { retainSdkRoster?: boolean },
   ): BackgroundTaskSnapshot {
     // An externally owned session is projected from its event log, so there is
     // no channel to cancel a task through however that projection was
@@ -11082,17 +11093,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       sessionId,
       owned,
       supported,
-      hasRunningBackgroundAgent,
+      options,
     )
-    if (update.changed) {
-      const snapshot = update.snapshot
-      this.emit('event', {
-        type: 'session.tasks.updated',
-        sessionId,
-        ...snapshot,
-      })
-    }
+    if (update.changed) this.publishBackgroundTasks(sessionId, update.snapshot)
     return update.snapshot
+  }
+
+  private publishBackgroundTasks(sessionId: string, snapshot: BackgroundTaskSnapshot): void {
+    this.emit('event', { type: 'session.tasks.updated', sessionId, ...snapshot })
   }
 
   private rememberLiveActivityEvent(

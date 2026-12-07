@@ -31,3 +31,36 @@ test('replaces a silent event socket and reconnects promptly on network return',
   await expect(composer).toHaveValue('Draft to keep')
   fixture.assertHealthy()
 })
+
+test('reports Oracle on screen when the replacement event socket opens', async ({ page, baseURL }) => {
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: baseURL!,
+    knowledgeMode: 'hidden',
+    manager: { available: true, status: 'idle', messages: [], queued: 0, managedSessions: [] },
+  })
+  const presence: boolean[][] = []
+  await page.routeWebSocket(
+    (url) => url.host === new URL(fixture.url).host && url.pathname === '/api/events',
+    (socket) => {
+      const reports: boolean[] = []
+      presence.push(reports)
+      socket.onMessage((data) => {
+        const report = JSON.parse(String(data))
+        if (report.type === 'presence' && typeof report.oracleVisible === 'boolean') reports.push(report.oracleVisible)
+      })
+    },
+  )
+  const setVisibility = (value: 'hidden' | 'visible') => page.evaluate((value) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, value)
+  await page.goto(fixture.url)
+  await expect.poll(() => presence).toEqual([[false]])
+  await page.getByRole('main').getByRole('button', { name: /^Oracle/ }).first().click()
+  await expect.poll(() => presence).toEqual([[false, true]])
+  await setVisibility('hidden')
+  await expect.poll(() => presence).toEqual([[false, true, false]])
+  await setVisibility('visible')
+  await expect.poll(() => presence).toEqual([[false, true, false], [true]])
+  fixture.assertHealthy()
+})

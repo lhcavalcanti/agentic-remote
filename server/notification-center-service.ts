@@ -21,7 +21,7 @@ const DETAIL_READ_TIMEOUT_MS = 1000
 
 /** Optional push ingress: absent when the hub feature is off. */
 export interface NotificationRecorder {
-  hub(event: HubEvent, baseline?: boolean): Promise<void>
+  hub(event: HubEvent, baseline?: boolean, mutedAtEvent?: Promise<boolean>): Promise<void>
   oracle(event: ManagerEvent): Promise<void>
 }
 
@@ -47,17 +47,20 @@ export class NotificationCenterService implements NotificationRecorder {
     },
   ) {}
 
-  hub(event: HubEvent, baseline = false): Promise<void> {
+  hub(event: HubEvent, baseline = false, mutedAtEvent?: Promise<boolean>): Promise<void> {
     const existing = this.admissions.get(event)
     if (existing) return existing
     const snapshot = structuredClone(event)
     const scheduled = snapshot.type === 'session.upserted' && this.options.isScheduledSession?.(snapshot.session) === true
-    const muted = event.type === 'session.upserted' &&
+    const mutedAtIngress = !mutedAtEvent && event.type === 'session.upserted' &&
       this.options.mutedSessions().includes(`${event.session.computerId}:${event.session.id}`)
-    const ingest = () => this.enqueue(() => this.store.ingest((cursors) =>
-      classifyHubNotification(snapshot, cursors, this.now(), baseline, scheduled)
-        .filter((record) => this.inApp(record))
-        .map((record) => ({ ...record, muted: record.muted || muted }))))
+    const ingest = () => this.enqueue(async () => {
+      const muted = mutedAtEvent ? await mutedAtEvent : mutedAtIngress
+      await this.store.ingest((cursors) =>
+        classifyHubNotification(snapshot, cursors, this.now(), baseline, scheduled)
+          .filter((record) => this.inApp(record))
+          .map((record) => ({ ...record, muted: record.muted || muted })))
+    })
     let admitted: Promise<void>
     if (snapshot.type === 'session.upserted') {
       const { computerId, id: sessionId } = snapshot.session

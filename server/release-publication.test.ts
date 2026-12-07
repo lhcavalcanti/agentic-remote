@@ -98,7 +98,12 @@ async function publicationFixture() {
     {
       cwd: directory,
       env: {
-        ...process.env,
+        // The promotion monitor validates with its own AGENTIC_REMOTE_* settings, such as
+        // AGENTIC_REMOTE_MONITOR_PROFILE; inherited, they point the fixture at the host's real
+        // profile and journal instead of its own.
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !name.startsWith('AGENTIC_REMOTE_')),
+        ),
         HOME: directory,
         REPO_ROOT: repository,
         CONFIG_DIR: config,

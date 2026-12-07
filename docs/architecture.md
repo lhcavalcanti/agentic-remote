@@ -128,9 +128,11 @@ for an earlier provider response.
 Revocation therefore linearizes at its durable v2 commit: a sender call
 admitted before the commit may finish, while a call checked after it is
 skipped. Expired `404`/`410` responses retire only the endpoint used by that
-send. A replacement session's mute is applied in memory as soon as its
-serialized transfer can observe it, and delivery rechecks the mute after
-the queue, so events cannot bypass an in-flight transfer.
+send. In-app records and pushes share the effective mute captured at event
+admission, after any earlier mute write or clear transfer. A later mute does
+not suppress an eligible event from a live session while its record is
+saving. Retirement still seals pending events for a muted owner, so removing
+its mute during cleanup cannot make them eligible.
 Generic text is rendered per device at send time, leaving the detailed
 default, category scope, session mutes, and urgency unchanged. Push revocation
 does not alter gateway access.

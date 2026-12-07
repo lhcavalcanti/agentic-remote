@@ -249,6 +249,72 @@ describe('hub notification center', () => {
     expect(passive).toHaveBeenCalledWith(active.computerId, active.id)
   })
 
+  it('delivers an eligible completion if mute changes while its record is saving', async () => {
+    const { runtime, sender, emit, list } = await hub('on')
+    const push = runtime.pushService!
+    const center = runtime.notificationCenter!
+    await push.subscribe({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
+    const active = session('saving-completion')
+    emit({ type: 'session.upserted', session: active })
+    await center.flush()
+    let started!: () => void
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { started = resolve })
+    const release = new Promise<void>((resolve) => { finish = resolve })
+    const ingest = center.store.ingest.bind(center.store)
+    vi.spyOn(center.store, 'ingest').mockImplementationOnce(async (...args) => {
+      started()
+      await release
+      return ingest(...args)
+    })
+    try {
+      emit({ type: 'session.upserted', session: { ...active, status: 'idle' } })
+      await saving
+      await push.setSessionMuted(active.computerId, active.id, true)
+      expect(sender).not.toHaveBeenCalled()
+      finish()
+      expect(await list()).toEqual([expect.objectContaining({ kind: 'session.completed', muted: false })])
+      await vi.waitFor(() => expect(sender).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object), expect.stringContaining('"tag":"agentic-finished-computer-saving-completion"'), expect.any(Object),
+      ))
+    } finally {
+      finish()
+      await center.flush()
+    }
+  })
+
+  it.each([false, true])('records a replacement with its inherited mute before transfer commits (source write queued: %s)', async (queued) => {
+    const { runtime, sender, emit, list } = await hub('on')
+    const push = runtime.pushService!
+    await push.subscribe({
+      endpoint: 'https://push.example.test/device',
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
+    const mute = push.setSessionMuted('computer', 'before-clear', true)
+    if (!queued) await mute
+    emit({ type: 'session.removed', computerId: 'computer', sessionId: 'before-clear', replacedBy: 'after-clear' })
+    expect(push.settings().mutedSessions).not.toContain('computer:after-clear')
+    emit({
+      type: 'session.upserted',
+      session: {
+        ...session('after-clear'), status: 'waiting',
+        pendingPermission: { requestId: 'permission-after-clear', title: 'Run?', options: [] },
+      },
+    })
+    await mute
+
+    expect(await list()).toEqual([expect.objectContaining({
+      kind: 'session.needs-input', sessionId: 'after-clear', muted: true,
+    })])
+    await push.sendTestNotification()
+    expect(sender).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object), expect.stringContaining('"tag":"agentic-remote-test"'), expect.any(Object),
+    )
+  })
+
   it('continues recording session outcomes and sending pushes after the dedupe cache reaches capacity', async () => {
     const { runtime, sender, emit, list } = await hub('on')
     await runtime.app.ready()

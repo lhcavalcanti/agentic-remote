@@ -1,4 +1,6 @@
 import type { DreamerPlanItem, DreamerSnapshot } from '../shared/dreamer'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
+import { hubReadUnavailable } from './hub-reachability'
 import { hubFetch } from './hub-sign-in'
 
 export class DreamerApiError extends Error {
@@ -74,9 +76,11 @@ async function request(
     | DreamerTaskCompletion
     | DreamerTaskDisposition,
   method: 'PUT' | 'POST' = 'PUT',
+  signal?: AbortSignal,
 ): Promise<DreamerSnapshot> {
   const response = await hubFetch(`/api/manager/dreamer${path}`, {
     cache: 'no-store',
+    ...(signal ? { signal } : {}),
     ...(input ? {
       method,
       headers: { 'content-type': 'application/json' },
@@ -84,7 +88,7 @@ async function request(
     } : {}),
   })
   if (!response.ok) {
-    throw new DreamerApiError(
+    const error = new DreamerApiError(
       response.status === 409
         ? 'Dreamer changed elsewhere. Refresh and review before saving again.'
         : response.status === 400
@@ -92,6 +96,16 @@ async function request(
           : 'Dreamer is unavailable. Try refreshing later.',
       response.status,
     )
+    if (!input && isTransientHubReadStatus(response.status) && !response.headers.has(HUB_ERROR_RESPONSE_HEADER)) {
+      // Older hubs have no header; only their known Dreamer refusals count as an answer.
+      const payload = (response.status === 503 ? await response.json().catch(() => undefined) : undefined) as
+        { error?: unknown; message?: unknown } | undefined
+      const message = payload?.message ?? payload?.error
+      if (typeof message !== 'string' || !/^Dreamer (?:is |storage is )/.test(message)) {
+        throw hubReadUnavailable(error)
+      }
+    }
+    throw error
   }
   const snapshot: DreamerSnapshot = await response.json()
   if (
@@ -105,7 +119,7 @@ async function request(
   return snapshot
 }
 
-export const getDreamer = () => request('')
+export const getDreamer = (signal?: AbortSignal) => request('', undefined, undefined, signal)
 export const saveDreamerSettings = (input: DreamerSettingsEdit) => request('/settings', input)
 export const updateDreamerPlan = (input: DreamerPlanEdit) => request('/plan', input)
 export const dispatchDreamerTask = (taskId: string, input: DreamerTaskDispatch) =>

@@ -474,24 +474,27 @@ export class PushNotificationService {
   }
 
   private readonly handleEvent = (event: HubEvent) => {
-    const persisted = this.recorder?.hub(event)
+    const delivery = event.type === 'session.upserted'
+      ? this.sessionDelivery(this.sessionKey(event.session.computerId, event.session.id))
+      : undefined
+    const persisted = this.recorder?.hub(event, false, delivery?.mutedAtEvent)
     if (persisted) {
       void persisted.catch((error: unknown) => {
         console.warn('Unable to persist hub notification:', error)
       })
     }
-    this.deliverEvent(event, persisted)
+    this.deliverEvent(event, persisted, delivery)
   }
 
-  private readonly deliverEvent = (event: HubEvent, persisted?: Promise<void>) => {
+  private readonly deliverEvent = (event: HubEvent, persisted?: Promise<void>, delivery?: SessionDelivery) => {
     if (event.type === 'schedule.run.notification') {
       const record = event.notification
       const key = record.computerId && record.sessionId
         ? this.sessionKey(record.computerId, record.sessionId)
         : undefined
       if (record.muted) return
-      const delivery = key ? this.sessionDelivery(key) : undefined
-      void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted, delivery).catch((error: unknown) => {
+      const scheduleDelivery = key ? this.sessionDelivery(key) : undefined
+      void this.sendPayload(scheduleNotificationPayload(record), 'session', persisted, scheduleDelivery).catch((error: unknown) => {
         console.warn('Unable to send schedule outcome notification:', error)
       })
       return
@@ -535,15 +538,15 @@ export class PushNotificationService {
       }
       return
     }
-    if (event.type !== 'session.upserted') {
+    if (event.type !== 'session.upserted' || !delivery) {
       return
     }
     const session = event.session
     if (this.policy.isScheduledSession?.(session)) return
-    const sessionKey = this.sessionKey(session.computerId, session.id)
+    const sessionKey = delivery.key
     const previousStatus = this.sessionStatuses.get(sessionKey)
     this.sessionStatuses.set(sessionKey, session.status)
-    const prefix = `${session.computerId}:${session.id}:`
+    const prefix = `${sessionKey}:`
     const action = session.pendingPermission
       ? {
           key: `${prefix}permission:${session.pendingPermission.requestId}`,
@@ -564,11 +567,11 @@ export class PushNotificationService {
       const tracked = this.actions.get(action.key) ?? { notified: false }
       if (tracked.notified) return
       this.actions.set(action.key, tracked)
-      const delivery = this.sessionDelivery(sessionKey, () => {
+      delivery.admit = () => {
         if (tracked.notified || this.actions.get(action.key) !== tracked) return false
         tracked.notified = true
         return true
-      })
+      }
       void this.notifyAction(session, action.brief, delivery, persisted).catch((error: unknown) => {
         console.warn('Unable to send action-needed push notification:', error)
       })
@@ -580,7 +583,7 @@ export class PushNotificationService {
       !session.pendingUserInput &&
       !session.queuedCount
     ) {
-      void this.notifyCompletion(session, this.sessionDelivery(sessionKey), persisted).catch((error: unknown) => {
+      void this.notifyCompletion(session, delivery, persisted).catch((error: unknown) => {
         console.warn('Unable to send completion push notification:', error)
       })
     }
@@ -628,9 +631,9 @@ export class PushNotificationService {
       this.requireState().mutedSessions.includes(sessionKey)
   }
 
-  private sessionDelivery(key: string, admit?: () => boolean): SessionDelivery {
+  private sessionDelivery(key: string): SessionDelivery {
     // Read after earlier mute changes but before later cleanup or unmute.
-    return { key, mutedAtEvent: this.writeQueue.then(() => this.isSessionMuted(key)), admit }
+    return { key, mutedAtEvent: this.writeQueue.then(() => this.isSessionMuted(key)) }
   }
 
   private trackSessionDelivery(delivery: SessionDelivery): () => void {
@@ -757,7 +760,7 @@ export class PushNotificationService {
     const admission = this.admissionQueue.then(async () => {
       if (!persisted && delivery && await delivery.mutedAtEvent) return []
       await this.writeQueue
-      if (delivery && (delivery.mutedAtRemoval || this.isSessionMuted(delivery.key))) return []
+      if (delivery?.mutedAtRemoval) return []
       let admitted: boolean | undefined
       return candidates.map(async (candidate) => {
         const device = this.requireState().devices.find((entry) =>

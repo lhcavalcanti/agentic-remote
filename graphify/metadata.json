@@ -1572,7 +1572,7 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "0baae49bdeba8ba6db44bb471d729a2b9dec96be697d60e3dd3ccfbcd5ed2f71",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "9d9fb68b8762082d4b38c7d94c77ef9327a4afe3282f1bdf8c5711b165dc10bb",
+    "src/App.test.tsx": "991feaa3da9e73846cc0a17ec1444661eb8a6ac1c38d3039bcf8e3fa600df0a4",
     "src/App.tsx": "851fcbc3d1249a3b4ea25e3e66457f98e65fdd84a7844578274786f9fce5913d",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -1595,7 +1595,7 @@
     "src/ModelFamilyIcon.tsx": "2e0462b4f52bf82c2ee2baca3e9371972e4499b2276035d0bb4cef40a0b5fc89",
     "src/OracleAttachments.tsx": "5ae96f0bcb6f006b77068d6bc9484071d6dd5d48b817a29b0476327b562e68bb",
     "src/OracleDreamer.test.tsx": "9b75f38d343a9b4e34c7128479e8e8f5d79061c9917650d636f5817cd75df53b",
-    "src/OracleDreamer.tsx": "4f1fb1debf958c2a0b1f9a467c5d3354d6fb68e9c5a8d76f001c22e348efb489",
+    "src/OracleDreamer.tsx": "ac7ddf1146bc68e91a4cde89de61b38b409f1fbe78ba605186ba3292c1427eed",
     "src/OracleSettings.test.tsx": "fd5875a1aba7542f20b8c9f6f2e51c04c541f231b651a3d97a0d252db5f852ca",
     "src/OracleSettings.tsx": "14cd666883ed67f031ce2dff0d095b2bc8adb586786e495cb4da3b41d7a8e327",
     "src/PreviewFeaturesProvider.tsx": "bbe1e89c4bad89a923e0fdec316b37731704869ae64383ee4f56697f55bc1f21",
@@ -2159,26 +2159,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "aeacbc8a137520631bc853ce434b361f774d88c02514454a7589b19d38b26124",
+    "GRAPH_REPORT.md": "f4a2fc8cab3f22deaa98a64714f77355bdfe9d3c2bff337ad6c85909a9c506fe",
     "communities.json": "a8e585744d241ee6745649a190273a351d6e5f0766a573afa72c63f7d6bf2a4a",
-    "graph.html": "748097b606c5686bee3d380b4940df6c006f3df135be0b8878c94999253a10e3",
-    "graph.json": "7bae41e877bfe5f39283add078d74c25161cc44c2a12d3df9aedc58044d844b7"
+    "graph.html": "b26dcbb305c6399ed8eb98eb879c151cafe9e2023bc81e9f7c0e096091bdf82d",
+    "graph.json": "e6b9806a4247e7360e00c8f9068e149a3105242a5d801126e1499f13bd58d8de"
   },
   "schema_version": 1,
-  "source_commit": "d979f92545000b831eb717f7e0f638cc5c9435d1",
-  "source_fingerprint": "93623d3aba821158c01af9fb427cadf3a1e15478dcc0abad8d82f45d8db956f1",
+  "source_commit": "6159e1776ecf55d3038210bb004a68db300c005b",
+  "source_fingerprint": "2d315fa356778719842c4d2f75b1bfacf5a894e627675b20dadef4b1d1e29153",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/installed-viewport.pw.ts",
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/OracleDreamer.tsx",
-    "src/app-viewport.test.ts",
-    "src/app-viewport.ts",
-    "src/index.css"
+    "src/OracleDreamer.tsx"
   ]
 }

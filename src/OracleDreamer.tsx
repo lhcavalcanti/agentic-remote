@@ -788,7 +788,6 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
                       disabled={saving || refreshing}
                       onClick={() => {
                         setSaved(false)
-                        setEvidenceError(undefined)
                         let evidenceRefused = false
                         void requestCoordinatedAuthoritativeRefresh((scope, message) => {
                           evidenceRefused = true

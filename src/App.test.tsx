@@ -3992,6 +3992,7 @@ describe('App', () => {
   })
 
   it.each(['none', 'listing', 'tasks'] as const)('uses coordinated authoritative refresh when retrying Dreamer evidence (refused read: %s)', async (refused) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(getManager).mockResolvedValue({
       available: true,
@@ -4064,8 +4065,17 @@ describe('App', () => {
         await act(async () => { window.dispatchEvent(new Event('focus')) })
         expect(getDreamer).toHaveBeenCalledTimes(beforePoll + 1)
         expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
+        let timeOutTasks!: () => void
+        vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+          timeOutTasks = () => reject(Object.assign(new Error('Task read timed out'), { hubUnreachable: true }))
+        }))
+        fireEvent.click(retry)
+        await act(async () => undefined)
+        expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
+        await act(async () => { timeOutTasks() })
+        expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
         await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
-        expect(listBackgroundTasks).toHaveBeenCalledTimes(2)
+        expect(listBackgroundTasks).toHaveBeenCalledTimes(3)
         expect(within(oracle).queryByText('Evidence tasks refused')).not.toBeInTheDocument()
       } else {
         await waitFor(() => {

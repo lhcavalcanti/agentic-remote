@@ -1154,7 +1154,7 @@
     "server/agent-service-recovery.test.ts": "319830dd32cba477f9f366119fa3c61a9f51097fba00b6406e0bfaa010602438",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
     "server/agent-service.test.ts": "dea5e493f7433e29c111cf6467feb6939976cf214d7ed7efbf217a33b28b53f6",
-    "server/agent-service.ts": "2da747e95f9a585a656162d6662e2d0e5104452231cce680f3633fc24da54771",
+    "server/agent-service.ts": "5a55add1bb9ec50d537f22253aa2878a104ea778bed183e5ac9e5ed2befe92b6",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1348,7 +1348,7 @@
     "server/push-routes.ts": "d2060521aaea3afe4fd8dbb6a48591c4869ee5a45fbb4b7f54be8ead71740bb7",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
     "server/queued-dispatch.ts": "95d7ec87a34c3a99ebe218a098164ef0c445eb85b825ee17016a7fdb22fb5b97",
-    "server/queued-provider-dispatch.test.ts": "f3c9cbb10eb147ff58fba2a15f885c330f65621de43d31946738f746b605027e",
+    "server/queued-provider-dispatch.test.ts": "92431aa19254295323c3eed457298dde0fc6b52567620b0695135d991f352c7f",
     "server/queued-sdk-prompt.test.ts": "ec6e50b35a7809a8f34d21d7c22f62c7965a979aac1f9b043708c99c09b776c0",
     "server/queued-sdk-prompt.ts": "8ef72860a70edb1c45be0d37b269f95ef208fca2acb30da8d8732bc18170561c",
     "server/recovery-context.test.ts": "a74af6cd288e8c848f78c2a7fc655a91f2af7a46aca03913ed6f4561b0e91bdd",
@@ -2161,18 +2161,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b1c931ae5137c8071b0386bfef0e75474833a815aa67ed227c850e3c05f0ba9f",
+    "GRAPH_REPORT.md": "f00679db4a885c7402a3ef5c2e955fafde1152dec4821c45229f485f9a43e27b",
     "communities.json": "cd7a648a31b384036276e809be245ed9c038ad1e0efbef8db92619c9017c93c0",
-    "graph.html": "9648b69c6b3fe1ef330e650dcdbcc37a704a7744a3259a36106828653ebb7689",
-    "graph.json": "a7b081a4d99c6dacf27acae3caa0db97fd2b3ddccb1714af45b87c37a72d5914"
+    "graph.html": "afec06299a396d59292271ac94a9fbb804f5c169a9009c300756682c00df19e4",
+    "graph.json": "1205a675f9e1d201ee1d7756773769c00022ca5401a753e0561370e4a87958bb"
   },
   "schema_version": 1,
-  "source_commit": "ba305eb5ecf381a12b0450210593a9469561cb28",
-  "source_fingerprint": "fb44ca754ac9e6daafadc5a8d530646f11db754d2ec842ebcd36ffd69941e67f",
+  "source_commit": "19ae2aec68c433b5d97de6a0c3bf61bddb9d6494",
+  "source_fingerprint": "22dadaa6de103a1deef5e4ce1c3ced03dfb19eca44bf64cebe0ffbd78f9faeba",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
     "server/agent-service.ts",
-    "server/session-store-providers.test.ts"
+    "server/queued-provider-dispatch.test.ts"
   ]
 }

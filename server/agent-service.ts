@@ -11991,6 +11991,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         assertSessionNotRetained(stored, 'dispatching its queue')
         assertIdle(stored)
+        let commandRefusal: unknown
         const result = await this.queuedDispatches.run(
           sessionId,
           { promptId, content },
@@ -12000,7 +12001,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           },
           async (prompt, delivery) => {
             const content = prompt.command
-              ? await this.normalizeQueuedContent(sessionId, prompt.content, true)
+              ? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
+                if (!delivery.closed && !delivery.timedOut) commandRefusal = error
+                throw error
+              })
               : prompt.content
             if (delivery.closed || delivery.timedOut) {
               throw queueConflict('The dispatch attempt ended before delivery.')
@@ -12023,6 +12027,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
+        if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
+          throw commandRefusal
+        }
         if (result.outcome !== 'sent') {
           this.publishError(sessionId, new Error(result.message))
         }

@@ -552,6 +552,7 @@ export async function buildApp(
         identity,
         new ComputerRegistry(dataDirectory),
         scheduleWorktrees,
+        app.log,
       )
     await manager.initialize()
     knowledgeStore = options.knowledgeStore ?? new KnowledgeStore(dataDirectory)

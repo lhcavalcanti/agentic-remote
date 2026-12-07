@@ -85,7 +85,8 @@ import {
   DreamerRefreshOwner,
   waitUntilAuthoritativeRefresh,
   AuthoritativeRefreshRequest,
-  authoritativeListingRefreshed,
+  authoritativeEvidenceRefreshed,
+  type EvidenceReadScope,
 } from './OracleDreamer'
 import { isManagerEvent } from '../shared/manager'
 import type { ManagerClientDefaults, ManagerEvent, ManagerSessionRef } from '../shared/manager'
@@ -798,7 +799,7 @@ function settingsNotice(state: SettingsProfileState): string | undefined {
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
   if (typeof window === 'undefined') {
-    return { height: 800, offsetTop: 0 }
+    return { fillsWindow: false, height: 800, offsetTop: 0 }
   }
   const viewport = window.visualViewport
   return appViewportGeometry({
@@ -4593,6 +4594,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [shortcutOverrides, setShortcutOverrides] = useState<
     Partial<Record<ShortcutId, ShortcutBinding>>
   >(() => readStoredShortcuts())
+  const [viewportFillsWindow, setViewportFillsWindow] = useState(() =>
+    currentAppViewportGeometry(false).fillsWindow,
+  )
   const [viewportHeight, setViewportHeight] = useState(() =>
     currentAppViewportGeometry(false).height,
   )
@@ -4606,6 +4610,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           window.innerHeight,
           window.visualViewport?.height || 0,
         ),
+  )
+  // The layout width the baseline was taken at; turning the phone changes it.
+  const viewportBaselineWidthRef = useRef(
+    typeof document === 'undefined' ? 0 : document.documentElement.clientWidth,
   )
   // Preferences that follow you to every device on this hub. This device's
   // copy renders at once; the hub's profile and other devices' changes
@@ -6376,6 +6384,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         activeElement.matches('input, textarea, select, [contenteditable="true"]')
       const visibleHeight = viewport?.height || window.innerHeight
       const viewportOffsetTop = viewport?.offsetTop || 0
+      // A baseline from before the phone turned is the other orientation's
+      // height, which can be shorter than what the keyboard leaves now. The
+      // layout viewport does not give way to the keyboard, so it stands in
+      // until a baseline can be taken with no editor focused.
+      const layoutWidth = document.documentElement.clientWidth
+      if (layoutWidth !== viewportBaselineWidthRef.current) {
+        viewportBaselineWidthRef.current = layoutWidth
+        viewportBaselineHeightRef.current = Math.max(
+          window.innerHeight,
+          visibleHeight,
+          document.documentElement.clientHeight,
+        )
+      }
       const focusGapActive =
         !editorFocused &&
         Date.now() < keyboardFocusGapUntilRef.current
@@ -6395,6 +6416,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       keyboardOpenRef.current = open
       const geometry = currentAppViewportGeometry(open)
       setKeyboardOpen(open)
+      setViewportFillsWindow(geometry.fillsWindow)
       setViewportHeight(geometry.height)
       setViewportOffsetTop(geometry.offsetTop)
     }
@@ -6419,15 +6441,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : 0
       handleViewportChange()
     }
+    // Coming back to the app or turning the phone can change the window,
+    // or put the keyboard away, without a resize event.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleViewportChange()
+    }
     window.visualViewport?.addEventListener('resize', handleViewportChange)
     window.visualViewport?.addEventListener('scroll', handleViewportChange)
     window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('orientationchange', handleViewportChange)
+    window.addEventListener('pageshow', handleViewportChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
     return () => {
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('scroll', handleViewportChange)
       window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('orientationchange', handleViewportChange)
+      window.removeEventListener('pageshow', handleViewportChange)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
       for (const timer of timers) {
@@ -7966,23 +7999,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (remaining <= 0) warn()
       else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
     }
-    const endResume = () => {
-      stopResumeRetry()
-      resumeSince = undefined
-      resumeMayBeRestarting = false
-      resumeRecoveringRef.current = false
+    const clearResumeError = () => {
       if (resumeError === undefined) return
       const shown = resumeError
       resumeError = undefined
       // Only its own message: anything shown since is newer news.
       setError((current) => current === shown ? undefined : current)
     }
+    const endResume = () => {
+      stopResumeRetry()
+      resumeSince = undefined
+      resumeMayBeRestarting = false
+      resumeRecoveringRef.current = false
+      clearResumeError()
+    }
 
     const refreshSnapshot = async (
       retryable: (error: unknown) => boolean,
       observeFailure: (caught: unknown) => void,
-      onListingFailed: (caught: unknown) => void,
-      onListingSucceeded: () => void,
+      reportEvidence: (scope: EvidenceReadScope, failure?: PromiseRejectedResult) => void,
     ): Promise<void> => {
       const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
         const results = await Promise.allSettled(sessions.map((session) =>
@@ -7990,6 +8025,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             observeFailure(caught)
             throw caught
           })))
+        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
         if (detailFailure) results.unshift(detailFailure)
         const failed = preferredRefreshFailure(results, retryable)
         if (failed) throw failed.reason
@@ -8031,7 +8067,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const startedAtSequence = eventSequenceRef.current
       const notice = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
         observeFailure(caught)
-        onListingFailed(caught)
+        reportEvidence('listing', { status: 'rejected', reason: caught })
         throw caught
       })
       const listings = await Promise.allSettled([notice(listSessionListing()), notice(listComputers())])
@@ -8042,7 +8078,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const listing = sessionListing.value
       const loadedComputers = computerListing.value
-      onListingSucceeded()
+      reportEvidence('listing')
       const claim = claimGeneration(listing.answeredComputerIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
@@ -8320,13 +8356,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // and Dreamer also report their own failures.
     const refreshAllAuthoritativeState = async (
       onSessionListFailed?: (message: string) => void,
+      onEvidenceRefused?: (scope: EvidenceReadScope, message: string) => void,
     ) => {
       const generation = ++authoritativeRefreshGeneration.current
       const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
       const retryable = (caught: unknown) => isHubReadUnavailable(caught) || isHubReadTimeout(caught) ||
         (resumeSince !== undefined && isHubUnreachable(caught))
+      let refused = false
       const observeFailure = (caught: unknown) => {
-        if (!isCurrent() || !retryable(caught) || document.visibilityState !== 'visible') return
+        if (!isCurrent() || refused || document.visibilityState !== 'visible') return
+        if (!retryable(caught)) {
+          if (!isHubUnreachable(caught)) {
+            refused = true
+            stopResumeRetry()
+            clearResumeError()
+          }
+          return
+        }
         resumeSince ??= Date.now()
         resumeMayBeRestarting ||= isHubReadUnavailable(caught) || isHubReadTimeout(caught)
         resumeRecoveringRef.current = true
@@ -8345,14 +8391,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       void recentlyClosedRef.current.refresh()
       const startedAtMuteRevision = muteRevisionRef.current
       const settled = await Promise.allSettled([
-        refreshSnapshot(retryable, observeFailure, (caught) => {
-          if (isCurrent() && (!retryable(caught) || document.visibilityState !== 'visible')) {
-            onSessionListFailed?.(hubReadErrorMessage(caught))
-          }
-        }, () => {
+        refreshSnapshot(retryable, observeFailure, (scope, failure) => {
           if (!isCurrent()) return
-          setSessionLoadError(undefined)
-          window.dispatchEvent(new Event(authoritativeListingRefreshed))
+          if (failure) {
+            if (retryable(failure.reason) && document.visibilityState === 'visible') return
+            const message = hubReadErrorMessage(failure.reason)
+            if (scope === 'listing') onSessionListFailed?.(message)
+            onEvidenceRefused?.(scope, message)
+          } else {
+            if (scope === 'listing') setSessionLoadError(undefined)
+            window.dispatchEvent(new CustomEvent(authoritativeEvidenceRefreshed, { detail: scope }))
+          }
         }),
         dispatchAuthoritativeRefresh(retryable, observeFailure),
         withinHubSnapshotTimeout(getPushSettings).then((settings) => {
@@ -8386,7 +8435,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
     const handleCoordinatedAuthoritativeRefresh = (event: Event) => {
       waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState(
-        event instanceof AuthoritativeRefreshRequest ? event.options.onListingFailure : undefined,
+        undefined,
+        event instanceof AuthoritativeRefreshRequest ? event.options.onEvidenceRefused : undefined,
       ))
     }
 
@@ -14756,7 +14806,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     <div
       className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
-      } ${signInExpired ? 'app-shell--signed-out' : ''} ${
+      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        signInExpired ? 'app-shell--signed-out' : ''
+      } ${
         oracleOpen &&
         oracleIndicator.available &&
         effectiveOraclePlacement === 'docked'
@@ -14774,8 +14826,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       onTouchStart={sidebarTouchStart}
       style={
         {
-          '--visual-viewport-height': `${viewportHeight}px`,
-          '--visual-viewport-top': `${viewportOffsetTop}px`,
+          // A window the shell fills gets no pixel height: the one it reports
+          // can be wrong, and what reads these falls back to the window's.
+          ...(viewportFillsWindow
+            ? {}
+            : {
+                '--visual-viewport-height': `${viewportHeight}px`,
+                '--visual-viewport-top': `${viewportOffsetTop}px`,
+              }),
           '--sidebar-width': `${sidebarWidth}px`,
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
         } as CSSProperties

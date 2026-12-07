@@ -2151,7 +2151,7 @@ describe('App', () => {
 
   })
 
-  it('fills the installed window when the idle visual viewport is shorter', async () => {
+  it('fills the installed window from its edges while the keyboard is closed', async () => {
     const originalVisualViewport = window.visualViewport
     const originalMatchMedia = window.matchMedia
     const originalInnerHeight = window.innerHeight
@@ -2187,10 +2187,10 @@ describe('App', () => {
     const rendered = render(<App />)
     const shell = document.querySelector<HTMLElement>('.app-shell')
     try {
-      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '852px',
-      )
-      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('0px')
+      // The window's own edges size the shell; the height it reports does not.
+      expect(shell).toHaveClass('app-shell--fills-window')
+      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe('')
+      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('')
 
       document.body.append(editor)
       document.body.append(nextEditor)
@@ -2211,6 +2211,7 @@ describe('App', () => {
       })
       act(() => visualViewport.dispatchEvent(new Event('resize')))
       expect(shell).toHaveClass('app-shell--keyboard-open')
+      expect(shell).not.toHaveClass('app-shell--fills-window')
       expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
         '510px',
       )
@@ -2253,10 +2254,9 @@ describe('App', () => {
       await waitFor(() =>
         expect(shell).not.toHaveClass('app-shell--keyboard-open'),
       )
-      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '852px',
-      )
-      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('0px')
+      expect(shell).toHaveClass('app-shell--fills-window')
+      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe('')
+      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('')
     } finally {
       editor.remove()
       nextEditor.remove()
@@ -3991,7 +3991,7 @@ describe('App', () => {
     expect(cancelBackgroundTask).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])('uses coordinated authoritative refresh when retrying Dreamer evidence (listing refused: %s)', async (refused) => {
+  it.each(['none', 'listing', 'tasks'] as const)('uses coordinated authoritative refresh when retrying Dreamer evidence (refused read: %s)', async (refused) => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(getManager).mockResolvedValue({
       available: true,
@@ -4039,21 +4039,34 @@ describe('App', () => {
     vi.mocked(listBackgroundTasks).mockClear()
 
     let finishComputers: (() => void) | undefined
-    if (refused) {
+    if (refused === 'listing') {
       vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Evidence listing refused', 403))
       vi.mocked(listComputers).mockImplementationOnce(() => new Promise((resolve) => {
         finishComputers = () => resolve([taskComputer])
       }))
     }
+    if (refused === 'tasks') {
+      vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new SubmissionError('Evidence tasks refused', 403))
+    }
 
     try {
       fireEvent.click(retry)
-      if (refused) {
+      if (refused === 'listing') {
         const oracle = screen.getByRole('dialog', { name: 'Oracle' })
         expect(await within(oracle).findByText('Evidence listing refused')).toBeVisible()
         await act(async () => { finishComputers?.() })
         await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
         expect(within(oracle).queryByText('Evidence listing refused')).not.toBeInTheDocument()
+      } else if (refused === 'tasks') {
+        const oracle = screen.getByRole('dialog', { name: 'Oracle' })
+        expect(await within(oracle).findByText('Evidence tasks refused')).toBeVisible()
+        const beforePoll = vi.mocked(getDreamer).mock.calls.length
+        await act(async () => { window.dispatchEvent(new Event('focus')) })
+        expect(getDreamer).toHaveBeenCalledTimes(beforePoll + 1)
+        expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
+        await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
+        expect(listBackgroundTasks).toHaveBeenCalledTimes(2)
+        expect(within(oracle).queryByText('Evidence tasks refused')).not.toBeInTheDocument()
       } else {
         await waitFor(() => {
           expect(listSessionListing).toHaveBeenCalled()
@@ -4363,7 +4376,7 @@ describe('App', () => {
     }
   })
 
-  it('shows restart guidance on schedule while a recovery round waits on a task summary', async () => {
+  it.each([false, true])('handles the restart deadline while a recovery round waits on a task summary (Oracle refused: %s)', async (oracleRefused) => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     vi.mocked(getManager).mockResolvedValue({
@@ -4376,6 +4389,14 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockImplementationOnce(() => new Promise((resolve) => {
       setTimeout(() => resolve({ sessions: [session], answeredComputerIds: [taskComputer.id] }), 8_000)
     }))
+    if (oracleRefused) {
+      vi.mocked(getPushSettings).mockRejectedValueOnce(
+        Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+      )
+      vi.mocked(getManager).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new SubmissionError('Oracle refresh refused', 403)), 10_000)
+      }))
+    }
     let finishDetail!: () => void
     let finishTasks!: () => void
     vi.mocked(getSession).mockImplementationOnce(() => new Promise((resolve) => {
@@ -4392,7 +4413,8 @@ describe('App', () => {
       expect(finishTasks).toBeDefined()
       expect(screen.queryAllByText(notice)).toHaveLength(0)
       await act(async () => { await vi.advanceTimersByTimeAsync(1) })
-      expect(screen.getAllByText(notice).length).toBeGreaterThan(0)
+      if (oracleRefused) expect(screen.queryAllByText(notice)).toHaveLength(0)
+      else expect(screen.getAllByText(notice).length).toBeGreaterThan(0)
     } finally {
       unmount()
       finishDetail?.()

@@ -26,16 +26,18 @@ const reason = (error: unknown) => error instanceof Error ? error.message : 'Dre
 const dreamerChanged = 'oracle-dreamer-changed'
 export const authoritativeRefresh = 'agentic-remote:authoritative-refresh'
 export const coordinatedAuthoritativeRefresh = 'agentic-remote:coordinated-authoritative-refresh'
-export const authoritativeListingRefreshed = 'agentic-remote:authoritative-listing-refreshed'
+export const authoritativeEvidenceRefreshed = 'agentic-remote:authoritative-evidence-refreshed'
 let activeDreamerViews = 0
 
 type RetryableRead = (error: unknown) => boolean
 type AuthoritativeRead = (signal?: AbortSignal, retryable?: RetryableRead) => Promise<unknown>
+export type EvidenceReadScope = 'listing' | 'tasks'
+type EvidenceRefused = (scope: EvidenceReadScope, message: string) => void
 
 interface AuthoritativeRefreshOptions {
   retryable?: RetryableRead
   onReadFailure?: (error: unknown) => void
-  onListingFailure?: (message: string) => void
+  onEvidenceRefused?: EvidenceRefused
 }
 
 export class AuthoritativeRefreshRequest extends Event {
@@ -82,8 +84,8 @@ export async function dispatchAuthoritativeRefresh(
   await settleAuthoritativeRefresh(event)
 }
 
-export async function requestCoordinatedAuthoritativeRefresh(onListingFailure?: (message: string) => void): Promise<void> {
-  const event = new AuthoritativeRefreshRequest(coordinatedAuthoritativeRefresh, { onListingFailure })
+export async function requestCoordinatedAuthoritativeRefresh(onEvidenceRefused?: EvidenceRefused): Promise<void> {
+  const event = new AuthoritativeRefreshRequest(coordinatedAuthoritativeRefresh, { onEvidenceRefused })
   window.dispatchEvent(event)
   if (event.pending.length === 0) {
     await dispatchAuthoritativeRefresh()
@@ -361,11 +363,15 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const [activeTask, setActiveTask] = useState<string>()
   const pendingInvestigations = useRef(new Map<string, { planId: string; requestId: string }>())
   const onRefreshed = useCallback(() => setError(undefined), [])
-  const [evidenceError, setEvidenceError] = useState<string>()
+  const [evidenceError, setEvidenceError] = useState<{ scope: EvidenceReadScope; message: string }>()
   useEffect(() => {
-    const clearEvidenceError = () => setEvidenceError(undefined)
-    window.addEventListener(authoritativeListingRefreshed, clearEvidenceError)
-    return () => window.removeEventListener(authoritativeListingRefreshed, clearEvidenceError)
+    const clearEvidenceError = (event: Event) => {
+      if (event instanceof CustomEvent) {
+        setEvidenceError((current) => current?.scope === event.detail ? undefined : current)
+      }
+    }
+    window.addEventListener(authoritativeEvidenceRefreshed, clearEvidenceError)
+    return () => window.removeEventListener(authoritativeEvidenceRefreshed, clearEvidenceError)
   }, [])
   const {
     snapshot,
@@ -568,7 +574,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
           durable and completes only from verified execution evidence.
         </p>
         {error || loadError || snapshot?.lastError ? <p className="form-error" role="alert">{error ?? loadError ?? snapshot?.lastError}</p> : null}
-        {evidenceError ? <p className="form-error" role="alert">{evidenceError}</p> : null}
+        {evidenceError ? <p className="form-error" role="alert">{evidenceError.message}</p> : null}
         {plan || snapshot?.tasks?.length ? (
           <>
             {snapshot.tasks?.length ? (
@@ -783,12 +789,12 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
                       onClick={() => {
                         setSaved(false)
                         setEvidenceError(undefined)
-                        let listingRefused = false
-                        void requestCoordinatedAuthoritativeRefresh((message) => {
-                          listingRefused = true
-                          setEvidenceError(message)
+                        let evidenceRefused = false
+                        void requestCoordinatedAuthoritativeRefresh((scope, message) => {
+                          evidenceRefused = true
+                          setEvidenceError({ scope, message })
                         }).catch((caught) => {
-                          if (!listingRefused) setError((current) => current ?? reason(caught))
+                          if (!evidenceRefused) setError((current) => current ?? reason(caught))
                         })
                       }}
                       type="button"

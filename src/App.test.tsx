@@ -19618,13 +19618,18 @@ describe('App', () => {
     expect(closeSession).not.toHaveBeenCalled()
   })
 
-  it('reveals a card close failure from the phone session drawer', async () => {
+  it('shows a card close failure from the phone drawer without replacing the prior session in Back', async () => {
     const originalWidth = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
     vi.mocked(closeSession).mockRejectedValueOnce(new Error('Node refused the close'))
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+      id === secondSession.id ? secondSession : session)
+    window.history.replaceState({}, '', '/')
+    window.history.pushState({}, '', `/?computer=${computer.id}&session=${secondSession.id}`)
     try {
       render(<App />)
-      await screen.findAllByText('Project chat')
+      await screen.findAllByText('Second chat')
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close Project chat' }))
       confirmClose()
@@ -19633,6 +19638,13 @@ describe('App', () => {
         'Node refused the close',
       )
       expect(document.querySelector('.sidebar')).not.toHaveClass('sidebar--open')
+      await waitFor(() => expect(window.location.search).toContain(`session=${session.id}`))
+      await act(async () => {
+        const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+        window.history.back()
+        await traversed
+      })
+      await waitFor(() => expect(window.location.search).toContain(`session=${secondSession.id}`))
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
     }
@@ -24342,6 +24354,52 @@ describe('App', () => {
     expect(titles()).toEqual(['Zulu', 'Mike', 'Alpha'])
   })
 
+  it.each([
+    ['ArrowUp', 'history-up', 'History up'],
+    ['ArrowDown', 'history-down', 'History down'],
+  ] as const)('preserves rapid session navigation history with Alt+%s', async (arrow, targetId, targetTitle) => {
+    const items = [
+      { ...session, id: 'history-up', title: 'History up', updatedAt: session.updatedAt, messages: [] },
+      { ...session, id: 'history-middle', title: 'History middle', messages: [] },
+      { ...session, id: 'history-down', title: 'History down', messages: [] },
+      { ...session, id: 'history-origin', title: 'History origin', messages: [] },
+    ]
+    const address = (id: string) => `?computer=${computer.id}&session=${id}`
+    window.history.replaceState({}, '', `/${address('history-origin')}`)
+    localStorage.setItem('agentic-remote:session-order', JSON.stringify({
+      [computer.id]: items.map((item) => `${computer.id}:${item.id}`),
+    }))
+    const middle = new Promise<ManagedSession>(() => {})
+    vi.mocked(listSessions).mockResolvedValue(items)
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) => {
+      if (id === 'history-middle') return middle
+      return items.find((item) => item.id === id)!
+    })
+    const back = () => act(async () => {
+      const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+      window.history.back()
+      await traversed
+    })
+    const activeTitle = () => document.querySelector('.session-item--active strong')?.textContent
+    render(<App />)
+    await waitFor(() => expect(activeTitle()).toBe('History origin'))
+    const openMiddle = screen.getByRole('button', { name: /^History middle,/ })
+
+    act(() => {
+      fireEvent.click(openMiddle)
+      fireEvent.keyDown(window, { key: arrow, code: arrow, altKey: true })
+    })
+    await waitFor(() => expect(activeTitle()).toBe(targetTitle))
+    expect(window.location.search).toBe(address(targetId))
+    await back()
+    await waitFor(() => expect(activeTitle()).toBe('History middle'))
+    expect(window.location.search).toBe(address('history-middle'))
+    expect(getSession).toHaveBeenCalledWith(computer.id, 'history-middle')
+    await back()
+    await waitFor(() => expect(activeTitle()).toBe('History origin'))
+    expect(window.location.search).toBe(address('history-origin'))
+  })
+
   it('keeps session shortcuts inside the visible search and attention results', async () => {
     const items = [
       { ...session, id: 'visible-first', title: 'Visible first', messages: [] },
@@ -24681,12 +24739,17 @@ describe('App', () => {
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
 
-      // So does opening it again.
+      // Leaving and reopening it in one render still reads it.
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Project chat as unread' }))
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, true))
-      fireEvent.click(await screen.findByRole('button', { name: /^Project chat, unread,/ }))
+      const reopen = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      const leave = screen.getByRole('button', { name: /^Other work,/ })
+      act(() => {
+        fireEvent.click(leave)
+        fireEvent.click(reopen)
+      })
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
       expect(saveSessionUnread).toHaveBeenCalledTimes(4)

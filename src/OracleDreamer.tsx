@@ -31,24 +31,34 @@ let activeDreamerViews = 0
 type RetryableRead = (error: unknown) => boolean
 type AuthoritativeRead = (signal?: AbortSignal, retryable?: RetryableRead) => Promise<unknown>
 
-class AuthoritativeRefreshRequest extends Event {
-  readonly pending: Promise<unknown>[] = []
-  readonly retryable?: RetryableRead
+interface AuthoritativeRefreshOptions {
+  retryable?: RetryableRead
+  onReadFailure?: (error: unknown) => void
+  onListingFailure?: (message: string) => void
+}
 
-  constructor(type: string, retryable?: RetryableRead) {
+export class AuthoritativeRefreshRequest extends Event {
+  readonly pending: Promise<unknown>[] = []
+  readonly options: AuthoritativeRefreshOptions
+
+  constructor(type: string, options: AuthoritativeRefreshOptions = {}) {
     super(type)
-    this.retryable = retryable
+    this.options = options
   }
 
   waitUntil(work: Promise<unknown>) {
-    this.pending.push(work)
+    const report = this.options.onReadFailure
+    this.pending.push(report ? work.catch((error: unknown) => {
+      report(error)
+      throw error
+    }) : work)
   }
 }
 
 export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknown> | AuthoritativeRead) {
   const request = event instanceof AuthoritativeRefreshRequest ? event : undefined
   const start = typeof work === 'function' ? work : () => work
-  const retryable = request?.retryable
+  const retryable = request?.options.retryable
   const pending = retryable
     ? withinHubSnapshotTimeout((signal) => start(signal, (error) => signal.aborted || retryable(error)))
     : start()
@@ -58,18 +68,21 @@ export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknow
 
 async function settleAuthoritativeRefresh(event: AuthoritativeRefreshRequest): Promise<void> {
   const settled = await Promise.allSettled(event.pending)
-  const failed = preferredRefreshFailure(settled, event.retryable)
+  const failed = preferredRefreshFailure(settled, event.options.retryable)
   if (failed) throw failed.reason
 }
 
-export async function dispatchAuthoritativeRefresh(retryable?: RetryableRead): Promise<void> {
-  const event = new AuthoritativeRefreshRequest(authoritativeRefresh, retryable)
+export async function dispatchAuthoritativeRefresh(
+  retryable?: RetryableRead,
+  onReadFailure?: (error: unknown) => void,
+): Promise<void> {
+  const event = new AuthoritativeRefreshRequest(authoritativeRefresh, { retryable, onReadFailure })
   window.dispatchEvent(event)
   await settleAuthoritativeRefresh(event)
 }
 
-export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
-  const event = new AuthoritativeRefreshRequest(coordinatedAuthoritativeRefresh)
+export async function requestCoordinatedAuthoritativeRefresh(onListingFailure?: (message: string) => void): Promise<void> {
+  const event = new AuthoritativeRefreshRequest(coordinatedAuthoritativeRefresh, { onListingFailure })
   window.dispatchEvent(event)
   if (event.pending.length === 0) {
     await dispatchAuthoritativeRefresh()
@@ -347,6 +360,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const [activeTask, setActiveTask] = useState<string>()
   const pendingInvestigations = useRef(new Map<string, { planId: string; requestId: string }>())
   const onRefreshed = useCallback(() => setError(undefined), [])
+  const [evidenceError, setEvidenceError] = useState<string>()
   const {
     snapshot,
     setSnapshot,
@@ -548,6 +562,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
           durable and completes only from verified execution evidence.
         </p>
         {error || loadError || snapshot?.lastError ? <p className="form-error" role="alert">{error ?? loadError ?? snapshot?.lastError}</p> : null}
+        {evidenceError ? <p className="form-error" role="alert">{evidenceError}</p> : null}
         {plan || snapshot?.tasks?.length ? (
           <>
             {snapshot.tasks?.length ? (
@@ -761,8 +776,9 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
                       disabled={saving || refreshing}
                       onClick={() => {
                         setSaved(false)
-                        void requestCoordinatedAuthoritativeRefresh()
-                          .catch((caught) => setError((current) => current ?? reason(caught)))
+                        setEvidenceError(undefined)
+                        void requestCoordinatedAuthoritativeRefresh(setEvidenceError)
+                          .catch((caught) => setEvidenceError((current) => current ?? reason(caught)))
                       }}
                       type="button"
                     >

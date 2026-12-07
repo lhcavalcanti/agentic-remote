@@ -84,6 +84,7 @@ import {
   dispatchAuthoritativeRefresh,
   DreamerRefreshOwner,
   waitUntilAuthoritativeRefresh,
+  AuthoritativeRefreshRequest,
 } from './OracleDreamer'
 import { isManagerEvent } from '../shared/manager'
 import type { ManagerClientDefaults, ManagerEvent, ManagerSessionRef } from '../shared/manager'
@@ -4956,7 +4957,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     inFlight: boolean
   }>())
   const newSessionOpenRef = useRef(false)
-  const backgroundTaskRequestsRef = useRef(new Map<string, Promise<void>>())
+  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
   const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
@@ -6303,12 +6304,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (force) {
           queuedBackgroundTaskRefreshesRef.current.add(key)
         }
-        return active
+        active.reportFailure &&= reportFailure
+        return active.work
       }
       if (!force && backgroundTaskSnapshotsRef.current[key]) {
         return
       }
-      const request = (async () => {
+      const read = async (): Promise<void> => {
         const startedAtSequence = eventSequenceRef.current
         let failure: unknown
         if (
@@ -6328,7 +6330,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         } catch (caught) {
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
-          if (reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
+          if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
             setError(caught instanceof Error ? caught.message : String(caught))
           }
         } finally {
@@ -6340,13 +6342,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             setLoadingBackgroundTasks(false)
           }
         }
-        if (queuedBackgroundTaskRefreshesRef.current.delete(key)) {
-          return loadBackgroundTasks(session, true, reportFailure)
-        }
+        const queued = queuedBackgroundTaskRefreshesRef.current.delete(key)
+        if (queued && (!failure || request.reportFailure)) return loadBackgroundTasks(session, true, request.reportFailure)
         if (failure) throw failure
-      })()
+      }
+      const request = { work: Promise.resolve().then(read), reportFailure }
       backgroundTaskRequestsRef.current.set(key, request)
-      return request
+      return request.work
     },
     [applyBackgroundTaskSnapshot],
   )
@@ -7966,8 +7968,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
     const refreshSnapshot = async (
       retryable: (error: unknown) => boolean,
-      onListingFailed?: (caught: unknown) => void,
-    ): Promise<ManagedSession[]> => {
+      observeFailure: (caught: unknown) => void,
+      onListingFailed: (caught: unknown) => void,
+    ): Promise<void> => {
+      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
+        const results = await Promise.allSettled(sessions.map((session) =>
+          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
+            observeFailure(caught)
+            throw caught
+          })))
+        if (detailFailure) results.unshift(detailFailure)
+        const failed = preferredRefreshFailure(results, retryable)
+        if (failed) throw failed.reason
+      }
       // Refreshes overlap: a reconnect and a tab becoming visible can each
       // start one. Without a generation the slower response applies last and
       // reinstates whatever the newer one already replaced, including a
@@ -8003,11 +8016,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return { generation: asked, whole: false, speaksFor: new Set(mine) }
       }
       const startedAtSequence = eventSequenceRef.current
-      const listings = await Promise.allSettled([listSessionListing(), listComputers()])
+      const notice = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
+        observeFailure(caught)
+        onListingFailed(caught)
+        throw caught
+      })
+      const listings = await Promise.allSettled([notice(listSessionListing()), notice(listComputers())])
       const [sessionListing, computerListing] = listings
       if (sessionListing.status === 'rejected' || computerListing.status === 'rejected') {
         const { reason } = preferredRefreshFailure(listings, retryable)!
-        onListingFailed?.(reason)
         throw reason
       }
       const listing = sessionListing.value
@@ -8016,7 +8033,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const claim = claimGeneration(listing.answeredComputerIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
-        return []
+        return
       }
       const generation = claim.generation
       const loadedSessions = listing.sessions
@@ -8081,7 +8098,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // What these sessions say they replaced is true whoever else answered.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(merged)
-        return merged
+        return finish(merged)
       }
       const reconcile = (existingSessions: ManagedSession[]) => {
         // Only rows from computers that were actually asked. A hub answers for
@@ -8227,13 +8244,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !selectedAtRefresh.archivedAt ||
             snapshotSessions.some((session) => sessionKey(session) === goneKey)
           ) {
-            throw caught
+            observeFailure(caught)
+            return finish(reconciledForClaim, { status: 'rejected', reason: caught })
           }
           if (
             generation < snapshotApplied.current ||
             (sessionEventSequenceRef.current.get(goneKey) || 0) > detailStartedAtSequence
           ) {
-            return []
+            return
           }
           // The archived record was deleted and its removal event never
           // arrived here; the list and the detail now agree it is gone.
@@ -8245,14 +8263,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               fallbackSessionKey(snapshotSessions, closingSessionsRef.current),
             )
           }
-          return reconciledForClaim.filter((session) => sessionKey(session) !== goneKey)
+          return finish(reconciledForClaim.filter((session) => sessionKey(session) !== goneKey))
         }
         const detailKey = sessionKey(detail)
         if (generation < snapshotApplied.current) {
           // Checked again here, not only before the request: a newer refresh
           // starting while this was in flight has already spoken, and putting
           // this answer in would bring back a session it removed.
-          return []
+          return
         }
         if (
           (sessionEventSequenceRef.current.get(detailKey) || 0) >
@@ -8260,7 +8278,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ) {
           // The socket has the newer selected-session detail, but this list is
           // still the authoritative set whose background tasks need refresh.
-          return reconciledForClaim
+          return finish(reconciledForClaim)
         }
         setSessions((current) => upsertSession(current, detail))
       } else if (
@@ -8281,19 +8299,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           fallbackSessionKey(snapshotSessions, closingSessionsRef.current),
         )
       }
-      return reconciledForClaim
+      return finish(reconciledForClaim)
     }
 
     // Only the listing failing is a failure to load sessions. The selected
     // session's detail, Oracle and Dreamer only leave the data stale; Oracle
     // and Dreamer also report their own failures.
     const refreshAllAuthoritativeState = async (
-      onSessionListFailed?: (message: string, caught: unknown) => void,
+      onSessionListFailed?: (message: string) => void,
     ) => {
       const generation = ++authoritativeRefreshGeneration.current
       const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
       const retryable = (caught: unknown) => isHubReadUnavailable(caught) || isHubReadTimeout(caught) ||
         (resumeSince !== undefined && isHubUnreachable(caught))
+      const observeFailure = (caught: unknown) => {
+        if (!isCurrent() || !retryable(caught) || document.visibilityState !== 'visible') return
+        resumeSince ??= Date.now()
+        resumeMayBeRestarting ||= isHubReadUnavailable(caught) || isHubReadTimeout(caught)
+        resumeRecoveringRef.current = true
+        setRefreshState('stale')
+        setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+      }
       if (resumeRetry !== undefined) {
         window.clearTimeout(resumeRetry)
         resumeRetry = undefined
@@ -8305,21 +8331,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       void recentlyClosedRef.current.refresh()
       const startedAtMuteRevision = muteRevisionRef.current
       const settled = await Promise.allSettled([
-        refreshSnapshot(retryable, (caught) => {
+        refreshSnapshot(retryable, observeFailure, (caught) => {
           if (isCurrent() && (!retryable(caught) || document.visibilityState !== 'visible')) {
-            onSessionListFailed?.(hubReadErrorMessage(caught), caught)
+            onSessionListFailed?.(hubReadErrorMessage(caught))
           }
-        }).then(async (sessions) => {
-          const tasks = await Promise.allSettled(sessions.map((session) => loadBackgroundTasks(session, true, false)))
-          const failed = preferredRefreshFailure(tasks, retryable)
-          if (failed) throw failed.reason
         }),
-        dispatchAuthoritativeRefresh(retryable),
+        dispatchAuthoritativeRefresh(retryable, observeFailure),
         withinHubSnapshotTimeout(getPushSettings).then((settings) => {
           if (settings && isCurrent()) {
             // Mutes may arrive after this refresh has applied replacement links.
             applyMutedSessions(settings.mutedSessions.map(followReplacements), startedAtMuteRevision)
           }
+        }).catch((caught: unknown) => {
+          observeFailure(caught)
+          throw caught
         }),
       ])
       if (!isCurrent()) return
@@ -8331,10 +8356,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       setRefreshState('stale')
       if (retryable(failed.reason) && document.visibilityState === 'visible') {
-        resumeSince ??= Date.now()
-        resumeMayBeRestarting ||= isHubReadUnavailable(failed.reason) || isHubReadTimeout(failed.reason)
-        resumeRecoveringRef.current = true
-        setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+        observeFailure(failed.reason)
         continueResume()
         return
       }
@@ -8345,7 +8367,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
     const handleCoordinatedAuthoritativeRefresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState())
+      waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState(
+        event instanceof AuthoritativeRefreshRequest ? event.options.onListingFailure : undefined,
+      ))
     }
 
     const clearSocketRetry = () => {

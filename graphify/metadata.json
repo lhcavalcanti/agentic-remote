@@ -767,9 +767,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 293,
+  "communities": 296,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30462,
+  "edges": 30465,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -809,7 +809,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "85fa49a9425fc2f42e88bcf98b31e3ad286b86cd9b6e9ffc58c60c068f3ef26b",
+    "docs/app-spec.md": "ceef03b9aad4d6bbb1164ed1abf20bd16f7f73f48626a93cd55500cde08d6e11",
     "docs/architecture.md": "dd4596f2bba669b936094a6ed0e16cd5fe22b82acde3a2a8d5d08ac4753eea7a",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1570,8 +1570,8 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "0baae49bdeba8ba6db44bb471d729a2b9dec96be697d60e3dd3ccfbcd5ed2f71",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "d04249baa06a5ac6d8012084e855a8193ede1b00086fd58bfb9b7deb4bbe2ffd",
-    "src/App.tsx": "cb46616f019754b5745519dc839b56f54aac6a668563800f9941d34219957471",
+    "src/App.test.tsx": "5887b565adf18e48a52f78561a67590d9ed4549a13bad4ed7a7ffd9080a2dff0",
+    "src/App.tsx": "c78e3f99d0eefb07819014f225075c2bd6999eb3bd59eb035c9666a91b21c6d1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1593,7 +1593,7 @@
     "src/ModelFamilyIcon.tsx": "2e0462b4f52bf82c2ee2baca3e9371972e4499b2276035d0bb4cef40a0b5fc89",
     "src/OracleAttachments.tsx": "5ae96f0bcb6f006b77068d6bc9484071d6dd5d48b817a29b0476327b562e68bb",
     "src/OracleDreamer.test.tsx": "9b75f38d343a9b4e34c7128479e8e8f5d79061c9917650d636f5817cd75df53b",
-    "src/OracleDreamer.tsx": "be86a19b3adcbf811f401c90629b0c65df6e8b10f88c9d1743cea37233d81138",
+    "src/OracleDreamer.tsx": "ee0b64843735a60dbde39a52c2644b599fdae1a25c0b7ff4d59a38cd0957f4b4",
     "src/OracleSettings.test.tsx": "fd5875a1aba7542f20b8c9f6f2e51c04c541f231b651a3d97a0d252db5f852ca",
     "src/OracleSettings.tsx": "14cd666883ed67f031ce2dff0d095b2bc8adb586786e495cb4da3b41d7a8e327",
     "src/PreviewFeaturesProvider.tsx": "bbe1e89c4bad89a923e0fdec316b37731704869ae64383ee4f56697f55bc1f21",
@@ -1847,7 +1847,7 @@
     "vite.config.ts": "fce1bfd291aa3ca033d522fe45c40e16b21395c3025e8eda706537fba6b83843"
   },
   "mode": "local-ast-only",
-  "nodes": 10621,
+  "nodes": 10622,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2157,36 +2157,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "91e78759ca64cd8cd7353a9ce8979f809f79a84060f76034d1bff54b63051f75",
-    "communities.json": "215726f0e87533594ee13e3ba0885881f0c972af772dc534ff093360fb1a7754",
-    "graph.html": "5d8d7b93fc68aa6d93969a40172366aff09bf468dc8c0b8c4e58913cf7d78d3e",
-    "graph.json": "e6a5a2ed60d4d9896308471626bd5785614695a4424c3b39d79aea08cee38f27"
+    "GRAPH_REPORT.md": "97da7d0e8a5ed455b930ce678740f1c5efd1b130939232081e5b00733852aedc",
+    "communities.json": "2f766c2506d3765c9ce24e89b3a88e54ef238746893cac112eca14f1f8349af3",
+    "graph.html": "e2c5c1d28b82d034b51f75d07f2d1cb46b0c17dbec80bf3b41876fe9887fc4d5",
+    "graph.json": "3141efd6fd1f8cc8e22063457e4f6d95196e88f7a3b426e41f446ed1064a45ff"
   },
   "schema_version": 1,
-  "source_commit": "7c3a3574aea4fdf0e57c12a36bcf62ae2961c9dd",
-  "source_fingerprint": "9576ccece959f8aeee43b2058d2e78975a0069b937e75b83a13bb72ce60b8a24",
+  "source_commit": "09647a642d9e3eeb75acd234fa94b25b9f3b818f",
+  "source_fingerprint": "336024912c9e6190c6d8a743bb2827d043250f866e52d0c6c20f026f8f1872c8",
   "working_tree_changes": [
     "docs/app-spec.md",
-    "e2e/event-reconnect.pw.ts",
-    "package.json",
-    "server/app.ts",
-    "server/computer-manager.ts",
-    "server/event-socket-heartbeat.ts",
-    "server/event-socket-liveness.test.ts",
-    "server/hub-routes.ts",
-    "server/remote-node-client.test.ts",
-    "server/remote-node-client.ts",
-    "server/workspace-browser.test.ts",
-    "server/workspace-browser.ts",
-    "shared/event-socket.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/ActivityRow.test.tsx",
     "src/App.test.tsx",
     "src/App.tsx",
-    "src/hub-event-watchdog.test.ts",
-    "src/hub-event-watchdog.ts",
-    "vite.config.ts"
+    "src/OracleDreamer.tsx"
   ]
 }

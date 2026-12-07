@@ -266,11 +266,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   an entry, and Back and Forward follow the existing entries.
 - A coordinated read-only refresh (manual, reconnect, or visibility return)
   MUST bound its requests. A gateway `502`, `503`, or `504` or a read timeout
-  MUST mark the data stale as reconnecting and retry the whole refresh with
-  backoff while the page is visible. The same applies to a network failure
-  after visibility return. Only a complete successful refresh is fresh.
+  MUST mark the data stale as reconnecting as soon as it arrives on a visible
+  page. Once the round settles, retry the whole refresh with backoff.
+  The same applies to a network failure after visibility return. Only a
+  complete successful refresh is fresh.
   An actionable refusal MUST be shown at the read that failed and stop
-  automatic retries, even if a sibling read also failed transiently. A notice
+  automatic retries, even if a sibling read also failed transiently. A refusal
+  MUST NOT skip independently available reads in the current round. A notice
   after 30 seconds of recovery MUST say the hub may be restarting for a
   gateway response or timeout and MUST NOT replace an unrelated error.
   Standalone startup, mute, and pane reads and all writes keep their existing

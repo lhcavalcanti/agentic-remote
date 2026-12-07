@@ -162,6 +162,7 @@ export interface ManagerSdkClient {
 export interface ManagerAgentOptions {
   scheduler?: ManagerToolHost['scheduler']
   schedulerAllowAllForOracle?: () => boolean
+  schedulerBindTarget?: ManagerToolHost['schedulerBindTarget']
   store: ManagerStore
   recorder: JournalRecorder
   hub: ManagerHub
@@ -363,6 +364,7 @@ export class ManagerAgent extends EventEmitter<{ event: [ManagerEvent] }> {
   private readonly scheduler?: ManagerToolHost['scheduler']
   private readonly sessionCategories?: ManagerToolHost['sessionCategories']
   private readonly schedulerAllowAllForOracle?: () => boolean
+  private readonly schedulerBindTarget?: ManagerToolHost['schedulerBindTarget']
   private client?: ManagerSdkClient
   private session?: ManagerSdkSession
   private status: ManagerStatus = 'idle'
@@ -443,6 +445,7 @@ export class ManagerAgent extends EventEmitter<{ event: [ManagerEvent] }> {
     this.hostTelemetryTarget = options.hostTelemetryTarget
     this.scheduler = options.scheduler
     this.schedulerAllowAllForOracle = options.schedulerAllowAllForOracle
+    this.schedulerBindTarget = options.schedulerBindTarget
     this.sessionCategories = options.sessionCategories
     // A call keeps the turn it started in, so one that outlives a stopped
     // turn is filed under that turn and cannot act for the next one.
@@ -1171,6 +1174,7 @@ export class ManagerAgent extends EventEmitter<{ event: [ManagerEvent] }> {
     return {
       scheduler: this.scheduler,
       schedulerAllowAllForOracle: this.schedulerAllowAllForOracle,
+      schedulerBindTarget: this.schedulerBindTarget,
       computers: () => hub.listComputers(),
       findComputer: (nameOrId) => hub.findComputer(nameOrId),
       hostTelemetryTarget: this.hostTelemetryTarget,

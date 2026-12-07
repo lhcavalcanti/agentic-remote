@@ -879,6 +879,7 @@ export interface AddComputerInput {
 
 export interface ReplaceComputerInput extends AddComputerInput {
   confirm: true
+  expectedLifecycleGeneration: string
 }
 
 export interface SlashCommand {

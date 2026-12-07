@@ -129,6 +129,7 @@ function sessionAtLeastAsNew(
 
 export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private readonly clients = new Map<string, RemoteNodeClient>()
+  private readonly remoteStopFences = new Map<string, { generation?: string; sessions: Set<string> }>()
   private readonly sessionCache = new Map<string, ManagedSession[]>()
   private readonly sessionReads = new Map<string, RemoteSessionRead>()
   private readonly snapshotTokens = new Map<string, symbol>()
@@ -305,8 +306,13 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       }
       const previous = this.registry.list().find((entry) => entry.id === id)
       if (!previous) throw Object.assign(new Error('Computer not found'), { statusCode: 404 })
-      const { confirm: _confirm, ...credentials } = input
-      const { baseUrl, token, info } = await this.probe(credentials)
+      if (previous.lifecycleGeneration !== input.expectedLifecycleGeneration) {
+        throw Object.assign(
+          new Error('This computer pairing has changed. Open Replace again to confirm the current pairing.'),
+          { statusCode: 409 },
+        )
+      }
+      const { baseUrl, token, info } = await this.probe(input)
       if (info.id === this.identity.info.id) {
         throw new Error('This computer is already the local hub')
       }
@@ -343,6 +349,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       this.sessionCache.delete(id)
       this.metadataClients.delete(id)
       await this.registry.remove(id)
+      this.remoteStopFences.delete(id)
       this.emit('event', { type: 'computer.removed', computerId: id })
     }))
   }
@@ -409,6 +416,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   ): void {
     const previous = this.clients.get(previousId)
     this.clients.delete(previousId)
+    if (previousId !== computer.id) this.remoteStopFences.delete(previousId)
     this.invalidateRemoteReads(previousId)
     if (retireState || previousId !== computer.id) {
       this.sessionCache.delete(previousId)
@@ -1241,8 +1249,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     computerId: string,
     sessionId: string,
     input: SendMessageInput,
+    assertActive?: () => void,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
+    const client = computer.isLocal ? undefined : this.requireClient(computerId)
     if (input.deliveryId !== undefined) {
       launchIdentitySchema.parse(input.deliveryId)
       if (!computer.providers?.some((provider) => provider.supportsLaunchIdentity)) throw updateComputerForLaunchIdentity()
@@ -1250,17 +1260,17 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       if (!computer.providers?.some((provider) => provider.id === (owner.provider || 'copilot') &&
           provider.supportsLaunchIdentity)) throw updateComputerForLaunchIdentity()
     }
-    const session =
-      computerId === this.identity.info.id
-        ? await this.localService.sendMessage(
-            sessionId,
-            input.content,
-            input.enqueue,
-            input.acknowledgesFailure,
-            input.replaceTerminalDraft,
-            ...(input.deliveryId !== undefined ? [input.deliveryId] : []),
-          )
-        : await this.requireClient(computerId).sendMessage(sessionId, input)
+    assertActive?.()
+    const session = client
+      ? await client.sendMessage(sessionId, input, assertActive)
+      : await this.localService.sendMessage(
+          sessionId,
+          input.content,
+          input.enqueue,
+          input.acknowledgesFailure,
+          input.replaceTerminalDraft,
+          ...(input.deliveryId !== undefined ? [input.deliveryId] : []),
+        )
     return managedSession(session, computer)
   }
 
@@ -1483,8 +1493,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     sessionId: string,
     requestId: string,
     input: PermissionReplyInput,
+    assertActive?: () => void,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
+    assertActive?.()
     const session =
       computerId === this.identity.info.id
         ? await this.localService.replyPermission(
@@ -1496,6 +1508,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             sessionId,
             requestId,
             input,
+            assertActive,
           )
     return managedSession(session, computer)
   }
@@ -1527,7 +1540,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         message: 'The paired endpoint answered as a different computer',
       })
     }
-    const client = new RemoteNodeClient(computer, handleMismatch, verifiedInfo)
+    const previousFence = this.remoteStopFences.get(computer.id)
+    const fence = previousFence && previousFence.generation === computer.lifecycleGeneration
+      ? previousFence : { generation: computer.lifecycleGeneration, sessions: new Set<string>() }
+    this.remoteStopFences.set(computer.id, fence)
+    const client = new RemoteNodeClient(computer, handleMismatch, verifiedInfo, fence.sessions)
     this.clients.set(computer.id, client)
     const reportError = (error: unknown) => {
       if (this.clients.get(computer.id) === client) {

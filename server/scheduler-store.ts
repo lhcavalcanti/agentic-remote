@@ -246,8 +246,15 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     return structuredClone(proposal)
   }
 
-  async propose(input: ScheduleProposalInput, allowAll = false): Promise<ScheduleProposal> {
+  async propose(
+    input: ScheduleProposalInput, allowAll = false,
+    bindTarget?: (target: ScheduleTarget, explicitRetarget?: boolean) => ScheduleTarget,
+  ): Promise<ScheduleProposal> {
     const parsed = scheduleProposalInputSchema.parse(input)
+    const draft = parsed.operation === 'create' && bindTarget
+      ? { ...parsed, payload: { ...parsed.payload, target: bindTarget(parsed.payload.target) } }
+      : parsed
+    if (draft.operation === 'update' && draft.payload.target !== undefined) bindTarget?.(draft.payload.target, true)
     return this.commit((next) => {
       if (next.proposals.length >= 1000) {
         const oldest = next.proposals.findIndex((entry) => !['pending', 'approved'].includes(entry.status))
@@ -255,7 +262,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         next.proposals.splice(oldest, 1)
       }
       const proposal = scheduleProposalSchema.parse({
-        ...parsed, id: randomUUID(), createdBy: 'oracle', createdAt: this.now(),
+        ...draft, id: randomUUID(), createdBy: 'oracle', createdAt: this.now(),
         expiresAt: new Date(Date.parse(this.now()) + 24 * 60 * 60_000).toISOString(), status: 'pending',
       })
       this.proposalCandidate(next, proposal, allowAll)
@@ -280,6 +287,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         return { result: proposal, proposalId: id }
       }
       try {
+        if (proposal.operation === 'create' && !proposal.payload.target.lifecycleGeneration) {
+          throw failure('This proposal has no pinned pairing; ask Oracle to make a new proposal', 409)
+        }
         const schedule = this.proposalCandidate(next, proposal, allowAll, bindTarget)
         if (proposal.operation === 'run-now') {
           if (schedule.archived) throw failure('Archived schedules cannot run', 409)
@@ -359,9 +369,9 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
   ): Schedule {
     let schedule: Schedule
     if (proposal.operation === 'create') {
+      bindTarget?.(proposal.payload.target, true)
       schedule = scheduleSchema.parse({
         ...proposal.payload,
-        ...(bindTarget ? { target: bindTarget(proposal.payload.target) } : {}),
         id: proposal.id, revision: 1, archived: false, createdBy: 'oracle',
         createdAt: this.now(), updatedAt: this.now(),
       })
@@ -377,7 +387,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         const target = proposal.operation === 'update' && proposal.payload.target !== undefined
           ? proposal.payload.target
           : previous.target
-        changes.target = bindTarget(target, true)
+        bindTarget(target, true)
       }
       schedule = scheduleSchema.parse({
         ...previous, ...changes,
@@ -571,25 +581,46 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     })
   }
 
-  async changeRun(id: string, changes: Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>>): Promise<ScheduleRun> {
+  async changeRun(
+    id: string, changes: Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>>,
+    expectedStatus?: ScheduleRunStatus,
+  ): Promise<ScheduleRun> {
     await this.work
     if (!this.initialized || this.poisoned) throw new Error('Scheduler store is unavailable or its commit outcome is uncertain')
     const existing = this.state.runs.find((run) => run.id === id)
     if (existing && Object.entries(changes).every(([key, value]) => isDeepStrictEqual(Reflect.get(existing, key), value))) {
       return structuredClone(existing)
     }
-    return this.commit((next) => {
-      const position = next.runs.findIndex((run) => run.id === id)
-      if (position < 0) throw failure('Schedule run not found', 404)
-      if (next.runs[position].abandonedAt) return { result: next.runs[position] }
-      const previous = next.runs[position]
-      const notified = !previous.attention && next.notificationFences.includes(
-        notificationIdentity('schedule.run.needs-input', previous.scheduleId, previous.id, 'needs-input'))
-      const attention = changes.attention ?? scheduleAttentionAfterStatus(previous, changes.status ?? previous.status, notified)
-      const run = scheduleRunSchema.parse({ ...previous, ...changes, ...(attention ? { attention } : {}) })
-      next.runs[position] = run
-      return { result: run, scheduleId: run.scheduleId, runId: id }
-    })
+    return this.commit((next) => this.updateRun(next, id, (run) =>
+      expectedStatus === undefined || run.status === expectedStatus ? changes : undefined))
+  }
+
+  beginStop(id: string, at: string, recovering: () => boolean = () => false): Promise<ScheduleRun> {
+    return this.commit((next) => this.updateRun(next, id, (run) => {
+      if (!isInFlight(run) || run.status === 'stopping') return
+      if (run.status === 'pending' && !run.startedAt && !run.sessionId &&
+          !run.rootPromptReceipt && !run.rootPromptAcceptance && !recovering()) {
+        return { status: 'stopped', endedAt: at, outcomeUnknown: undefined }
+      }
+      return { status: 'stopping', outcomeUnknown: true }
+    }))
+  }
+
+  private updateRun(
+    next: State, id: string, update: (run: ScheduleRun) =>
+      Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>> | undefined,
+  ) {
+    const position = next.runs.findIndex((run) => run.id === id)
+    if (position < 0) throw failure('Schedule run not found', 404)
+    const previous = next.runs[position]
+    const changes = previous.abandonedAt ? undefined : update(previous)
+    if (!changes) return { result: previous }
+    const notified = !previous.attention && next.notificationFences.includes(
+      notificationIdentity('schedule.run.needs-input', previous.scheduleId, previous.id, 'needs-input'))
+    const attention = changes.attention ?? scheduleAttentionAfterStatus(previous, changes.status ?? previous.status, notified)
+    const run = scheduleRunSchema.parse({ ...previous, ...changes, ...(attention ? { attention } : {}) })
+    next.runs[position] = run
+    return { result: run, scheduleId: run.scheduleId, runId: id }
   }
 
   async recordSessionAttention(session: ScheduleAttentionSession): Promise<void> {

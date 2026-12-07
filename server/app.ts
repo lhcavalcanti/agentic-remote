@@ -706,6 +706,7 @@ export async function buildApp(
         ...(hubFlags?.scheduler ? {
           scheduler: () => scheduler?.store,
           schedulerAllowAllForOracle: () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+          schedulerBindTarget: (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget),
         } : {}),
         structuredMemory: managerStructuredMemory,
         recordProactiveOutcomes: (input) => {

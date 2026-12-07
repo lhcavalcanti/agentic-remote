@@ -7,7 +7,7 @@ import { ComputersBody } from './ComputersDialog'
 
 vi.mock('../api', () => ({ addComputer: vi.fn(), reconnectComputer: vi.fn(), removeComputer: vi.fn(), replaceComputer: vi.fn() }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
-const computer = { id: 'node', name: 'Build node', isLocal: false, online: true, version: '1.54.0', baseUrl: 'https://node.example.test' }
+const computer = { id: 'node', name: 'Build node', isLocal: false, online: true, version: '1.54.0', baseUrl: 'https://node.example.test', lifecycleGeneration: 'old-generation' }
 
 describe('computer management body', () => {
   it('embeds status, checks connection, pairs and confirms removal', async () => {
@@ -49,8 +49,23 @@ describe('computer management body', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm replacement' }))
     await waitFor(() => expect(replaceComputer).toHaveBeenCalledWith('node', {
       baseUrl: 'https://node.example.test', token: 'new-token', name: 'Build node',
+      expectedLifecycleGeneration: computer.lifecycleGeneration,
     }))
     expect(onReplaced).toHaveBeenCalledWith('node', expect.objectContaining({ name: 'Replacement' }))
+  })
+
+  it('requires reopening Replace after another tab changes the pairing', () => {
+    vi.mocked(replaceComputer).mockClear()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const props = { onAdded: vi.fn(), onRemoved: vi.fn() }
+    const { rerender } = render(<ComputersBody {...props} computers={[computer]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    fireEvent.change(screen.getByLabelText('Replacement pairing token'), { target: { value: 'new-token' } })
+    rerender(<ComputersBody {...props} computers={[{ ...computer, lifecycleGeneration: 'new-generation' }]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm replacement' }))
+    expect(screen.getByText(/Open Replace again/i)).toBeVisible()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(replaceComputer).not.toHaveBeenCalled()
   })
 
 })

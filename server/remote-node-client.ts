@@ -151,7 +151,6 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private reconnectTimer?: NodeJS.Timeout
   private reconnectDelay = 1_000
   private stopped = false
-  private readonly stoppingLaunches = new Set<string>()
   private _online = false
   private identityVerified = false
   private identityCheck?: Promise<NodeInfo>
@@ -163,6 +162,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     readonly computer: RegisteredComputer,
     private readonly onIdentityMismatch?: () => void,
     verifiedInfo?: NodeInfo,
+    private readonly stoppingLaunches = new Set<string>(),
   ) {
     super()
     if (verifiedInfo?.id === computer.id) this.acceptInfo(verifiedInfo)
@@ -804,6 +804,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   async sendMessage(
     sessionId: string,
     input: SendMessageInput,
+    assertActive?: () => void,
   ): Promise<SessionDetail> {
     const response = await this.request<{ session: SessionDetail }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/messages`,
@@ -811,6 +812,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         method: 'POST',
         body: JSON.stringify(input),
       },
+      undefined, true, assertActive,
     )
     if (input.deliveryId !== undefined) {
       const receipt = response?.session?.promptReceipts?.find((entry) => entry.deliveryId === input.deliveryId)
@@ -993,6 +995,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     sessionId: string,
     requestId: string,
     input: PermissionReplyInput,
+    assertActive?: () => void,
   ): Promise<SessionDetail> {
     const response = await this.request<{ session: SessionDetail }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}`,
@@ -1000,6 +1003,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         method: 'POST',
         body: JSON.stringify(input),
       },
+      undefined, true, assertActive,
     )
     return response.session
   }
@@ -1060,9 +1064,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   stop(): void {
+    this.stopped = true
     this.resourceReads.stop()
     this.resourceLifetime.abort(new SessionResourceError('stopped'))
-    this.stopped = true
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = undefined
@@ -1079,10 +1083,15 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       ? TERMINAL_REQUEST_TIMEOUT_MS
       : 15_000,
     markOnline = true,
+    assertActive?: () => void,
   ): Promise<TResult> {
     const callerSignal = init.signal ?? undefined
-    if (this.stopped || (path !== '/node-api/info' && this.onIdentityMismatch && !this.identityVerified)) {
+    const checkIdentity = path !== '/node-api/info' && this.onIdentityMismatch !== undefined
+    if (!this.stopped && checkIdentity && !this.identityVerified) {
       await this.verifyIdentity(callerSignal)
+    }
+    if (this.stopped || (checkIdentity && !this.identityVerified)) {
+      throw this.verificationRefusal(new Error('The saved binding is not verified'))
     }
     const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
@@ -1100,9 +1109,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       headers.set('content-type', 'application/json')
     }
     // The node's HTTP budget belongs to the operation, not the identity read.
-    const signal = timeoutMs === 0 ? callerSignal : callerSignal
-      ? AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)])
-      : AbortSignal.timeout(timeoutMs)
+    const signal = AbortSignal.any([
+      this.resourceLifetime.signal,
+      ...(callerSignal ? [callerSignal] : []),
+      ...(timeoutMs === 0 ? [] : [AbortSignal.timeout(timeoutMs)]),
+    ])
+    assertActive?.()
     let response: Response
     try {
       response = await fetch(`${this.computer.baseUrl}${path}`, {
@@ -1111,6 +1123,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         headers,
         signal,
       })
+      signal.throwIfAborted()
       if (REDIRECT_STATUSES.has(response.status)) {
         const refusal = new RemoteNodeRedirectError(this.computer.name, response.status)
         try {
@@ -1124,7 +1137,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (error) {
       // A poll that must not flap the online state, and a request the caller
       // abandoned, are both failures that say nothing about the node.
-      if (markOnline && !init.signal?.aborted) {
+      if (markOnline && !callerSignal?.aborted && !this.stopped) {
         this.setOnline(false)
       }
       throw error
@@ -1138,6 +1151,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
             uncertainDelivery?: boolean
           }
         | null
+      signal.throwIfAborted()
       throw new RemoteNodeRequestError(
         payload?.error || `${this.computer.name} request failed (${response.status})`,
         response.status,
@@ -1152,7 +1166,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (response.status === 204) {
       return undefined as TResult
     }
-    return response.json() as Promise<TResult>
+    const result = await response.json() as TResult
+    signal.throwIfAborted()
+    return result
   }
 
   private async verifyIdentity(signal?: AbortSignal): Promise<void> {
@@ -1183,12 +1199,16 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (cause) {
       // Only the identity read could have left this process; the requested
       // operation was never sent, including schedule creation.
-      const refusal = cause instanceof RemoteNodeRedirectError ? cause : new RemoteNodeVerificationError(cause)
-      this.verificationRefusals.add(refusal)
-      throw refusal
+      throw this.verificationRefusal(cause)
     } finally {
       if (abort) signal?.removeEventListener('abort', abort)
     }
+  }
+
+  private verificationRefusal(cause: unknown): RemoteNodeRequestError {
+    const refusal = cause instanceof RemoteNodeRedirectError ? cause : new RemoteNodeVerificationError(cause)
+    this.verificationRefusals.add(refusal)
+    return refusal
   }
 
   private setOnline(online: boolean): void {

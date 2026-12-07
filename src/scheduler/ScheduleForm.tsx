@@ -42,31 +42,34 @@ export function ScheduleForm({ initial, computers, editing, pending, saveError, 
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState<string>()
   const [runtimeCatalog, setRuntimeCatalog] = useState<{
-    computerId: string; provider: ScheduleTarget['provider']; models?: RuntimeModelOption[]; error?: string
+    computerId: string; provider: ScheduleTarget['provider']; lifecycleGeneration?: string
+    models?: RuntimeModelOption[]; error?: string
   }>()
   const [step, setStep] = useState<'Details' | 'Target' | 'Policies'>('Details')
   const [clock] = useState(() => new Date())
   const { recurrence, target } = draft
   const providerError = scheduleProviderUnavailableReason(target.provider)
-  const targetPaired = computers.some((computer) => computer.id === target.computerId)
   const selectedComputer = computers.find((computer) => computer.id === target.computerId)
-  const pairingCurrent = !selectedComputer?.lifecycleGeneration ||
-    target.lifecycleGeneration === selectedComputer.lifecycleGeneration
-  const needsRetarget = Boolean(selectedComputer?.lifecycleGeneration && !pairingCurrent)
-  const catalog = runtimeCatalog?.computerId === target.computerId && runtimeCatalog.provider === target.provider ? runtimeCatalog : undefined
+  const targetPaired = selectedComputer !== undefined
+  const lifecycleGeneration = selectedComputer?.lifecycleGeneration
+  const pairingCurrent = !lifecycleGeneration || target.lifecycleGeneration === lifecycleGeneration
+  const needsRetarget = !pairingCurrent
+  const catalog = targetPaired && runtimeCatalog?.computerId === target.computerId &&
+    runtimeCatalog.provider === target.provider && runtimeCatalog.lifecycleGeneration === lifecycleGeneration
+    ? runtimeCatalog : undefined
   const models = catalog?.models ?? []
   const modelsLoaded = catalog?.models !== undefined
   const modelsError = catalog?.error
   useEffect(() => {
     let active = true
-    const scope = { computerId: target.computerId, provider: target.provider }
+    const scope = { computerId: target.computerId, provider: target.provider, lifecycleGeneration }
     setRuntimeCatalog(scope)
     if (!targetPaired || providerError) return
     void getProviderRuntimeOptions(target.computerId, target.provider).then((options) => {
       if (active) setRuntimeCatalog({ ...scope, models: options.models })
     }).catch((caught) => { if (active) setRuntimeCatalog({ ...scope, error: scheduleError(caught) }) })
     return () => { active = false }
-  }, [target.computerId, target.provider, targetPaired, providerError])
+  }, [target.computerId, target.provider, targetPaired, providerError, lifecycleGeneration])
   const preview = useMemo(() => {
     try { return { dates: nextOccurrences(recurrence, draft.timezone, clock, 5), error: undefined } }
     catch (caught) { return { dates: [], error: caught instanceof Error ? caught.message : 'Invalid recurrence' } }

@@ -8,6 +8,7 @@ import {
 } from './side-question.js'
 import type {
   HubEvent,
+  KnowledgeRoot,
   LastOpenedSessionInput,
   LastOpenedSessionResponse,
   ManagedSession,
@@ -99,6 +100,7 @@ const addComputerSchema = z.object({
 })
 const replaceComputerSchema = addComputerSchema.extend({
   confirm: z.literal(true),
+  expectedLifecycleGeneration: z.string().min(1).max(200),
 })
 
 const sideQuestionSchema = z.object({
@@ -709,13 +711,22 @@ export async function registerHubRoutes(
     },
   )
 
+  async function readCurrentKnowledgeRoot<T>(
+    id: string, read: (root: KnowledgeRoot) => Promise<T>,
+  ): Promise<T> {
+    const root = knowledge.getRoot(id)
+    const missing = () => Object.assign(new Error('Knowledge root not found'), { statusCode: 404 })
+    if (!root) throw missing()
+    try {
+      return await read(root)
+    } finally {
+      if (!knowledge.getRoot(id)) throw missing()
+    }
+  }
+
   app.get<{ Params: { rootId: string }; Querystring: { path?: string } }>(
     '/api/knowledge/roots/:rootId/entries',
-    async (request, reply) => {
-      const root = knowledge.getRoot(request.params.rootId)
-      if (!root) {
-        return reply.code(404).send({ error: 'Knowledge root not found' })
-      }
+    (request) => readCurrentKnowledgeRoot(request.params.rootId, async (root) => {
       const query = knowledgePathSchema.parse(request.query)
       const listing = await manager.listKnowledge(
         root.computerId,
@@ -724,17 +735,13 @@ export async function registerHubRoutes(
         knowledge.getRootConfinement(root.id),
       )
       return scopeKnowledgeListing(listing, query.basePath)
-    },
+    }),
   )
 
   app.get<{ Params: { rootId: string }; Querystring: { path?: string } }>(
     '/api/knowledge/roots/:rootId/file',
     { config: { compress: false } },
-    async (request, reply) => {
-      const root = knowledge.getRoot(request.params.rootId)
-      if (!root) {
-        return reply.code(404).send({ error: 'Knowledge root not found' })
-      }
+    (request) => readCurrentKnowledgeRoot(request.params.rootId, async (root) => {
       const query = knowledgeFileSchema.parse(request.query)
       const file = await manager.readKnowledgeFile(
         root.computerId,
@@ -743,7 +750,7 @@ export async function registerHubRoutes(
         knowledge.getRootConfinement(root.id),
       )
       return scopeKnowledgeFile(file, query.basePath)
-    },
+    }),
   )
 
   app.get<{

@@ -552,6 +552,7 @@ const fixtureMcpArguments = { query: 'recovery checklist', perPage: 5 }
 /**
  * Synthetic tool rows, each for a call its computer logged. Tests and the
  * tool-row scene add them to a session, so the shared scenes are unchanged.
+ * Following each other, they fold into one run, named by FIXTURE_ACTIVITY_RUN.
  */
 export const fixtureActivityMessages: ChatMessage[] = [
   {
@@ -605,6 +606,9 @@ export const fixtureActivityMessages: ChatMessage[] = [
     activityDurationMs: 260,
   },
 ]
+
+/** The accessible name of the run `fixtureActivityMessages` fold into. */
+export const FIXTURE_ACTIVITY_RUN = /^Activity: read 2 files, ran 1 command, searched once, and 1 more; 1 failed; /
 
 function fixtureText(text: string) {
   return { text, truncated: false, originalBytes: new TextEncoder().encode(text).length }
@@ -685,6 +689,125 @@ export const fixtureActivityDetails: Record<string, ActivityDetail> = {
       new_str: 'Keep the selected session, its draft, its open tool rows, and its reading position together.',
     }),
     result: fixtureText('File handbook/release-checklist.md updated with changes.'),
+  },
+}
+
+/** The answer between the runs of the activity-runs scene, which every capture waits for. */
+export const ACTIVITY_RUNS_REPLY =
+  'Two links in the field guide still pointed at the retired checklist. Both now go to the recovery ' +
+  'checklist, and the release checklist says so too. The handbook checks failed on a snapshot that ' +
+  'predates this change, so I asked an explore agent to review every recovery link before we change anything else.'
+
+type FixtureCall = [content: string, durationMs: number, change?: Partial<ChatMessage>]
+
+/** Calls a second or more apart from `start`, each logged by the session's computer. */
+function fixtureCalls(prefix: string, start: string, spacingMs: number, calls: FixtureCall[], group?: string): ChatMessage[] {
+  return calls.map(([content, durationMs, change], index) => ({
+    id: `tool:${prefix}-${index + 1}`,
+    role: 'activity',
+    content,
+    createdAt: new Date(Date.parse(start) + index * spacingMs).toISOString(),
+    activityStatus: 'completed',
+    activityKind: 'tool',
+    activityDurationMs: durationMs,
+    ...(group ? { activityGroupId: group } : {}),
+    ...change,
+  }))
+}
+
+const linkCheck = 'Bash · Check the field guide links\n$ pnpm run check-links docs/field-guide.md --format table'
+
+/**
+ * A prompt, a run of nine calls with one failure, an answer, an agent that
+ * made thirty calls of its own, and a run still going, following the shared
+ * conversation. Synthetic throughout.
+ */
+export function fixtureActivityRunConversation(): ChatMessage[] {
+  const agentId = 'tool:fixture-agent-links'
+  return [
+    {
+      id: 'fixture-runs-prompt', role: 'user',
+      content: 'Start with the field guide: check its recovery links and fix anything stale.',
+      createdAt: '2026-09-04T16:12:00.000Z',
+    },
+    ...fixtureCalls('fixture-run', '2026-09-04T16:12:04.000Z', 7_000, [
+      ['Bash · Find the recovery notes\n$ rg -l "recovery" handbook reference docs', 400, { activityResult: '7 files' }],
+      ['View\nhandbook/agent-workspace.md', 80, { activityResult: '24 lines' }],
+      [linkCheck, 2_400, { id: 'tool:fixture-run-links', activityResult: 'Checked 18 links: 16 ok, 2 stale' }],
+      ['View\nreference/recovery-checklist.md', 60, { activityResult: '41 lines' }],
+      ['View\ndocs/field-guide.md', 90, { activityResult: '132 lines' }],
+      ['Edit\ndocs/field-guide.md', 260, { activityResult: 'Pointed two links at the recovery checklist' }],
+      ['Edit\nhandbook/release-checklist.md', 240, { activityResult: 'Updated the recovery section' }],
+      ['Bash · Run the handbook checks\n$ pnpm test handbook', 13_800, {
+        activityStatus: 'failed', activityResult: 'Error: 1 snapshot does not match handbook/index.md',
+      }],
+      ['Bash · Re-check the field guide links\n$ pnpm run check-links docs/field-guide.md', 2_100, {
+        activityResult: 'Checked 18 links: 18 ok',
+      }],
+    ]).map((call, index, calls) => index === calls.length - 1
+      // The last starts once the failed check is done, 72 seconds after the first.
+      ? { ...call, createdAt: '2026-09-04T16:13:14.000Z' }
+      : call),
+    { id: 'fixture-runs-reply', role: 'assistant', content: ACTIVITY_RUNS_REPLY, createdAt: '2026-09-04T16:13:20.000Z' },
+    {
+      id: agentId, role: 'activity', content: 'Agent (explore) · Review every recovery link',
+      createdAt: '2026-09-04T16:13:30.000Z', activityStatus: 'completed', activityKind: 'agent',
+      activityDurationMs: 220_000, activityResult: 'Found 2 stale links and 1 redirect',
+    },
+    ...fixtureCalls('fixture-agent', '2026-09-04T16:13:32.000Z', 7_000, [
+      ['Glob\n**/*.md', 120],
+      ['View\nhandbook/agent-workspace.md', 80],
+      ['Grep\n"recovery" in handbook', 140],
+      ['View\nreference/recovery-checklist.md', 60],
+      ['Grep\n"old-checklist"', 110],
+      ['View\ndocs/field-guide.md', 90],
+      [linkCheck, 2_300],
+      ['View\nhandbook/release-checklist.md', 70],
+      ['Grep\n"#before-sharing"', 100],
+      ['Web Fetch\nhttps://example.com/field-guide/reading-patterns', 640],
+      ['View\nreference/session-context.md', 60],
+      ['Bash · List the recovery notes\n$ ls reference/recovery', 30],
+      ['View\nreference/recovery/restore-order.md', 70],
+      ['View\nreference/recovery/backup-notes.md', 60],
+      ['Grep\n"restore order"', 120],
+      ['Bash · Compare the restore order\n$ diff reference/recovery/restore-order.md handbook/release-checklist.md', 40, {
+        activityStatus: 'failed', activityResult: 'Error: the files differ in 3 places',
+      }],
+      ['View\nhandbook/reading-patterns.md', 80],
+      ['Web Fetch\nhttps://example.com/field-guide/keyboard', 520],
+      ['Bash · Check the anchors\n$ pnpm run check-anchors docs', 1_800],
+      ['Glob\nreference/**/*.md', 90],
+      ['View\nreference/recovery/offline.md', 60],
+      ['Grep\n"offline"', 130],
+      ['Bash · Count the recovery links\n$ rg -c "recovery" docs handbook reference', 300],
+      ['View\ndocs/field-guide.md', 90],
+      ['Web Fetch\nhttps://example.com/field-guide/old-reading-patterns', 710],
+      ['Grep\n"redirect"', 100],
+      ['Bash · Re-run the link check\n$ pnpm run check-links docs/field-guide.md --format table', 2_200],
+      ['View\nhandbook/agent-workspace.md', 80],
+      ['Bash · Summarize the findings\n$ pnpm run report links', 900],
+      ['View\nreference/recovery-checklist.md', 60],
+    ], agentId),
+    ...fixtureCalls('fixture-next', '2026-09-04T16:19:20.000Z', 5_500, [
+      ['Bash · Rebuild the field guide index\n$ pnpm run index docs', 4_200, { activityResult: 'Indexed 46 pages' }],
+      ['View\ndocs/field-guide.md', 70, { activityResult: '132 lines' }],
+      [linkCheck, 0, { activityStatus: 'running', activityDurationMs: undefined }],
+    ]),
+  ]
+}
+
+/** What the activity-runs scene's link check logged, opened in its capture. */
+export const fixtureActivityRunDetails: Record<string, ActivityDetail> = {
+  [`fixture-studio:${SELECTED_SESSION_ID}:fixture-run-links`]: {
+    toolCallId: 'fixture-run-links',
+    toolName: 'bash',
+    kind: 'tool',
+    status: 'completed',
+    startedAt: '2026-09-04T16:12:18.000Z',
+    completedAt: '2026-09-04T16:12:20.400Z',
+    durationMs: 2_400,
+    arguments: { format: 'command', ...fixtureText('pnpm run check-links docs/field-guide.md --format table') },
+    result: fixtureText(fixtureLinkCheck),
   },
 }
 

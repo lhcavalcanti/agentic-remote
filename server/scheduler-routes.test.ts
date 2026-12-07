@@ -192,7 +192,9 @@ describe('scheduler hub API', () => {
     const server = await app()
     const proposal = await runtime.scheduler!.store.propose({
       operation: 'create',
-      payload: { ...input(), target: { ...input().target, computerId: runtime.identity.info.id } } as never,
+      payload: { ...input(), target: {
+        ...input().target, computerId: runtime.identity.info.id, lifecycleGeneration: runtime.identity.lifecycleGeneration,
+      } } as never,
     })
     const listed = await server.inject({ url: '/api/schedules/proposals', headers })
     expect(listed.headers['cache-control']).toBe('no-store')

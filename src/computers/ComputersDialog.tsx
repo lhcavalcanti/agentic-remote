@@ -93,7 +93,13 @@ export function ComputersBody({
 
   async function submitReplacement(event: FormEvent) {
     event.preventDefault()
-    if (!replacement || !window.confirm(
+    if (!replacement) return
+    const generation = replacement.lifecycleGeneration
+    if (!generation || computers.find((computer) => computer.id === replacement.id)?.lifecycleGeneration !== generation) {
+      setError('This computer pairing changed or could not be verified. Open Replace again.')
+      return
+    }
+    if (!window.confirm(
       `Replace ${replacement.name}? Its current pairing generation will be fenced, while work already running there continues.`,
     )) return
     setSubmitting(true)
@@ -103,6 +109,7 @@ export function ComputersBody({
         baseUrl: replacementUrl,
         token: replacementToken,
         name: replacementName.trim() || undefined,
+        expectedLifecycleGeneration: generation,
       })
       if (onReplaced) onReplaced(replacement.id, computer)
       else onAdded(computer)

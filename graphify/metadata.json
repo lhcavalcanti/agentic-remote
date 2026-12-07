@@ -1395,7 +1395,7 @@
     "server/session-order-store.ts": "37bfe18e97542fc60c57b78bc02dbec567df3eed0dc725371fb69753f20d15fc",
     "server/session-patch-integration.test.ts": "9ed3b21239d86119a1b74d634121563d5e5c2595e7326e5da50fd17c8aa9dda8",
     "server/session-patch-routes.test.ts": "269a95ad48f7f0169850850ee1189132dcf1c8c2fe0d93286578ca517657a8b3",
-    "server/session-patches.test.ts": "a4a6400454a0b5aa62393108dc0a7d978dbba00645d3cfd6e36cae73902f8d2a",
+    "server/session-patches.test.ts": "c7012e2288857b525d0bf32f529b57f535f0b7cb61b0839a0fe4adccc94becfb",
     "server/session-patches.ts": "5fbed934b041ec9ffe9fd02abe1035a71459398f5ba77846316eb84259ed7ba7",
     "server/session-provenance.test.ts": "58da9f34b5f0b220c39c821069fcdc63b727ef0f84ae3c03b72c0cb645a2ad00",
     "server/session-provenance.ts": "e5367af4390ae7233b17346c665c7dc06fbf520e70deeef57eef84ea8d52495a",
@@ -1767,7 +1767,7 @@
     "src/session-navigation-view.test.ts": "06055fed73bfa6287e3445f0631f11b021a7f39df866ba8abe3e7ecba868b501",
     "src/session-navigation-view.ts": "5c4010b04351952f1c1714d13faede579da50ad4ee70d1cd323323d0af93ac09",
     "src/session-origin.ts": "8dd585d814dd45136b635c7e08ac344314975795bb7eb15490853eecc246aa14",
-    "src/session-patches.ts": "14db2a0dde460b56260da0f698fdbb03adda614c8be8c2e28dfe4b7f6d7479db",
+    "src/session-patches.ts": "cd1f701ef687059d5954641e30f83ff067dbb6f78fd9417ef3e840f1317b1955",
     "src/session-prefetch.test.ts": "39dd881484b8a97fc76f59e8fe143b63aa4e8245ed61a697d800b206d1de5a8f",
     "src/session-prefetch.ts": "4c5fb3cb29732af108a24a8d1383314217d3f2b69184cc9e80442fa5d2e6b65d",
     "src/session-presentation.test.ts": "365fabde4f70fd3e0df2146f587c5020919e431710df92c1fe3e2d68cea8970d",
@@ -2143,22 +2143,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "449576c0dc81abe8cdbbd4f91e48f10fc288ebe658e1059cf7c5f756364a9cdd",
+    "GRAPH_REPORT.md": "daf1c0f5d1a0e5add476a4077b8208491fa3fa636c7f86e9063ae855ccf1ccda",
     "communities.json": "0528042b48e390e874aea52d924b6b92fb995d67d6baddd30ae5300b568e7b3d",
-    "graph.html": "ed851208d97f34ca52b352e1f27bbbf7781cabba6d5f5edd3f3a3e37a3b82f69",
-    "graph.json": "01dbaedff3950d7d243f1ed3cc944d42f1ae2b0d9df4fe30485060a0c49e20aa"
+    "graph.html": "a39954202ffc5f6384b682c679c9743723d635436054d397d7feabbd48b77b3b",
+    "graph.json": "4d26bc116c499bf16658831d283ea8dbafdea17f04c3f9a4a66168057f998407"
   },
   "schema_version": 1,
-  "source_commit": "05709ba105b3209d7cd7c4a101be30e048674436",
-  "source_fingerprint": "694bc366393e600ec71c35a1fde3c235061f29eca7afbce068b6d77b8e03e125",
+  "source_commit": "6b476e83da3163eb714ea77a74b91c4ee0ca7002",
+  "source_fingerprint": "3b53d05f5c8072bc45d890008c66ab3b8becd79556149b9b39ce77b571664508",
   "working_tree_changes": [
-    "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/hub-routes.ts",
     "server/session-patches.test.ts",
-    "server/session-patches.ts",
-    "shared/contracts.ts",
-    "src/App.test.tsx",
-    "src/App.tsx"
+    "src/session-patches.ts"
   ]
 }

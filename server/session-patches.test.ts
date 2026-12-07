@@ -908,6 +908,30 @@ describe('task patch receiver', () => {
 })
 
 describe('session patch receiver', () => {
+  it('keeps the generation on an upsert reconstructed from a stamped patch', () => {
+    const receiver = new SessionPatchReceiver(() => { throw new Error('Unexpected resync') })
+    const lifecycleGeneration = 'current-pairing'
+    const whole = session('a', [])
+    const { messages: _messages, ...summary } = whole
+    receiver.receive({ type: 'session.upserted', session: whole, patchVersion: 1, lifecycleGeneration })
+    expect(receiver.receive({
+      type: 'session.patched', session: summary, lifecycleGeneration,
+      patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+    })).toEqual({ type: 'session.upserted', session: whole, lifecycleGeneration })
+  })
+
+  it('requests a fresh base instead of patching a transcript from another pairing', () => {
+    const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
+    const receiver = new SessionPatchReceiver((request) => requests.push(request))
+    const { messages: _messages, ...summary } = session('a', [])
+    receiver.receive({ type: 'session.upserted', session: session('a', []), patchVersion: 1, lifecycleGeneration: 'old' })
+    expect(receiver.receive({
+      type: 'session.patched', session: summary, lifecycleGeneration: 'new',
+      patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+    })).toBeUndefined()
+    expect(requests).toEqual([{ type: 'session.resync', computerId: 'local', sessionId: 'a' }])
+  })
+
   it('asks once for a session whose patch does not apply, and drops patches until it arrives', () => {
     const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
     const receiver = new SessionPatchReceiver((request) => requests.push(request))

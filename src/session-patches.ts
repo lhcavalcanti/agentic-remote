@@ -11,6 +11,7 @@ import type {
 interface Base {
   version: number
   messages: ChatMessage[]
+  lifecycleGeneration?: string
   /** For a windowed session: where `messages` starts, and the rows it carries from before. */
   start?: number
   carried?: ChatMessage[]
@@ -70,9 +71,9 @@ export class SessionPatchReceiver {
         this.bases.delete(key)
       } else {
         const { messages, messagesStart, carriedMessages } = event.session
+        const base = { version: patchVersion, messages, lifecycleGeneration: event.lifecycleGeneration }
         this.bases.set(key, messagesStart === undefined
-          ? { version: patchVersion, messages }
-          : { version: patchVersion, messages, start: messagesStart, carried: carriedMessages ?? [] })
+          ? base : { ...base, start: messagesStart, carried: carriedMessages ?? [] })
         this.awaiting.delete(key)
       }
       return upserted
@@ -84,7 +85,8 @@ export class SessionPatchReceiver {
       const { from, to, keep, count, messages } = event.patch
       const start = base?.start ?? 0
       if (
-        !base || base.version !== from || keep < start || keep > start + base.messages.length ||
+        !base || base.lifecycleGeneration !== event.lifecycleGeneration ||
+        base.version !== from || keep < start || keep > start + base.messages.length ||
         keep + messages.length !== count
       ) {
         this.bases.delete(key)
@@ -102,6 +104,7 @@ export class SessionPatchReceiver {
       this.bases.set(key, { ...base, version: to, messages: next })
       return {
         type: 'session.upserted',
+        ...(event.lifecycleGeneration === undefined ? {} : { lifecycleGeneration: event.lifecycleGeneration }),
         session: base.start === undefined
           ? { ...event.session, messages: next }
           : {

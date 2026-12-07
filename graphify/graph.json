@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "05709ba105b3209d7cd7c4a101be30e048674436",
+  "built_at_commit": "6b476e83da3163eb714ea77a74b91c4ee0ca7002",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -340165,7 +340165,7 @@
       "relation": "contains",
       "source": "src_session_patches",
       "source_file": "src/session-patches.ts",
-      "source_location": "L30",
+      "source_location": "L31",
       "target": "src_session_patches_applytaskpatch",
       "weight": 1.0
     },
@@ -340187,7 +340187,7 @@
       "relation": "contains",
       "source": "src_session_patches",
       "source_file": "src/session-patches.ts",
-      "source_location": "L52",
+      "source_location": "L53",
       "target": "src_session_patches_sessionpatchreceiver",
       "weight": 1.0
     },
@@ -340198,7 +340198,7 @@
       "relation": "contains",
       "source": "src_session_patches",
       "source_file": "src/session-patches.ts",
-      "source_location": "L19",
+      "source_location": "L20",
       "target": "src_session_patches_taskbase",
       "weight": 1.0
     },
@@ -340222,7 +340222,7 @@
       "relation": "references",
       "source": "src_session_patches_sessionpatchreceiver",
       "source_file": "src/session-patches.ts",
-      "source_location": "L58",
+      "source_location": "L59",
       "target": "shared_contracts_hubresyncrequest",
       "weight": 1.0
     },
@@ -340234,7 +340234,7 @@
       "relation": "references",
       "source": "src_session_patches_sessionpatchreceiver",
       "source_file": "src/session-patches.ts",
-      "source_location": "L58",
+      "source_location": "L59",
       "target": "shared_contracts_hubtasksresyncrequest",
       "weight": 1.0
     },
@@ -340245,7 +340245,7 @@
       "relation": "method",
       "source": "src_session_patches_sessionpatchreceiver",
       "source_file": "src/session-patches.ts",
-      "source_location": "L60",
+      "source_location": "L61",
       "target": "src_session_patches_sessionpatchreceiver_constructor",
       "weight": 1.0
     },
@@ -340256,7 +340256,7 @@
       "relation": "method",
       "source": "src_session_patches_sessionpatchreceiver",
       "source_file": "src/session-patches.ts",
-      "source_location": "L65",
+      "source_location": "L66",
       "target": "src_session_patches_sessionpatchreceiver_receive",
       "weight": 1.0
     },
@@ -340268,7 +340268,7 @@
       "relation": "references",
       "source": "src_session_patches_sessionpatchreceiver_constructor",
       "source_file": "src/session-patches.ts",
-      "source_location": "L60",
+      "source_location": "L61",
       "target": "shared_contracts_hubresyncrequest",
       "weight": 1.0
     },
@@ -340280,7 +340280,7 @@
       "relation": "references",
       "source": "src_session_patches_sessionpatchreceiver_constructor",
       "source_file": "src/session-patches.ts",
-      "source_location": "L60",
+      "source_location": "L61",
       "target": "shared_contracts_hubtasksresyncrequest",
       "weight": 1.0
     },
@@ -340292,7 +340292,7 @@
       "relation": "references",
       "source": "src_session_patches_sessionpatchreceiver_receive",
       "source_file": "src/session-patches.ts",
-      "source_location": "L65",
+      "source_location": "L66",
       "target": "shared_contracts_hubevent",
       "weight": 1.0
     },
@@ -340304,7 +340304,7 @@
       "relation": "references",
       "source": "src_session_patches_sessionpatchreceiver_receive",
       "source_file": "src/session-patches.ts",
-      "source_location": "L65",
+      "source_location": "L66",
       "target": "shared_contracts_hubwireevent",
       "weight": 1.0
     },
@@ -340316,7 +340316,7 @@
       "relation": "calls",
       "source": "src_session_patches_sessionpatchreceiver_receive",
       "source_file": "src/session-patches.ts",
-      "source_location": "L131",
+      "source_location": "L134",
       "target": "src_session_patches_applytaskpatch",
       "weight": 1.0
     },
@@ -340328,7 +340328,7 @@
       "relation": "references",
       "source": "src_session_patches_taskbase",
       "source_file": "src/session-patches.ts",
-      "source_location": "L21",
+      "source_location": "L22",
       "target": "shared_contracts_backgroundtask",
       "weight": 1.0
     },
@@ -479625,7 +479625,7 @@
       "label": "applyTaskPatch()",
       "norm_label": "applytaskpatch()",
       "source_file": "src/session-patches.ts",
-      "source_location": "L30"
+      "source_location": "L31"
     },
     {
       "_callable": true,
@@ -479651,7 +479651,7 @@
       "label": "SessionPatchReceiver",
       "norm_label": "sessionpatchreceiver",
       "source_file": "src/session-patches.ts",
-      "source_location": "L52"
+      "source_location": "L53"
     },
     {
       "_callable": true,
@@ -479663,7 +479663,7 @@
       "label": ".constructor()",
       "norm_label": ".constructor()",
       "source_file": "src/session-patches.ts",
-      "source_location": "L60"
+      "source_location": "L61"
     },
     {
       "_callable": true,
@@ -479675,7 +479675,7 @@
       "label": ".receive()",
       "norm_label": ".receive()",
       "source_file": "src/session-patches.ts",
-      "source_location": "L65"
+      "source_location": "L66"
     },
     {
       "_callable": true,
@@ -479688,7 +479688,7 @@
       "label": "TaskBase",
       "norm_label": "taskbase",
       "source_file": "src/session-patches.ts",
-      "source_location": "L19"
+      "source_location": "L20"
     },
     {
       "_origin": "ast",

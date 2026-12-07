@@ -5784,14 +5784,17 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('starts with the queue intact and drains after SDK reattachment exceeds the dispatch deadline', async () => {
+  it.each([false, true])('starts with the queue intact and drains after SDK reattachment exceeds the dispatch deadline (slash command=%s)', async (command) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const stateDirectory = path.join(directory, 'state')
     const client = new FakeCopilotClient()
     const id = client.session.sessionId
     const store = new SessionStore(stateDirectory)
-    const prompt = { id: 'persisted-queue', content: 'Keep this queued', createdAt: '2026-07-25T01:00:01.000Z' }
+    const prompt = {
+      id: 'persisted-queue', content: command ? '/plan' : 'Keep this queued',
+      createdAt: '2026-07-25T01:00:01.000Z', ...(command ? { command: true } : {}),
+    }
     await store.initialize()
     await store.create({
       id, cwd: directory, title: 'Queued SDK session', updatedAt: prompt.createdAt,
@@ -5813,7 +5816,10 @@ describe('AgentService deletion', () => {
       expect(client.session.sentPrompts).toEqual([])
 
       attach(client.session)
-      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([prompt.content]), { timeout: 2_000 })
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([
+        command ? 'Create the requested plan' : prompt.content,
+      ]), { timeout: 2_000 })
+      expect(client.session.invokedCommands).toEqual(command ? ['plan'] : [])
       expect(service.store.get(id)?.queuedCount).toBe(0)
     } finally {
       attach(client.session)

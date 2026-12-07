@@ -6518,24 +6518,32 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }))
   }
 
-  private async normalizeQueuedContent(
-    sessionId: string,
+  private validateQueuedContent(
     rawContent: string,
-    command = rawContent.trimStart().startsWith('/'),
-  ): Promise<string> {
-    let content = command ? rawContent.trim() : rawContent
+    command: boolean,
+  ): string {
+    const content = command ? rawContent.trim() : rawContent
     if (!content.trim()) {
       throw new Error('Message cannot be empty')
     }
     if (command && isAppOnlyQueuedCommand(content)) {
       throw queueConflict('That command is answered by this app, not the queued provider. Cancel the edit before running it.')
     }
+    if (command && content.length > 10_000) throw queueConflict('Queued commands cannot exceed 10000 characters.')
+    return content
+  }
+
+  private async normalizeQueuedContent(
+    sessionId: string,
+    rawContent: string,
+    command = rawContent.trimStart().startsWith('/'),
+  ): Promise<string> {
+    let content = this.validateQueuedContent(rawContent, command)
     // Asked here rather than trusted from the browser. This is reachable
     // directly, and a client can be holding the command list of a session it
     // no longer has open -- and a command this session does not have stops the
     // drain when it reaches it, with everything behind it waiting.
     if (command) {
-      if (content.length > 10_000) throw queueConflict('Queued commands cannot exceed 10000 characters.')
       const name = content.slice(1).split(/\s+/, 1)[0]
       // A catalog that cannot be read is not permission to store anything: an
       // invalid command goes back to the head of the queue after every failed
@@ -11886,9 +11894,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           () => this.queuedDispatches.run(
             sessionId,
             undefined,
-            (content, command) => command
-              ? this.normalizeQueuedContent(sessionId, content, true)
-              : Promise.resolve(content),
+            async (content, command) => command ? this.validateQueuedContent(content, true) : content,
             async (prompt, delivery) => {
               // Attaching can activate provider work, so it follows the durable claim.
               const owner = await this.ensureLoaded(sessionId)
@@ -11903,9 +11909,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                 throw queueConflict('The dispatch attempt ended before delivery.')
               }
               if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
-              return prompt.command
-                ? this.runCommand(sessionId, prompt.content, false, undefined, true, delivery)
-                : this.startMessage(sessionId, prompt.content, true, undefined, undefined, delivery)
+              if (!prompt.command) {
+                return this.startMessage(sessionId, prompt.content, true, undefined, undefined, delivery)
+              }
+              const command = await this.normalizeQueuedContent(sessionId, prompt.content, true)
+              if (delivery.closed || delivery.timedOut) {
+                throw queueConflict('The dispatch attempt ended before delivery.')
+              }
+              return this.runCommand(sessionId, command, false, undefined, true, delivery)
             },
             assertIdle,
             () => {
@@ -11985,23 +11996,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           { promptId, content },
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
-            return this.normalizeQueuedContent(
-              sessionId, queuedContent, command,
-            )
+            return this.validateQueuedContent(queuedContent, command)
           },
           async (prompt, delivery) => {
+            const content = prompt.command
+              ? await this.normalizeQueuedContent(sessionId, prompt.content, true)
+              : prompt.content
+            if (delivery.closed || delivery.timedOut) {
+              throw queueConflict('The dispatch attempt ended before delivery.')
+            }
             const current = this.store.get(sessionId)
             if (!current) throw queueConflict('The session was removed before dispatch.')
             assertIdle(this.queuedDispatches.view(current))
             if (terminal) {
-              await this.dispatchTargetedTerminalPrompt(sessionId, prompt, delivery)
+              await this.dispatchTargetedTerminalPrompt(sessionId, { ...prompt, content }, delivery)
             } else if (prompt.command) {
               await this.runCommand(
-                sessionId, prompt.content, false, undefined, true, delivery,
+                sessionId, content, false, undefined, true, delivery,
               )
             } else {
               await this.startMessage(
-                sessionId, prompt.content, true, undefined, undefined, delivery,
+                sessionId, content, true, undefined, undefined, delivery,
               )
             }
           },

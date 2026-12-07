@@ -455,11 +455,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   when it falls outside the task sheet's display limit. A reattached SDK owner
   with a task API starts with an unresolved roster. Neither reattachment nor
   the end of a foreground turn MUST allow queued work before that roster answers.
-  Reattachment for dispatch MUST follow the durable queue claim and share the
-  dispatch deadline. A timeout before submission MUST restore the prompt or keep
-  the durable recovery marker if restoration cannot be recorded. A late
-  successful reattachment MUST wake a fresh drain, still subject to the
-  first-roster check.
+  Reattachment and provider command-catalog reads for dispatch MUST follow the
+  durable queue claim and share the dispatch deadline. A timeout before
+  submission MUST restore the prompt or keep the durable recovery marker if
+  restoration cannot be recorded. A late successful reattachment MUST wake a
+  fresh drain, still subject to the first-roster check.
   The queue checks the final full task list before submission without waiting for
   task-panel progress. A transient roster failure MUST keep delivery paused
   and trigger a retry when a prompt is waiting, even if it is queued after the

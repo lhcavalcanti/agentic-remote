@@ -189,6 +189,22 @@ by default. Keep `devtunnel host` running; a restarted temporary tunnel gets a n
 URL. Microsoft limits web uploads to **16 MB per request** (including multipart
 overhead) and bandwidth to **5 GB per user per month**.
 
+## Use on a phone or desktop
+
+The browser and installed Progressive Web App (PWA) are the only supported
+clients. Open the hub URL in a current browser on either a phone or desktop.
+The installed PWA uses the same web app and stays current with the hub.
+
+- **iPhone or iPad:** open the HTTPS hub URL in Safari, choose **Share → Add to
+  Home Screen**, then launch Agentic Remote from the Home Screen.
+- **Desktop:** open the HTTPS hub URL in a current browser. Use its install-app
+  action when available, or keep using the app in a browser tab.
+
+PWA installation requires HTTPS, except for browser-recognized local
+development origins. The PWA is only a client: it does not run the server or
+providers, even when opened on the hub computer. Those runtimes stay on the
+hub and paired computers.
+
 ## Documentation
 
 | Guide | What it covers |

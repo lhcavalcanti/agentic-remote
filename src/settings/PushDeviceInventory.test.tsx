@@ -15,6 +15,7 @@ describe('PushDeviceInventory', () => {
     render(
       <PushDeviceInventory
         currentDeviceId={managementId}
+        inventoryFailed={false}
         devices={[
           { managementId, label: 'Desk browser', generic: false },
           {
@@ -62,6 +63,7 @@ describe('PushDeviceInventory', () => {
     const onRename = vi.fn(async () => undefined)
     render(
       <PushDeviceInventory
+        inventoryFailed={false}
         devices={[{
           managementId: 'c0d8c156-6c8c-4c48-b5a3-5474ea06cd8b',
           label: 'Desk browser',

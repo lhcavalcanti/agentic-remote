@@ -102,11 +102,37 @@ it('allows local opt-out when the hub device inventory cannot be loaded', async 
   expect(screen.queryByText('No push devices are enrolled.')).not.toBeInTheDocument()
 })
 
-it('shows the empty state after the hub successfully returns no devices', async () => {
+it.each([false, true])('shows a confirmed empty inventory even if local storage is blocked (%s)', async (blocked) => {
   vi.mocked(getPushDevices).mockResolvedValue([])
+  if (blocked) {
+    vi.mocked(pushDeviceManagementId).mockImplementation(() => {
+      throw new DOMException('Storage is blocked', 'SecurityError')
+    })
+  }
   render(<AppSettingsDialog {...props} />)
 
+  if (blocked) expect(await screen.findByRole('alert')).toHaveTextContent('Storage is blocked')
   expect(await screen.findByText('No push devices are enrolled.')).toBeInTheDocument()
+})
+
+it('hides a cached empty inventory after a failed fetch and shows it again after recovery', async () => {
+  vi.mocked(getPushDevices)
+    .mockResolvedValueOnce([])
+    .mockRejectedValueOnce(new Error('Hub is unreachable'))
+    .mockResolvedValueOnce([])
+  const { rerender } = render(<AppSettingsDialog {...props} />)
+  expect(await screen.findByText('No push devices are enrolled.')).toBeInTheDocument()
+
+  rerender(<AppSettingsDialog {...props} open={false} />)
+  rerender(<AppSettingsDialog {...props} />)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hub is unreachable')
+  expect(screen.queryByText('No push devices are enrolled.')).not.toBeInTheDocument()
+
+  rerender(<AppSettingsDialog {...props} open={false} />)
+  rerender(<AppSettingsDialog {...props} />)
+  expect(await screen.findByText('No push devices are enrolled.')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it.each([false, true])('marks the active v1 re-enrollment despite an old saved grant (old row still listed: %s)', async (listed) => {

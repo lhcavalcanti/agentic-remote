@@ -5,6 +5,7 @@ export type PushDeviceInventoryProps = {
   devices: PushDeviceSummary[] | undefined
   currentDeviceId?: string
   loading: boolean
+  inventoryFailed: boolean
   busyDeviceId?: string
   error?: string
   message?: string
@@ -17,6 +18,7 @@ export function PushDeviceInventory({
   devices,
   currentDeviceId,
   loading,
+  inventoryFailed,
   busyDeviceId,
   error,
   message,
@@ -34,7 +36,7 @@ export function PushDeviceInventory({
         device; notification scope, session mutes, and urgency still apply.
       </p>
       {loading ? <p className="dialog-message" role="status">Loading push devices…</p> : null}
-      {!loading && !error && devices?.length === 0 ? (
+      {!loading && !inventoryFailed && devices?.length === 0 ? (
         <p className="dialog-message">No push devices are enrolled.</p>
       ) : null}
       {devices?.length ? (

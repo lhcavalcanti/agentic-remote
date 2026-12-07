@@ -63,6 +63,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [pushDevices, setPushDevices] = useState<PushDeviceSummary[]>()
   const [currentPushDeviceId, setCurrentPushDeviceId] = useState<string>()
   const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
+  const [pushDeviceInventoryFailed, setPushDeviceInventoryFailed] = useState(false)
   const pushDeviceInventoryRequest = useRef(0)
   const pushBrowserStatusRequest = useRef(0)
   const [busyPushDeviceId, setBusyPushDeviceId] = useState<string>()
@@ -97,11 +98,17 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
 
   async function refreshPushDeviceInventory(): Promise<PushDeviceSummary[]> {
     const requestId = ++pushDeviceInventoryRequest.current
-    const devices = await getPushDevices()
-    if (requestId === pushDeviceInventoryRequest.current) {
-      setPushDevices(devices)
+    try {
+      const devices = await getPushDevices()
+      if (requestId === pushDeviceInventoryRequest.current) {
+        setPushDevices(devices)
+        setPushDeviceInventoryFailed(false)
+      }
+      return devices
+    } catch (caught) {
+      if (requestId === pushDeviceInventoryRequest.current) setPushDeviceInventoryFailed(true)
+      throw caught
     }
-    return devices
   }
 
   function commitBrowserPushStatus(active: boolean) {
@@ -525,6 +532,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     pushDevices,
     currentPushDeviceId,
     pushDevicesLoading,
+    pushDeviceInventoryFailed,
     busyPushDeviceId,
     pushDeviceError,
     pushDeviceMessage,

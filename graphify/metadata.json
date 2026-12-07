@@ -1801,15 +1801,15 @@
     "src/session-transcript.ts": "c35003d3cc128a54ed2b7529005fb877dc03c269afdd0a5b50a3134e99a91d85",
     "src/settings-profile.test.ts": "924462183efbf7b00dc81750882a4106d15e0a2fa8ad260cc7ec95842206b178",
     "src/settings-profile.ts": "b980e3077240c22c5dc6d9e209256af615e719d6b8efa42ad25e6e5cb486bf5b",
-    "src/settings/AppSettingsDialog.test.tsx": "2844d1ae7449e1f1f32ee4fd7dcb12603848dc7d29288219d06fe9aa5d7b5369",
-    "src/settings/AppSettingsDialog.tsx": "5496f437151491ff2a125cb87427eacc9c8146f8d552dc77028da574a0bd2c3e",
+    "src/settings/AppSettingsDialog.test.tsx": "3742550b0d7ab0b260984a6c49cdd2b63feabcb8365047daf4309d186398be32",
+    "src/settings/AppSettingsDialog.tsx": "5457f41641be64bffc350c56da1ef155b2052693d3bd9fd3f9b097dbf6680ceb",
     "src/settings/AppUpdatesSettings.test.tsx": "2ece7971100a39a8d7d9a6320b8ccaadd85ffd8d76b7311268adbc116c7565c3",
     "src/settings/CollapsedCategoriesSetting.test.tsx": "1e270cf75019bda912b995a7df666991bfff257f58933dbce5663b09520f8f2f",
     "src/settings/CollapsedCategoriesSetting.tsx": "676a8a830ec42eba4535f28968b61b8fb89493d1f607a10d32ba738cee17a048",
     "src/settings/HealthCard.test.tsx": "f438fd67eb7414756ed9dfd39be7d64c466759316aca59555cec17380f544687",
     "src/settings/HealthCard.tsx": "dc29aaf8529ce4e4d6eaf16711232c6d7c72ed2e010f8e2381faa588c45dd194",
-    "src/settings/PushDeviceInventory.test.tsx": "dee29d0bcaf5e5ddc68e91d9cdce27e13071fac3349366ede3c64421289c9523",
-    "src/settings/PushDeviceInventory.tsx": "234f761ec999d982760bcd189dde213440797c9c42863545514e50cbfc14b245",
+    "src/settings/PushDeviceInventory.test.tsx": "d600067fcdc3d0d2686eb9c2e3ed886c5068123b48f3421f62e73aad5cc6c180",
+    "src/settings/PushDeviceInventory.tsx": "13fedea3130746d44bde4b33510003ffd374b4ecfe9de11684a50f2a77b277e4",
     "src/settings/README.md": "f92987cc5d1799170343b62392187403e3602b4572a1c383addd315b0f4c7d57",
     "src/settings/SchedulerPermissionSettings.tsx": "e9da76b0caf0e08c237d13c8598bc355765f5f99a078cd1c1530085729670757",
     "src/settings/SettingsNavigation.test.tsx": "45fcb90551d43b440e50e4421cc5267ca2ec80c609cca1c3dcafc20d7508d1a1",
@@ -1824,7 +1824,7 @@
     "src/settings/options.ts": "adcd00eff434b1ade888a014f730e8321a764d1d36ae7a883374edd71d1105a9",
     "src/settings/runtime-defaults.ts": "049338896a48fe051afa5d017a25e9d37e6eb6cd1b2135068e4849dbff2fae52",
     "src/settings/sections.test.ts": "0b442d41d9f9b5667c4099554bebe8e6e11ccb9d2e6d62308c868858447f82e4",
-    "src/settings/sections.tsx": "4be6fd1d6c8dfc46564c127a9274cfbacfbaa516e40278c9f0b85f857fe3f361",
+    "src/settings/sections.tsx": "5eef480293292cb48e98dbce89f95efe4da1bfec8c0928defb4826d8ab3afe25",
     "src/settings/types.ts": "1908b7fa527b9d5808753905ad85a9a54f3c2a36a1ca7436645de5a07cfae4fa",
     "src/shell-notifications.test.ts": "d571dfa0a8bc77802139ed279df2ec0d0d54a7eca882e79066946cc1dc45e4ce",
     "src/shell-notifications.ts": "b426fa3bbf51df68f3ad7df6b0fbe416062707736db4131f4396d8e4bc7c93bd",
@@ -2163,16 +2163,19 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f19fd834691b5255f552c5a3bc663a26d3ecf8ee94a955157c3629dae5549a20",
+    "GRAPH_REPORT.md": "84ad12ec35ced766817e76e61b095b05eb61795529d797bd7d5ef714b8565aa1",
     "communities.json": "ed38ff9e7abd77682dd3eaa9556be066f5d4b96ab230ae99297123dc4700f789",
-    "graph.html": "9c065c0f1ee2d37d7cf38407337359291d6707c65c55dcba0853d45b7ac64e5b",
-    "graph.json": "51ffeb38e3905307873152e883c609e3c9cf77b4f789324e131176a4aa54af1c"
+    "graph.html": "8ef10facdd3e9c83cfdc7fae569fe7ce564de4a0074e7a9cf02f668dd7ba2241",
+    "graph.json": "4f0a37d85c97288a1ca4b70d1f068d6994df55d2ac153bf1ac5b9e962bd36689"
   },
   "schema_version": 1,
-  "source_commit": "3f371758efe7c943f55d9325734daf2b1a9d16e9",
-  "source_fingerprint": "2ebe532d9074d57fcaa05e9d94cc6a6a46b111c001e612949b44f1570ce829ec",
+  "source_commit": "0ef4b0f8a01873fb32fa415df2760576356c7cd4",
+  "source_fingerprint": "e910f54d4a1c197ed02fdfd4609d11247448d99d7880cbfcfcaafa2166b93725",
   "working_tree_changes": [
     "src/settings/AppSettingsDialog.test.tsx",
-    "src/settings/AppSettingsDialog.tsx"
+    "src/settings/AppSettingsDialog.tsx",
+    "src/settings/PushDeviceInventory.test.tsx",
+    "src/settings/PushDeviceInventory.tsx",
+    "src/settings/sections.tsx"
   ]
 }

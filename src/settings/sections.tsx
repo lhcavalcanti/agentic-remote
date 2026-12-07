@@ -52,6 +52,7 @@ export type SettingsSectionProps = AppSettingsDialogProps & {
   pushDevices: PushDeviceSummary[] | undefined
   currentPushDeviceId?: string
   pushDevicesLoading: boolean
+  pushDeviceInventoryFailed: boolean
   busyPushDeviceId?: string
   pushDeviceError?: string
   pushDeviceMessage?: string
@@ -366,6 +367,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       pushDevices,
       currentPushDeviceId,
       pushDevicesLoading,
+      pushDeviceInventoryFailed,
       busyPushDeviceId,
       pushDeviceError,
       pushDeviceMessage,
@@ -442,6 +444,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
           currentDeviceId={currentPushDeviceId}
           devices={pushDevices}
           error={pushDeviceError}
+          inventoryFailed={pushDeviceInventoryFailed}
           loading={pushDevicesLoading}
           message={pushDeviceMessage}
           onGenericChange={onPushDeviceGenericChange}

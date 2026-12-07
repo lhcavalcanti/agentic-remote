@@ -338,6 +338,18 @@ export interface CopilotSessionLike {
   }
 }
 
+interface SdkBackgroundTaskRoster {
+  listed: CopilotTaskInfo[] | undefined
+  owns: () => boolean
+}
+
+interface SdkBackgroundTaskSync {
+  owner: CopilotSessionLike | undefined
+  roster: Promise<SdkBackgroundTaskRoster>
+  rosterPending: boolean
+  panel?: Promise<BackgroundTaskSnapshot>
+}
+
 export interface CopilotClientLike extends CopilotResourceClient {
   start(): Promise<void>
   stop(): Promise<Error[]>
@@ -2706,10 +2718,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delay: number
     timer?: NodeJS.Timeout
   }>()
-  private readonly backgroundTaskSyncs = new Map<
-    string,
-    { rosterPending: boolean; work: Promise<BackgroundTaskSnapshot> }
-  >()
+  private readonly backgroundTaskSyncs = new Map<string, SdkBackgroundTaskSync>()
   private readonly backgroundTaskResyncNeeded = new Set<string>()
   // Bumped whenever the runtime a session's tasks describe is replaced. A read
   // already in flight then answers for a runtime that is gone, and installing
@@ -4661,21 +4670,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       throw new Error('Session can only move to tmux while idle')
     }
-    // A detached shell keeps running without holding the foreground, so an
-    // idle session can still own live work. Migrating disconnects the SDK
-    // owner and drops the tracking, which would abandon it silently.
-    const tasks = await this.syncBackgroundTasks(id).catch(() =>
-      this.backgroundTaskTracker.get(id),
-    )
-    if (
-      tasks.tasks.some(
-        (task) => task.status === 'running' || task.status === 'queued',
-      )
-    ) {
-      throw new Error(
-        'Session can only move to tmux once its background tasks finish',
-      )
-    }
     if (!this.terminalController.create) {
       throw new Error('Terminal-backed sessions are not available')
     }
@@ -4685,6 +4679,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const active = this.sessions.get(id)
     if (active) {
+      // Disconnection would abandon live SDK work. Only a fresh full roster
+      // can clear the owner, not the capped and possibly stale task panel.
+      const sync = this.syncSdkBackgroundRoster(id, active, false)
+      const requested = sync.roster
+      const roster = await requested.catch(() => undefined)
+      const current = this.backgroundTaskSyncs.get(id)
+      if (!roster?.owns() || sync.roster !== requested || (current && current.roster !== requested)) {
+        throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
+      }
+      if (roster.listed?.some((task) => task.status === 'running' || task.status === 'queued')) {
+        throw new Error('Session can only move to tmux once its background tasks finish')
+      }
       await active.disconnect()
       this.removeSdkOwner(id, active)
     }
@@ -6041,9 +6047,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // The terminal declined the answer without typing it. It must never fall
     // through to the SDK or the queue, where it would run behind other work.
     if (answerDelivery) throw terminalAnswerRefused()
-    const sdkBackgroundAgentRunning =
-      !terminalBacked &&
-      this.hasRunningSdkBackgroundAgent(sessionId)
+    const sdkOwner = terminalBacked ? undefined : this.sessions.get(sessionId)
+    const sdkBackgroundBlocksQueue = sdkOwner !== undefined &&
+      (this.unresolvedSdkBackgroundRosters.has(sdkOwner) || this.runningSdkBackgroundAgents.has(sdkOwner))
     if (
       !terminalBacked &&
       current.status === 'error' &&
@@ -6073,7 +6079,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       enqueue &&
       (this.activePrompts.has(sessionId) ||
         this.drainingSessions.has(sessionId) ||
-        sdkBackgroundAgentRunning)
+        sdkBackgroundBlocksQueue)
     ) {
       return this.enqueuePrompt(sessionId, content, false, answers, delivery)
     }
@@ -10797,10 +10803,52 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sdkSession = this.sessions.get(sessionId),
     wakeQueue = true,
   ): Promise<BackgroundTaskSnapshot> {
-    const existing = this.backgroundTaskSyncs.get(sessionId)
+    const sync = this.syncSdkBackgroundRoster(sessionId, sdkSession, wakeQueue)
+    if (sync.panel) return sync.panel
+    const refreshPanel = async (): Promise<BackgroundTaskSnapshot> => {
+      try {
+        // Keep one progress batch in flight. If a newer roster answered
+        // meanwhile, discard the older panel result and hydrate only the latest.
+        for (;;) {
+          const requested = sync.roster
+          try {
+            const { listed, owns } = await requested
+            if (sync.roster !== requested) continue
+            if (!owns()) return this.backgroundTaskTracker.get(sessionId)
+            const snapshot = await this.readBackgroundTaskPanel(
+              sessionId, sdkSession, listed, () => owns() && sync.roster === requested,
+            )
+            if (sync.roster === requested) return snapshot
+          } catch (error) {
+            if (sync.roster === requested) throw error
+          }
+        }
+      } finally {
+        sync.panel = undefined
+        this.clearIdleBackgroundTaskSync(sessionId, sync)
+      }
+    }
+    sync.panel = Promise.resolve().then(refreshPanel)
+    return sync.panel
+  }
+
+  private clearIdleBackgroundTaskSync(sessionId: string, sync: SdkBackgroundTaskSync): void {
+    if (!sync.rosterPending && !sync.panel && this.backgroundTaskSyncs.get(sessionId) === sync) {
+      this.backgroundTaskSyncs.delete(sessionId)
+      this.backgroundTaskResyncNeeded.delete(sessionId)
+    }
+  }
+
+  private syncSdkBackgroundRoster(
+    sessionId: string,
+    sdkSession: CopilotSessionLike | undefined,
+    wakeQueue: boolean,
+  ): SdkBackgroundTaskSync {
+    const current = this.backgroundTaskSyncs.get(sessionId)
+    const existing = current?.owner === sdkSession ? current : undefined
     if (existing?.rosterPending) {
       this.backgroundTaskResyncNeeded.add(sessionId)
-      return existing.work
+      return existing
     }
     const generation = this.backgroundTaskGenerations.get(sessionId) ?? 0
     const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
@@ -10812,7 +10860,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         retry.timer = undefined
       }
     }
-    const refresh = async (): Promise<BackgroundTaskSnapshot> => {
+    const refresh = async (): Promise<SdkBackgroundTaskRoster> => {
       let listed: CopilotTaskInfo[] | undefined
       let runningAgent = false
       // Reads are coalesced, so a whole run of an agent can begin and end
@@ -10829,7 +10877,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.sessions.get(sessionId) === sdkSession &&
         this.sdkOwnerGenerations.get(sessionId) === ownerGeneration
       for (;;) {
-        if (!owns()) return this.backgroundTaskTracker.get(sessionId)
+        if (!owns()) return { listed: undefined, owns }
         this.backgroundTaskResyncNeeded.delete(sessionId)
         try {
           listed = await this.readSdkBackgroundRoster(sdkSession)
@@ -10841,7 +10889,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           }
           throw error
         }
-        if (!owns()) return this.backgroundTaskTracker.get(sessionId)
+        if (!owns()) return { listed: undefined, owns }
         runningAgent = listed?.some((task) =>
           task.type === 'agent' && task.status === 'running' && task.executionMode === 'background') ?? false
         if (runningAgent && sdkSession) this.runningSdkBackgroundAgents.add(sdkSession)
@@ -10853,28 +10901,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       sync.rosterPending = false
       this.clearSdkRosterRetry(sessionId)
       if (sdkSession) this.unresolvedSdkBackgroundRosters.delete(sdkSession)
-      if (!runningAgent) {
-        if (sdkSession) this.runningSdkBackgroundAgents.delete(sdkSession)
-        const deferred = sdkSession && this.sdkQueuesAwaitingRoster.delete(sdkSession)
+      if (!runningAgent && sdkSession) {
+        this.runningSdkBackgroundAgents.delete(sdkSession)
+        const deferred = wakeQueue && this.sdkQueuesAwaitingRoster.delete(sdkSession)
+        if (!wakeQueue && sawRunning) this.sdkQueuesAwaitingRoster.add(sdkSession)
         if (!this.externalSessionIds.has(sessionId) && wakeQueue && (sawRunning || deferred)) {
           this.wakeSdkQueue(sessionId)
         }
       }
-      return this.readBackgroundTaskPanel(
-        sessionId, sdkSession, listed, () => owns() && this.backgroundTaskSyncs.get(sessionId) === sync,
-      )
+      return { listed, owns }
     }
-    const sync = {
-      rosterPending: true,
-      work: Promise.resolve().then(refresh).finally(() => {
-        if (this.backgroundTaskSyncs.get(sessionId) === sync) {
-          this.backgroundTaskSyncs.delete(sessionId)
-          this.backgroundTaskResyncNeeded.delete(sessionId)
-        }
-      }),
-    }
+    const roster = Promise.resolve().then(refresh).finally(() => {
+      if (sync.roster !== roster) return
+      sync.rosterPending = false
+      this.clearIdleBackgroundTaskSync(sessionId, sync)
+    })
+    // The panel may still be reading progress when this roster fails.
+    void roster.catch(() => undefined)
+    const sync: SdkBackgroundTaskSync = existing ?? { owner: sdkSession, roster, rosterPending: true }
+    sync.roster = roster
+    sync.rosterPending = true
     this.backgroundTaskSyncs.set(sessionId, sync)
-    return sync.work
+    return sync
   }
 
   private async readSdkBackgroundRoster(
@@ -10910,7 +10958,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : this.backgroundTaskTracker.get(sessionId)
     const tasks = sdkSession?.rpc.tasks
     if (!listed || !tasks) return install([], false)
-    const entries = listed
+    const entries = [...listed]
       .sort(
         (left, right) =>
           Number(

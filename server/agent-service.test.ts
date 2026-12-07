@@ -2760,9 +2760,10 @@ describe('AgentService deletion', () => {
 
       await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Continue without shell progress']))
       expect(service.store.get(created.id)?.queuedCount).toBe(0)
-      if (laterPanel) await laterPanel
+      expect(progress.mock.calls.filter(([{ id }]) => id === 'shell-progress')).toHaveLength(1)
       releaseProgress()
       expect((await panel).tasks).toContainEqual(expect.objectContaining({ id: 'review', status: 'completed' }))
+      if (laterPanel) expect((await laterPanel).tasks).toContainEqual(expect.objectContaining({ id: 'review', status: 'completed' }))
     } finally {
       releaseProgress()
       await Promise.all([panel, laterPanel])
@@ -2800,6 +2801,45 @@ describe('AgentService deletion', () => {
       ]), { timeout: 2_000 })
       expect(list).toHaveBeenCalledTimes(2)
     } finally {
+      client.session.resolvePrompt()
+      await service.stop()
+    }
+  })
+
+  it.each(['pending', 'failed'])('enqueues the first SDK prompt behind a %s initial roster', async (state) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseRoster!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseRoster = resolve })
+    const failed = new Error('SDK roster temporarily unavailable')
+    const list = vi.spyOn(client.session.rpc.tasks, 'list').mockImplementationOnce(async () => {
+      await barrier
+      if (state === 'failed') throw failed
+      return { tasks: [] }
+    })
+    const roster = service.listBackgroundTasks(created.id).catch((error: unknown) => error)
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+      if (state === 'failed') {
+        releaseRoster()
+        expect(await roster).toBe(failed)
+      }
+
+      await service.sendMessage(created.id, 'Queue behind the first roster', true)
+      expect(service.store.get(created.id)?.queuedCount).toBe(1)
+      expect(client.session.sentPrompts).toEqual([])
+
+      releaseRoster()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Queue behind the first roster']), { timeout: 2_000 })
+    } finally {
+      releaseRoster()
+      await roster
       client.session.resolvePrompt()
       await service.stop()
     }
@@ -6040,6 +6080,62 @@ describe('AgentService deletion', () => {
       expect(moved.runtime?.allowAllPermissions).toBe(false)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
     } finally {
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['a running task with stalled panel progress', 'once its background tasks finish'],
+    ['an unreadable task roster', 'verify that background tasks have finished'],
+  ] as const)('refuses to move to tmux with %s and no cached tasks', async (scenario, reason) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    let releaseProgress!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseProgress = resolve })
+    let panel: ReturnType<AgentService['listBackgroundTasks']> | undefined
+    let move: Promise<void> | undefined
+    try {
+      if (scenario === 'an unreadable task roster') {
+        vi.spyOn(client.session.rpc.tasks, 'list').mockRejectedValueOnce(new Error('SDK task read failed'))
+      } else {
+        client.session.backgroundTasks.push({
+          type: 'shell', id: 'unreported-task', status: 'running', startedAt: '2026-09-08T14:01:00.000Z',
+        })
+        const progress = vi.spyOn(client.session.rpc.tasks, 'getProgress').mockImplementation(async () => {
+          await barrier
+          return { progress: undefined }
+        })
+        panel = service.listBackgroundTasks(created.id)
+        await vi.waitFor(() => expect(progress).toHaveBeenCalledOnce())
+      }
+
+      let outcome: unknown
+      move = service.moveToTerminal(created.id).then(
+        (session) => { outcome = session },
+        (error: unknown) => { outcome = error },
+      )
+      await vi.waitFor(() => expect(outcome).toBeInstanceOf(Error))
+      expect(outcome).toHaveProperty('message', expect.stringContaining(reason))
+      expect(client.session.disconnectCount).toBe(0)
+      expect(terminal.create).not.toHaveBeenCalled()
+      expect(store.backend(created.id)).toBe('sdk')
+    } finally {
+      releaseProgress()
+      await Promise.all([panel, move])
       await service.stop()
     }
   })

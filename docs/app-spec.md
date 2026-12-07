@@ -328,6 +328,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   factory.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
+- Before disconnecting a live SDK owner, moving MUST verify its current task
+  roster. A running or queued task, or an unreadable roster, MUST prevent the move.
 - Moving MUST use the settled SDK tool permissions after the SDK disconnects,
   including changes recorded during the task check or disconnect. Legacy
   unset permissions MUST resolve to Ask before launch and stay Ask on recovery.

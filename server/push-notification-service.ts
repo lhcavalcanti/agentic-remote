@@ -101,7 +101,6 @@ interface PushDevice {
 
 interface DeviceAdmission {
   managementId: string
-  grantHash?: string
   endpointHash: string
 }
 
@@ -558,8 +557,7 @@ export class PushNotificationService {
         this.notifiedActions.delete(key)
       }
     }
-    const muted = this.isSessionMuted(sessionKey)
-    if (action && !muted) {
+    if (action && !this.isSessionMuted(sessionKey)) {
       if (!this.notifiedActions.has(action.key)) {
         this.notifiedActions.add(action.key)
         void this.notifyAction(session, action.brief, persisted).catch((error: unknown) => {
@@ -568,13 +566,13 @@ export class PushNotificationService {
       }
     }
     if (
-      !muted &&
       previousStatus === 'running' &&
       session.status === 'idle' &&
       !session.pendingPermission &&
       !session.pendingUserInput &&
       !session.queuedCount
     ) {
+      // Check mute inside sendPayload, after pending writes have settled.
       void this.notifyCompletion(session, persisted).catch((error: unknown) => {
         console.warn('Unable to send completion push notification:', error)
       })
@@ -686,14 +684,13 @@ export class PushNotificationService {
       .filter((device) => !device.revokedAt && device.subscription)
       .map((device): DeviceAdmission => ({
         managementId: device.managementId,
-        grantHash: device.grantHash,
         endpointHash: device.endpointHash,
       }))
     if (candidates.length === 0) {
       return 0
     }
     if (persisted) await persisted
-    const expired: DeviceAdmission[] = []
+    const expired: { candidate: DeviceAdmission; subscription: PushSubscription }[] = []
     const failures: unknown[] = []
     let sent = 0
     await Promise.all(
@@ -704,15 +701,15 @@ export class PushNotificationService {
           entry.managementId === candidate.managementId &&
           !entry.revokedAt &&
           entry.subscription &&
-          entry.grantHash === candidate.grantHash &&
           entry.endpointHash === candidate.endpointHash,
         )
         if (!device?.subscription) return
+        const { subscription } = device
         const devicePayload = device.generic
           ? genericPayload(payload)
           : payload
         try {
-          await this.sender(device.subscription, JSON.stringify(devicePayload), {
+          await this.sender(subscription, JSON.stringify(devicePayload), {
             TTL: payload.priority === 'high' ? 3_600 : 900,
             urgency:
               payload.priority === 'high'
@@ -725,7 +722,7 @@ export class PushNotificationService {
         } catch (error) {
           const statusCode = (error as { statusCode?: number }).statusCode
           if (statusCode === 404 || statusCode === 410) {
-            expired.push(candidate)
+            expired.push({ candidate, subscription })
             return
           }
           failures.push(new Error(
@@ -736,8 +733,8 @@ export class PushNotificationService {
         }
       }),
     )
-    for (const candidate of expired) {
-      await this.expireDevice(candidate)
+    for (const { candidate, subscription } of expired) {
+      await this.expireDevice(candidate, subscription)
     }
     if (failures.length > 0) {
       throw new AggregateError(
@@ -748,13 +745,13 @@ export class PushNotificationService {
     return sent
   }
 
-  private async expireDevice(candidate: DeviceAdmission): Promise<void> {
+  private async expireDevice(candidate: DeviceAdmission, subscription: PushSubscription): Promise<void> {
     await this.updateState((state) => {
       const device = state.devices.find((entry) =>
         entry.managementId === candidate.managementId &&
         !entry.revokedAt &&
-        entry.grantHash === candidate.grantHash &&
-        entry.endpointHash === candidate.endpointHash,
+        entry.endpointHash === candidate.endpointHash &&
+        sameSubscription(entry.subscription, subscription),
       )
       if (!device) return { changed: false, value: undefined }
       revoke(device)

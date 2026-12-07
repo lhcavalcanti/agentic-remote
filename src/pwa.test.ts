@@ -752,6 +752,15 @@ describe('push subscriptions across a hub change', () => {
     },
   )
 
+  it.each([false, true])('unsubscribes even if the hub is unreachable (saved grant: %s)', async (savedGrant) => {
+    const { unsubscribe } = install(NEW_KEY, NEW_KEY)
+    if (savedGrant) localStorage.setItem('agentic-remote.push-device.v1', JSON.stringify(enrollment))
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError('Hub is unreachable'))
+
+    await expect(disablePushNotifications()).rejects.toThrow('Hub is unreachable')
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
   it('lets an in-flight Enable finish storing its grant before another tab can Disable', async () => {
     const { fresh, getSubscription, subscribe } = install(undefined, NEW_KEY)
     let queuedDisable!: () => void

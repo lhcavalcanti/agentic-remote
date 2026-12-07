@@ -274,14 +274,22 @@ export function disablePushNotifications(): Promise<void> {
 
 async function disableBrowserPush(): Promise<void> {
   const device = storedPushDevice()
-  if (device) await revokePushDeviceForBrowser(device.managementId)
-  if (storedPushDevice()) return
-  const subscription = await pushSubscription()
-  if (!subscription || storedPushDevice()) return
-  if (!device) {
-    await deletePushSubscription(subscription.endpoint)
+  const legacySubscription = device ? null : await pushSubscription()
+  const hasReplacement = () => {
+    const saved = storedPushDevice()
+    return saved && (saved.managementId !== device?.managementId || saved.grant !== device?.grant)
   }
-  if (!storedPushDevice()) await subscription.unsubscribe()
+  try {
+    if (device) await revokePushDeviceForBrowser(device.managementId)
+    else if (legacySubscription && !hasReplacement()) {
+      await deletePushSubscription(legacySubscription.endpoint)
+    }
+  } finally {
+    if (!hasReplacement()) {
+      const subscription = device ? await pushSubscription() : legacySubscription
+      if (subscription && !hasReplacement()) await subscription.unsubscribe()
+    }
+  }
 }
 
 export async function revokePushDeviceForBrowser(

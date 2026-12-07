@@ -63,6 +63,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const [pushDevicesLoading, setPushDevicesLoading] = useState(false)
   const pushDeviceInventoryRequest = useRef(0)
   const pushBrowserStatusRequest = useRef(0)
+  const pendingPushBrowserStatus = useRef<number | undefined>(undefined)
   const [busyPushDeviceId, setBusyPushDeviceId] = useState<string>()
   const [pushDeviceError, setPushDeviceError] = useState<string>()
   const [pushDeviceMessage, setPushDeviceMessage] = useState<string>()
@@ -114,6 +115,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     }
     let active = true
     const requestId = ++pushBrowserStatusRequest.current
+    pendingPushBrowserStatus.current = requestId
     const statusIsCurrent = () => active && requestId === pushBrowserStatusRequest.current
     setLoading(true)
     setError(undefined)
@@ -171,6 +173,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
           setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
         }
       } finally {
+        if (pendingPushBrowserStatus.current === requestId) pendingPushBrowserStatus.current = undefined
         if (statusIsCurrent()) setLoading(false)
         if (active) setPushDevicesLoading(false)
       }
@@ -362,6 +365,11 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       setCurrentPushDeviceId(pushDeviceManagementId())
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
+      if (enabled) {
+        await activePushSubscription().then((subscription) => {
+          if (!subscription) commitBrowserPushStatus(false)
+        }, () => undefined)
+      }
     } finally {
       setSubmitting(false)
     }
@@ -448,7 +456,10 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       }
       const couldStillBeEnrolled = currentId && currentId !== managementId
       setCurrentPushDeviceId(couldStillBeEnrolled ? currentId : undefined)
-      if (!couldStillBeEnrolled) commitBrowserPushStatus(false)
+      if (!couldStillBeEnrolled && (currentId ||
+          pendingPushBrowserStatus.current !== pushBrowserStatusRequest.current)) {
+        commitBrowserPushStatus(false)
+      }
       const requestId = pushBrowserStatusRequest.current
       void cleanupRevokedPushDevice(managementId).catch((error: unknown) => {
         setPushDeviceError(error instanceof Error ? error.message : String(error))

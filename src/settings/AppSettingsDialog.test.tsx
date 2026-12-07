@@ -6,6 +6,7 @@ import type { PushDeviceSummary } from '../../shared/contracts'
 import { getPushDevices, revokePushDevice } from '../api'
 import {
   activePushSubscription,
+  claimPushDeviceSubscription,
   cleanupRevokedPushDevice,
   enablePushNotifications,
   pushDeviceManagementId,
@@ -25,6 +26,7 @@ vi.mock('../pwa', async (importOriginal) => ({
   ...await importOriginal<typeof import('../pwa')>(),
   pushNotificationsSupported: () => true,
   activePushSubscription: vi.fn(),
+  claimPushDeviceSubscription: vi.fn(),
   cleanupRevokedPushDevice: vi.fn(async () => undefined),
   enablePushNotifications: vi.fn(),
   pushDeviceManagementId: vi.fn(),
@@ -147,6 +149,31 @@ it('keeps a successful re-enrollment when an unrelated revoke returns an older i
     expect(screen.getByText('Current device')).toBeInTheDocument()
   } finally {
     releaseInventory([])
+  }
+})
+
+it('lets a pending legacy claim resolve browser status after revoking another device', async () => {
+  const other = { managementId: '16f2f833-fdc5-4e8d-aeb7-1683dc4a119c', label: 'Other browser', generic: false }
+  const current = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'This browser', generic: false }
+  let releaseClaim!: (managementId: string) => void
+  const pendingClaim = new Promise<string>((resolve) => { releaseClaim = resolve })
+  vi.mocked(activePushSubscription).mockResolvedValue(subscription)
+  vi.mocked(getPushDevices).mockResolvedValueOnce([other, current]).mockResolvedValue([current])
+  vi.mocked(claimPushDeviceSubscription).mockReturnValue(pendingClaim)
+  vi.mocked(refreshPushDeviceSubscription).mockResolvedValue(true)
+
+  try {
+    render(<AppSettingsDialog {...props} />)
+    const revoke = await screen.findByRole('button', { name: 'Revoke notifications for Other browser' })
+    await waitFor(() => expect(claimPushDeviceSubscription).toHaveBeenCalledWith(subscription))
+    fireEvent.click(revoke)
+    await screen.findByText('Push notifications revoked for Other browser.')
+    vi.mocked(pushDeviceManagementId).mockReturnValue(current.managementId)
+    await act(async () => { releaseClaim(current.managementId) })
+    expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled()
+    expect(screen.getByText('Current device')).toBeInTheDocument()
+  } finally {
+    releaseClaim(current.managementId)
   }
 })
 

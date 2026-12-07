@@ -516,6 +516,43 @@ describe('PushNotificationService', () => {
     afterRevoke.stop()
   })
 
+  it('delivers to the same legacy endpoint when its claim commits before delivery', async () => {
+    const { directory, sender, service } = await pushFixture()
+    const subscription = pushSubscriptionFor('legacy')
+    await service.subscribe(subscription)
+    const migrated = await openRollbackSnapshot(directory, sender)
+
+    const claim = migrated.claimDevice(subscription)
+    const queuedDelivery = migrated.sendTestNotification()
+    await expect(claim).resolves.toMatchObject({ managementId: migrated.devices()[0]?.managementId })
+    await expect(queuedDelivery).resolves.toEqual({ sent: 1 })
+    expect(sender).toHaveBeenCalledWith(subscription, expect.any(String), expect.any(Object))
+  })
+
+  it('delivers a completion emitted during a pending unmute', async () => {
+    const { sender, service } = await pushFixture()
+    await service.subscribe(pushSubscriptionFor('finished'))
+    await service.setSessionMuted('computer', 'session', true)
+    const hub = new EventEmitter<{ event: [HubEvent] }>()
+    service.attach(hub)
+    const session: ManagedSession = {
+      id: 'session', computerId: 'computer', computerName: 'development',
+      cwd: '/tmp', title: 'Project', updatedAt: new Date().toISOString(),
+      status: 'running', isOpen: true, messages: [],
+    }
+
+    hub.emit('event', { type: 'session.upserted', session })
+    const unmute = service.setSessionMuted('computer', 'session', false)
+    hub.emit('event', { type: 'session.upserted', session: { ...session, status: 'idle' } })
+    await unmute
+
+    await vi.waitFor(() => expect(sender).toHaveBeenCalledOnce())
+    expect(sender).toHaveBeenCalledWith(
+      expect.any(Object), expect.stringContaining('"tag":"agentic-finished-computer-session"'), expect.any(Object),
+    )
+    service.stop()
+  })
+
   it('does not acknowledge revoke retries until the rollback snapshot also excludes the device', async () => {
     const { directory, sender, service } = await pushFixture()
     const removed = await service.enrollDevice(pushSubscriptionFor('removed'), 'Removed')

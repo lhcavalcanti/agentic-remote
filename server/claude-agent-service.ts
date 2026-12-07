@@ -528,6 +528,7 @@ export class ClaudeAgentService
     contextTier?: 'default' | 'long_context',
     mode?: AgentMode,
     launchId?: string,
+    assertActive?: () => void,
   ): Promise<SessionDetail> {
     return this.launchCreations.run(this.store, launchId, () => withSessionCreateBoundary(async (beginCreate) => {
       if (provider !== 'claude') {
@@ -560,6 +561,7 @@ export class ClaudeAgentService
       if (defaultModel && !defaultModel.contextTiers.includes(tier)) {
         throw new Error('Selected context tier is not supported by this model')
       }
+      assertActive?.()
       beginCreate()
       const session = await this.store.create(
         {

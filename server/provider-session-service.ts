@@ -185,6 +185,7 @@ export class ProviderSessionService
     contextTier?: 'default' | 'long_context',
     mode?: AgentMode,
     launchId?: string,
+    assertActive?: () => void,
   ): Promise<SessionDetail> {
     const service = provider === 'claude' ? this.claude : this.copilot
     const create = () => service.createSession(
@@ -196,7 +197,7 @@ export class ProviderSessionService
       reasoningEffort,
       contextTier,
       mode,
-      ...(launchId !== undefined ? [launchId] : []),
+      ...(assertActive ? [launchId, assertActive] as const : launchId !== undefined ? [launchId] as const : []),
     )
     if (launchId === undefined) return create()
     launchIdentitySchema.parse(launchId)

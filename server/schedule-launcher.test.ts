@@ -13,6 +13,7 @@ import type { ComputerRegistry } from './computer-registry.js'
 import { JournalRecorder } from './manager-journal.js'
 import { ManagerStore } from './manager-store.js'
 import type { NodeIdentityStore } from './node-identity.js'
+import { ProviderSessionService } from './provider-session-service.js'
 import { RemoteNodeClient } from './remote-node-client.js'
 import { SessionScheduleLauncher, scheduleSessionTitle, type ScheduleLauncherHost } from './schedule-launcher.js'
 import { ScheduleLaunchRefusedError, SchedulerDispatcher } from './scheduler-dispatcher.js'
@@ -687,6 +688,52 @@ describe('schedule runner', () => {
     await dispatcher.start()
     await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('failed'))
     expect(holdsSlot(f.store.getRun(f.run.id))).toBe(false)
+  })
+
+  it('fences hub-local creation when Stop commits during provider runtime validation', async () => {
+    const f = await fixture({ target: {
+      computerId: 'hub', folder: '/fictional/repo', provider: 'copilot', model: 'fictional-model',
+    } })
+    const ownerStore = new SessionStore(path.join(f.directory, 'local-owner'))
+    await ownerStore.initialize()
+    let release!: () => void
+    const validating = new Promise<void>((resolve) => { release = resolve })
+    const catalog = { models: [{ id: 'fictional-model', name: 'Fictional model' }] }
+    const models = vi.fn().mockResolvedValueOnce(catalog).mockImplementationOnce(async () => {
+      await validating
+      return catalog
+    })
+    const sdkCreate = vi.fn(async () => { throw new Error('The SDK should not be called after Stop') })
+    const owner = new AgentService(ownerStore, {
+      rpc: { models: { list: models } }, createSession: sdkCreate, stop: vi.fn(async () => []),
+    } as unknown as CopilotClientLike)
+    const other = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const manager = new ComputerManager(
+      new ProviderSessionService(owner, other),
+      { info: { id: 'hub', name: 'Fictional studio' }, lifecycleGeneration: f.run.lifecycleGeneration } as NodeIdentityStore,
+      { initialize: async () => {}, list: () => [] } as unknown as ComputerRegistry,
+    )
+    await manager.initialize()
+    managers.push(manager)
+    vi.spyOn(manager, 'validateSessionDirectory').mockResolvedValue(f.directory)
+    const dispatcher = new SchedulerDispatcher(f.store, new SessionScheduleLauncher(manager, f.store, f.registry))
+    dispatchers.push(dispatcher)
+    try {
+      try {
+        await dispatcher.start()
+        await vi.waitFor(() => expect(models).toHaveBeenCalledTimes(2))
+        expect(await dispatcher.stopRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+      } finally {
+        release()
+        await manager.withComputerPairingExclusive('hub', async () => {})
+        await dispatcher.tick()
+      }
+
+      expect(sdkCreate).not.toHaveBeenCalled()
+      expect(ownerStore.reconcileLaunch(f.run.launchId)).toBeUndefined()
+      await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
+      expect(holdsSlot(f.store.getRun(f.run.id))).toBe(false)
+    } finally { await dispatcher.stop(); await owner.stop(); await ownerStore.close() }
   })
 
   it.each(['copilot'] as const)('fails a definitive %s owner directory check before creation and releases its slot', async (provider) => {
@@ -1394,7 +1441,10 @@ describe('schedule owning-computer transport', () => {
     const remoteSend = vi.spyOn(RemoteNodeClient.prototype, 'sendMessage').mockResolvedValue(delivered)
     const remoteAllocate = vi.spyOn(RemoteNodeClient.prototype, 'allocateScheduleWorktree').mockResolvedValue(worktree)
     const localAllocate = vi.fn(async () => worktree)
-    const localCreate = vi.fn(async () => created)
+    const localCreate = vi.fn<SessionService['createSession']>(async (...args) => {
+      args[9]?.()
+      return created
+    })
     const localSend = vi.fn(async () => delivered)
     const manager = new ComputerManager(
       Object.assign(new EventEmitter(), {
@@ -1423,7 +1473,7 @@ describe('schedule owning-computer transport', () => {
     if (computerId === 'hub') {
       expect(localSend).toHaveBeenCalledWith('session-one', f.schedule.prompt, true, undefined, undefined, `${f.run.launchId}:root`)
       expect(localCreate).toHaveBeenCalledWith(folder, false, false, 'copilot',
-        undefined, undefined, undefined, 'autopilot', f.run.launchId)
+        undefined, undefined, undefined, 'autopilot', f.run.launchId, expect.any(Function))
     } else {
       expect(remoteSend).toHaveBeenCalledWith('session-one', {
         content: f.schedule.prompt, enqueue: true, deliveryId: `${f.run.launchId}:root`,

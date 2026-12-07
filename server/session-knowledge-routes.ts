@@ -268,7 +268,7 @@ export async function registerSessionKnowledgeRoutes(
   const onEvent = (event: HubEvent): void => {
     if (event.type === 'computer.removed') {
       generations.delete(event.computerId)
-      const cleanup = store.removeComputer(event.computerId)
+      const cleanup = store.removeComputer(event.computerId, true)
       const queued = computerRemovals.get(event.computerId) ?? []
       queued.push(cleanup)
       computerRemovals.set(event.computerId, queued)
@@ -518,6 +518,7 @@ export async function registerSessionKnowledgeRoutes(
       if (input.rootId !== null && !root) {
         throw new SessionKnowledgeReferenceError('Knowledge root not found. Choose a saved folder again.')
       }
+      const ownerIsCurrent = registrationGuard(computerId)
       const rootIsCurrent = root ? registrationGuard(root.computerId) : undefined
       let rootPath: string
       try {
@@ -538,6 +539,7 @@ export async function registerSessionKnowledgeRoutes(
             confinementPath,
           )
         } catch (error) {
+          rootIsCurrent?.()
           if (errorStatusCode(error) !== 404) throw error
         }
         rootIsCurrent?.()
@@ -546,11 +548,15 @@ export async function registerSessionKnowledgeRoutes(
           canonicalPath,
           rootPath,
           confinementPath,
-        )
+        ).catch((error: unknown) => {
+          rootIsCurrent?.()
+          throw error
+        })
         rootIsCurrent?.()
         root.path = canonicalPath
         rootPath = listing.path
       }
+      ownerIsCurrent()
       const sessionIsCurrent = (
         await knownSessionGuard(computerId, sessionId)
       ).validate
@@ -574,6 +580,7 @@ export async function registerSessionKnowledgeRoutes(
         )
       }
       const validate = () => {
+        ownerIsCurrent()
         sessionIsCurrent()
         rootIsCurrent?.()
         if (input.rootId !== null && !knowledge.getRoot(input.rootId)) {

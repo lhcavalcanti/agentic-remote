@@ -120,7 +120,8 @@ describe('scheduler hub API', () => {
       providers: [{ id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true }],
     }])
     vi.spyOn(host, 'validateSessionDirectory').mockResolvedValue(detail.cwd)
-    const create = vi.spyOn(host, 'createSession').mockImplementation(async (_id, input) => {
+    const create = vi.spyOn(host, 'createSession').mockImplementation(async (_id, input, assertActive) => {
+      assertActive?.()
       detail.launchId = input.launchId
       launch = { launchId: input.launchId!, sessionId: detail.id, receipts: [] }
       return detail
@@ -147,7 +148,9 @@ describe('scheduler hub API', () => {
     const run: ScheduleRun = (await server.inject({ method: 'POST', url: `/api/schedules/${schedule.id}/run`, headers })).json().run
     await vi.waitFor(() => expect(runtime.scheduler!.store.getRun(run.id).rootPromptReceipt).toBe('fictional-root'))
     await runtime.scheduler!.tick()
-    expect(create).toHaveBeenCalledWith(computerId, expect.objectContaining({ allowAllPermissions: false, launchId: run.launchId }))
+    expect(create).toHaveBeenCalledWith(
+      computerId, expect.objectContaining({ allowAllPermissions: false, launchId: run.launchId }), expect.any(Function),
+    )
     const registry = new ManagerStore(path.join(directory, 'manager'))
     await registry.initialize()
     expect(registry.registry()[`${computerId}:${detail.id}`]).toMatchObject({ origin: 'schedule', scheduleId: schedule.id })

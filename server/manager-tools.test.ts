@@ -228,6 +228,39 @@ describe('manager tools', () => {
     expect(store.list()).toEqual([])
   })
 
+  it('supplies the current pairing to Oracle retarget proposals without exposing credentials', async () => {
+    const worker = {
+      ...computers[1], lifecycleGeneration: 'pair-current', token: 'fictional-private-token',
+      baseUrl: 'https://private-worker.example.test',
+    }
+    host.computers = () => [worker]
+    const store = await enableSchedulerTools((target, explicitRetarget) => {
+      if (!explicitRetarget || target.computerId !== worker.id || target.lifecycleGeneration !== worker.lifecycleGeneration) {
+        throw new Error('Retargeting requires the current pairing generation')
+      }
+      return target
+    })
+    const schedule = await store.create({
+      ...scheduleInput(),
+      target: { ...scheduleInput().target, computerId: worker.id, lifecycleGeneration: 'pair-old' },
+    })
+
+    const listing = String(await call('list_computers', {}))
+    expect(listing).not.toContain(worker.token)
+    expect(listing).not.toContain(worker.baseUrl)
+    const generation = listing.match(/lifecycleGeneration: (\S+)/)?.[1]
+    const result = await call('update_schedule', {
+      scheduleId: schedule.id, revision: schedule.revision,
+      changes: { target: { ...schedule.target, lifecycleGeneration: generation } },
+    })
+    expect(typeof result).toBe('string')
+    const { proposalId } = JSON.parse(result as string)
+    expect(store.proposal(proposalId)).toMatchObject({
+      status: 'pending', payload: { target: { computerId: worker.id, lifecycleGeneration: 'pair-current' } },
+    })
+    expect(store.get(schedule.id).target.lifecycleGeneration).toBe('pair-old')
+  })
+
   it.each(['typed', 'voice', 'proactive', 'task'] as const)('allows bounded schedule reads in %s and Ask mode', async (kind) => {
     const store = await enableSchedulerTools()
     const schedule = await store.create(scheduleInput())

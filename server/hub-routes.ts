@@ -677,6 +677,7 @@ export async function registerHubRoutes(
           : undefined,
       )
     } catch (error) {
+      if (!registrationIsCurrent()) return registrationRefused('validating')
       // A node released before knowledge roots has no such route, which would
       // otherwise surface as a bare "Not Found".
       if (Reflect.get(error as object, 'statusCode') === 404) {

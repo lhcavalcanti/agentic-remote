@@ -666,6 +666,8 @@ export interface SessionListing {
    * for a computer named here.
    */
   answeredComputerIds: string[]
+  /** Durable pairing generations captured with this listing, when the hub supports them. */
+  pairingGenerations?: Record<string, string>
 }
 
 export async function listSessions(): Promise<ManagedSession[]> {
@@ -676,6 +678,7 @@ export async function listSessionListing(): Promise<SessionListing> {
   const response = await hubSnapshotRequest<{
     sessions: ManagedSession[]
     answeredComputerIds?: string[]
+    pairingGenerations?: Record<string, string>
   }>('/api/sessions')
   return {
     sessions: response.sessions,
@@ -687,6 +690,7 @@ export async function listSessionListing(): Promise<SessionListing> {
     // and a replacement is still settled by its own arrival or by an explicit
     // removal.
     answeredComputerIds: response.answeredComputerIds ?? [],
+    ...(response.pairingGenerations !== undefined ? { pairingGenerations: response.pairingGenerations } : {}),
   }
 }
 

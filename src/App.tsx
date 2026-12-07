@@ -333,6 +333,7 @@ import {
   listDirectories,
   validateSessionDirectory,
   listSessionListing,
+  type SessionListing,
   listWorkspace,
   moveSessionToTmux,
   removeQueuedPrompt,
@@ -3966,6 +3967,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const managerListenersRef = useRef(new Set<(event: ManagerEvent) => void>())
   const [scheduleProposalEpoch, setScheduleProposalEpoch] = useState(0)
   const authoritativeRefreshRef = useRef<() => Promise<void>>(async () => undefined)
+  const pairingSnapshotRetry = useRef(false)
   const authoritativeRefreshGeneration = useRef(0)
   const [refreshState, setRefreshState] = useState<'fresh' | 'refreshing' | 'stale'>('fresh')
   const [refreshMessage, setRefreshMessage] = useState<string>()
@@ -7614,8 +7616,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         setSessionLoadError(undefined)
         const whole = asked > snapshotApplied.current
-        const retired = retireSessionSnapshotComputers(loadedComputers, startedAtSequence, asked, whole)
-        const answeredIds = listing.answeredComputerIds.filter((id) => !retired.has(id))
+        const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
+        const answeredIds = listing.answeredComputerIds.filter(accepts)
         // Overtaken as a whole is not overtaken for every computer. A refresh
         // that came back first without reaching a node has said nothing about
         // it, and discarding this answer threw away the only word anyone had
@@ -7629,7 +7631,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (whole) {
           snapshotApplied.current = asked
         }
-        const loadedSessions = listing.sessions.filter((session) => !retired.has(session.computerId))
+        const loadedSessions = listing.sessions.filter((session) => accepts(session.computerId))
         latestListing.current = Math.max(latestListing.current, asked)
         for (const id of answeredIds) {
           if (asked > (authoritativeNow.current.get(id) || 0)) {
@@ -7998,17 +8000,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         throw caught
       })
       setSessionLoadError(undefined)
-      const retired = retireSessionSnapshotComputers(
-        loadedComputers, startedAtSequence, asked, asked > snapshotApplied.current,
+      const { accepts, retired, ambiguous } = fenceSessionSnapshot(
+        listing, loadedComputers, startedAtSequence, asked, asked > snapshotApplied.current,
       )
-      const answeredIds = listing.answeredComputerIds.filter((id) => !retired.has(id))
+      const answeredIds = listing.answeredComputerIds.filter(accepts)
       const claim = claimGeneration(answeredIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
         return []
       }
       const generation = claim.generation
-      const loadedSessions = listing.sessions.filter((session) => !retired.has(session.computerId))
+      const loadedSessions = listing.sessions.filter((session) => accepts(session.computerId))
       const snapshotSessions = loadedSessions.filter(
         (session) =>
           (sessionEventSequenceRef.current.get(sessionKey(session)) || 0) <=
@@ -8171,6 +8173,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const changedSinceRefresh = (key: string) =>
         (sessionEventSequenceRef.current.get(key) || 0) > startedAtSequence
       const selectedAtRefresh = selectedRef.current
+      // An unscoped detail read could also come from the other pairing.
+      if (selectedAtRefresh && ambiguous.has(selectedAtRefresh.computerId) && !retired.has(selectedAtRefresh.computerId)) {
+        return reconciledForClaim
+      }
       // A replacement selected while the refresh was in flight is missing
       // from the snapshot by definition, and dropping it would jump the
       // reader to an unrelated session.
@@ -10981,13 +10987,39 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  function retireSessionSnapshotComputers(
+  function fenceSessionSnapshot(
+    listing: SessionListing,
     loaded: ComputerSummary[],
     startedAtSequence: number,
     generation: number,
     whole: boolean,
   ) {
-    const retired = whole ? applyComputerSnapshot(loaded, startedAtSequence, generation) : new Set<string>()
+    const stamps = listing.pairingGenerations && new Map(Object.entries(listing.pairingGenerations))
+    const ambiguous = new Set<string>()
+    const preserve = new Set<string>()
+    if (stamps) {
+      const records = new Map(loaded.map((computer) => [computer.id, computer.lifecycleGeneration]))
+      const known = new Set(computersRef.current.map(({ id }) => id))
+      for (const id of new Set([...records.keys(), ...stamps.keys()])) {
+        if (records.get(id) === stamps.get(id)) continue
+        ambiguous.add(id)
+        if (known.has(id) || forgottenComputers.current.has(id)) preserve.add(id)
+      }
+      if (whole && ambiguous.size && !pairingSnapshotRetry.current) {
+        // The generations are opaque: either request may have been first.
+        // Retry once without applying rows or evicting an established owner.
+        pairingSnapshotRetry.current = true
+        queueMicrotask(() => {
+          void authoritativeRefreshRef.current().catch(() => undefined).finally(() => {
+            pairingSnapshotRetry.current = false
+          })
+        })
+      }
+    }
+    // On first load, keep the computer GET's generation as a baseline for
+    // saved browser state, but don't apply the mismatched roster. If the
+    // recheck confirms a new owner, normal retirement drops that saved state.
+    const retired = whole ? applyComputerSnapshot(loaded, startedAtSequence, generation, preserve) : new Set<string>()
     // The computer and session requests can straddle a pairing swap. An
     // overtaken roster can still speak for unaffected computers, but cannot
     // contribute rows, lineage, or authority for a retired pairing.
@@ -10997,15 +11029,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The winning snapshot may have been the first to learn this computer's
     // generation, so it did not record a retirement.
     for (const computer of loaded) {
-      if (pairingChanged(computer)) retired.add(computer.id)
+      if (!ambiguous.has(computer.id) && pairingChanged(computer)) retired.add(computer.id)
     }
-    return retired
+    if (stamps) {
+      const current = new Map(computersRef.current.map((computer) => [computer.id, computer.lifecycleGeneration]))
+      for (const id of [...listing.answeredComputerIds, ...listing.sessions.map(({ computerId }) => computerId)]) {
+        if (!stamps.has(id) || stamps.get(id) !== current.get(id)) ambiguous.add(id)
+      }
+    }
+    return { retired, ambiguous, accepts: (id: string) => !retired.has(id) && !ambiguous.has(id) }
   }
 
   function applyComputerSnapshot(
     loaded: ComputerSummary[],
     startedAtSequence: number,
     generation: number,
+    preserve?: ReadonlySet<string>,
   ) {
     const forgotten = new Set<string>()
     if (generation <= computerRecordsSnapshotApplied.current) return forgotten
@@ -11015,7 +11054,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       computerRecordSequenceRef.current.get(id) || 0,
     )
     const accepted = loaded.filter((computer) =>
-      changedAt(computer.id) <= startedAtSequence,
+      !preserve?.has(computer.id) && changedAt(computer.id) <= startedAtSequence,
     )
     const replaced = new Set(accepted.filter(pairingChanged).map(({ id }) => id))
     for (const id of replaced) {
@@ -11030,6 +11069,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ])
     for (const id of knownIds) {
       if (
+        !preserve?.has(id) &&
         !listedIds.has(id) &&
         changedAt(id) <= startedAtSequence
       ) {
@@ -11039,7 +11079,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     let reconciled = accepted
     for (const computer of computersRef.current) {
-      if (!replaced.has(computer.id) && changedAt(computer.id) > startedAtSequence) {
+      if (!replaced.has(computer.id) && (preserve?.has(computer.id) || changedAt(computer.id) > startedAtSequence)) {
         reconciled = upsertComputer(reconciled, computer)
       }
     }
@@ -14567,6 +14607,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setComputers(computersRef.current)
   }
 
+  function applyComputerSettingsReply(computer: ComputerSummary) {
+    // Add cannot return an already paired ID, so a displayed record means
+    // Reconnect. Keep a newer live record (or its removal) rather than upserting
+    // the reply; the dialog keeps this render's callback while it awaits it.
+    const submitted = computers.find(({ id }) => id === computer.id)
+    if (submitted && (
+      submitted !== computersRef.current.find(({ id }) => id === computer.id) ||
+      submitted.lifecycleGeneration !== computer.lifecycleGeneration
+    )) return
+    computerAdded(computer)
+  }
+
   function computerRemoved(computerId: string) {
     eventSequenceRef.current = nextSessionEventSequence()
     computerEventSequenceRef.current.set(computerId, eventSequenceRef.current)
@@ -16238,7 +16290,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) : null}
       <AppSettingsDialog
         onDisplayNameChange={(name) => saveSetting('displayName', name)}
-        onComputerAdded={computerAdded}
+        onComputerAdded={applyComputerSettingsReply}
         onComputerReplaced={computerReplaced}
         onComputerRemoved={computerRemoved}
         onCheckComputerConnections={checkComputerConnections}

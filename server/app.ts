@@ -559,6 +559,13 @@ export async function buildApp(
     await knowledgeStore.initialize()
     sessionKnowledgeStore = options.sessionKnowledgeStore ??
       new SessionKnowledgeStore(dataDirectory, knowledgeStore)
+    sessionKnowledgeStore.setPairingPolicy({
+      ownerGeneration(computerId) {
+        const owner = manager!.listComputers().find(({ id }) => id === computerId)
+        return owner?.isLocal ? undefined : owner?.lifecycleGeneration
+      },
+      isCurrent: (computerId, generation) => manager!.knowledgePairingIsCurrent(computerId, generation),
+    })
     await sessionKnowledgeStore.initialize()
     await knowledgeStore.recoverProvisionalRoots(
       sessionKnowledgeStore.listBindings(),

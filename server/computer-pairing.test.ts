@@ -644,6 +644,8 @@ describe('computer pairing lifecycle', () => {
       await vi.waitFor(() => expect(runtime.scheduler!.store.getRun(first.id).status).toBe('succeeded'))
       expect(launches).toEqual(['old.test'])
       expect(delivered).toEqual([{ host: 'old.test', content: schedule.prompt }])
+      const oldRoster = await runtime.app.inject({ url: '/api/sessions', headers })
+      expect(oldRoster.json().pairingGenerations).toMatchObject({ [id]: peer.lifecycleGeneration })
 
       const replace = await runtime.app.inject({
         method: 'POST', url: `/api/computers/${id}/replace`, headers,
@@ -652,6 +654,11 @@ describe('computer pairing lifecycle', () => {
       expect(replace.statusCode).toBe(200)
       const generation = replace.json().computer.lifecycleGeneration as string
       expect(generation).not.toBe(peer.lifecycleGeneration)
+      const newRoster = await runtime.app.inject({ url: '/api/sessions', headers })
+      expect(newRoster.json().pairingGenerations).toMatchObject({ [id]: generation })
+      expect(newRoster.json().sessions).not.toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'old.test-1' }),
+      ]))
       const fenced = await run()
       expect(fenced.status).toBe('missed')
       expect(fenced.error).toMatch(/pairing changed/i)

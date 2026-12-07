@@ -433,16 +433,19 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   async listSessionsWithAuthority(): Promise<{
     sessions: ManagedSession[]
     answeredComputerIds: string[]
+    pairingGenerations: Record<string, string>
   }> {
     const localComputer = this.localComputer()
+    const paired = this.registry.list()
     const local = this.localService
       .listSessions()
       .map((session) => managedSession(session, localComputer))
-    const answered = [localComputer.id]
     const remote = await Promise.all(
-      this.registry.list().map(async (computer) => {
+      paired.map(async (computer): Promise<RemoteSessionListing> => {
         const client = this.clients.get(computer.id)
-        const cached = () => this.sessionCache.get(computer.id) ?? []
+        const cached = () => ({
+          sessions: this.sessionCache.get(computer.id) ?? [], authoritative: false,
+        })
         if (!client) return cached()
 
         // Bound this caller's wait, not the shared read: a late answer can
@@ -453,12 +456,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
           timeout.unref()
         })
         try {
-          const listing = await Promise.race([this.readRemoteSessions(computer, client), deadline])
-          if (!listing) return cached()
-          if (listing.authoritative) {
-            answered.push(computer.id)
-          }
-          return listing.sessions
+          return await Promise.race([this.readRemoteSessions(computer, client), deadline]) ?? cached()
         } catch {
           return cached()
         } finally {
@@ -466,11 +464,21 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         }
       }),
     )
+    const currentGenerations = new Map(this.registry.list().map(({ id, lifecycleGeneration }) => [id, lifecycleGeneration]))
+    // Never label a replacement's cache with the generation that started
+    // this read. Only a still-current binding can contribute rows or authority.
+    const current = remote.flatMap((listing, index) => {
+      const { id, lifecycleGeneration } = paired[index]!
+      return currentGenerations.has(id) && currentGenerations.get(id) === lifecycleGeneration ? [{ id, ...listing }] : []
+    })
     return {
-      sessions: [...local, ...remote.flat()].filter((session) => session.isOpen !== false).sort((left, right) =>
+      sessions: [...local, ...current.flatMap(({ sessions }) => sessions)].filter((session) => session.isOpen !== false).sort((left, right) =>
         right.updatedAt.localeCompare(left.updatedAt),
       ),
-      answeredComputerIds: answered,
+      answeredComputerIds: [localComputer.id, ...current.filter(({ authoritative }) => authoritative).map(({ id }) => id)],
+      pairingGenerations: Object.fromEntries([localComputer, ...paired].flatMap(({ id, lifecycleGeneration }) =>
+        lifecycleGeneration ? [[id, lifecycleGeneration]] : [],
+      )),
     }
   }
 
@@ -911,7 +919,8 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             input.reasoningEffort,
             input.contextTier,
             input.mode,
-            ...(input.launchId !== undefined ? [input.launchId] : []),
+            ...(assertActive ? [input.launchId, assertActive] as const
+              : input.launchId !== undefined ? [input.launchId] as const : []),
           )
       return managedSession(session, computer)
     })

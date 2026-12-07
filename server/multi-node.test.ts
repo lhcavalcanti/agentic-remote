@@ -3310,7 +3310,7 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('does not reuse Knowledge validation from an earlier pairing of the same node', async () => {
+  it.each(['remove and add', 'replace'] as const)('does not reuse Knowledge validation from an earlier pairing (%s)', async (mode) => {
     const remoteService = new FakeSessionService(session('remote-session', 'Remote'))
     const remote = await buildApp({
       dataDirectory: await temporaryDirectory('agentic-remote-knowledge-lifetime-node'),
@@ -3354,14 +3354,23 @@ describe('multi-node hub', () => {
         payload: { computerId, path: '/home/tester/docs', name: 'Old validation' },
       }).then((response) => response)
       await validating
-      expect((await hub.app.inject({
-        method: 'DELETE', url: `/api/computers/${computerId}`,
-      })).statusCode).toBe(204)
-      const repaired = await hub.app.inject({
-        method: 'POST', url: '/api/computers',
-        payload: { ...pairing, name: 'Current pairing' },
-      })
-      expect(repaired.statusCode).toBe(201)
+      const currentPairing = { ...pairing, name: 'Current pairing' }
+      if (mode === 'remove and add') {
+        expect((await hub.app.inject({
+          method: 'DELETE', url: `/api/computers/${computerId}`,
+        })).statusCode).toBe(204)
+        releaseValidation()
+        const stale = await oldCreation
+        expect(stale.statusCode).toBe(404)
+        expect(stale.json().error).toContain('not registered')
+      }
+      const repaired = mode === 'replace'
+        ? await hub.app.inject({
+          method: 'POST', url: `/api/computers/${computerId}/replace`,
+          payload: { ...currentPairing, confirm: true, expectedLifecycleGeneration: firstLifecycleGeneration },
+        })
+        : await hub.app.inject({ method: 'POST', url: '/api/computers', payload: currentPairing })
+      expect(repaired.statusCode).toBe(mode === 'replace' ? 200 : 201)
       expect(repaired.json().computer.id).toBe(computerId)
       expect(repaired.json().computer.lifecycleGeneration)
         .not.toBe(firstLifecycleGeneration)
@@ -3371,9 +3380,11 @@ describe('multi-node hub', () => {
       })
       expect(fresh.statusCode).toBe(201)
       releaseValidation()
-      const stale = await oldCreation
-      expect(stale.statusCode).toBe(409)
-      expect(stale.json().error).toContain('pairing changed')
+      if (mode === 'replace') {
+        const stale = await oldCreation
+        expect(stale.statusCode).toBe(409)
+        expect(stale.json().error).toContain('pairing changed')
+      }
       const roots = (await hub.app.inject({
         method: 'GET', url: '/api/knowledge/roots',
       })).json().roots

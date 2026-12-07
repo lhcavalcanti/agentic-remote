@@ -244,20 +244,47 @@ for (const phone of phones) {
       })
     }
 
-    test('fills the window again on resume when the keyboard closed while it was hidden', async ({ page, baseURL }) => {
+    // Each event alone must bring the window back: a resume can announce either.
+    for (const event of ['visibilitychange', 'pageshow'] as const) {
+      test(`fills the window again on ${event} when the keyboard closed while it was hidden`, async ({ page, baseURL }) => {
+        const fixture = await launch(page, baseURL!, { standalone: true })
+        try {
+          await message(page).focus()
+          await report(page, { visualHeight: phone.viewport.height - keyboard }, ['viewport-resize'])
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+          // The app reads the viewport again up to half a second after a change;
+          // someone typing leaves it long after those reads.
+          await page.waitForTimeout(600)
+          // The system put the keyboard away while the app was in the background.
+          if (event === 'visibilitychange') {
+            await report(page, { hidden: true, quiet: true }, ['visibilitychange'])
+            await report(page, { quiet: true }, ['visibilitychange'])
+          } else {
+            await report(page, { quiet: true }, ['pageshow'])
+          }
+          await expect(page.locator('.app-shell')).not.toHaveClass(/app-shell--keyboard-open/)
+          await expectFillsWindow(page)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+
+    test('keeps the composer above a keyboard that stays open while the phone turns', async ({ page, baseURL }) => {
+      const landscape = { width: phone.viewport.height, height: phone.viewport.width }
+      await page.setViewportSize(landscape)
       const fixture = await launch(page, baseURL!, { standalone: true })
       try {
         await message(page).focus()
-        await report(page, { visualHeight: phone.viewport.height - keyboard }, ['viewport-resize'])
-        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
-        // The app reads the viewport again up to half a second after a change;
-        // someone typing leaves it long after those reads.
-        await page.waitForTimeout(600)
-        // The system put the keyboard away while the app was in the background.
-        await report(page, { hidden: true, quiet: true }, ['visibilitychange'])
-        await report(page, { quiet: true }, ['visibilitychange', 'pageshow'])
-        await expect(page.locator('.app-shell')).not.toHaveClass(/app-shell--keyboard-open/)
-        await expectFillsWindow(page)
+        await report(page, { visualHeight: landscape.height - 200 }, ['viewport-resize'])
+        const shell = page.locator('.app-shell')
+        await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+        // Upright with the keyboard still up, which iOS can take out of innerHeight too.
+        const visible = phone.viewport.height - keyboard
+        await report(page, { innerHeight: visible, visualHeight: visible })
+        await page.setViewportSize(phone.viewport)
+        await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+        await expect.poll(async () => (await layout(page)).composer).toBe(visible)
       } finally {
         fixture.assertHealthy()
       }

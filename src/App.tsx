@@ -787,7 +787,7 @@ function settingsNotice(state: SettingsProfileState): string | undefined {
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
   if (typeof window === 'undefined') {
-    return { height: 800, offsetTop: 0 }
+    return { fillsWindow: false, height: 800, offsetTop: 0 }
   }
   const viewport = window.visualViewport
   return appViewportGeometry({

@@ -455,6 +455,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   when it falls outside the task sheet's display limit. A reattached SDK owner
   with a task API starts with an unresolved roster. Neither reattachment nor
   the end of a foreground turn MUST allow queued work before that roster answers.
+  Reattachment MUST share the dispatch deadline and leave the queue untouched
+  if it stalls past that deadline.
   The queue checks the final full task list before submission without waiting for
   task-panel progress. A transient roster failure MUST keep delivery paused
   and trigger a retry when a prompt is waiting, even if it is queued after the

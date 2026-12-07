@@ -5784,6 +5784,42 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('starts with the original queue intact when SDK reattachment exceeds the dispatch deadline', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const stateDirectory = path.join(directory, 'state')
+    const client = new FakeCopilotClient()
+    const id = client.session.sessionId
+    const store = new SessionStore(stateDirectory)
+    const prompt = { id: 'persisted-queue', content: 'Keep this queued', createdAt: '2026-07-25T01:00:01.000Z' }
+    await store.initialize()
+    await store.create({
+      id, cwd: directory, title: 'Queued SDK session', updatedAt: prompt.createdAt,
+      status: 'idle', isOpen: true, queuedCount: 1, queuedPrompts: [prompt], messages: [],
+    }, { managedOpen: true })
+    const service = new AgentService(new SessionStore(stateDirectory), client, async () => [], async () => undefined)
+    let attach!: (owner: DeferredSession) => void
+    const attachment = new Promise<DeferredSession>((resolve) => { attach = resolve })
+    const resume = vi.spyOn(client, 'resumeSession').mockReturnValueOnce(attachment)
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    let started = false
+    const startup = service.start().then(() => { started = true })
+    try {
+      await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce())
+      await vi.advanceTimersByTimeAsync(20_000)
+      await vi.waitFor(() => expect(started).toBe(true))
+      expect(service.store.get(id)?.queuedPrompts).toEqual([prompt])
+      expect(service.store.get(id)?.queuedDispatch).toBeUndefined()
+      expect(client.session.sentPrompts).toEqual([])
+    } finally {
+      attach(client.session)
+      await startup
+      client.session.resolvePrompt()
+      vi.useRealTimers()
+      await service.stop()
+    }
+  })
+
   it('creates terminal-backed sessions without starting an SDK session', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

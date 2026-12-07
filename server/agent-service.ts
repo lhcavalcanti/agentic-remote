@@ -11861,10 +11861,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
-        if (current.queuedPrompts?.length) {
-          await this.ensureLoaded(sessionId)
-          if (backgroundBlocksDelivery()) return
-        }
+        if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
         const assertIdle = (session: SessionDetail) => {
           if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {
             throw new StaleQueuedPromptReservationError()
@@ -11887,9 +11884,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           () => this.queuedDispatches.run(
             sessionId,
             undefined,
-            (content, command) => command
-              ? this.normalizeQueuedContent(sessionId, content, true)
-              : Promise.resolve(content),
+            async (content, command) => {
+              // Lazy reattachment is preflight, before a claim and inside the dispatch deadline.
+              await this.ensureLoaded(sessionId)
+              return command ? this.normalizeQueuedContent(sessionId, content, true) : content
+            },
             (prompt, delivery) => prompt.command
               ? this.runCommand(
                   sessionId, prompt.content, false, undefined, true, delivery,

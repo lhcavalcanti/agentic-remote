@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, within } from '@testing-library/react'
 import { useCallback, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActivityDetail, ActivityStatus, ChatMessage } from '../shared/contracts'
@@ -273,11 +273,17 @@ describe('ActivityRow', () => {
     renderTranscript([row('completed')])
     fireEvent.click(toggleFor(/^Completed: Bash/))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy command' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command))
-    expect(await screen.findByRole('button', { name: 'Command copied' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Copy output' }))
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(output))
+    const copyCommand = await screen.findByRole('button', { name: 'Copy command' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { fireEvent.click(copyCommand) })
+      expect(writeText).toHaveBeenCalledWith(command)
+      expect(screen.getByRole('button', { name: 'Command copied' })).toBeInTheDocument()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy output' })) })
+      expect(writeText).toHaveBeenLastCalledWith(output)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('copies over plain HTTP, where browsers withhold the Clipboard API', async () => {

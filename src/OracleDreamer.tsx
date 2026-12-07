@@ -18,6 +18,7 @@ import {
 } from './dreamer-api'
 import type { DreamerPlanEdit } from './dreamer-api'
 import { createBrowserUuid } from './browser-uuid'
+import { hubReadErrorMessage, isHubReadUnavailable, requestHubReadRecovery } from './hub-reachability'
 import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
@@ -43,18 +44,23 @@ export function waitUntilAuthoritativeRefresh(event: Event, work: Promise<unknow
   }
 }
 
-async function settleAuthoritativeRefresh(event: AuthoritativeRefreshRequest): Promise<void> {
-  const settled = await Promise.allSettled(event.pending)
-  const failed = settled.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected',
-  )
+async function settleAuthoritativeRefresh(
+  event: AuthoritativeRefreshRequest,
+  onFailure?: (error: unknown) => void,
+): Promise<void> {
+  const settled = await Promise.allSettled(event.pending.map((work) => work.catch((error: unknown) => {
+    onFailure?.(error)
+    throw error
+  })))
+  const failures = settled.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+  const failed = failures.find(({ reason }) => !isHubReadUnavailable(reason)) ?? failures[0]
   if (failed) throw failed.reason
 }
 
-export async function dispatchAuthoritativeRefresh(): Promise<void> {
+export async function dispatchAuthoritativeRefresh(onFailure?: (error: unknown) => void): Promise<void> {
   const event = new AuthoritativeRefreshRequest(authoritativeRefresh)
   window.dispatchEvent(event)
-  await settleAuthoritativeRefresh(event)
+  await settleAuthoritativeRefresh(event, onFailure)
 }
 
 export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
@@ -70,7 +76,7 @@ export async function requestCoordinatedAuthoritativeRefresh(): Promise<void> {
 /** A hub without Dreamer answers 503: that is its answer, not a failed refresh. */
 function unlessUnavailable(work: Promise<unknown>): Promise<unknown> {
   return work.catch((caught: unknown) => {
-    if (caught instanceof DreamerApiError && caught.status === 503) return undefined
+    if (caught instanceof DreamerApiError && caught.status === 503 && !isHubReadUnavailable(caught)) return undefined
     throw caught
   })
 }
@@ -127,8 +133,10 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
       }
       return undefined
     } catch (caught) {
-      if (request === current.current) {
-        setError(reason(caught))
+      const isCurrent = request === current.current
+      const reconnecting = isCurrent && requestHubReadRecovery(caught)
+      if (isCurrent && !reconnecting) {
+        setError(isHubReadUnavailable(caught) ? hubReadErrorMessage(caught) : reason(caught))
         setStale(Boolean(latest.current))
         if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
       }

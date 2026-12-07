@@ -1,4 +1,6 @@
 import type { DreamerPlanItem, DreamerSnapshot } from '../shared/dreamer'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure'
+import { hubReadUnavailable } from './hub-reachability'
 import { hubFetch } from './hub-sign-in'
 
 export class DreamerApiError extends Error {
@@ -84,7 +86,7 @@ async function request(
     } : {}),
   })
   if (!response.ok) {
-    throw new DreamerApiError(
+    const error = new DreamerApiError(
       response.status === 409
         ? 'Dreamer changed elsewhere. Refresh and review before saving again.'
         : response.status === 400
@@ -92,6 +94,16 @@ async function request(
           : 'Dreamer is unavailable. Try refreshing later.',
       response.status,
     )
+    if (!input && isTransientHubReadStatus(response.status) && !response.headers.has(HUB_ERROR_RESPONSE_HEADER)) {
+      // Older hubs have no header; only their known Dreamer refusals count as an answer.
+      const payload = (response.status === 503 ? await response.json().catch(() => undefined) : undefined) as
+        { error?: unknown; message?: unknown } | undefined
+      const message = payload?.message ?? payload?.error
+      if (typeof message !== 'string' || !/^Dreamer (?:is |storage is )/.test(message)) {
+        throw hubReadUnavailable(error)
+      }
+    }
+    throw error
   }
   const snapshot: DreamerSnapshot = await response.json()
   if (

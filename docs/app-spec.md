@@ -268,12 +268,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
   only mark the data stale as reconnecting and retry with backoff while the
   page stays visible, whichever refresh (return, reconnect or manual) meets
-  that failure, including background-task reads already in flight. An app-wide
-  error MUST appear only if the hub is still unreachable 30 seconds after the
-  return, MUST NOT replace another error, and MUST clear itself once the hub
-  answers. Errors the hub returns still show at once, and other errors MUST NOT
-  be cleared by that recovery. Outside that recovery, including while the page
-  is hidden, an unreachable hub MUST still be reported at once.
+  that failure, including background-task reads already in flight. A read-only
+  refresh that gets a transient gateway `502`, `503`, or `504` MUST enter the
+  same recovery on a visible page, even without a visibility return. An
+  app-wide error MUST appear only if the hub is still unreachable after 30
+  seconds of recovery, MUST NOT replace another error, and MUST clear itself
+  once the hub answers. A delayed gateway notice MUST say the hub may be
+  restarting and that retries continue. Other errors still show at once and
+  MUST NOT be cleared by that recovery. Each retryable read failure MUST
+  trigger recovery without waiting for sibling reads. An actionable refusal in
+  the same refresh MUST NOT prevent retries. Writes MUST NOT be retried. Outside
+  recovery, including while hidden, an unreachable hub is reported at once.
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.

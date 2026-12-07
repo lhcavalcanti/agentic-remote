@@ -3,6 +3,7 @@ import { memo, useContext, useId, useLayoutEffect, useRef } from 'react'
 import type { ChatMessage } from '../shared/contracts'
 import { toolCallIdFromActivityId } from '../shared/activity-details'
 import { ActivityDetailsPanel } from './ActivityDetails'
+import { ActivityFocusHandoff } from './activity-focus'
 import {
   activityPresentation,
   activityStatusFromMessage,
@@ -30,8 +31,10 @@ interface ActivityRowProps {
  */
 function ActivityRowView({ message, computerId, sessionId, current, expanded, onToggle }: ActivityRowProps) {
   const pauseFollowing = useContext(PauseFollowingContext)
+  const focusHandoffRef = useContext(ActivityFocusHandoff)
   const panelId = useId()
   const articleRef = useRef<HTMLElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const collapsedByReader = useRef(false)
   const toolCallId = toolCallIdFromActivityId(message.id)
   const presentation = activityPresentation(message)
@@ -47,6 +50,20 @@ function ActivityRowView({ message, computerId, sessionId, current, expanded, on
     // view; bring it back to where the reader is.
     articleRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [expanded])
+
+  // An update can draw this call anew, as when it joins a group or a run;
+  // keyboard focus on the old row comes along to the new one or its fold.
+  useLayoutEffect(() => {
+    if (!focusHandoffRef) return
+    const article = articleRef.current
+    if (focusHandoffRef.current?.includes(message.id)) {
+      focusHandoffRef.current = undefined
+      buttonRef.current?.focus({ preventScroll: true })
+    }
+    return () => {
+      if (article?.contains(document.activeElement)) focusHandoffRef.current = [message.id]
+    }
+  }, [focusHandoffRef, message.id])
 
   const result =
     message.activityResult ||
@@ -139,6 +156,7 @@ function ActivityRowView({ message, computerId, sessionId, current, expanded, on
         else pauseFollowing()
         onToggle(message.id)
       }}
+      ref={buttonRef}
       title={legacyTitle}
       type="button"
     >

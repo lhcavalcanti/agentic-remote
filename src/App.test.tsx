@@ -1886,18 +1886,20 @@ describe('App', () => {
         expect(presence(resumed)).toEqual([])
         await open(resumed)
         expect(presence(resumed)).toEqual([true])
-        // Renewed while on screen, so the hub never lets it lapse meanwhile.
-        vi.useFakeTimers()
-        try {
-          const toggle = within(dock).getByRole('button', { name: 'Oracle' })
-          fireEvent.click(toggle)
-          fireEvent.click(toggle)
-          expect(presence(resumed)).toEqual([true, false, true])
-          act(() => { vi.advanceTimersByTime(30_000) })
-          expect(presence(resumed)).toEqual([true, false, true, true])
-        } finally {
-          vi.useRealTimers()
-        }
+        // Exercise renewal without faking the interval jsdom uses to render.
+        const intervals = vi.spyOn(window, 'setInterval')
+        const cleared = vi.spyOn(window, 'clearInterval')
+        const toggle = within(dock).getByRole('button', { name: 'Oracle' })
+        fireEvent.click(toggle)
+        fireEvent.click(toggle)
+        expect(presence(resumed)).toEqual([true, false, true])
+        const renewals = intervals.mock.calls.flatMap(([callback, delay], index) => {
+          const handle = intervals.mock.results[index]?.value
+          return delay === 30_000 && typeof callback === 'function' &&
+            !cleared.mock.calls.some(([cancelled]) => cancelled === handle) ? [callback] : []
+        })
+        await act(async () => { for (const renew of renewals) renew() })
+        expect(presence(resumed)).toEqual([true, false, true, true])
       } finally {
         vi.unstubAllGlobals()
         if (visibility) Object.defineProperty(document, 'visibilityState', visibility)

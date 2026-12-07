@@ -1566,7 +1566,7 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "13766478a7f7deaa07731942bde2336be35941cee68acd2380feaa1a37a38301",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "7a6683bbd58087ef775b9c987decd14dcaa4cfa9862283c5428f1eacf7f8aad9",
+    "src/App.test.tsx": "ebc80fcc79aeddd5bf3abe5e5dd2c4a4ec92246b7d70b8fe260821fcad3183a4",
     "src/App.tsx": "db32f211f980226b8b597e8b9c7deb26b7e0a96a5c0a907628ee3424a9ea64fe",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2153,32 +2153,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2232fd1a03ff1398f69b37690155450897b222a6fe35a25a969e828bca61b773",
+    "GRAPH_REPORT.md": "7a34532d5984e2e75cf8f2ac773ed440976a241e9103323329e010ac7404c6b5",
     "communities.json": "3d8b6db8f0aad8e5239feeecfe89c6bf0c0e10196eeb225ee1576458f4b5d235",
-    "graph.html": "49a7c4aa8f9941c3759db7f18990a37b56c205b8bef2b27d2db84b9d9f1663bf",
-    "graph.json": "d35c25ace2a5100a884412857adbbdfb3d1ece577a2502b16db7c6472cef657f"
+    "graph.html": "48a9dde115de2829fbcd60e92916052e53f6656a5755cbbdad1397199dc09f47",
+    "graph.json": "6c2b1531a03371266ee16c62ba3c8451623ef3f2b298f3f7f3997cfce09eb889"
   },
   "schema_version": 1,
-  "source_commit": "f5da256275bf67746dec359667f978e27010402e",
-  "source_fingerprint": "7e4e25f9a9e9009a0e4cdbd70f05955337c7cb7a8356fcc24589a400d4d61a3f",
+  "source_commit": "6d2dc17beecc10b08ec3287cb4e755a93c3a69ed",
+  "source_fingerprint": "1d0e1ed62b6723cf648d14b6f4292f4d35d6e011f6c7cb8307dd3b5238ccbb2c",
   "working_tree_changes": [
-    ".github/skills/agentic-remote-navigation/SKILL.md",
-    "README.md",
-    "docs/app-spec.md",
-    "docs/design/host-monitor.md",
-    "docs/design/notification-center.md",
-    "docs/design/scheduler.md",
-    "docs/design/session-manager.md",
-    "docs/development.md",
-    "docs/sdk-architecture-roadmap.md",
-    "package.json",
-    "server/version-policy.test.ts",
-    "server/workspace-browser.test.ts",
-    "server/workspace-browser.ts",
-    "shell/README.md",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/src/lib.rs",
-    "shell/src-tauri/tauri.conf.json"
+    "src/App.test.tsx"
   ]
 }

@@ -273,6 +273,33 @@ it('lets a pending legacy claim resolve browser status after revoking another de
   }
 })
 
+it('allows Disable after Enable succeeds while the inventory refresh is still pending', async () => {
+  const device = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'New browser', generic: false }
+  let releaseInventory!: (devices: PushDeviceSummary[]) => void
+  const heldInventory = new Promise<PushDeviceSummary[]>((resolve) => { releaseInventory = resolve })
+  vi.mocked(activePushSubscription).mockResolvedValue(null)
+  vi.mocked(getPushDevices).mockResolvedValueOnce([]).mockReturnValueOnce(heldInventory).mockResolvedValue([])
+  vi.mocked(enablePushNotifications).mockImplementation(async () => {
+    vi.mocked(pushDeviceManagementId).mockReturnValue(device.managementId)
+    return subscription
+  })
+
+  try {
+    render(<AppSettingsDialog {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable notifications' }))
+    await waitFor(() => expect(getPushDevices).toHaveBeenCalledTimes(2))
+    const disable = await screen.findByRole('button', { name: 'Disable notifications' })
+    expect(disable).toBeEnabled()
+    fireEvent.click(disable)
+    await waitFor(() => expect(disablePushNotifications).toHaveBeenCalledOnce())
+    await act(async () => { releaseInventory([device]) })
+    expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeEnabled()
+    expect(screen.queryByText(device.label, { exact: true })).not.toBeInTheDocument()
+  } finally {
+    releaseInventory([])
+  }
+})
+
 it('clears Checking when Enable completes after Settings reopened', async () => {
   const current = { managementId: 'c41fdb8b-a444-4032-b8f1-d4cbb21bc489', label: 'This browser', generic: false }
   let releaseEnable!: (value: PushSubscription) => void

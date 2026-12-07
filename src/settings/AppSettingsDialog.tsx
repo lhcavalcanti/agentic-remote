@@ -383,8 +383,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
         await enablePushNotifications()
       }
       commitBrowserPushStatus(!enabled)
-      await refreshPushDeviceInventory()
-      setCurrentPushDeviceId(pushDeviceManagementId())
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
       if (enabled) {
@@ -392,9 +390,23 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
           if (!subscription) commitBrowserPushStatus(false)
         }, () => undefined)
       }
+      return
     } finally {
       setSubmitting(false)
     }
+    try {
+      setCurrentPushDeviceId(enabled ? undefined : pushDeviceManagementId())
+    } catch (caught) {
+      setCurrentPushDeviceId(undefined)
+      setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+    }
+    const requestId = pushBrowserStatusRequest.current
+    // Inventory is advisory; it must not block a subsequent local opt-out.
+    void refreshPushDeviceInventory().catch((caught: unknown) => {
+      if (requestId === pushBrowserStatusRequest.current) {
+        setPushDeviceError(caught instanceof Error ? caught.message : String(caught))
+      }
+    })
   }
 
   async function checkForUpdate() {

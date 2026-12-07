@@ -7,10 +7,7 @@ import {
   SubmissionError,
   terminalDraftConflictFromError,
 } from '../shared/submission-error.js'
-import {
-  hasActiveBackgroundTasks,
-  hasRunningBackgroundAgent,
-} from '../shared/background-tasks.js'
+import { hasActiveBackgroundTasks } from '../shared/background-tasks.js'
 import { isDeepStrictEqual } from 'node:util'
 import {
   CopilotClient,
@@ -80,6 +77,7 @@ import {
   preparePrompt,
   queueConflict,
   QueuedDelivery,
+  QueuedSubmissionDeferredError,
   QueuedDispatches,
   terminalRefused,
 } from './queued-dispatch.js'
@@ -91,6 +89,7 @@ import {
   isBackgroundTaskProgress,
   MAX_BACKGROUND_TASKS,
   normalizeBackgroundTask,
+  normalizeBackgroundTaskStatus,
   type CopilotTaskInfo,
   type CopilotTaskProgress,
   type CopilotTasksApi,
@@ -340,6 +339,19 @@ export interface CopilotSessionLike {
   }
 }
 
+interface SdkBackgroundTaskRoster {
+  listed: CopilotTaskInfo[] | undefined
+  owns: () => boolean
+}
+
+interface SdkBackgroundTaskSync {
+  owner: CopilotSessionLike | undefined
+  roster: Promise<SdkBackgroundTaskRoster>
+  rosterPending: boolean
+  replayRoster: boolean
+  panel?: Promise<BackgroundTaskSnapshot>
+}
+
 export interface CopilotClientLike extends CopilotResourceClient {
   start(): Promise<void>
   stop(): Promise<Error[]>
@@ -449,6 +461,8 @@ const TRANSCRIPT_SYNC_CONCURRENCY = 4
 const TRANSCRIPT_PACE_COST_FACTOR = 8
 // How long a message handed to a terminal is watched for in its event log.
 const TRANSCRIPT_ECHO_WAIT_MS = 5_000
+const SDK_ROSTER_RETRY_MS = 250
+const SDK_ROSTER_RETRY_MAX_MS = 5_000
 const TERMINAL_STEER_RETRY_MS = 250
 // A folder's terminal command catalog needs a temporary SDK session to read.
 // It is fresh for a minute, then served while one background read replaces
@@ -2697,10 +2711,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     idleTimer?: ReturnType<typeof setTimeout>
   }
   private readonly backgroundTaskTracker = new BackgroundTaskTracker()
-  private readonly backgroundTaskSyncs = new Map<
-    string,
-    Promise<BackgroundTaskSnapshot>
-  >()
+  // The panel is capped; queue decisions use the full SDK roster for its owner.
+  private readonly runningSdkBackgroundAgents = new WeakSet<CopilotSessionLike>()
+  private readonly unresolvedSdkBackgroundRosters = new WeakSet<CopilotSessionLike>()
+  private readonly sdkQueuesAwaitingRoster = new WeakSet<CopilotSessionLike>()
+  private readonly sdkRosterRetries = new Map<string, {
+    owner: CopilotSessionLike
+    delay: number
+    timer?: NodeJS.Timeout
+  }>()
+  private readonly backgroundTaskSyncs = new Map<string, SdkBackgroundTaskSync>()
   private readonly backgroundTaskResyncNeeded = new Set<string>()
   // Bumped whenever the runtime a session's tasks describe is replaced. A read
   // already in flight then answers for a runtime that is gone, and installing
@@ -2866,6 +2886,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly awaitedTranscriptEchoes = new Map<string, number>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
+  private readonly movingSdkToTerminal = new Set<string>()
   private discoveryGeneration = 0
   private readonly eventLogFingerprints = new Map<string, string>()
   private readonly eventLogVersions = new Map<string, string>()
@@ -3597,6 +3618,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalUpdateChecks.clear()
     this.answeredTerminalPermissions.clear()
     this.answeredTerminalInputs.clear()
+    for (const { timer } of this.sdkRosterRetries.values()) clearTimeout(timer)
+    this.sdkRosterRetries.clear()
     this.backgroundTaskSyncs.clear()
     this.backgroundTaskResyncNeeded.clear()
     this.backgroundTaskGenerations.clear()
@@ -4607,9 +4630,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw error
       }
       this.externalSessionIds.delete(id)
-      await this.syncBackgroundTasks(id, attached, false).catch((error: unknown) =>
+      const sync = this.syncSdkBackgroundRoster(id, attached, { wakeQueue: false })
+      void this.syncBackgroundTasks(id, attached, sync).catch((error: unknown) =>
         this.publishError(id, error),
       )
+      // The restarted queue needs the new owner's roster, not its progress output.
+      await sync.roster.catch(() => undefined)
     }
     if (stored.failedPrompt) {
       await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt)
@@ -4650,30 +4676,53 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       throw new Error('Session can only move to tmux while idle')
     }
-    // A detached shell keeps running without holding the foreground, so an
-    // idle session can still own live work. Migrating disconnects the SDK
-    // owner and drops the tracking, which would abandon it silently.
-    const tasks = await this.syncBackgroundTasks(id).catch(() =>
-      this.backgroundTaskTracker.get(id),
-    )
-    if (
-      tasks.tasks.some(
-        (task) => task.status === 'running' || task.status === 'queued',
-      )
-    ) {
-      throw new Error(
-        'Session can only move to tmux once its background tasks finish',
-      )
-    }
     if (!this.terminalController.create) {
       throw new Error('Terminal-backed sessions are not available')
     }
+    this.movingSdkToTerminal.add(id)
+    try {
+      return await this.completeMoveToTerminal(id, this.terminalController.create)
+    } finally {
+      this.movingSdkToTerminal.delete(id)
+      if (this.store.inspect(id, (session) => Boolean(session.queuedPrompts?.length))) {
+        if (this.externalSessionIds.has(id)) {
+          this.sdkDrainRequested.delete(id)
+          this.wakeTerminalQueue(id)
+        } else if (this.sessions.has(id)) {
+          this.wakeSdkQueue(id)
+        }
+      }
+    }
+  }
+
+  private async completeMoveToTerminal(
+    id: string,
+    create: NonNullable<TerminalSessionController['create']>,
+  ): Promise<SessionDetail> {
     const loading = this.loadingSessions.get(id)
     if (loading) {
       await loading
     }
     const active = this.sessions.get(id)
     if (active) {
+      // Disconnection would abandon live SDK work. Only a fresh full roster
+      // can clear the owner, not the capped and possibly stale task panel.
+      const sync = this.syncSdkBackgroundRoster(id, active, { wakeQueue: false })
+      const requested = sync.roster
+      const roster = await requested.catch(() => undefined)
+      const current = this.backgroundTaskSyncs.get(id)
+      if (
+        roster?.listed === undefined || !roster.owns() ||
+        sync.roster !== requested || (current && current.roster !== requested)
+      ) {
+        throw queueConflict('Cannot verify that background tasks have finished. Try moving to tmux again.')
+      }
+      if (roster.listed.some((task) => {
+        const status = normalizeBackgroundTaskStatus(task.status)
+        return status === 'running' || status === 'queued'
+      })) {
+        throw new Error('Session can only move to tmux once its background tasks finish')
+      }
       await active.disconnect()
       this.removeSdkOwner(id, active)
     }
@@ -4694,7 +4743,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           }
         })
       }
-      await this.terminalController.create(
+      await create.call(this.terminalController,
         id,
         launch.cwd,
         launch.title,
@@ -5621,6 +5670,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     await this.store.readAfterWrites(sessionId)
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
     this.assertTerminalQueueSettled(sessionId)
+    if (this.movingSdkToTerminal.has(sessionId)) {
+      if (enqueue) return this.enqueuePrompt(sessionId, content, false, answers, delivery)
+      throw queueConflict('The session is moving to tmux. Queue this message or try again when the move finishes.')
+    }
     if (this.store.recoverySeed(sessionId)) {
       if (enqueue) return this.enqueuePrompt(sessionId, content, false, answers, delivery)
       throw queueConflict('The recovery brief must be admitted before other work can run. Queue this message instead.')
@@ -6030,9 +6083,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // The terminal declined the answer without typing it. It must never fall
     // through to the SDK or the queue, where it would run behind other work.
     if (answerDelivery) throw terminalAnswerRefused()
-    const sdkBackgroundAgentRunning =
-      !terminalBacked &&
-      hasRunningBackgroundAgent(this.backgroundTaskTracker.get(sessionId))
+    const sdkOwner = terminalBacked ? undefined : this.sessions.get(sessionId)
+    const sdkBackgroundBlocksQueue = !terminalBacked && (!sdkOwner ||
+      this.unresolvedSdkBackgroundRosters.has(sdkOwner) || this.runningSdkBackgroundAgents.has(sdkOwner))
     if (
       !terminalBacked &&
       current.status === 'error' &&
@@ -6062,7 +6115,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       enqueue &&
       (this.activePrompts.has(sessionId) ||
         this.drainingSessions.has(sessionId) ||
-        sdkBackgroundAgentRunning)
+        sdkBackgroundBlocksQueue)
     ) {
       return this.enqueuePrompt(sessionId, content, false, answers, delivery)
     }
@@ -6465,24 +6518,32 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }))
   }
 
-  private async normalizeQueuedContent(
-    sessionId: string,
+  private validateQueuedContent(
     rawContent: string,
-    command = rawContent.trimStart().startsWith('/'),
-  ): Promise<string> {
-    let content = command ? rawContent.trim() : rawContent
+    command: boolean,
+  ): string {
+    const content = command ? rawContent.trim() : rawContent
     if (!content.trim()) {
       throw new Error('Message cannot be empty')
     }
     if (command && isAppOnlyQueuedCommand(content)) {
       throw queueConflict('That command is answered by this app, not the queued provider. Cancel the edit before running it.')
     }
+    if (command && content.length > 10_000) throw queueConflict('Queued commands cannot exceed 10000 characters.')
+    return content
+  }
+
+  private async normalizeQueuedContent(
+    sessionId: string,
+    rawContent: string,
+    command = rawContent.trimStart().startsWith('/'),
+  ): Promise<string> {
+    let content = this.validateQueuedContent(rawContent, command)
     // Asked here rather than trusted from the browser. This is reachable
     // directly, and a client can be holding the command list of a session it
     // no longer has open -- and a command this session does not have stops the
     // drain when it reaches it, with everything behind it waiting.
     if (command) {
-      if (content.length > 10_000) throw queueConflict('Queued commands cannot exceed 10000 characters.')
       const name = content.slice(1).split(/\s+/, 1)[0]
       // A catalog that cannot be read is not permission to store anything: an
       // invalid command goes back to the head of the queue after every failed
@@ -7736,7 +7797,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // in the way the queue's own messages do -- otherwise the command ran,
         // said so, and then produced nothing.
         if (fromQueue) {
-          return this.startMessage(sessionId, result.prompt, true, undefined, undefined, delivery)
+          try {
+            return await this.startMessage(sessionId, result.prompt, true, undefined, undefined, delivery)
+          } catch (error) {
+            if (queuedDelivery?.accepted && error instanceof QueuedSubmissionDeferredError) {
+              throw new QueuedSubmissionDeferredError(result.prompt)
+            }
+            throw error
+          }
         }
         // Command dispatch already owns the terminal-admission slot. Re-entering
         // sendMessage here can queue behind that same slot when a stale terminal
@@ -8052,7 +8120,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // loads, so this is answered rather than left unknown.
       return this.replaceBackgroundTasks(sessionId, [], true)
     }
-    return this.syncBackgroundTasks(sessionId, await this.ensureLoaded(sessionId))
+    const owner = await this.ensureLoaded(sessionId)
+    const sync = this.syncSdkBackgroundRoster(sessionId, owner, { replayRoster: true })
+    return this.syncBackgroundTasks(sessionId, owner, sync)
   }
 
   /**
@@ -9399,7 +9469,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           (this.closingSessions.has(sessionId) || this.store.isClosed(sessionId)) &&
           !this.sessions.has(sessionId)
         ) {
-          this.installSdkOwner(sdkSession, sessionId, ownerGeneration)
+          this.installSdkOwner(sdkSession, sessionId, ownerGeneration, true)
         }
         throw error
       }
@@ -9410,7 +9480,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await sdkSession.disconnect()
       } catch (error) {
         if (!this.sessions.has(sessionId)) {
-          this.installSdkOwner(sdkSession, sessionId, ownerGeneration)
+          this.installSdkOwner(sdkSession, sessionId, ownerGeneration, true)
         }
         throw Object.assign(
           new Error(
@@ -9427,7 +9497,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await sdkSession.disconnect()
       return current
     }
-    this.installSdkOwner(sdkSession, sessionId, ownerGeneration)
+    this.installSdkOwner(sdkSession, sessionId, ownerGeneration, true)
     return sdkSession
   }
 
@@ -10719,72 +10789,200 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  private hasRunningSdkBackgroundAgent(sessionId: string): boolean {
+    const owner = this.sessions.get(sessionId)
+    return owner !== undefined && this.runningSdkBackgroundAgents.has(owner)
+  }
+
+  private deferSdkDrainWhileRosterUnresolved(sessionId: string): boolean {
+    const owner = this.sessions.get(sessionId)
+    if (!owner || !this.unresolvedSdkBackgroundRosters.has(owner)) return false
+    this.sdkQueuesAwaitingRoster.add(owner)
+    if (!this.backgroundTaskSyncs.get(sessionId)?.rosterPending) this.retrySdkBackgroundRoster(sessionId, owner)
+    return true
+  }
+
+  private clearSdkRosterRetry(sessionId: string): void {
+    clearTimeout(this.sdkRosterRetries.get(sessionId)?.timer)
+    this.sdkRosterRetries.delete(sessionId)
+  }
+
+  private retrySdkBackgroundRoster(sessionId: string, owner: CopilotSessionLike): void {
+    const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
+    const generation = this.backgroundTaskGenerations.get(sessionId)
+    const needsRoster = () =>
+      !this.stopped && !this.deletingSessions.has(sessionId) &&
+      !this.externalSessionIds.has(sessionId) &&
+      this.sessions.get(sessionId) === owner &&
+      this.sdkOwnerGenerations.get(sessionId) === ownerGeneration &&
+      this.backgroundTaskGenerations.get(sessionId) === generation &&
+      this.store.inspect(sessionId, (session) => Boolean(
+        session.queuedPrompts?.length ||
+        (session.queuedDispatch?.state === 'dispatching' &&
+          this.queuedDispatches.isActive(sessionId, session.queuedDispatch.attemptId)),
+      ))
+    if (!needsRoster()) return
+    let retry = this.sdkRosterRetries.get(sessionId)
+    if (retry?.owner !== owner) {
+      this.clearSdkRosterRetry(sessionId)
+      retry = { owner, delay: SDK_ROSTER_RETRY_MS }
+      this.sdkRosterRetries.set(sessionId, retry)
+    }
+    if (retry.timer) return
+    const delay = retry.delay
+    retry.delay = Math.min(delay * 2, SDK_ROSTER_RETRY_MAX_MS)
+    const retryState = retry
+    retry.timer = setTimeout(() => {
+      if (this.sdkRosterRetries.get(sessionId) !== retryState) return
+      retryState.timer = undefined
+      if (!needsRoster()) {
+        this.clearSdkRosterRetry(sessionId)
+        return
+      }
+      void this.syncBackgroundTasks(sessionId, owner).catch(() => undefined)
+    }, delay)
+    retry.timer.unref()
+  }
+
   private syncBackgroundTasks(
     sessionId: string,
     sdkSession = this.sessions.get(sessionId),
-    wakeQueue = true,
+    sync = this.syncSdkBackgroundRoster(sessionId, sdkSession),
   ): Promise<BackgroundTaskSnapshot> {
-    const existing = this.backgroundTaskSyncs.get(sessionId)
-    if (existing) {
+    if (sync.panel) return sync.panel
+    const refreshPanel = async (): Promise<BackgroundTaskSnapshot> => {
+      try {
+        // Keep one progress batch in flight. If a newer roster answered
+        // meanwhile, discard the older panel result and hydrate only the latest.
+        for (;;) {
+          const requested = sync.roster
+          try {
+            const { listed, owns } = await requested
+            if (sync.roster !== requested) continue
+            if (!owns()) return this.backgroundTaskTracker.get(sessionId)
+            const snapshot = await this.readBackgroundTaskPanel(
+              sessionId, sdkSession, listed, () => owns() && sync.roster === requested,
+            )
+            if (sync.roster === requested) return snapshot
+          } catch (error) {
+            if (sync.roster === requested) throw error
+          }
+        }
+      } finally {
+        sync.panel = undefined
+        this.clearIdleBackgroundTaskSync(sessionId, sync)
+      }
+    }
+    sync.panel = Promise.resolve().then(refreshPanel)
+    return sync.panel
+  }
+
+  private clearIdleBackgroundTaskSync(sessionId: string, sync: SdkBackgroundTaskSync): void {
+    if (!sync.rosterPending && !sync.panel && this.backgroundTaskSyncs.get(sessionId) === sync) {
+      this.backgroundTaskSyncs.delete(sessionId)
+      this.backgroundTaskResyncNeeded.delete(sessionId)
+    }
+  }
+
+  private syncSdkBackgroundRoster(
+    sessionId: string,
+    sdkSession: CopilotSessionLike | undefined,
+    { wakeQueue = true, replayRoster = false }: { wakeQueue?: boolean; replayRoster?: boolean } = {},
+  ): SdkBackgroundTaskSync {
+    const current = this.backgroundTaskSyncs.get(sessionId)
+    const existing = current?.owner === sdkSession ? current : undefined
+    if (existing?.rosterPending) {
       this.backgroundTaskResyncNeeded.add(sessionId)
+      existing.replayRoster ||= replayRoster
       return existing
     }
-    const previous = this.backgroundTaskTracker.get(sessionId)
     const generation = this.backgroundTaskGenerations.get(sessionId) ?? 0
-    let sync: Promise<BackgroundTaskSnapshot>
-    sync = (async () => {
-      let snapshot: BackgroundTaskSnapshot
+    const ownerGeneration = this.sdkOwnerGenerations.get(sessionId)
+    if (sdkSession?.rpc.tasks?.list && this.sessions.get(sessionId) === sdkSession) {
+      this.unresolvedSdkBackgroundRosters.add(sdkSession)
+      const retry = this.sdkRosterRetries.get(sessionId)
+      if (retry?.timer && retry.owner === sdkSession) {
+        clearTimeout(retry.timer)
+        retry.timer = undefined
+      }
+    }
+    const refresh = async (): Promise<SdkBackgroundTaskRoster> => {
+      let listed: CopilotTaskInfo[] | undefined
+      let runningAgent = false
       // Reads are coalesced, so a whole run of an agent can begin and end
       // inside one sync. Whether anything was seen running is carried across
       // the loop: judging it by the state this sync opened on missed a turn
       // that started and finished within it, and the prompt queued behind
       // that agent was never woken.
-      let sawRunning = hasRunningBackgroundAgent(previous)
+      let sawRunning = this.hasRunningSdkBackgroundAgent(sessionId)
       // Everything this sync does belongs to the runtime it opened on. Once
       // that runtime is replaced it stops reading, stops answering, and stops
       // taking the resync request the sync that replaced it is waiting on.
       const owns = () =>
-        (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation
-      do {
-        if (owns()) {
-          this.backgroundTaskResyncNeeded.delete(sessionId)
-        }
-        snapshot = await this.readBackgroundTasks(sessionId, sdkSession, generation)
-        sawRunning = sawRunning || hasRunningBackgroundAgent(snapshot)
-      } while (owns() && this.backgroundTaskResyncNeeded.has(sessionId))
-      if (
-        !this.externalSessionIds.has(sessionId) &&
-        wakeQueue &&
-        owns() &&
-        sawRunning &&
-        !hasRunningBackgroundAgent(snapshot)
-      ) {
-        this.wakeSdkQueue(sessionId)
-      }
-      return snapshot
-    })().finally(() => {
-      if (this.backgroundTaskSyncs.get(sessionId) === sync) {
-        this.backgroundTaskSyncs.delete(sessionId)
+        (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation &&
+        this.sessions.get(sessionId) === sdkSession &&
+        this.sdkOwnerGenerations.get(sessionId) === ownerGeneration
+      for (;;) {
+        if (!owns()) return { listed: undefined, owns }
         this.backgroundTaskResyncNeeded.delete(sessionId)
+        try {
+          listed = await this.readSdkBackgroundRoster(sdkSession)
+        } catch (error) {
+          if (owns()) {
+            if (this.backgroundTaskResyncNeeded.has(sessionId)) continue
+            sync.rosterPending = false
+            if (sdkSession) this.retrySdkBackgroundRoster(sessionId, sdkSession)
+          }
+          throw error
+        }
+        if (!owns()) return { listed: undefined, owns }
+        runningAgent = listed?.some((task) =>
+          task.type === 'agent' && task.status === 'running' && task.executionMode === 'background') ?? false
+        if (runningAgent && sdkSession) this.runningSdkBackgroundAgents.add(sdkSession)
+        sawRunning ||= runningAgent
+        if (!this.backgroundTaskResyncNeeded.has(sessionId)) break
       }
+      // Only the final roster settles delivery. Panel progress must not delay
+      // either delivery or the next roster read.
+      sync.rosterPending = false
+      this.clearSdkRosterRetry(sessionId)
+      if (sdkSession) this.unresolvedSdkBackgroundRosters.delete(sdkSession)
+      if (!runningAgent && sdkSession) {
+        this.runningSdkBackgroundAgents.delete(sdkSession)
+        const deferred = wakeQueue && this.sdkQueuesAwaitingRoster.delete(sdkSession)
+        if (!wakeQueue && sawRunning) this.sdkQueuesAwaitingRoster.add(sdkSession)
+        if (!this.externalSessionIds.has(sessionId) && wakeQueue && (sawRunning || deferred)) {
+          this.wakeSdkQueue(sessionId)
+        }
+      }
+      if (listed !== undefined) {
+        // An explicit read may be from a socket that missed the last publication.
+        // Replay the roster with the last good panel while progress is still pending.
+        const snapshot = this.backgroundTaskTracker.reportSdkRoster(sessionId, runningAgent, sync.replayRoster)
+        if (snapshot) this.publishBackgroundTasks(sessionId, snapshot)
+      }
+      return { listed, owns }
+    }
+    const roster = Promise.resolve().then(refresh).finally(() => {
+      if (sync.roster !== roster) return
+      sync.rosterPending = false
+      this.clearIdleBackgroundTaskSync(sessionId, sync)
     })
+    // The panel may still be reading progress when this roster fails.
+    void roster.catch(() => undefined)
+    const sync: SdkBackgroundTaskSync = existing ?? { owner: sdkSession, roster, rosterPending: true, replayRoster }
+    sync.roster = roster
+    sync.rosterPending = true
+    sync.replayRoster = replayRoster
     this.backgroundTaskSyncs.set(sessionId, sync)
     return sync
   }
 
-  private async readBackgroundTasks(
-    sessionId: string,
-    sdkSession = this.sessions.get(sessionId),
-    generation = this.backgroundTaskGenerations.get(sessionId) ?? 0,
-  ): Promise<BackgroundTaskSnapshot> {
-    const install = (tasks: BackgroundTask[], supported: boolean) =>
-      (this.backgroundTaskGenerations.get(sessionId) ?? 0) === generation
-        ? this.replaceBackgroundTasks(sessionId, tasks, supported)
-        : this.backgroundTaskTracker.get(sessionId)
+  private async readSdkBackgroundRoster(
+    sdkSession: CopilotSessionLike | undefined,
+  ): Promise<CopilotTaskInfo[] | undefined> {
     const tasks = sdkSession?.rpc.tasks
-    if (!tasks?.list) {
-      return install([], false)
-    }
+    if (!tasks?.list) return undefined
 
     try {
       await tasks.refresh?.()
@@ -10794,16 +10992,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }
 
-    let listed: CopilotTaskInfo[]
     try {
-      listed = (await tasks.list()).tasks.filter(isBackgroundTaskInfo)
+      return (await tasks.list()).tasks.filter(isBackgroundTaskInfo)
     } catch (error) {
-      if (isUnsupportedBackgroundTaskError(error)) {
-        return install([], false)
-      }
+      if (isUnsupportedBackgroundTaskError(error)) return undefined
       throw error
     }
+  }
 
+  private async readBackgroundTaskPanel(
+    sessionId: string,
+    sdkSession: CopilotSessionLike | undefined,
+    listed: CopilotTaskInfo[] | undefined,
+    owns: () => boolean,
+  ): Promise<BackgroundTaskSnapshot> {
+    const install = (tasks: BackgroundTask[], supported: boolean) => owns()
+      ? this.replaceBackgroundTasks(sessionId, tasks, supported, { retainSdkRoster: supported })
+      : this.backgroundTaskTracker.get(sessionId)
+    const tasks = sdkSession?.rpc.tasks
+    if (!listed || !tasks) return install([], false)
     const entries = [...listed]
       .sort(
         (left, right) =>
@@ -10820,7 +11027,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           right.startedAt.localeCompare(left.startedAt),
       )
       .slice(0, MAX_BACKGROUND_TASKS)
-    const normalized = await Promise.all(
+    const progressReads = await Promise.allSettled(
       entries.map(async (task) => {
         let progress: CopilotTaskProgress | null | undefined
         if (tasks.getProgress) {
@@ -10840,6 +11047,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }),
     )
+    const normalized = progressReads.map((result) => {
+      if (result.status === 'rejected') throw result.reason
+      return result.value
+    })
     return install(normalized, true)
   }
 
@@ -10875,6 +11086,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     tasks: BackgroundTask[],
     supported: boolean,
+    options?: { retainSdkRoster?: boolean },
   ): BackgroundTaskSnapshot {
     // An externally owned session is projected from its event log, so there is
     // no channel to cancel a task through however that projection was
@@ -10889,16 +11101,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       sessionId,
       owned,
       supported,
+      options,
     )
-    if (update.changed) {
-      const snapshot = update.snapshot
-      this.emit('event', {
-        type: 'session.tasks.updated',
-        sessionId,
-        ...snapshot,
-      })
-    }
+    if (update.changed) this.publishBackgroundTasks(sessionId, update.snapshot)
     return update.snapshot
+  }
+
+  private publishBackgroundTasks(sessionId: string, snapshot: BackgroundTaskSnapshot): void {
+    this.emit('event', { type: 'session.tasks.updated', sessionId, ...snapshot })
   }
 
   private rememberLiveActivityEvent(
@@ -11041,7 +11251,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     session: CopilotSessionLike,
     sessionId = session.sessionId,
     generation = 0,
+    reattached = false,
   ): void {
+    this.clearSdkRosterRetry(sessionId)
+    this.runningSdkBackgroundAgents.delete(session)
+    this.unresolvedSdkBackgroundRosters.delete(session)
+    // A resumed owner can already have agents working before its first event.
+    if (reattached && session.rpc.tasks?.list) this.unresolvedSdkBackgroundRosters.add(session)
+    this.sdkQueuesAwaitingRoster.delete(session)
     this.sessions.set(sessionId, session)
     this.sdkOwnerGenerations.set(sessionId, generation)
     this.attachSession(session, sessionId, generation)
@@ -11053,7 +11270,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): boolean {
     if (expected && this.sessions.get(sessionId) !== expected) return false
     const removed = this.sessions.delete(sessionId)
-    if (removed) this.sdkOwnerGenerations.delete(sessionId)
+    if (removed) {
+      this.sdkOwnerGenerations.delete(sessionId)
+      this.clearSdkRosterRetry(sessionId)
+    }
     return removed
   }
 
@@ -11478,8 +11698,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (updated) this.publish(updated)
     } catch (error) {
       receipt?.reject(error)
-      if (delivery && !delivery.accepted &&
-        (!delivery.submitted || delivery.refused || explicitlyRefused(error))) {
+      if (error instanceof QueuedSubmissionDeferredError ||
+        (delivery && !delivery.accepted &&
+          (!delivery.submitted || delivery.refused || explicitlyRefused(error)))) {
         return
       }
       if (
@@ -11585,7 +11806,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private wakeSdkQueue(sessionId: string): void {
-    if (this.stopped || this.deletingSessions.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
+    if (this.stopped || this.deletingSessions.has(sessionId) || this.externalSessionIds.has(sessionId) ||
+        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
     this.sdkDrainRequested.add(sessionId)
     if (!this.admissions.canEnter(sessionId)) return
     if (this.drainingSessions.has(sessionId) || this.sdkQueueWakeups.has(sessionId)) return
@@ -11616,7 +11838,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async drainSdkQueue(sessionId: string): Promise<void> {
-    if (this.stopped || this.deletingSessions.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
+    if (this.stopped || this.deletingSessions.has(sessionId) || this.externalSessionIds.has(sessionId) ||
+        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
     if (!this.admissions.canEnter(sessionId)) {
       this.sdkDrainRequested.add(sessionId)
       return
@@ -11634,18 +11857,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     this.drainingSessions.add(sessionId)
+    let finishDrain!: () => void
+    const drainFinished = new Promise<void>((resolve) => { finishDrain = resolve })
     try {
       await this.admissions.run(sessionId, async () => {
         await this.settleQueueAdmission(sessionId)
         if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) return
         const current = await this.store.readAfterWrites(sessionId)
+        const backgroundBlocksDelivery = () =>
+          this.deferSdkDrainWhileRosterUnresolved(sessionId) || this.hasRunningSdkBackgroundAgent(sessionId)
         if (current.interruption || current.archivedAt ||
             current.pendingPermission || current.pendingUserInput || current.failedPrompt ||
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
-            hasRunningBackgroundAgent(this.backgroundTaskTracker.get(sessionId)) ||
             (current.status !== 'idle' && current.status !== 'error')) return
+        if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
         const assertIdle = (session: SessionDetail) => {
+          if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {
+            throw new StaleQueuedPromptReservationError()
+          }
           if (
             this.stopped || this.deletingSessions.has(sessionId) ||
             session.interruption || session.archivedAt ||
@@ -11664,17 +11894,34 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           () => this.queuedDispatches.run(
             sessionId,
             undefined,
-            (content, command) => command
-              ? this.normalizeQueuedContent(sessionId, content, true)
-              : Promise.resolve(content),
-            (prompt, delivery) => prompt.command
-              ? this.runCommand(
-                  sessionId, prompt.content, false, undefined, true, delivery,
-                )
-              : this.startMessage(
-                  sessionId, prompt.content, true, undefined, undefined, delivery,
-                ),
+            async (content, command) => command ? this.validateQueuedContent(content, true) : content,
+            async (prompt, delivery) => {
+              // Attaching can activate provider work, so it follows the durable claim.
+              const owner = await this.ensureLoaded(sessionId)
+              if (delivery.timedOut) {
+                await drainFinished
+                if (this.sessions.get(sessionId) === owner &&
+                    this.store.inspect(sessionId, (stored) => Boolean(stored.queuedPrompts?.length))) {
+                  this.wakeSdkQueue(sessionId)
+                }
+              }
+              if (delivery.closed || delivery.timedOut) {
+                throw queueConflict('The dispatch attempt ended before delivery.')
+              }
+              if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
+              if (!prompt.command) {
+                return this.startMessage(sessionId, prompt.content, true, undefined, undefined, delivery)
+              }
+              const command = await this.normalizeQueuedContent(sessionId, prompt.content, true)
+              if (delivery.closed || delivery.timedOut) {
+                throw queueConflict('The dispatch attempt ended before delivery.')
+              }
+              return this.runCommand(sessionId, command, false, undefined, true, delivery)
+            },
             assertIdle,
+            () => {
+              if (backgroundBlocksDelivery()) throw new QueuedSubmissionDeferredError()
+            },
           ),
         )
         if (result && result.outcome !== 'sent') {
@@ -11698,6 +11945,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     } finally {
       this.drainingSessions.delete(sessionId)
+      finishDrain()
       if (this.sdkDrainRequested.has(sessionId)) this.wakeSdkQueue(sessionId)
       if (this.terminalDrainRequested.has(sessionId)) this.wakeTerminalQueue(sessionId)
     }
@@ -11713,6 +11961,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw queueConflict('The session is no longer available.')
     }
     this.assertNotRetained(sessionId, 'dispatching its queue')
+    // Refuse before marking a drain; the move wakes the settled owner.
+    if (this.movingSdkToTerminal.has(sessionId)) {
+      throw queueConflict('The session is moving to tmux. Your rewrite was not sent.')
+    }
     if (this.drainingSessions.has(sessionId)) {
       throw queueConflict('This queue is already dispatching. Your rewrite was not sent.')
     }
@@ -11739,34 +11991,45 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         assertSessionNotRetained(stored, 'dispatching its queue')
         assertIdle(stored)
+        let commandRefusal: unknown
         const result = await this.queuedDispatches.run(
           sessionId,
           { promptId, content },
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
-            return this.normalizeQueuedContent(
-              sessionId, queuedContent, command,
-            )
+            return this.validateQueuedContent(queuedContent, command)
           },
           async (prompt, delivery) => {
+            const content = prompt.command
+              ? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
+                if (!delivery.closed && !delivery.timedOut) commandRefusal = error
+                throw error
+              })
+              : prompt.content
+            if (delivery.closed || delivery.timedOut) {
+              throw queueConflict('The dispatch attempt ended before delivery.')
+            }
             const current = this.store.get(sessionId)
             if (!current) throw queueConflict('The session was removed before dispatch.')
             assertIdle(this.queuedDispatches.view(current))
             if (terminal) {
-              await this.dispatchTargetedTerminalPrompt(sessionId, prompt, delivery)
+              await this.dispatchTargetedTerminalPrompt(sessionId, { ...prompt, content }, delivery)
             } else if (prompt.command) {
               await this.runCommand(
-                sessionId, prompt.content, false, undefined, true, delivery,
+                sessionId, content, false, undefined, true, delivery,
               )
             } else {
               await this.startMessage(
-                sessionId, prompt.content, true, undefined, undefined, delivery,
+                sessionId, content, true, undefined, undefined, delivery,
               )
             }
           },
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
+        if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
+          throw commandRefusal
+        }
         if (result.outcome !== 'sent') {
           this.publishError(sessionId, new Error(result.message))
         }

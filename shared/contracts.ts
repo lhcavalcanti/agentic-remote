@@ -343,6 +343,8 @@ export interface BackgroundTaskSnapshot {
   tasks: BackgroundTask[]
   runningCount: number
   supported: boolean
+  /** From the full SDK roster, even when the running agent is outside `tasks`. */
+  hasRunningBackgroundAgent?: boolean
   /**
    * Set when `tasks` are summaries (`summarizeBackgroundTask`), as a browser
    * that asks is sent: a task's long text is cut or left out, and
@@ -638,13 +640,7 @@ export type ServerEvent =
       /** Set when the session was closed and stays reopenable, not deleted. */
       closed?: boolean
     }
-  | {
-      type: 'session.tasks.updated'
-      sessionId: string
-      tasks: BackgroundTask[]
-      runningCount: number
-      supported: boolean
-    }
+  | ({ type: 'session.tasks.updated'; sessionId: string } & BackgroundTaskSnapshot)
   | {
       type: 'error'
       sessionId?: string
@@ -700,16 +696,7 @@ export type HubEvent =
       replacedBy?: string
       closed?: boolean
     }
-  | {
-      type: 'session.tasks.updated'
-      computerId: string
-      sessionId: string
-      tasks: BackgroundTask[]
-      runningCount: number
-      supported: boolean
-      /** See `BackgroundTaskSnapshot.summary`. */
-      summary?: true
-    }
+  | ({ type: 'session.tasks.updated'; computerId: string; sessionId: string } & BackgroundTaskSnapshot)
   | { type: 'computer.updated'; computer: ComputerSummary }
   | { type: 'computer.removed'; computerId: string }
   | {
@@ -783,14 +770,12 @@ export type HubWireEvent =
       patch: SessionMessagesPatch
     }
   | (SessionTasksUpdated & { patchVersion?: number })
-  | {
+  | ({
       type: 'session.tasks.patched'
       computerId: string
       sessionId: string
-      runningCount: number
-      supported: boolean
       patch: BackgroundTasksPatch
-    }
+    } & Pick<BackgroundTaskSnapshot, 'runningCount' | 'supported' | 'hasRunningBackgroundAgent'>)
 
 /** Sent by a socket whose patch did not apply, for the whole session again. */
 export interface HubResyncRequest {

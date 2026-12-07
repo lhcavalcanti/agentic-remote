@@ -576,6 +576,26 @@ describe('task publications', () => {
     expect(browser.resyncCount).toBe(0)
   })
 
+  it('publishes a hidden SDK agent finishing without resending the visible tasks', () => {
+    const publications = new SessionPublications()
+    const browser = new Browser(true, 500, true)
+    publications.add(browser.socket)
+    const first = { ...listed(hundred()), hasRunningBackgroundAgent: true }
+    publications.broadcast(first)
+    expect(browser.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', true)
+    const reconnect = new Browser(true, 500, true)
+    publications.add(reconnect.socket)
+    publications.broadcast(first)
+    expect(browser.sent).toHaveLength(1)
+    expect(reconnect.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', true)
+    publications.broadcast({ ...first, hasRunningBackgroundAgent: false })
+    expect(frames(browser)[1]).toMatchObject({
+      type: 'session.tasks.patched',
+      patch: { tasks: [], removed: [] },
+    })
+    expect(browser.taskLists.get('local:a')).toHaveProperty('hasRunningBackgroundAgent', false)
+  })
+
   it('sends a task whose whole changed though its summary did not, and nothing when nothing changed', () => {
     const publications = new SessionPublications()
     const browser = new Browser(false, undefined, true)

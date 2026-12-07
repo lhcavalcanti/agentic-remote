@@ -722,6 +722,7 @@ describe('computer pairing lifecycle', () => {
     vi.stubEnv('AGENTIC_REMOTE_FEATURE_NOTIFICATION_CENTER', 'off')
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
     vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(RemoteNodeClient.prototype, 'online', 'get').mockReturnValue(true)
     const id = 'same-computer'
     const now = '2026-12-07T00:00:00.000Z'
     const providers: NodeInfo['providers'] = [

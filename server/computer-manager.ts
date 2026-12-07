@@ -3,6 +3,7 @@ import type { SkillSettingsService } from './skill-settings.js'
 import type { SkillSettingsTarget } from './skill-settings-routes.js'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import type { FastifyBaseLogger } from 'fastify'
 import type {
   ActivityDetail,
   AddComputerInput,
@@ -161,6 +162,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     private readonly identity: NodeIdentityStore,
     private readonly registry: ComputerRegistry,
     private readonly scheduleWorktrees?: ScheduleWorktreeService,
+    private readonly logger?: Pick<FastifyBaseLogger, 'warn'>,
   ) {
     super()
   }
@@ -1569,7 +1571,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     const fence = previousFence && previousFence.generation === computer.lifecycleGeneration
       ? previousFence : { generation: computer.lifecycleGeneration, sessions: new Set<string>() }
     this.remoteStopFences.set(computer.id, fence)
-    const client = new RemoteNodeClient(computer, handleMismatch, verifiedInfo, fence.sessions)
+    const client = new RemoteNodeClient(computer, handleMismatch, verifiedInfo, fence.sessions, this.logger)
     this.clients.set(computer.id, client)
     const reportError = (error: unknown) => {
       if (this.clients.get(computer.id) === client) {

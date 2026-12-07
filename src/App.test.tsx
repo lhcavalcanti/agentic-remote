@@ -1860,36 +1860,53 @@ describe('App', () => {
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value })
         act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       }
+      vi.stubGlobal('WebSocket', class extends MockWebSocket {
+        override readyState = 0
+        override close() { this.readyState = 3 }
+      })
+      const open = (socket: MockWebSocket) => act(async () => {
+        socket.readyState = 1
+        socket.onopen?.()
+      })
+      const presence = (socket: MockWebSocket) => socket.send.mock.calls
+        .map(([data]) => JSON.parse(String(data)))
+        .filter((message) => message.type === 'presence')
+        .map((message) => message.oracleVisible)
       try {
         render(<App />)
         await screen.findByLabelText('Message')
         const socket = MockWebSocket.instances.at(-1)!
-        await act(async () => { socket.onopen?.() })
-        const presence = () => socket.send.mock.calls
-          .map(([data]) => JSON.parse(String(data)))
-          .filter((message) => message.type === 'presence')
-          .map((message) => message.oracleVisible)
-        expect(presence()).toEqual([false])
+        await open(socket)
+        expect(presence(socket)).toEqual([false])
         const dock = document.querySelector<HTMLElement>('.timeline-dock')!
         fireEvent.click(await within(dock).findByRole('button', { name: 'Oracle' }))
-        expect(presence()).toEqual([false, true])
+        expect(presence(socket)).toEqual([false, true])
         setVisibility('hidden')
-        expect(presence()).toEqual([false, true, false])
+        expect(presence(socket)).toEqual([false, true, false])
         setVisibility('visible')
-        expect(presence()).toEqual([false, true, false, true])
-        // Renewed while on screen, so the hub never lets it lapse meanwhile.
-        vi.useFakeTimers()
-        try {
-          const toggle = within(dock).getByRole('button', { name: 'Oracle' })
-          fireEvent.click(toggle)
-          fireEvent.click(toggle)
-          expect(presence()).toEqual([false, true, false, true, false, true])
-          act(() => { vi.advanceTimersByTime(30_000) })
-          expect(presence()).toEqual([false, true, false, true, false, true, true])
-        } finally {
-          vi.useRealTimers()
-        }
+        const resumed = MockWebSocket.instances.at(-1)!
+        expect(resumed).not.toBe(socket)
+        expect(socket.readyState).toBe(3)
+        expect(presence(socket)).toEqual([false, true, false])
+        expect(presence(resumed)).toEqual([])
+        await open(resumed)
+        expect(presence(resumed)).toEqual([true])
+        // Exercise renewal without faking the interval jsdom uses to render.
+        const intervals = vi.spyOn(window, 'setInterval')
+        const cleared = vi.spyOn(window, 'clearInterval')
+        const toggle = within(dock).getByRole('button', { name: 'Oracle' })
+        fireEvent.click(toggle)
+        fireEvent.click(toggle)
+        expect(presence(resumed)).toEqual([true, false, true])
+        const renewals = intervals.mock.calls.flatMap(([callback, delay], index) => {
+          const handle = intervals.mock.results[index]?.value
+          return delay === 30_000 && typeof callback === 'function' &&
+            !cleared.mock.calls.some(([cancelled]) => cancelled === handle) ? [callback] : []
+        })
+        await act(async () => { for (const renew of renewals) renew() })
+        expect(presence(resumed)).toEqual([true, false, true, true])
       } finally {
+        vi.unstubAllGlobals()
         if (visibility) Object.defineProperty(document, 'visibilityState', visibility)
         else Reflect.deleteProperty(document, 'visibilityState')
       }
@@ -7673,10 +7690,13 @@ describe('App', () => {
       await pause()
       expect(ahead()).toHaveLength(0)
 
+      const previous = MockWebSocket.instances.at(-1)
       visibility.mockReturnValue('visible')
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))
       })
+      expect(MockWebSocket.instances.at(-1)).not.toBe(previous)
+      openSocket()
       await waitFor(() => expect(ahead()).toHaveLength(1))
       act(() => MockWebSocket.instances.at(-1)?.onclose?.())
       expect(ahead()[0].signal?.aborted).toBe(true)
@@ -20377,6 +20397,51 @@ describe('App', () => {
     expect(
       screen.queryByRole('button', { name: 'Move session to tmux' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('arms the event watchdog on visibility return even when reconnect is deduped', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      const before = MockWebSocket.instances.length
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      const connecting = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(connecting, 'close')
+      visibility.mockReturnValue('visible')
+      act(() => document.dispatchEvent(new Event('visibilitychange')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for keepalive support before enforcing an opened event socket deadline', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      visibility.mockReturnValue('visible')
+      act(() => window.dispatchEvent(new Event('online')))
+      const socket = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(socket, 'close')
+      act(() => socket.onopen?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+      expect(close).not.toHaveBeenCalled()
+
+      act(() => socket.onmessage?.({ data: '{"type":"keepalive"}' } as MessageEvent))
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('resynchronizes sessions when the event stream reconnects', async () => {

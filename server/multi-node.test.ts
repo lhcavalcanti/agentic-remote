@@ -944,9 +944,12 @@ describe('multi-node hub', () => {
       await vi.waitFor(() => expect(hub.manager!.listComputers().find((computer) => computer.id === computerId)?.online).toBe(true))
       await vi.waitFor(() => expect(hub.manager!['clients'].get(computerId)!['socket']?.readyState).toBe(1))
       const observed = vi.spyOn(hub.notificationCenter!, 'hub')
-      remoteService.emit('event', { type: 'session.upserted', session: pending })
-      await vi.waitFor(() => expect(observed).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'session.upserted', session: expect.objectContaining({ id: pending.id }),
+      // Distinguish the live replay from resync without changing the request identity.
+      const replay = { ...pending, title: 'Replayed node review' }
+      remoteService.emit('event', { type: 'session.upserted', session: replay })
+      await vi.waitFor(() => expect(observed.mock.calls.map(([event]) => event)).toContainEqual(expect.objectContaining({
+        type: 'session.upserted',
+        session: expect.objectContaining({ computerId, id: replay.id, title: replay.title }),
       })))
       await hub.notificationCenter!.flush()
       expect(await hub.notificationCenter!.store.list({ kind: 'session.needs-input' })).toEqual([])

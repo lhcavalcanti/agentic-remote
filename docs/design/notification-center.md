@@ -4,7 +4,7 @@ The hub enables this service with `AGENTIC_REMOTE_FEATURE_NOTIFICATION_CENTER=on
 
 ## Classification and delivery
 
-The existing push ingress first admits hub and Oracle signals to the canonical classifier. Classification and persistence do not depend on global delivery scope, session mute, subscriptions, or Oracle presence. External push delivery waits for the corresponding atomic commit. Existing channel decisions are captured at event time, not after disk I/O: changing presence, mute, scope, or clearing a conversation while a write is pending cannot change its delivery decision. Push payloads, urgency, tags, test notifications, startup reprocessing, and mute transfer remain unchanged; the new socket invalidation raises no Web Push notification.
+The existing push ingress first admits hub and Oracle signals to the canonical classifier. Classification and persistence do not depend on global delivery scope, session mute, subscriptions, or Oracle presence. External push delivery waits for the corresponding atomic commit. For a live session, the record and delivery use the same event-time mute, including earlier queued mute changes and clear transfers. Later changes to mute, presence, or scope do not reclassify the event while its record is saving. Cleaning up a muted, retired session does not release its pending pushes. Push payloads, urgency, tags, test notifications, startup reprocessing, and mute transfer remain unchanged; the new socket invalidation raises no Web Push notification.
 
 | Signal | Record |
 | --- | --- |

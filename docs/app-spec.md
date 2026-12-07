@@ -260,6 +260,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   predates it leaves each browser its own. An address that names a session
   MUST still win, and an open page MUST NOT change its session because another
   browser opened one.
+- Each different session the reader selects MUST have its own browser history
+  entry, including selections made by shortcut before an earlier session
+  finishes loading. Startup selection and stale-link correction MUST NOT push
+  an entry, and Back and Forward follow the existing entries.
 - After visibility return (unlock or wake), a refresh whose requests never
   reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
   only mark the data stale as reconnecting and retry with backoff while the
@@ -2099,6 +2103,13 @@ clear replacement IDs without losing, duplicating, or reordering content.
 - Recording MUST NOT send a prompt automatically.
 
 ## 7. Attachments and audio
+
+When using a Microsoft Dev Tunnels URL, the browser MUST reject session
+attachments, Oracle attachments, and selected or recorded audio when the
+multipart request would exceed 16 MB (16,000,000 bytes), allowing for
+framing. The tunnel limit takes priority over app size errors, and a later
+error in the same selection MUST NOT erase the tunnel warning.
+This does not change the app's upload limits on other access paths.
 
 ### 7.1 Documents
 

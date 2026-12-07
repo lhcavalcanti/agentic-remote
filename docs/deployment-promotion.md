@@ -407,13 +407,18 @@ bin/agentic-remote-gate <PR-number|full-sha> [--repo owner/name] [--no-status] [
 3. It runs `pnpm install --frozen-lockfile --ignore-scripts
    --ignore-pnpmfile`, `pnpm rebuild` (the dependency build scripts the
    lockfile allows), a browser preflight, `pnpm check`, `NODE_ENV=production
-   pnpm check`, then the hermetic browser specs (`pnpm exec playwright test
+   pnpm check:production` (the `fast` files and the build, which is where the
+   inherited `NODE_ENV` regression shows; a commit whose `package.json` has no
+   `check:production` script runs `NODE_ENV=production pnpm check` instead),
+   then the hermetic browser specs (`pnpm exec playwright test
    --project=chromium --forbid-only`) in the same clone, through the Corepack
    pnpm the `packageManager` field pins to a plain release version (anything
    else fails). The tree, untracked files included, must stay clean and on the
-   SHA after each step.
+   SHA after each step. `AGENTIC_REMOTE_TEST_WORKERS`, when set to a positive
+   integer in the gate's environment, is passed to both checks (`1` runs the
+   `fast` files serially); any other value fails the gate.
 4. It posts `success` with the test counts and total duration, for example
-   `normal+production: 5099 passed, 1 skipped; browser: 9 passed (58m)`, only
+   `normal: 5099 passed, 1 skipped; production: 4100 passed; browser: 9 passed (58m)`, only
    when both checks exit cleanly and each reports passed tests and no failed
    ones, and the browser specs pass with none failed. Any failure,
    including install failure, a `HEAD` mismatch, a dirty tree, a missing or

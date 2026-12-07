@@ -289,6 +289,7 @@ import {
   sessionFileValidationError,
   supportsSessionFile,
 } from '../shared/session-files'
+import { devTunnelsUploadError } from './dev-tunnels-upload'
 import {
   activateSession,
   cancelBackgroundTask,
@@ -4251,6 +4252,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the next selection change is the user navigating (a new history
   // entry) or the app resolving one for them (the same entry, corrected).
   const historyIntentRef = useRef<'push' | 'replace'>('replace')
+  const readerHistory = useRef<{ revision: number; steps: Array<{ computer: string; session: string }> }>({
+    revision: 0,
+    steps: [],
+  })
+  const [readerHistoryRevision, setReaderHistoryRevision] = useState(0)
   const appShortcutRef = useRef<(event: globalThis.KeyboardEvent) => void>(
     () => {},
   )
@@ -6353,6 +6359,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      const history = readerHistory.current
+      // An older render may synchronize before the click and shortcut commit.
+      // Wait for that selection before appending each of their entries.
+      if (history.steps.length && history.revision !== readerHistoryRevision) return
       const selectedSession = sessions.find(
         (session) => sessionKey(session) === selectedKey,
       )
@@ -6394,6 +6404,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      for (const step of history.steps.splice(0)) {
+        const address = `${window.location.pathname}?${new URLSearchParams(step)}`
+        if (address !== `${window.location.pathname}${window.location.search}`) {
+          window.history.pushState({}, '', address)
+        }
+      }
       const intent = historyIntentRef.current
       historyIntentRef.current = 'replace'
       if (next === `${window.location.pathname}${window.location.search}`) {
@@ -6416,6 +6432,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeMode,
     loading,
     locationKnowledgeTarget,
+    readerHistoryRevision,
     selectedKey,
     sessions,
   ])
@@ -6423,6 +6440,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const followHistory = () => {
       const target = readSelectionFromLocation()
+      readerHistory.current.steps.length = 0
       historyIntentRef.current = 'replace'
       if (!target.selection) {
         setLocationKnowledgeTarget(undefined)
@@ -10311,7 +10329,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function stepSession(direction: -1 | 1) {
-    const next = stepVisibleSession(navigationView.visible, selectedKey, direction)
+    const next = stepVisibleSession(navigationView.visible, selectedKeyStateRef.current, direction)
     if (next) {
       selectSession(next)
     }
@@ -10926,16 +10944,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
-    historyIntentRef.current = 'push'
-    setLocationKnowledgeTarget(undefined)
-    if (sessionKey(session) === selectedKey) {
-      // Opening the open session again reads it, even one you marked unread.
-      unreadHoldRef.current = undefined
-      requestReadRef.current(selectedKey)
+    const key = sessionKey(session)
+    const alreadyChosen = key === selectedKeyStateRef.current
+    historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
+    if (opened && !alreadyChosen) {
+      const history = readerHistory.current
+      history.steps.push({ computer: session.computerId, session: session.id })
+      setReaderHistoryRevision(++history.revision)
     }
-    setSelectedKey(sessionKey(session))
+    setLocationKnowledgeTarget(undefined)
+    if (key === selectedKey) {
+      // Reopening the rendered session reads it even if another choice has not painted yet.
+      unreadHoldRef.current = undefined
+      requestReadRef.current(key)
+    }
+    selectedKeyStateRef.current = key
+    setSelectedKey(key)
     if (opened) {
-      rememberOpenedSession(sessionKey(session))
+      rememberOpenedSession(key)
     }
     setSidebarOpen(false)
     setError(undefined)
@@ -12017,13 +12043,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     file: File,
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
+    reportBatchError?: (message: string) => void,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
-    setError(undefined)
+    if (!reportBatchError) setError(undefined)
     try {
       const result = await transcribeAudio(file)
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
@@ -12035,7 +12062,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         window.requestAnimationFrame(() => focusComposer(targetKey))
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      const reportError = reportBatchError ?? setError
+      reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
       if (audioInputRef.current) {
@@ -12197,7 +12225,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     recorder.stop()
   }
 
-  async function uploadFile(attachment: ComposerAttachment) {
+  async function uploadFile(
+    attachment: ComposerAttachment,
+    reportError: (message: string) => void = setError,
+  ) {
     if (!attachment.file) {
       updateAttachment(attachment.ownerKey, attachment.id, {
         status: 'failed',
@@ -12207,7 +12238,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     setUploadingFile(true)
-    setError(undefined)
     updateAttachment(attachment.ownerKey, attachment.id, {
       status: 'uploading',
       error: undefined,
@@ -12248,7 +12278,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           error: message,
           retryable: true,
         })
-        setError(message)
+        reportError(message)
       }
     } finally {
       setUploadingFile(false)
@@ -12308,7 +12338,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         work.push({ file, audio: true })
       } else if (liveTarget) {
         const preflightError = preflightErrors.get(file)
-        const error = preflightError?.message || sessionFileValidationError(file)
+        const error = preflightError?.message ?? devTunnelsUploadError(file) ?? sessionFileValidationError(file)
         const attachment: ComposerAttachment = {
           id: attachmentId(),
           ownerKey,
@@ -12335,6 +12365,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!work.some((item) => item.audio)) {
       releaseIntake?.()
     }
+    if (work.some((item) => item.audio || item.attachment.status !== 'failed')) {
+      setError(undefined)
+    }
+    const batchErrors = new Set<string>()
+    const reportBatchError = (message: string) => {
+      batchErrors.add(message)
+      setError([...batchErrors].join(' '))
+    }
     for (const item of work) {
       if (item.audio) {
         try {
@@ -12342,7 +12380,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
           ) {
-            await transcribeFile(item.file, targetSession, intakeSequence)
+            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12359,7 +12397,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } else if (item.attachment.status !== 'failed') {
         const current = currentAttachment(item.attachment.id)
         if (current) {
-          await uploadFile(current)
+          await uploadFile(current, reportBatchError)
         }
       }
     }
@@ -12417,7 +12455,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           for (const file of files) {
             const validationError = isAudioFile(file)
               ? undefined
-              : sessionFileValidationError(file)
+              : devTunnelsUploadError(file) ?? sessionFileValidationError(file)
             if (validationError) {
               preflightErrors.set(file, {
                 message: validationError,
@@ -12493,7 +12531,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function retryAttachment(attachment: ComposerAttachment): Promise<void> {
-    return queueAttachmentWork(() => uploadFile(attachment))
+    return queueAttachmentWork(() => {
+      if (attachment.file) setError(undefined)
+      return uploadFile(attachment)
+    })
   }
 
   function audioFileChanged(event: ChangeEvent<HTMLInputElement>) {

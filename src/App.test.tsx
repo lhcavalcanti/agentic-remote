@@ -10715,7 +10715,7 @@ describe('App', () => {
     })
   })
 
-  it('shows an error instead of dropping pasted files while recording', async () => {
+  it('shows a rejected-paste warning while recording and clears it when transcribing', async () => {
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = () => true
       state: RecordingState = 'inactive'
@@ -10727,9 +10727,15 @@ describe('App', () => {
 
       stop() {
         this.state = 'inactive'
+        this.dispatchEvent(new BlobEvent('dataavailable', {
+          data: new Blob(['voice'], { type: this.mimeType }),
+        }))
         this.dispatchEvent(new Event('stop'))
       }
     }
+    vi.mocked(transcribeAudio).mockResolvedValueOnce({
+      transcript: 'A finished recording', durationSeconds: 1,
+    })
     const originalMediaDevices = navigator.mediaDevices
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -10761,6 +10767,9 @@ describe('App', () => {
       .not.toHaveLength(0)
     expect(uploadSessionFile).not.toHaveBeenCalled()
     expect(textarea).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+    await waitFor(() => expect(textarea).toHaveValue('A finished recording'))
+    expect(screen.queryAllByText('Stop recording before attaching files.')).toHaveLength(0)
 
     vi.unstubAllGlobals()
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -11087,6 +11096,60 @@ describe('App', () => {
       replacement.computerId,
       replacement.id,
     ])
+  })
+
+  it('keeps an oversized audio warning alongside later errors in the attachment batch', async () => {
+    const warning = 'Microsoft Dev Tunnels limits uploads to 16 MB.'
+    vi.mocked(transcribeAudio)
+      .mockRejectedValueOnce(new Error(warning))
+      .mockResolvedValueOnce({ transcript: 'A short recording', durationSeconds: 2 })
+      .mockRejectedValueOnce(new Error('Could not transcribe the second recording.'))
+    vi.mocked(uploadSessionFile).mockResolvedValueOnce({
+      name: 'notes.pdf', path: '/private/uploads/notes.pdf', size: 5,
+    }).mockRejectedValueOnce(new Error('Could not upload the report.'))
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [
+          new File(['large audio'], 'large.wav', { type: 'audio/wav' }),
+          new File(['short audio'], 'short.wav', { type: 'audio/wav' }),
+          new File(['broken audio'], 'broken.wav', { type: 'audio/wav' }),
+          new File(['notes'], 'notes.pdf', { type: 'application/pdf' }),
+          new File(['report'], 'report.pdf', { type: 'application/pdf' }),
+        ],
+        items: [],
+        getData: () => '',
+      },
+    })
+    await waitFor(() => {
+      expect((textarea as HTMLTextAreaElement).value).toContain('A short recording')
+      expect((textarea as HTMLTextAreaElement).value).toContain('notes.pdf')
+      const alert = screen.getAllByRole('alert').find((element) => element.textContent?.includes(warning))
+      expect(alert).toBeVisible()
+      expect(alert).toHaveTextContent('Could not transcribe the second recording.')
+      expect(alert).toHaveTextContent('Could not upload the report.')
+    })
+  })
+
+  it.each(['picker', 'paste'] as const)('shows the tunnel limit before the app limit for a session attachment from %s', async (intake) => {
+    const dom = Reflect.get(globalThis, 'jsdom') as { reconfigure: (options: { url: string }) => void }
+    const originalUrl = window.location.href
+    dom.reconfigure({ url: 'https://fixture-4317.usw2.devtunnels.ms/' })
+    try {
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      const file = new File([new Uint8Array(26 * 1024 * 1024)], 'large.pdf', { type: 'application/pdf' })
+      if (intake === 'picker') {
+        fireEvent.change(screen.getByLabelText('File attachment'), { target: { files: [file] } })
+      } else {
+        fireEvent.paste(textarea, { clipboardData: { files: [file], items: [], getData: () => '' } })
+      }
+      expect(await screen.findByText(/Microsoft Dev Tunnels.*16 MB/)).toBeVisible()
+      expect(uploadSessionFile).not.toHaveBeenCalled()
+    } finally {
+      dom.reconfigure({ url: originalUrl })
+    }
   })
 
   it('transcribes later audio in a pasted batch after clear replaces the session', async () => {
@@ -19073,13 +19136,18 @@ describe('App', () => {
     expect(closeSession).not.toHaveBeenCalled()
   })
 
-  it('reveals a card close failure from the phone session drawer', async () => {
+  it('shows a card close failure from the phone drawer without replacing the prior session in Back', async () => {
     const originalWidth = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
     vi.mocked(closeSession).mockRejectedValueOnce(new Error('Node refused the close'))
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+      id === secondSession.id ? secondSession : session)
+    window.history.replaceState({}, '', '/')
+    window.history.pushState({}, '', `/?computer=${computer.id}&session=${secondSession.id}`)
     try {
       render(<App />)
-      await screen.findAllByText('Project chat')
+      await screen.findAllByText('Second chat')
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close Project chat' }))
       confirmClose()
@@ -19088,6 +19156,13 @@ describe('App', () => {
         'Node refused the close',
       )
       expect(document.querySelector('.sidebar')).not.toHaveClass('sidebar--open')
+      await waitFor(() => expect(window.location.search).toContain(`session=${session.id}`))
+      await act(async () => {
+        const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+        window.history.back()
+        await traversed
+      })
+      await waitFor(() => expect(window.location.search).toContain(`session=${secondSession.id}`))
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
     }
@@ -23797,6 +23872,52 @@ describe('App', () => {
     expect(titles()).toEqual(['Zulu', 'Mike', 'Alpha'])
   })
 
+  it.each([
+    ['ArrowUp', 'history-up', 'History up'],
+    ['ArrowDown', 'history-down', 'History down'],
+  ] as const)('preserves rapid session navigation history with Alt+%s', async (arrow, targetId, targetTitle) => {
+    const items = [
+      { ...session, id: 'history-up', title: 'History up', updatedAt: session.updatedAt, messages: [] },
+      { ...session, id: 'history-middle', title: 'History middle', messages: [] },
+      { ...session, id: 'history-down', title: 'History down', messages: [] },
+      { ...session, id: 'history-origin', title: 'History origin', messages: [] },
+    ]
+    const address = (id: string) => `?computer=${computer.id}&session=${id}`
+    window.history.replaceState({}, '', `/${address('history-origin')}`)
+    localStorage.setItem('agentic-remote:session-order', JSON.stringify({
+      [computer.id]: items.map((item) => `${computer.id}:${item.id}`),
+    }))
+    const middle = new Promise<ManagedSession>(() => {})
+    vi.mocked(listSessions).mockResolvedValue(items)
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) => {
+      if (id === 'history-middle') return middle
+      return items.find((item) => item.id === id)!
+    })
+    const back = () => act(async () => {
+      const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+      window.history.back()
+      await traversed
+    })
+    const activeTitle = () => document.querySelector('.session-item--active strong')?.textContent
+    render(<App />)
+    await waitFor(() => expect(activeTitle()).toBe('History origin'))
+    const openMiddle = screen.getByRole('button', { name: /^History middle,/ })
+
+    act(() => {
+      fireEvent.click(openMiddle)
+      fireEvent.keyDown(window, { key: arrow, code: arrow, altKey: true })
+    })
+    await waitFor(() => expect(activeTitle()).toBe(targetTitle))
+    expect(window.location.search).toBe(address(targetId))
+    await back()
+    await waitFor(() => expect(activeTitle()).toBe('History middle'))
+    expect(window.location.search).toBe(address('history-middle'))
+    expect(getSession).toHaveBeenCalledWith(computer.id, 'history-middle')
+    await back()
+    await waitFor(() => expect(activeTitle()).toBe('History origin'))
+    expect(window.location.search).toBe(address('history-origin'))
+  })
+
   it('keeps session shortcuts inside the visible search and attention results', async () => {
     const items = [
       { ...session, id: 'visible-first', title: 'Visible first', messages: [] },
@@ -24136,12 +24257,17 @@ describe('App', () => {
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
 
-      // So does opening it again.
+      // Leaving and reopening it in one render still reads it.
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Project chat as unread' }))
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, true))
-      fireEvent.click(await screen.findByRole('button', { name: /^Project chat, unread,/ }))
+      const reopen = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      const leave = screen.getByRole('button', { name: /^Other work,/ })
+      act(() => {
+        fireEvent.click(leave)
+        fireEvent.click(reopen)
+      })
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
       expect(saveSessionUnread).toHaveBeenCalledTimes(4)

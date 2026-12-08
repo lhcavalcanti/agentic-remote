@@ -46,6 +46,7 @@ import type {
   WorkspaceSearchResponse,
   SideQuestionExchange,
 } from '../shared/contracts.js'
+import { TRANSCRIPTION_MODEL_ACTIONS, type SpeechModelId, type TranscriptionModelAction } from '../shared/transcription-models.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
 import type { RegisteredComputer } from './computer-registry.js'
 import {
@@ -284,6 +285,20 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       '/node-api/transcription/models',
       { signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal },
       5_000,
+      false,
+    )
+  }
+
+  /** Downloads, deletes, or switches one of the node's models; answers its models after. */
+  manageTranscriptionModel(action: TranscriptionModelAction, modelId: SpeechModelId, signal?: AbortSignal): Promise<unknown> {
+    const route = TRANSCRIPTION_MODEL_ACTIONS.find((entry) => entry.action === action)!
+    return this.request<unknown>(
+      `/node-api/transcription/models/${encodeURIComponent(modelId)}${route.suffix}`,
+      {
+        method: route.method,
+        signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal,
+      },
+      15_000,
       false,
     )
   }

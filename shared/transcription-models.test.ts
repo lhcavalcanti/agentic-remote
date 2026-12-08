@@ -105,6 +105,29 @@ describe('schemas', () => {
     expect(parsed).not.toHaveProperty('measuring')
   })
 
+  it('reads what a computer that manages its models reports, and drops parts it cannot read', () => {
+    const parsed = transcriptionModelsSchema.parse({
+      computerName: 'development',
+      engine: { name: 'parakeet', threads: 4, model: 'zipformer-en' },
+      manageable: true,
+      models: [
+        { ...parakeet, state: 'installed', installedBy: 'setup', usedBytes: 671_342_366, removable: false },
+        { ...parakeet, id: 'zipformer-en', name: 'Zipformer English', version: 'v1', state: 'in-use', installedBy: 'settings', removable: false },
+      ],
+      download: { modelId: 'nemotron-streaming', phase: 'downloading', receivedBytes: 1_000, totalBytes: 475_273_363, startedAt: '2026-12-08T04:00:00.000Z' },
+      switching: { modelId: 'parakeet-ultra', phase: 'teleporting', startedAt: '2026-12-08T04:00:00.000Z' },
+      lastFailure: { modelId: 'nemotron-streaming', action: 'download', message: 'The disk on development filled up', at: '2026-12-08T04:00:00.000Z' },
+    })
+    expect(parsed.engine).toEqual({ name: 'parakeet', threads: 4, model: 'zipformer-en' })
+    expect(parsed.models.map((model) => [model.id, model.installedBy, model.removable])).toEqual([
+      ['parakeet-ultra', 'setup', false], ['zipformer-en', 'settings', false],
+    ])
+    expect(parsed.download).toMatchObject({ modelId: 'nemotron-streaming', receivedBytes: 1_000 })
+    // A phase from a newer release is dropped rather than failing the list.
+    expect(parsed.switching).toBeUndefined()
+    expect(parsed.lastFailure).toMatchObject({ action: 'download' })
+  })
+
   it('reads a list that no longer says whether a model can be measured', () => {
     expect(transcriptionModelsSchema.parse({ computerName: 'development', models: [parakeet] }).models[0].state).toBe('in-use')
   })

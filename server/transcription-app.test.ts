@@ -204,9 +204,12 @@ describe('transcription engine wiring', () => {
     const runtime = await buildApp({ dataDirectory, logger, managerAgent: false })
     try {
       const modelDirectory = installedParakeetModelDirectory(dataDirectory)
-      expect(runtime.transcriptionEngine).toEqual({
-        config: { engine: 'unavailable', automatic: { modelDirectory, missingFile: 'encoder.int8.onnx' } },
+      expect(runtime.transcriptionEngine.config).toEqual({
+        engine: 'unavailable', automatic: { modelDirectory, missingFile: 'encoder.int8.onnx' },
       })
+      // A worker without a model stands ready for one chosen in Settings, and says why it has none.
+      expect(runtime.transcriptionEngine.worker?.model).toBeUndefined()
+      expect(runtime.transcriptionEngine.worker?.unavailableReason).toBe('missing Parakeet model file: encoder.int8.onnx')
       expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
         engine: 'parakeet',
         modelDirectory,
@@ -235,7 +238,7 @@ describe('transcription engine wiring', () => {
     })
     try {
       await runtime.app.ready()
-      expect(runtime.transcriptionEngine.worker).toBeUndefined()
+      expect(runtime.transcriptionEngine.worker?.model).toBeUndefined()
       expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
         engine: 'parakeet',
         setupFailed: true,
@@ -352,7 +355,7 @@ describe('transcription engine wiring', () => {
       await runtime.app.ready()
       expect(runtime.transcriptionEngine.worker?.state).toBe('stopped')
       expect(lines.map((line) => JSON.parse(line).msg))
-        .toContain('Parakeet transcription engine loads on its first recording or live dictation')
+        .toContain('Transcription engine loads on its first recording or live dictation')
       const capabilities = await runtime.app.inject({
         method: 'GET',
         url: '/node-api/dictation/capabilities',

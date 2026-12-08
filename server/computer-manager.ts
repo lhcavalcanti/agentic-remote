@@ -1,4 +1,5 @@
 import type { DirectoryScope } from './directory-browser.js'
+import type { SpeechModelId, TranscriptionModelAction } from '../shared/transcription-models.js'
 import type { SkillSettingsService } from './skill-settings.js'
 import type { SkillSettingsTarget } from './skill-settings-routes.js'
 import { EventEmitter } from 'node:events'
@@ -839,6 +840,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw new Error('Local speech-to-text models do not use a remote connection')
     }
     return this.requireClient(computerId).transcriptionModels(signal)
+  }
+
+  manageTranscriptionModel(computerId: string, action: TranscriptionModelAction, modelId: SpeechModelId, signal?: AbortSignal) {
+    const computer = this.requireComputer(computerId)
+    if (computer.isLocal) {
+      throw new Error('Local speech-to-text models do not use a remote connection')
+    }
+    return this.requireClient(computerId).manageTranscriptionModel(action, modelId, signal)
   }
 
   async transcribeAudio(

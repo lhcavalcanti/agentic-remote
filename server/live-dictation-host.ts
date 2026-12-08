@@ -28,6 +28,10 @@ export type LiveDictationEngineState = 'stopped' | 'starting' | 'ready' | 'faile
 export type LiveDictationEngine = LiveDecoder & {
   readonly state: LiveDictationEngineState
   start?(): Promise<void>
+  /** Set while the engine has no model to load at all. */
+  readonly unavailableReason?: string
+  /** The model chosen in Settings, when it is not Parakeet. */
+  readonly engineName?: string
 }
 
 export interface LiveDictationLog {
@@ -128,10 +132,10 @@ export class LiveDictationHost {
   #unavailableReason(): string | undefined {
     const computerName = this.#options.computerName()
     const engine = this.#options.engine
-    if (!engine) return `Live dictation needs the Parakeet engine on ${computerName}`
+    if (!engine || engine.unavailableReason !== undefined) return `Live dictation needs the Parakeet engine on ${computerName}`
     if (engine.state === 'ready' || engine.state === 'starting') return undefined
     if (engine.state === 'stopped' && engine.start) return undefined
-    return `Parakeet is unavailable on ${computerName}`
+    return `${engine.engineName ?? 'Parakeet'} is unavailable on ${computerName}`
   }
 }
 

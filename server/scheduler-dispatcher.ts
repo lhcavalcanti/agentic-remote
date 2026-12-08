@@ -64,6 +64,7 @@ export class SchedulerDispatcher {
   private timer?: ReturnType<typeof setTimeout>
   private work: Promise<unknown> = Promise.resolve()
   private launches = new Map<string, Promise<void>>()
+  private readonly stops = new Map<string, Promise<void>>()
   private readonly deferredOverlaps = new Set<string>()
   private readonly stopAdmissions = new Map<string, Promise<ScheduleRun>>()
   private reconcilingRunId?: string
@@ -84,6 +85,7 @@ export class SchedulerDispatcher {
   start(): Promise<void> {
     return this.starting ??= this.exclusive(async () => {
       await this.store.initialize()
+      if (this.store.isReadOnly()) return
       await this.store.expireProposals()
       // Pending intent is reconciled too: no catch-up or fresh launch may run first.
       const runtimeAt = this.now()
@@ -156,16 +158,17 @@ export class SchedulerDispatcher {
     this.stopAdmissions.set(id, admission)
     try { await admission }
     finally { if (this.stopAdmissions.get(id) === admission) this.stopAdmissions.delete(id) }
-    return this.exclusive(async () => {
+    const operation = await this.exclusive(async () => {
       const run = this.store.getRun(id)
-      if (isInFlight(run)) await this.requestStop(run)
+      const stop = isInFlight(run) ? await this.requestStop(run) : { completion: undefined }
       if (this.active) {
         await this.drain()
         this.planWake()
       }
-
-      return this.store.getRun(id)
+      return stop
     })
+    await operation.completion
+    return this.store.getRun(id)
   }
 
   async abandonRun(id: string): Promise<ScheduleRun> {
@@ -377,7 +380,7 @@ export class SchedulerDispatcher {
     const stopping = this.stopAdmissions.get(run.id)
     if (stopping) await stopping
     const current = this.store.getRun(run.id)
-    if (!isInFlight(current)) return
+    if (!isInFlight(current) || this.stops.has(run.id)) return
     this.reconcilingRunId = run.id
     try { await this.reconcileRun(current, runtimeAt) }
     finally { this.reconcilingRunId = undefined }
@@ -440,24 +443,46 @@ export class SchedulerDispatcher {
     }
   }
 
-  private async requestStop(run: ScheduleRun): Promise<void> {
-    const stopping = run.status === 'stopping' ? run : await this.store.beginStop(run.id, this.at())
-    if (stopping.status !== 'stopping') return
+  private async requestStop(run: ScheduleRun): Promise<{ completion?: Promise<void> }> {
+    const existing = this.stops.get(run.id)
+    if (existing) return { completion: existing }
+    const stopping = run.status === 'stopping' ? this.store.getRun(run.id) : await this.store.beginStop(run.id, this.at())
+    if (stopping.status !== 'stopping' || this.closed) return {}
     if (!this.targetMatches(stopping)) {
       await this.store.changeRun(stopping.id, {
         outcomeUnknown: true,
         error: 'Target pairing changed; stopping requires the pinned pairing',
-      })
-      return
+      }, stopping.status)
+      return {}
     }
-    if (this.launches.has(run.id) && !stopping.sessionId) return
+    if (this.launches.has(run.id) && !stopping.sessionId) return {}
+    // The durable stopping row retains its slot and blocks same-schedule work.
+    // Do not hold the dispatcher's queue while waiting on its owner.
+    const completion = this.acknowledgeStop(stopping)
+      .catch(() => this.warn('Could not settle a scheduler Stop; it remains reserved for reconciliation'))
+      .finally(() => this.stops.delete(stopping.id))
+    this.stops.set(stopping.id, completion)
+    return { completion }
+  }
+
+  private async acknowledgeStop(run: ScheduleRun): Promise<void> {
     let ack: ScheduleStopAcknowledgement
-    try { ack = await this.launcher.stop(stopping) }
+    try { ack = await this.launcher.stop(run) }
     catch { ack = { outcome: 'unknown' } }
-    if (this.store.isRunAbandoned(run.id)) return
-    if (ack.outcome === 'stopped' && (!ack.sessionId || !stopping.sessionId || ack.sessionId === stopping.sessionId)) {
-      await this.finish(stopping, 'stopped')
-    } else await this.store.changeRun(run.id, { outcomeUnknown: true })
+    if (this.closed) return
+    await this.exclusive(async () => {
+      if (this.closed || this.store.isRunAbandoned(run.id)) return
+      const current = this.store.getRun(run.id)
+      if (current.status !== 'stopping') return
+      const sessionId = current.sessionId ?? current.rootPromptAcceptance?.sessionId
+      if (ack.outcome === 'stopped' && (!ack.sessionId || !sessionId || ack.sessionId === sessionId)) {
+        await this.finish(current, 'stopped')
+        if (this.active) {
+          await this.drain()
+          this.planWake()
+        }
+      } else await this.store.changeRun(run.id, { outcomeUnknown: true }, current.status)
+    })
   }
 
   private finish(run: ScheduleRun, status: ScheduleRun['status'], error?: string): Promise<ScheduleRun> {

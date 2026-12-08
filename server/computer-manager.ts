@@ -368,7 +368,11 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return id
   }
 
-  async removeComputer(id: string, expectedGeneration?: string): Promise<void> {
+  async removeComputer(
+    id: string,
+    expectedGeneration?: string,
+    retireCatalog?: (generation: string, publish: () => Promise<void>) => Promise<unknown>,
+  ): Promise<void> {
     return this.withComputerPairingExclusive(id, () => this.pairingExclusive(async () => {
       if (id === this.identity.info.id) {
         throw new Error('The local hub cannot be removed')
@@ -379,6 +383,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
           statusCode: 409,
         })
       }
+      const publishWith: RegistryPublication | undefined = retireCatalog && lifecycleGeneration
+        ? (publish) => retireCatalog(lifecycleGeneration, publish)
+        : undefined
       await this.registry.remove(id, () => {
         const client = this.clients.get(id)
         this.clients.delete(id)
@@ -387,7 +394,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         this.sessionCache.delete(id)
         this.metadataClients.delete(id)
         this.remoteStopFences.delete(id)
-      })
+      }, publishWith)
       this.emit('event', { type: 'computer.removed', computerId: id, lifecycleGeneration })
     }))
   }

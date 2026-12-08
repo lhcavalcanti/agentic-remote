@@ -154,7 +154,7 @@ describe('audio owner initialization', () => {
     expect(store.snapshot().values[key]).toMatchObject({ computerId: 'hub-id' })
   })
 
-  it.each(['old ID as a name', 'removed and re-added'] as const)('does not auto-select a prior owner through %s', async (kind) => {
+  it.each(['old ID as a name', 'a reused name after removal'] as const)('does not auto-select a prior owner through %s', async (kind) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'audio-owners-registry-'))
     directories.push(directory)
     const registry = new ComputerRegistry(directory)
@@ -170,7 +170,7 @@ describe('audio owner initialization', () => {
       await registry.upsert({ ...old, id: 'unrelated', name: legacy, lifecycleGeneration: 'unrelated-generation' })
     } else {
       await registry.remove(old.id)
-      await registry.upsert({ ...old, lifecycleGeneration: 'new-generation' })
+      await registry.upsert({ ...old, id: 'unrelated', lifecycleGeneration: 'new-generation' })
     }
     const reopened = new ComputerRegistry(directory)
     await reopened.initialize()

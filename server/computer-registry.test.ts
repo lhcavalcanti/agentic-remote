@@ -86,6 +86,9 @@ describe('ComputerRegistry', () => {
     expect(reloaded.list()).toEqual([
       expect.objectContaining({ id: 'keep-me' }),
     ])
+    expect(reloaded.isRetired('remove-me')).toBe(true)
+    await reloaded.remove('unknown')
+    expect(reloaded.isRetired('unknown')).toBe(false)
   })
 
   it('persists a lifecycle generation while migrating a legacy pairing', async () => {

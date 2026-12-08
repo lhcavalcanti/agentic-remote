@@ -276,7 +276,7 @@ describe('computer pairing lifecycle', () => {
     }
   })
 
-  it('retires old Knowledge roots before Replace and on a generation-blind rollback', async () => {
+  it.each(['replace', 'remove'] as const)('retires old Knowledge roots before %s and on a generation-blind rollback', async (action) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
@@ -319,15 +319,17 @@ describe('computer pairing lifecycle', () => {
         expect(list).toHaveBeenCalledOnce()
         expect(read).toHaveBeenCalledOnce()
       })
-      const replace = () => runtime.app.inject({
-        method: 'POST', url: '/api/computers/peer-a/replace', headers,
-        payload: {
-          baseUrl: 'http://peer-b.test', token: 'synthetic-new', confirm: true,
-          expectedLifecycleGeneration: peer.lifecycleGeneration,
-        },
-      })
+      const retire = () => action === 'replace'
+        ? runtime.app.inject({
+          method: 'POST', url: '/api/computers/peer-a/replace', headers,
+          payload: {
+            baseUrl: 'http://peer-b.test', token: 'synthetic-new', confirm: true,
+            expectedLifecycleGeneration: peer.lifecycleGeneration,
+          },
+        })
+        : runtime.app.inject({ method: 'DELETE', url: '/api/computers/peer-a', headers })
       vi.spyOn(catalog, 'removeRootsForComputer').mockRejectedValueOnce(new Error('Synthetic catalog write failure'))
-      expect((await replace()).statusCode).toBeGreaterThanOrEqual(400)
+      expect((await retire()).statusCode).toBeGreaterThanOrEqual(400)
       expect(runtime.manager!.computerPairingGeneration(peer.id)).toBe(peer.lifecycleGeneration)
       expect(catalog.getRoot(root.id)?.id).toBe(root.id)
       const registryFile = path.join(directory, 'computers.json')
@@ -335,7 +337,7 @@ describe('computer pairing lifecycle', () => {
         if (destination === registryFile) throw new Error('Synthetic registry rename failure')
         return disk.rename(source, destination)
       })
-      expect((await replace()).statusCode).toBeGreaterThanOrEqual(400)
+      expect((await retire()).statusCode).toBeGreaterThanOrEqual(400)
       expect(runtime.manager!.computerPairingGeneration(peer.id)).toBe(peer.lifecycleGeneration)
       expect(catalog.getRoot(root.id)?.id).toBe(root.id)
       const persistedCatalog = new KnowledgeStore(directory)
@@ -356,8 +358,8 @@ describe('computer pairing lifecycle', () => {
         await disk.rename(source, destination)
         if (destination === registryFile) await captureDisk(afterPublish)
       })
-      const replacement = await replace()
-      expect(replacement.statusCode).toBe(200)
+      const retired = await retire()
+      expect(retired.statusCode).toBe(action === 'replace' ? 200 : 204)
       vi.mocked(rename).mockImplementation(disk.rename)
       for (const [image, expectedRoots] of [[beforePublish, [root.id]], [afterPublish, []]] as const) {
         const crashStore = new KnowledgeStore(image)
@@ -368,8 +370,7 @@ describe('computer pairing lifecycle', () => {
           await restarted.app.close()
         }
       }
-      const { computer } = replacement.json<{ computer: { id: string } }>()
-      expect(computer.id).not.toBe(peer.id)
+      expect(runtime.manager!.listComputers().some(({ id }) => id === peer.id)).toBe(false)
       expect((await runtime.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(404)
       expect((await runtime.app.inject({ url: `${url}/file?path=note.md`, headers })).statusCode).toBe(404)
       releaseList(listing)
@@ -495,7 +496,9 @@ describe('computer pairing lifecycle', () => {
     expect(manager.findComputer('peer-a')).toBeUndefined()
     await manager.removeComputer(differentPeer.id)
     const repaired = await manager.addComputer({ baseUrl: 'http://different-case.test', token: 'new-synthetic-token' })
-    expect(repaired.id).toBe(differentPeer.id)
+    expect(repaired.id).not.toBe(differentPeer.id)
+    expect(registry.isRetired(differentPeer.id)).toBe(true)
+    expect(registry.get(repaired.id)?.nodeId).toBe(differentPeer.id)
     await expect(manager.removeComputer(differentPeer.id, differentPeer.lifecycleGeneration))
       .rejects.toMatchObject({ statusCode: 409 })
     expect(registry.get(repaired.id)?.lifecycleGeneration).toBe(repaired.lifecycleGeneration)

@@ -611,7 +611,8 @@ export async function registerHubRoutes(
     '/api/computers/:computerId',
     async (request, reply) => {
       const expected = z.string().min(1).max(200).optional().parse(request.headers['x-agentic-remote-pairing-generation'])
-      await manager.removeComputer(request.params.computerId, expected)
+      await manager.removeComputer(request.params.computerId, expected, (generation, publish) =>
+        knowledge.removeRootsForComputer(request.params.computerId, false, { generation, publish }))
       const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
       // A knowledge root is a computer and a path. Unpairing the computer
       // leaves the root able to answer nothing but "not found", so it goes

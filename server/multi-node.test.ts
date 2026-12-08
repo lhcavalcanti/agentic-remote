@@ -3383,8 +3383,7 @@ describe('multi-node hub', () => {
         : await hub.app.inject({ method: 'POST', url: '/api/computers', payload: currentPairing })
       expect(repaired.statusCode).toBe(mode === 'replace' ? 200 : 201)
       const currentId = repaired.json().computer.id as string
-      if (mode === 'replace') expect(currentId).not.toBe(computerId)
-      else expect(currentId).toBe(computerId)
+      expect(currentId).not.toBe(computerId)
       expect(repaired.json().computer.lifecycleGeneration)
         .not.toBe(firstLifecycleGeneration)
       const fresh = await hub.app.inject({

@@ -94,6 +94,8 @@ export interface TerminalSendOptions {
    * Whatever it throws is rethrown with nothing typed.
    */
   confirm?: () => void
+  /** Reports the last confirmed composer frame only after submission succeeds. */
+  onSubmitted?: (working: boolean | undefined) => void
 }
 
 export interface TerminalCancelOptions {
@@ -2272,6 +2274,7 @@ export class TmuxTerminalSessionController
             enqueue,
             idleOnly,
             options.backgroundShellsOnly,
+            options.onSubmitted,
           )
         } catch (error) {
           if (!pasteAcknowledged && error && typeof error === 'object' &&
@@ -2312,6 +2315,7 @@ export class TmuxTerminalSessionController
     enqueue: boolean,
     idleOnly = false,
     backgroundShellsOnly?: TerminalSendOptions['backgroundShellsOnly'],
+    onSubmitted?: TerminalSendOptions['onSubmitted'],
   ): Promise<boolean> {
       const target = owner.target
       const paste = await waitForComposerPaste(
@@ -2320,6 +2324,7 @@ export class TmuxTerminalSessionController
         confirmation,
         content,
         this.pasteConfirmationTimeoutMs,
+        Boolean(onSubmitted),
       )
       // Only how long it took and whether the prompt could be read, never
       // what it holds.
@@ -2411,6 +2416,7 @@ export class TmuxTerminalSessionController
           await execFileAsync('stty', ['-F', paneTty, 'ixon'])
         }
       }
+      onSubmitted?.(paste.working)
       return true
   }
 
@@ -5409,7 +5415,8 @@ async function waitForComposerPaste(
   expected: string,
   pasted: string,
   timeoutMs: number,
-): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean }> {
+  observeWorking: boolean,
+): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; working?: boolean }> {
   const started = Date.now()
   let previousMatch: string | undefined
   for (;;) {
@@ -5420,7 +5427,10 @@ async function waitForComposerPaste(
     ) {
       const rendered = drawn ?? pane
       if (rendered === previousMatch) {
-        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined }
+        const working = observeWorking
+          ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
+          : undefined
+        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working }
       }
       previousMatch = rendered
     } else {

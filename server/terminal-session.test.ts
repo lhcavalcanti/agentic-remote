@@ -1069,7 +1069,9 @@ process.stdin.on('data', () => undefined)
         undefined, undefined, undefined, undefined, 'bare',
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
-      expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false)).toBe(true)
+      const onSubmitted = vi.fn()
+      expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false, { onSubmitted })).toBe(true)
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false)
       const received = await eventually(
         () => readFile(output, 'utf8'),
         (value) => Boolean(value && JSON.parse(value).submits.length),
@@ -1099,9 +1101,11 @@ process.stdin.on('data', () => undefined)
     )
     expect(isTerminalAgentWorking((await controller.capture(sessionId))!)).toBe(true)
     expect(await controller.inputReady(sessionId)).toBe(false)
+    const onSubmitted = vi.fn()
     expect(await controller.send(
-      sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true },
+      sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true, onSubmitted },
     )).toBe(true)
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true)
     const received = await eventually(
       () => readFile(output, 'utf8'),
       (value) => Boolean(value && JSON.parse(value).submits.length),

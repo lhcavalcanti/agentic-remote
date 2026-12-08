@@ -7,7 +7,13 @@ import type {
   SessionCategoryChange,
 } from '../shared/session-categories'
 import { skillSettingsSchema, type SkillSettingsSnapshot, type SkillToggle } from '../shared/skill-settings'
-import { transcriptionModelsSchema, type TranscriptionModels } from '../shared/transcription-models'
+import {
+  TRANSCRIPTION_MODEL_ACTIONS,
+  transcriptionModelsSchema,
+  type SpeechModelId,
+  type TranscriptionModelAction,
+  type TranscriptionModels,
+} from '../shared/transcription-models'
 
 export async function listComputerSkills(computerId: string, signal?: AbortSignal): Promise<SkillSettingsSnapshot> {
   return skillSettingsSchema.parse(await request(`/api/computers/${encodeURIComponent(computerId)}/skills`, { signal, cache: 'no-store' }))
@@ -26,6 +32,15 @@ export async function getHubHealth(signal?: AbortSignal): Promise<HubHealth> {
 /** The speech-to-text models of the computer that transcribes for this hub. */
 export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<TranscriptionModels> {
   return transcriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
+}
+
+/** Downloads, cancels, deletes, or switches to a model there; answers its models after. */
+export async function manageTranscriptionModel(action: TranscriptionModelAction, modelId: SpeechModelId): Promise<TranscriptionModels> {
+  const route = TRANSCRIPTION_MODEL_ACTIONS.find((entry) => entry.action === action)!
+  return transcriptionModelsSchema.parse(await request(
+    `/api/transcription/models/${encodeURIComponent(modelId)}${route.suffix}`,
+    { method: route.method, cache: 'no-store' },
+  ))
 }
 import type {
   ActivityDetail,

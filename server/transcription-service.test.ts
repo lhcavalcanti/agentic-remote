@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ParakeetDecoder } from './parakeet-transcription.js'
+import { transcriptionDeadlineMs, type ParakeetDecoder } from './parakeet-transcription.js'
 import {
   ParakeetTimeoutError,
   ParakeetUnavailableError,
@@ -332,6 +332,54 @@ describe('LocalTranscriptionService engines', () => {
 
   it('still outwaits a recording from an older paired computer running its fallback', () => {
     expect(TRANSCRIPTION_TIMEOUT_MS).toBeGreaterThan(LONGEST_TRANSCRIPTION_MS + 600_000)
+  })
+
+  it('waits as long as the slowest model may take on the longest recording', () => {
+    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThan(transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS))
+  })
+})
+
+describe('LocalTranscriptionService and the model Settings chose', () => {
+  it('says it is busy while a recording is being transcribed', async () => {
+    let release = () => undefined as void
+    const worker = parakeet(async () => {
+      await new Promise<void>((resolve) => { release = resolve })
+      return decoded('done')
+    })
+    const { service } = await fixture({ parakeet: worker })
+    expect(service.busy).toBe(false)
+    const transcribing = service.transcribe(recording())
+    expect(service.busy).toBe(true)
+    await vi.waitFor(() => expect(worker.decode).toHaveBeenCalled())
+    expect(service.busy).toBe(true)
+    release()
+    await transcribing
+    expect(service.busy).toBe(false)
+  })
+
+  it('fails before converting anything while its worker has no model, saying why', async () => {
+    const worker = Object.assign(parakeet(async () => decoded('never')), {
+      unavailableReason: 'missing Parakeet model file: encoder.int8.onnx',
+    })
+    const { service, commands } = await fixture({ parakeet: worker })
+    await expect(service.transcribe(recording())).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining('Parakeet is unavailable (missing Parakeet model file: encoder.int8.onnx)'),
+    })
+    expect(commands).toEqual([])
+    expect(worker.decode).not.toHaveBeenCalled()
+  })
+
+  it('names the model chosen in Settings when it fails, and points back to Settings', async () => {
+    const worker = Object.assign(parakeet(async () => { throw new ParakeetUnavailableError('worker exited (SIGSEGV)') }), {
+      engineName: 'Zipformer English',
+    })
+    const { service } = await fixture({ parakeet: worker })
+    await expect(service.transcribe(recording())).rejects.toMatchObject({
+      statusCode: 503,
+      message: 'Zipformer English is unavailable (worker exited (SIGSEGV)). On the computer that transcribes, '
+        + 'choose another model in Settings → Models, or delete this one and download it again.',
+    })
   })
 })
 

@@ -1,4 +1,4 @@
-import { Fragment, useId } from 'react'
+import { Fragment, useEffect, useId, useRef } from 'react'
 import { Check } from 'lucide-react'
 import {
   describeQualityBenchmark,
@@ -6,42 +6,87 @@ import {
   formatBenchmarkDate,
   publishedBenchmarks,
   type BenchmarkSource,
+  type DownloadProgress,
+  type ManagementFailure,
   type SpeechModel,
   type SpeechModelBenchmarks,
+  type SwitchProgress,
+  type TranscriptionModelAction,
 } from '../../shared/transcription-models'
 
-const stateLabels: Record<SpeechModel['state'], string> = {
+type Badge = SpeechModel['state'] | 'downloading' | 'oracle-voice'
+
+const badgeLabels: Record<Badge, string> = {
   'in-use': 'In use',
   installed: 'Installed',
   'not-installed': 'Not installed',
   unknown: 'State unknown',
+  downloading: 'Downloading',
+  'oracle-voice': 'Oracle voice',
 }
 
-const useLabels: Record<SpeechModel['use'], string> = {
-  transcription: 'Dictation and recordings',
-  conversation: 'Oracle voice',
+const installedByLabels: Record<NonNullable<SpeechModel['installedBy']>, string> = {
+  setup: 'installed by setup',
+  'voice-install': 'installed with voice-install',
+  settings: 'downloaded in Settings',
+  configured: 'from AGENTIC_REMOTE_PARAKEET_MODEL_DIR',
 }
+
+/** What can hold focus in a card: its buttons, its confirmation's Keep, and its name. */
+export type SpeechModelControl = 'keep' | 'cancel' | 'download' | 'use' | 'delete' | 'heading'
 
 export interface SpeechModelCardProps {
   model: SpeechModel
+  /** The computer that transcribes for this hub. */
+  computerName: string
+  /** Whether that computer transcribes with this model now. */
+  active: boolean
+  /** Whether that computer can download, delete, and switch its models. */
+  manageable: boolean
+  /** This model's download in progress. */
+  download?: DownloadProgress
+  /** A switch to this model in progress. */
+  switching?: SwitchProgress
+  /** Another model is downloading, or being switched to, there. */
+  otherDownload: boolean
+  otherSwitch: boolean
+  /** This model's latest failure there. */
+  failure?: ManagementFailure
+  /** Why the last request about this model was refused. */
+  error?: string
+  /** A request about this model on its way. */
+  pending?: TranscriptionModelAction
+  confirmingDelete: boolean
+  register: (control: SpeechModelControl, element: HTMLElement | null) => void
+  onAction: (action: TranscriptionModelAction) => void
+  onConfirmDelete: (open: boolean) => void
 }
 
-/** One model: what it is, the speed and quality its publishers measured, and its state here. */
-export function SpeechModelCard({ model }: SpeechModelCardProps) {
+/** One model: what it is, the speed and quality its publishers measured, its state there, and what can be done with it. */
+export function SpeechModelCard({
+  model, computerName, active, manageable, download, switching, otherDownload, otherSwitch, failure, error, pending,
+  confirmingDelete, register, onAction, onConfirmDelete,
+}: SpeechModelCardProps) {
   const nameId = useId()
+  const badge: Badge = download
+    ? 'downloading'
+    : active || (model.state === 'in-use' && !model.oracleVoice)
+      ? 'in-use'
+      : model.oracleVoice ? 'oracle-voice' : model.state
+  const installed = model.state === 'installed' || model.state === 'in-use'
   return (
-    <li aria-labelledby={nameId} className="speech-model">
+    <li aria-labelledby={nameId} className="speech-model" data-speech-model={model.id}>
       <div className="speech-model__header">
-        <h5 id={nameId}>{model.name}</h5>
-        <span className={`speech-model__state speech-model__state--${model.state}`}>
-          {model.state === 'in-use' ? <Check aria-hidden="true" size={13} strokeWidth={2.5} /> : null}
-          {stateLabels[model.state]}
+        <h5 id={nameId} ref={(element) => register('heading', element)} tabIndex={-1}>{model.name}</h5>
+        <span className={`speech-model__state speech-model__state--${badge}`}>
+          {badge === 'in-use' ? <Check aria-hidden="true" size={13} strokeWidth={2.5} /> : null}
+          {badgeLabels[badge]}
         </span>
       </div>
       <p className="speech-model__description">{model.description}</p>
       <PublishedBenchmarks benchmarks={publishedBenchmarks(model)} name={model.name} />
       <dl className="speech-model__facts">
-        <div><dt>Size</dt><dd>{sizeText(model)}</dd></div>
+        <div><dt>Size</dt><dd>{installed && model.usedBytes !== undefined ? installedSize(model) : sizeText(model)}</dd></div>
         <div><dt>Languages</dt><dd>{model.languages}</dd></div>
         <div>
           <dt>Licence</dt>
@@ -49,9 +94,140 @@ export function SpeechModelCard({ model }: SpeechModelCardProps) {
             ? <a href={model.licenceUrl} rel="noreferrer" target="_blank">{model.licence}</a>
             : model.licence}</dd>
         </div>
-        <div><dt>Used for</dt><dd>{useLabels[model.use]}</dd></div>
       </dl>
+      {download ? <DownloadStatus download={download} name={model.name} /> : null}
+      {switching ? <SwitchStatus computerName={computerName} name={model.name} switching={switching} /> : null}
+      {failure && !download && !switching ? <p className="speech-model__problem" role="alert">{failure.message}</p> : null}
+      {error ? <p className="speech-model__problem" role="alert">{error}</p> : null}
+      {manageable && model.state !== 'unknown' ? (
+        confirmingDelete ? (
+          <DeleteConfirmation
+            computerName={computerName}
+            model={model}
+            onCancel={() => onConfirmDelete(false)}
+            onDelete={() => onAction('delete')}
+            pending={pending === 'delete'}
+            register={register}
+          />
+        ) : (
+          <div className="speech-model__actions">
+            {download ? (
+              <button
+                aria-label={`Cancel downloading ${model.name}`}
+                className="secondary-button"
+                disabled={pending !== undefined}
+                onClick={() => onAction('cancel-download')}
+                ref={(element) => register('cancel', element)}
+                type="button"
+              >
+                Cancel
+              </button>
+            ) : !installed ? (
+              <button
+                aria-label={`Download ${megabytes(model.downloadBytes ?? 0)}, ${model.name}`}
+                className="secondary-button"
+                disabled={otherDownload || pending !== undefined}
+                onClick={() => onAction('download')}
+                ref={(element) => register('download', element)}
+                type="button"
+              >
+                Download {shownSize(model.downloadBytes ?? 0)}
+              </button>
+            ) : (
+              <>
+                {!active && !switching ? (
+                  <button
+                    aria-label={`Use for dictation, ${model.name}`}
+                    className="secondary-button"
+                    disabled={otherSwitch || pending !== undefined}
+                    onClick={() => onAction('use')}
+                    ref={(element) => register('use', element)}
+                    type="button"
+                  >
+                    Use for dictation
+                  </button>
+                ) : null}
+                {model.removable ? (
+                  <button
+                    aria-label={`Delete ${model.name}`}
+                    className="secondary-button"
+                    disabled={pending !== undefined}
+                    onClick={() => onConfirmDelete(true)}
+                    ref={(element) => register('delete', element)}
+                    type="button"
+                  >
+                    Delete
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+        )
+      ) : null}
     </li>
+  )
+}
+
+function DeleteConfirmation({ model, computerName, pending, register, onCancel, onDelete }: {
+  model: SpeechModel
+  computerName: string
+  pending: boolean
+  register: SpeechModelCardProps['register']
+  onCancel: () => void
+  onDelete: () => void
+}) {
+  const keep = useRef<HTMLButtonElement | null>(null)
+  // A delete for good never starts focused.
+  useEffect(() => { keep.current?.focus() }, [])
+  const frees = model.usedBytes ?? model.diskBytes
+  return (
+    <div aria-label={`Confirm deleting ${model.name}`} className="speech-model__confirmation" role="group">
+      <p>
+        Delete {model.name} from {computerName}?{frees ? ` This frees ${shownSize(frees)}, and you can download it again.` : ' You can download it again.'}
+      </p>
+      <div className="speech-model__actions">
+        <button
+          className="secondary-button"
+          disabled={pending}
+          onClick={onCancel}
+          ref={(element) => {
+            keep.current = element
+            register('keep', element)
+          }}
+          type="button"
+        >
+          Keep
+        </button>
+        <button className="danger-button" disabled={pending} onClick={onDelete} type="button">
+          {pending ? 'Deleting…' : 'Delete'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function DownloadStatus({ download, name }: { download: DownloadProgress; name: string }) {
+  const text = download.phase === 'downloading'
+    ? `${wholeMegabytes(download.receivedBytes)} of ${shownSize(download.totalBytes)}`
+    : download.phase === 'verifying' ? 'Checking the download' : 'Unpacking and installing'
+  return (
+    <div className="speech-model__progress">
+      {download.phase === 'downloading'
+        ? <progress aria-label={`Downloading ${name}`} max={download.totalBytes} value={download.receivedBytes} />
+        : <progress aria-label={`Installing ${name}`} />}
+      <span>{text}</span>
+    </div>
+  )
+}
+
+function SwitchStatus({ switching, name, computerName }: { switching: SwitchProgress; name: string; computerName: string }) {
+  return (
+    <div className="speech-model__progress">
+      <progress aria-label={`Switching to ${name}`} />
+      <span>{switching.phase === 'loading'
+        ? `Loading ${name} on ${computerName}`
+        : `Waiting for recordings and dictation on ${computerName} to finish`}</span>
+    </div>
   )
 }
 
@@ -111,16 +287,32 @@ function sourceDate(source: BenchmarkSource): string {
   return source.dated === 'retrieved' ? `read ${month}` : month
 }
 
+/** A size as a screen reader names it. */
 function megabytes(bytes: number): string {
   const value = bytes / 1_000_000
   return value >= 1_000 ? `${(value / 1_000).toFixed(1)} GB` : `${Math.round(value)} MB`
 }
 
+/** A size as it is shown, its number and unit kept on one line. */
+function shownSize(bytes: number): string {
+  return megabytes(bytes).replace(' ', '\u00a0')
+}
+
+/** Received so far, never rounded up to the total before it arrives. */
+function wholeMegabytes(bytes: number): string {
+  return `${Math.floor(bytes / 1_000_000)}`
+}
+
+function installedSize(model: SpeechModel): string {
+  const size = `${shownSize(model.usedBytes ?? 0)} on disk`
+  return model.installedBy ? `${size}, ${installedByLabels[model.installedBy]}` : size
+}
+
 function sizeText(model: SpeechModel): string {
   const { downloadBytes, diskBytes } = model
   if (downloadBytes && diskBytes && downloadBytes !== diskBytes) {
-    return `${megabytes(downloadBytes)} download, ${megabytes(diskBytes)} on disk`
+    return `${shownSize(downloadBytes)} download, ${shownSize(diskBytes)} on disk`
   }
   const bytes = diskBytes ?? downloadBytes
-  return bytes ? megabytes(bytes) : 'Not reported'
+  return bytes ? shownSize(bytes) : 'Not reported'
 }

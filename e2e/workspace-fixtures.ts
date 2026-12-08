@@ -57,7 +57,7 @@ import {
 import { closedSessionContext } from '../shared/closed-sessions'
 import { pageWholeSession, windowSession } from '../shared/transcript-window'
 import type { DictationCapabilities } from '../shared/dictation'
-import { SPEECH_MODELS, type TranscriptionModels } from '../shared/transcription-models'
+import { SPEECH_MODELS, speechModelFacts, type TranscriptionModels } from '../shared/transcription-models'
 
 export const FIXTURE_NOW = '2026-09-04T16:20:00.000Z'
 export const SELECTED_SESSION_ID = 'fixture-plan-workspace'
@@ -860,6 +860,10 @@ export const fixtureEndpoints = [
   'GET /api/diagnostics/health',
   'GET /api/dictation/capabilities',
   'GET /api/transcription/models',
+  'POST /api/transcription/models/:modelId/download',
+  'DELETE /api/transcription/models/:modelId/download',
+  'POST /api/transcription/models/:modelId/use',
+  'DELETE /api/transcription/models/:modelId',
   'GET /api/computers/:computerId/skills',
   'PATCH /api/computers/:computerId/skills',
   'GET /api/knowledge/roots',
@@ -894,6 +898,8 @@ export interface WorkspaceFixtureOptions {
   directoryListings?: Record<string, string[]>
   /** The manager agent's snapshot; absent keeps the manager hidden. */
   manager?: ManagerSnapshot
+  /** Keeps a speech model download or switch where it is, for a still picture of it. */
+  holdSpeechModelProgress?: boolean
   /** Omitted keeps the hub notification center disabled, as in production. */
   notifications?: NotificationRecord[]
   /** Omitted keeps host monitoring off; all data is fictional. */
@@ -911,16 +917,48 @@ export interface WorkspaceFixtureOptions {
   realClock?: boolean
 }
 
-/** The fixture hub's speech-to-text models: Parakeet in use, Zipformer installed beside it. */
+/** The fixture hub's speech-to-text models: Parakeet in use from setup, nothing else installed; every value is fictional. */
 export function fixtureSpeechModels(): TranscriptionModels {
-  const states: Record<string, TranscriptionModels['models'][number]['state']> = {
-    'parakeet-ultra': 'in-use', 'nemotron-streaming': 'not-installed', 'zipformer-en': 'installed',
-  }
   return {
     computerName: 'Studio',
-    engine: { name: 'parakeet', threads: 4 },
-    models: SPEECH_MODELS.map((facts) => ({ ...facts, state: states[facts.id] })),
+    engine: { name: 'parakeet', threads: 4, model: 'parakeet-ultra' },
+    manageable: true,
+    models: SPEECH_MODELS.map((facts) => (facts.id === 'parakeet-ultra'
+      ? { ...facts, state: 'in-use', installedBy: 'setup', usedBytes: facts.diskBytes, removable: false }
+      : { ...facts, state: 'not-installed' })),
   }
+}
+
+/**
+ * Moves a download or switch one step on, as the hub would between two reads:
+ * a download from a third to most of its bytes, then installed; a switch
+ * straight to the chosen model.
+ */
+function advanceSpeechModels(models: TranscriptionModels): TranscriptionModels {
+  const { download, switching } = models
+  if (download) {
+    if (download.receivedBytes < download.totalBytes * 0.8) {
+      return { ...models, download: { ...download, receivedBytes: Math.round(download.totalBytes * 0.8) } }
+    }
+    const { download: _finished, ...rest } = models
+    return {
+      ...rest,
+      models: models.models.map((entry) => entry.id === download.modelId
+        ? { ...entry, state: 'installed', installedBy: 'settings', usedBytes: entry.diskBytes, removable: true }
+        : entry),
+    }
+  }
+  if (switching) {
+    const { switching: _finished, ...rest } = models
+    return {
+      ...rest,
+      engine: { name: 'parakeet', threads: 4, model: switching.modelId },
+      models: models.models.map((entry) => entry.id === switching.modelId
+        ? { ...entry, state: 'in-use', removable: false }
+        : entry.state === 'in-use' ? { ...entry, state: 'installed', removable: entry.installedBy === 'settings' } : entry),
+    }
+  }
+  return models
 }
 
 export interface WorkspaceFixtureState {
@@ -1785,7 +1823,48 @@ export async function setupWorkspaceFixture(
       return
     }
     if (method === 'GET' && path === '/api/transcription/models') {
-      await respond(state.speechModels)
+      const listed = state.speechModels
+      if (!options.holdSpeechModelProgress) state.speechModels = advanceSpeechModels(state.speechModels)
+      await respond(listed)
+      return
+    }
+    const speechModel = path.match(/^\/api\/transcription\/models\/([^/]+)(\/download|\/use)?$/)
+    if (speechModel && (method === 'POST' || method === 'DELETE')) {
+      const [, modelId, action = ''] = speechModel
+      const entry = state.speechModels.models.find((candidate) => candidate.id === modelId)
+      const models = state.speechModels
+      if (!entry) {
+        await reject(route, 'Unexpected fixture speech model')
+      } else if (method === 'POST' && action === '/download' && entry.state === 'not-installed' && !models.download) {
+        state.speechModels = {
+          ...models,
+          download: {
+            modelId: entry.id,
+            phase: 'downloading',
+            receivedBytes: Math.round((entry.downloadBytes ?? 0) / 3),
+            totalBytes: entry.downloadBytes ?? 1,
+            startedAt: FIXTURE_NOW,
+          },
+        }
+        await respond(state.speechModels, 202)
+      } else if (method === 'DELETE' && action === '/download' && models.download?.modelId === entry.id) {
+        const { download: _cancelled, ...rest } = models
+        state.speechModels = rest
+        await respond(state.speechModels)
+      } else if (method === 'POST' && action === '/use' && entry.state === 'installed' && !models.switching) {
+        state.speechModels = { ...models, switching: { modelId: entry.id, phase: 'loading', startedAt: FIXTURE_NOW } }
+        await respond(state.speechModels, 202)
+      } else if (method === 'DELETE' && action === '' && entry.removable) {
+        state.speechModels = {
+          ...models,
+          models: models.models.map((candidate) => candidate.id === entry.id
+            ? { ...speechModelFacts(entry.id), state: 'not-installed' }
+            : candidate),
+        }
+        await respond(state.speechModels)
+      } else {
+        await reject(route, `Unexpected fixture speech model ${method} ${path}`)
+      }
       return
     }
     if (method === 'POST' && path === '/api/transcriptions') {

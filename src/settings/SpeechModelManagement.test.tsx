@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  speechModelFacts,
+  type SpeechModel,
+  type TranscriptionModelAction,
+  type TranscriptionModels,
+} from '../../shared/transcription-models'
+import { TranscriptionSettings } from './TranscriptionSettings'
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+const at = '2026-12-08T04:00:00.000Z'
+
+function model(id: SpeechModel['id'], state: SpeechModel['state'], extra: Partial<SpeechModel> = {}): SpeechModel {
+  return { ...speechModelFacts(id), state, ...extra }
+}
+
+/** Parakeet in use from setup, Nemotron not installed, Zipformer as given. */
+function listing(zipformer: Partial<SpeechModel> & { state: SpeechModel['state'] }, change: Partial<TranscriptionModels> = {}): TranscriptionModels {
+  return {
+    computerName: 'development',
+    engine: { name: 'parakeet', threads: 4, model: 'parakeet-ultra' },
+    manageable: true,
+    models: [
+      model('parakeet-ultra', 'in-use', { installedBy: 'setup', usedBytes: 671_342_366, removable: false }),
+      model('nemotron-streaming', 'not-installed'),
+      model('zipformer-en', zipformer.state, zipformer),
+    ],
+    ...change,
+  }
+}
+
+const notInstalled = listing({ state: 'not-installed' })
+const downloading = (receivedBytes: number) => listing({ state: 'not-installed' }, {
+  download: { modelId: 'zipformer-en', phase: 'downloading', receivedBytes, totalBytes: 127_887_156, startedAt: at },
+})
+const installed = listing({ state: 'installed', installedBy: 'settings', usedBytes: 136_398_588, removable: true })
+
+function setup(listings: TranscriptionModels[], manage: (action: TranscriptionModelAction, id: SpeechModel['id']) => Promise<TranscriptionModels>) {
+  const queue = [...listings]
+  const fetchModels = vi.fn(async () => (queue.length > 1 ? queue.shift()! : queue[0]))
+  const manageModel = vi.fn(manage)
+  render(
+    <TranscriptionSettings
+      fetchCapabilities={async () => ({ live: true, computerName: 'development' })}
+      fetchModels={fetchModels}
+      manageModel={manageModel}
+      pollMs={60_000}
+      queryMicrophonePermission={async () => 'granted'}
+    />,
+  )
+  return { fetchModels, manageModel }
+}
+
+const card = (name: string) => screen.getByRole('listitem', { name })
+const poll = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(60_000) }) }
+
+describe('managing speech-to-text models', () => {
+  it('downloads a model with its progress, then announces it is installed', async () => {
+    const { manageModel } = setup([notInstalled, downloading(64_000_000), installed], async () => downloading(0))
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    vi.useFakeTimers()
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Download 128 MB, Zipformer English' }))
+    await act(async () => { await Promise.resolve() })
+    expect(manageModel).toHaveBeenCalledWith('download', 'zipformer-en')
+    expect(within(zipformer).getByText('Downloading')).toBeVisible()
+    // One download at a time: another model waits.
+    expect(within(card('Nemotron 3.5 streaming')).getByRole('button', { name: 'Download 475 MB, Nemotron 3.5 streaming' })).toBeDisabled()
+
+    await poll()
+    expect(within(zipformer).getByRole('progressbar', { name: 'Downloading Zipformer English' })).toHaveAttribute('value', '64000000')
+    expect(zipformer).toHaveTextContent('64 of 128 MB')
+    await poll()
+    expect(screen.getByText('Downloaded Zipformer English on development')).toHaveAttribute('role', 'status')
+    expect(within(zipformer).getByText('Installed')).toBeVisible()
+    expect(zipformer).toHaveTextContent('136 MB on disk, downloaded in Settings')
+  })
+
+  it('cancels a download in progress', async () => {
+    const { manageModel } = setup([downloading(10_000_000)], async (action) => (action === 'cancel-download' ? notInstalled : downloading(0)))
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Cancel downloading Zipformer English' }))
+    await vi.waitFor(() => expect(manageModel).toHaveBeenCalledWith('cancel-download', 'zipformer-en'))
+    expect(await within(zipformer).findByRole('button', { name: 'Download 128 MB, Zipformer English' })).toBeEnabled()
+  })
+
+  it('switches recordings and dictation to an installed model, showing why it waits, and announces it', async () => {
+    const loading = listing({ state: 'installed', installedBy: 'settings', removable: false }, { switching: { modelId: 'zipformer-en', phase: 'loading', startedAt: at } })
+    const waiting = { ...loading, switching: { modelId: 'zipformer-en' as const, phase: 'waiting' as const, startedAt: at } }
+    const switched: TranscriptionModels = {
+      ...installed,
+      engine: { name: 'parakeet', threads: 4, model: 'zipformer-en' },
+      models: installed.models.map((entry) => entry.id === 'parakeet-ultra'
+        ? { ...entry, state: 'installed' }
+        : entry.id === 'zipformer-en' ? { ...entry, state: 'in-use', removable: false } : entry),
+    }
+    const { manageModel } = setup([installed, waiting, switched], async () => loading)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    vi.useFakeTimers()
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Use for dictation, Zipformer English' }))
+    await act(async () => { await Promise.resolve() })
+    expect(manageModel).toHaveBeenCalledWith('use', 'zipformer-en')
+    expect(zipformer).toHaveTextContent('Loading Zipformer English on development')
+    await poll()
+    expect(zipformer).toHaveTextContent('Waiting for recordings and dictation on development to finish')
+    await poll()
+    expect(screen.getByText('development now transcribes with Zipformer English')).toHaveAttribute('role', 'status')
+    expect(within(zipformer).getByText('In use')).toBeVisible()
+    expect(within(card('Parakeet Ultra')).getByRole('button', { name: 'Use for dictation, Parakeet Ultra' })).toBeEnabled()
+    expect(within(zipformer).queryByRole('button', { name: /^Delete/ })).toBeNull()
+  })
+
+  it('asks before deleting, starting on Keep, and returns focus where it belongs', async () => {
+    const { manageModel } = setup([installed], async () => notInstalled)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    const remove = within(zipformer).getByRole('button', { name: 'Delete Zipformer English' })
+    fireEvent.click(remove)
+    const confirm = within(zipformer).getByRole('group', { name: 'Confirm deleting Zipformer English' })
+    expect(confirm).toHaveTextContent('Delete Zipformer English from development? This frees 136 MB, and you can download it again.')
+    expect(within(confirm).getByRole('button', { name: 'Keep' })).toHaveFocus()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep' }))
+    expect(within(zipformer).queryByRole('group', { name: 'Confirm deleting Zipformer English' })).toBeNull()
+    expect(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' })).toHaveFocus()
+    expect(manageModel).not.toHaveBeenCalled()
+
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' }))
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('Deleted Zipformer English from development')).toHaveAttribute('role', 'status')
+    expect(manageModel).toHaveBeenCalledWith('delete', 'zipformer-en')
+    // Focus moves once the list has been redrawn, which can come a moment after the announcement.
+    await vi.waitFor(() => expect(within(zipformer).getByRole('button', { name: 'Download 128 MB, Zipformer English' })).toHaveFocus())
+  })
+
+  it('keeps each size’s number and unit on one line', async () => {
+    setup([installed], async () => installed)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    expect(zipformer.textContent).toContain('136\u00a0MB on disk')
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' }))
+    expect(within(zipformer).getByRole('group', { name: 'Confirm deleting Zipformer English' }).textContent).toContain('frees 136\u00a0MB')
+    expect(within(card('Nemotron 3.5 streaming')).getByRole('button', { name: 'Download 475 MB, Nemotron 3.5 streaming' }).textContent)
+      .toBe('Download 475\u00a0MB')
+  })
+
+  it('announces a switch that ended before its answer came back', async () => {
+    const switched: TranscriptionModels = {
+      ...installed,
+      engine: { name: 'parakeet', threads: 4, model: 'zipformer-en' },
+      models: installed.models.map((entry) => entry.id === 'parakeet-ultra'
+        ? { ...entry, state: 'installed' }
+        : entry.id === 'zipformer-en' ? { ...entry, state: 'in-use', removable: false } : entry),
+    }
+    setup([installed], async () => switched)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Use for dictation, Zipformer English' }))
+    expect(await screen.findByText('development now transcribes with Zipformer English')).toHaveAttribute('role', 'status')
+  })
+
+  it('announces a cancelled download', async () => {
+    setup([downloading(10_000_000)], async () => notInstalled)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Cancel downloading Zipformer English' }))
+    expect(await screen.findByText('Stopped downloading Zipformer English on development')).toHaveAttribute('role', 'status')
+  })
+
+  it('keeps keyboard focus in the card when the button it was on goes away', async () => {
+    const loading = listing({ state: 'installed', installedBy: 'settings', removable: false }, { switching: { modelId: 'zipformer-en', phase: 'loading', startedAt: at } })
+    setup([installed], async () => loading)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    const use = within(zipformer).getByRole('button', { name: 'Use for dictation, Zipformer English' })
+    use.focus()
+    fireEvent.click(use)
+    // Nothing is left to press while it switches, so focus stays on the card's name.
+    await vi.waitFor(() => expect(within(zipformer).getByRole('heading', { name: 'Zipformer English' })).toHaveFocus())
+  })
+
+  it('moves focus on to Use for dictation when the download it was on finishes', async () => {
+    vi.useFakeTimers()
+    setup([downloading(10_000_000), installed], async () => installed)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const zipformer = card('Zipformer English')
+    within(zipformer).getByRole('button', { name: 'Cancel downloading Zipformer English' }).focus()
+    await poll()
+    expect(within(zipformer).getByRole('button', { name: 'Use for dictation, Zipformer English' })).toHaveFocus()
+  })
+
+  it('leaves focus where a click put it', async () => {
+    vi.useFakeTimers()
+    setup([downloading(10_000_000), installed], async () => installed)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const zipformer = card('Zipformer English')
+    const cancel = within(zipformer).getByRole('button', { name: 'Cancel downloading Zipformer English' })
+    cancel.focus()
+    fireEvent.pointerDown(document.body)
+    cancel.blur()
+    await poll()
+    expect(within(zipformer).getByRole('button', { name: 'Use for dictation, Zipformer English' })).toBeVisible()
+    expect(document.body).toHaveFocus()
+  })
+
+  it('says why a model cannot be deleted', async () => {
+    setup([installed], async () => installed)
+    const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
+    expect(within(parakeet).queryByRole('button', { name: /^Delete/ })).toBeNull()
+    expect(parakeet).toHaveTextContent('671 MB on disk, installed by setup')
+  })
+
+  it('shows a refusal or failure on its card, with a way to try again', async () => {
+    const failed = listing({ state: 'not-installed' }, {
+      lastFailure: { modelId: 'zipformer-en', action: 'download', message: 'The download of Zipformer English does not match its pinned checksum', at },
+    })
+    const manageModel = vi.fn<(action: TranscriptionModelAction, id: SpeechModel['id']) => Promise<TranscriptionModels>>()
+      .mockRejectedValueOnce(new Error('Not enough free space on development for Zipformer English: it needs 364 MB and 50 MB is free'))
+      .mockResolvedValue(downloading(0))
+    setup([failed], manageModel)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    expect(within(zipformer).getByRole('alert')).toHaveTextContent('The download of Zipformer English does not match its pinned checksum')
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Download 128 MB, Zipformer English' }))
+    expect(await within(zipformer).findByText('Not enough free space on development for Zipformer English: it needs 364 MB and 50 MB is free'))
+      .toHaveAttribute('role', 'alert')
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Download 128 MB, Zipformer English' }))
+    await vi.waitFor(() => expect(manageModel).toHaveBeenCalledTimes(2))
+  })
+
+  it('offers nothing to manage on a computer that cannot, and says to update it', async () => {
+    setup([{ ...installed, manageable: undefined }], async () => installed)
+    await screen.findByRole('listitem', { name: 'Zipformer English' })
+    expect(screen.queryByRole('button', { name: /^(Download|Use|Delete)/ })).toBeNull()
+    expect(screen.getByText('Update development to download, delete, and switch its models here.')).toBeVisible()
+  })
+})

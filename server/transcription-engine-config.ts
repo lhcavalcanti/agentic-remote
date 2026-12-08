@@ -1,11 +1,15 @@
 import { lstatSync, statSync, type Stats } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { SpeechRecognizerKind } from './speech-model-assets.js'
 
+/** What the transcription worker loads: Parakeet by default, or a model chosen in Settings. */
 export interface ParakeetConfig {
   /** As configured; the worker validates the model files. */
   modelDirectory: string
   threads: number
+  /** Unset for Parakeet. */
+  recognizer?: SpeechRecognizerKind
 }
 
 /** Where `auto`, the default engine setting, looked for a Parakeet model, and what it found. */
@@ -122,6 +126,19 @@ function metadata(file: string, read: (file: string) => Stats): Stats | undefine
     return read(file)
   } catch {
     return undefined
+  }
+}
+
+/**
+ * Threads for a model chosen in Settings where Parakeet is not the engine
+ * (AGENTIC_REMOTE_PARAKEET_THREADS). Nothing else reads the setting then, so
+ * an unusable value falls back to the default rather than stopping the server.
+ */
+export function transcriptionWorkerThreads(env: NodeJS.ProcessEnv, cpuCount: number = os.availableParallelism()): number {
+  try {
+    return parakeetThreads(env.AGENTIC_REMOTE_PARAKEET_THREADS, cpuCount)
+  } catch {
+    return parakeetThreads(undefined, cpuCount)
   }
 }
 

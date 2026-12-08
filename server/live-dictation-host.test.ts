@@ -206,9 +206,11 @@ describe('live dictation host streams', () => {
 
   it.each([
     ['no engine', undefined, 'Live dictation needs the Parakeet engine on Studio'],
-    ['a failed engine', 'failed', 'Parakeet is unavailable on Studio'],
-  ] as const)('reports %s as unavailable', async (_label, state, message) => {
-    const engine = state ? Object.assign(new FakeEngine(), { state }) : undefined
+    ['an engine without a model', { state: 'failed', unavailableReason: 'no model is installed' }, 'Live dictation needs the Parakeet engine on Studio'],
+    ['a failed engine', { state: 'failed' }, 'Parakeet is unavailable on Studio'],
+    ['a failed model chosen in Settings', { state: 'failed', engineName: 'Zipformer English' }, 'Zipformer English is unavailable on Studio'],
+  ] as const)('reports %s as unavailable', async (_label, change, message) => {
+    const engine = change ? Object.assign(new FakeEngine(), change) : undefined
     const socket = attach(host(engine))
     socket.start()
     await vi.advanceTimersByTimeAsync(0)

@@ -87,6 +87,13 @@ int8 builds on the CPU. A model without a published figure says so; see
 [Speech-to-text models](design/speech-to-text-models.md) for the sources and
 how the figures were chosen.
 
+From 3.4 the same page downloads a model from its pinned source, switches
+recordings and live dictation to it without a restart (after any recording
+or dictation in progress ends), and deletes a model it downloaded. The
+choice is kept on the computer that transcribes, in
+`transcription/active-model.json` in its data directory; without it, the
+default model applies. Parakeet Ultra came with setup and stays.
+
 ## Transcribing on another computer
 
 By default the hub transcribes audio with the Parakeet model that setup installs. Set

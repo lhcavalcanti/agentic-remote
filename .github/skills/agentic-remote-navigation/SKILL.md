@@ -119,7 +119,7 @@ landmarks rather than reading it end to end; source locations can change.
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation (stream, word agreement, composer span) | `server/live-dictation-session.ts`, `server/dictation-agreement.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `shared/dictation.ts`, `src/dictation/`; `docs/design/live-dictation.md` |
-| Speech-to-text models in Settings (catalogue, state on the transcribing computer, published speed and quality benchmarks) | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx`; `docs/design/speech-to-text-models.md` |
+| Speech-to-text models in Settings (catalogue, state on the transcribing computer, published benchmarks; download, delete, switch) | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-assets.ts`, `server/speech-model-downloads.ts`, `server/speech-model-archive.ts`, `server/speech-model-manager.ts`, `server/speech-model-choice.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx`; `docs/design/speech-to-text-models.md` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | Install and service management | `bin/agentic-remote` |
 | Merge gate (full checks on an exact SHA) | `bin/agentic-remote-gate` |

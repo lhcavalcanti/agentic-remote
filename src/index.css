@@ -6482,6 +6482,8 @@ button {
 }
 .speech-model__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .app-settings-section .speech-model h5 { margin: 0; color: var(--text); font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+.app-settings-section .speech-model h5:focus { outline: none; }
+.app-settings-section .speech-model h5:focus-visible { outline: 2px solid var(--accent-foreground); outline-offset: 4px; border-radius: 4px; }
 .speech-model__state {
   display: inline-flex;
   flex-shrink: 0;
@@ -6515,6 +6517,16 @@ button {
 /* A touch target of 40 px or more around a small link, without moving the line. */
 .speech-model__source a::after,
 .speech-model__facts a::after { position: absolute; inset: -12px -6px; content: ''; }
+.speech-model__state--downloading { border-color: var(--accent-border-strong); color: var(--accent-foreground); }
+.speech-model__state--oracle-voice { color: var(--muted-strong); }
+.speech-model__problem { margin: 0; color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+.speech-model__progress { display: grid; grid-template-columns: minmax(4rem, 10rem) minmax(0, 1fr); align-items: center; gap: 10px; color: var(--muted-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+.speech-model__progress progress { width: 100%; accent-color: var(--accent); }
+.speech-model__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.speech-model__actions:empty { display: none; }
+.speech-model__actions button { min-height: 40px; }
+.speech-model__confirmation { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px; }
+.speech-model__confirmation p { margin: 0; color: var(--text); font-size: 12.5px; line-height: 1.5; }
 .speech-models__method { margin-top: 14px; color: var(--muted-strong); font-size: 12px; }
 .speech-models__method summary { display: flex; align-items: center; min-height: 40px; font-weight: 600; cursor: pointer; }
 .speech-models__method p { max-width: 72ch; margin: 6px 0 0; line-height: 1.55; }
@@ -6522,6 +6534,7 @@ button {
 @media (max-width: 599px) {
   .speech-model { padding: 12px; }
   .speech-benchmarks { grid-template-columns: 3.75rem minmax(0, 1fr); gap: 8px 10px; }
+  .speech-model__actions button { flex: 1 1 8rem; }
 }
 
 @media (max-width: 599px) {

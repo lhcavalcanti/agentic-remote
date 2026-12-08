@@ -7,7 +7,8 @@ release runs, its state on the computer that transcribes for the hub, and the
 speed and quality its publishers measured. #767 first showed figures measured
 on that computer; the owner asked for published benchmarks instead (#737,
 2026-12-08), so the measurement runner, its cache, and its routes are gone.
-Downloading, deleting, and switching models are #737's next part.
+Since 3.4 Settings also downloads, deletes, and switches the models (#737);
+see Managing models below.
 
 ## Goal
 
@@ -92,8 +93,52 @@ SpeechModelCard ◀─ SPEECH_MODEL_BENCHMARKS (shared/transcription-models.ts),
   serves. Zipformer's only published speed is the sherpa-onnx documentation's
   example run on one clip, so it says so.
 
+## Managing models
+
+```
+browser          hub /api/transcription/models/:id/{download,use}, DELETE …/:id[/download]
+                  └─ local, or the paired computer's /node-api/transcription/models/… (pairing token, no browser Origin)
+transcribing computer
+  SpeechModelDownloads   pinned asset → <data>/models/speech/.staging-*/ → checked → unpacked → renamed into <data>/models/speech/<build>
+  SpeechModelManager     use: load beside the current model, wait for quiet, swap, then write <data>/transcription/active-model.json
+  SwitchableSpeechWorker the one worker recordings and live dictation call; the swap replaces what it runs
+```
+
+- **Download** fetches only the speech-to-text archive pinned in the model's
+  profile (`server/speech-model-assets.ts`, kept in step with
+  `config/oracle-voice-profiles.json` by a test), over HTTPS, redirects
+  included. It checks the disk first (archive + unpacked size + 100 MB),
+  streams under the pinned size while hashing, and unpacks with the very
+  Python `voice-install` runs (`server/speech-model-archive.ts`, kept
+  identical by a test): regular files and directories only, no escaping
+  paths, and the pinned entry count and size. Only a checked tree is renamed
+  into place; staging and trash directories are removed after a failure and
+  at the next start. One download runs at a time, and it can be cancelled.
+- **Use** builds a worker for the chosen model and starts it while the
+  current one keeps serving. Once nothing is being transcribed (recordings or
+  live dictation, which a switch never interrupts), it swaps them, stops the
+  old worker, and writes the choice. A model that fails to load, or a
+  computer that stays busy for 10 minutes, leaves the current model in place.
+  At start, an installed chosen model replaces the environment's default; a
+  missing one is logged and the default applies. Releases before 3.4 ignore
+  the file, so a rollback returns to the default.
+- **Delete** moves a model Settings downloaded aside into a trash directory,
+  then removes it. The model in use, one being switched to, one Oracle voice
+  loads, and models setup, voice-install, or `AGENTIC_REMOTE_PARAKEET_MODEL_DIR`
+  put there are kept: setup reinstalls the default, and voice-install's
+  profiles belong to Oracle voice.
+- **Streaming models transcribe** through the same worker: Nemotron and
+  Zipformer load as sherpa-onnx online recognizers that decode each window as
+  a finished stream, with 0.4 s of trailing silence. On the committed clips,
+  Zipformer missed a window's first two seconds unless primed with a second
+  of silence, which it now is; Nemotron did not need it, and detects the
+  language itself since dictation names none. Zipformer writes in capitals,
+  which become lower case with "I" kept. Nemotron's int8 160 ms build ran at
+  about real time on development's CPU with 4 threads, so it suits
+  recordings better than live dictation there.
+
 ## Not covered
 
-- Downloading, deleting, and switching models (#737).
+- `agentic-remote doctor` still checks only Parakeet, the default model.
 - `scripts/transcription-benchmark.ts` still measures Parakeet on a checkout's
   fixture clips for developers; nothing shows its output.

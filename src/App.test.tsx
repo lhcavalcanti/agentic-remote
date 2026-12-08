@@ -21494,9 +21494,9 @@ describe('App', () => {
     }
   })
 
-  it('refreshes sessions after a same-ID Add when only Remove reached the socket', async () => {
+  it.each(['succeeds', 'fails'] as const)('shows a same-ID re-pairing when its session refresh %s', async (listing) => {
     const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
-    const fresh = { ...remote, lifecycleGeneration: 'added-pairing' }
+    const fresh = { ...remote, name: 'Re-paired node', lifecycleGeneration: 'added-pairing' }
     const oldChat = { ...secondSession, computerId: remote.id, title: 'Old paired chat' }
     const freshChat = { ...oldChat, title: 'New paired chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
@@ -21518,10 +21518,16 @@ describe('App', () => {
     })
     vi.mocked(listComputers).mockResolvedValue([computer, fresh])
     vi.mocked(listSessions).mockResolvedValue([session, freshChat])
+    if (listing === 'fails') {
+      vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Session listing refused', 403))
+    }
     await act(async () => { finishAdd(fresh) })
 
+    expect(await dialog.findByRole('button', { name: 'Remove Re-paired node' })).toBeVisible()
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
-    expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
+    if (listing === 'succeeds') {
+      expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
+    }
     expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()
   })
 

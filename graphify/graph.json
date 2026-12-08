@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "481e19f80c89e09d48248b79121ca912102bc138",
+  "built_at_commit": "aeeb8ba752902029fc7c85d57192c3301e220f25",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -292225,7 +292225,7 @@
       "relation": "contains",
       "source": "src_app",
       "source_file": "src/App.tsx",
-      "source_location": "L16855",
+      "source_location": "L16858",
       "target": "src_app_app",
       "weight": 1.0
     },
@@ -297323,7 +297323,7 @@
       "relation": "indirect_call",
       "source": "src_app_app",
       "source_file": "src/App.tsx",
-      "source_location": "L16856",
+      "source_location": "L16859",
       "target": "src_app_createsettingsprofileclient",
       "weight": 1.0
     },
@@ -297696,7 +297696,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16715",
+      "source_location": "L16718",
       "target": "src_api_configureretention",
       "weight": 1.0
     },
@@ -297924,7 +297924,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16617",
+      "source_location": "L16620",
       "target": "src_api_readbackgroundtask",
       "weight": 1.0
     },
@@ -298232,7 +298232,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14883",
+      "source_location": "L14886",
       "target": "src_app_appworkspace_applycomputeraddreply",
       "weight": 1.0
     },
@@ -298243,7 +298243,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14899",
+      "source_location": "L14902",
       "target": "src_app_appworkspace_applycomputerreconnectreply",
       "weight": 1.0
     },
@@ -298254,7 +298254,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14908",
+      "source_location": "L14911",
       "target": "src_app_appworkspace_applycomputerremovereply",
       "weight": 1.0
     },
@@ -298492,7 +298492,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15117",
+      "source_location": "L15120",
       "target": "src_app_appworkspace_checkcomputerconnections",
       "weight": 1.0
     },
@@ -298504,7 +298504,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15065",
+      "source_location": "L15068",
       "target": "src_app_appworkspace_claimtombstone",
       "weight": 1.0
     },
@@ -298687,7 +298687,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14929",
+      "source_location": "L14932",
       "target": "src_app_appworkspace_computerremoved",
       "weight": 1.0
     },
@@ -298698,7 +298698,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14941",
+      "source_location": "L14944",
       "target": "src_app_appworkspace_computerreplaced",
       "weight": 1.0
     },
@@ -298789,7 +298789,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15000",
+      "source_location": "L15003",
       "target": "src_app_appworkspace_discardcomputerlocalstate",
       "weight": 1.0
     },
@@ -298812,7 +298812,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15074",
+      "source_location": "L15077",
       "target": "src_app_appworkspace_discardunpairedcomputers",
       "weight": 1.0
     },
@@ -299076,7 +299076,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14970",
+      "source_location": "L14973",
       "target": "src_app_appworkspace_isretiredpairing",
       "weight": 1.0
     },
@@ -299144,7 +299144,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15069",
+      "source_location": "L15072",
       "target": "src_app_appworkspace_liftunpairedtombstones",
       "weight": 1.0
     },
@@ -299433,7 +299433,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14986",
+      "source_location": "L14989",
       "target": "src_app_appworkspace_pairingchanged",
       "weight": 1.0
     },
@@ -299639,7 +299639,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L14974",
+      "source_location": "L14977",
       "target": "src_app_appworkspace_rememberretiredpairing",
       "weight": 1.0
     },
@@ -300405,7 +300405,7 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15056",
+      "source_location": "L15059",
       "target": "src_app_appworkspace_tombstoneunpairedsession",
       "weight": 1.0
     },
@@ -300832,7 +300832,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16725",
+      "source_location": "L16728",
       "target": "src_app_settingsnotice",
       "weight": 1.0
     },
@@ -301348,7 +301348,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16118",
+      "source_location": "L16121",
       "target": "src_held_messages_removeheldmessage",
       "weight": 1.0
     },
@@ -301360,7 +301360,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16120",
+      "source_location": "L16123",
       "target": "src_held_messages_resumehelddelivery",
       "weight": 1.0
     },
@@ -301540,7 +301540,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15326",
+      "source_location": "L15329",
       "target": "src_knowledge_tree_knowledgecrumbs",
       "weight": 1.0
     },
@@ -301864,7 +301864,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16056",
+      "source_location": "L16059",
       "target": "src_session_presentation_computertone",
       "weight": 1.0
     },
@@ -301876,7 +301876,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15607",
+      "source_location": "L15610",
       "target": "src_session_presentation_executionmodename",
       "weight": 1.0
     },
@@ -301912,7 +301912,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15606",
+      "source_location": "L15609",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -301924,7 +301924,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15865",
+      "source_location": "L15868",
       "target": "src_session_presentation_retainedsessionnotice",
       "weight": 1.0
     },
@@ -301948,7 +301948,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15625",
+      "source_location": "L15628",
       "target": "src_session_presentation_shortpath",
       "weight": 1.0
     },
@@ -302440,7 +302440,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputeraddreply",
       "source_file": "src/App.tsx",
-      "source_location": "L14896",
+      "source_location": "L14899",
       "target": "src_app_appworkspace_computeradded",
       "weight": 1.0
     },
@@ -302452,32 +302452,8 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputeraddreply",
       "source_file": "src/App.tsx",
-      "source_location": "L14895",
+      "source_location": "L14898",
       "target": "src_app_appworkspace_computerremoved",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_app_appworkspace_applycomputeraddreply",
-      "source_file": "src/App.tsx",
-      "source_location": "L14884",
-      "target": "src_app_appworkspace_isretiredpairing",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "src_app_appworkspace_applycomputeraddreply",
-      "source_file": "src/App.tsx",
-      "source_location": "L14894",
-      "target": "src_app_appworkspace_pairingchanged",
       "weight": 1.0
     },
     {
@@ -302489,6 +302465,30 @@
       "source": "src_app_appworkspace_applycomputeraddreply",
       "source_file": "src/App.tsx",
       "source_location": "L14887",
+      "target": "src_app_appworkspace_isretiredpairing",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_app_appworkspace_applycomputeraddreply",
+      "source_file": "src/App.tsx",
+      "source_location": "L14897",
+      "target": "src_app_appworkspace_pairingchanged",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "src_app_appworkspace_applycomputeraddreply",
+      "source_file": "src/App.tsx",
+      "source_location": "L14890",
       "target": "src_app_appworkspace_reconcileunseenpairingreply",
       "weight": 1.0
     },
@@ -302500,7 +302500,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputeraddreply",
       "source_file": "src/App.tsx",
-      "source_location": "L14894",
+      "source_location": "L14897",
       "target": "src_app_appworkspace_unpairedsince",
       "weight": 1.0
     },
@@ -302512,7 +302512,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputerreconnectreply",
       "source_file": "src/App.tsx",
-      "source_location": "L14905",
+      "source_location": "L14908",
       "target": "src_app_appworkspace_computeradded",
       "weight": 1.0
     },
@@ -302524,7 +302524,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputerremovereply",
       "source_file": "src/App.tsx",
-      "source_location": "L14923",
+      "source_location": "L14926",
       "target": "src_app_appworkspace_checkcomputerconnections",
       "weight": 1.0
     },
@@ -302536,7 +302536,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputerremovereply",
       "source_file": "src/App.tsx",
-      "source_location": "L14915",
+      "source_location": "L14918",
       "target": "src_app_appworkspace_computerremoved",
       "weight": 1.0
     },
@@ -302548,7 +302548,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_applycomputerremovereply",
       "source_file": "src/App.tsx",
-      "source_location": "L14911",
+      "source_location": "L14914",
       "target": "src_app_appworkspace_rememberretiredpairing",
       "weight": 1.0
     },
@@ -303088,7 +303088,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_checkcomputerconnections",
       "source_file": "src/App.tsx",
-      "source_location": "L15120",
+      "source_location": "L15123",
       "target": "src_api_listcomputers",
       "weight": 1.0
     },
@@ -303100,7 +303100,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_checkcomputerconnections",
       "source_file": "src/App.tsx",
-      "source_location": "L15121",
+      "source_location": "L15124",
       "target": "src_app_appworkspace_applycomputersnapshot",
       "weight": 1.0
     },
@@ -303904,7 +303904,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerremoved",
       "source_file": "src/App.tsx",
-      "source_location": "L14938",
+      "source_location": "L14941",
       "target": "src_app_appworkspace_discardunpairedcomputers",
       "weight": 1.0
     },
@@ -303916,7 +303916,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerremoved",
       "source_file": "src/App.tsx",
-      "source_location": "L14935",
+      "source_location": "L14938",
       "target": "src_app_appworkspace_forgetcomputerknowledge",
       "weight": 1.0
     },
@@ -303928,7 +303928,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerremoved",
       "source_file": "src/App.tsx",
-      "source_location": "L14930",
+      "source_location": "L14933",
       "target": "src_app_appworkspace_rememberretiredpairing",
       "weight": 1.0
     },
@@ -303940,7 +303940,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerremoved",
       "source_file": "src/App.tsx",
-      "source_location": "L14931",
+      "source_location": "L14934",
       "target": "src_session_response_order_nextsessioneventsequence",
       "weight": 1.0
     },
@@ -303952,7 +303952,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerreplaced",
       "source_file": "src/App.tsx",
-      "source_location": "L14967",
+      "source_location": "L14970",
       "target": "src_app_appworkspace_computeradded",
       "weight": 1.0
     },
@@ -303964,7 +303964,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerreplaced",
       "source_file": "src/App.tsx",
-      "source_location": "L14957",
+      "source_location": "L14960",
       "target": "src_app_appworkspace_computerremoved",
       "weight": 1.0
     },
@@ -303976,7 +303976,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerreplaced",
       "source_file": "src/App.tsx",
-      "source_location": "L14958",
+      "source_location": "L14961",
       "target": "src_app_appworkspace_isretiredpairing",
       "weight": 1.0
     },
@@ -303988,7 +303988,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerreplaced",
       "source_file": "src/App.tsx",
-      "source_location": "L14960",
+      "source_location": "L14963",
       "target": "src_app_appworkspace_reconcileunseenpairingreply",
       "weight": 1.0
     },
@@ -304000,7 +304000,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerreplaced",
       "source_file": "src/App.tsx",
-      "source_location": "L14953",
+      "source_location": "L14956",
       "target": "src_app_appworkspace_rememberretiredpairing",
       "weight": 1.0
     },
@@ -304012,7 +304012,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_computerreplaced",
       "source_file": "src/App.tsx",
-      "source_location": "L14965",
+      "source_location": "L14968",
       "target": "src_app_appworkspace_unpairedsince",
       "weight": 1.0
     },
@@ -304168,7 +304168,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15042",
+      "source_location": "L15045",
       "target": "src_app_appworkspace_forgetattachments",
       "weight": 1.0
     },
@@ -304180,7 +304180,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15016",
+      "source_location": "L15019",
       "target": "src_app_appworkspace_forgetrestoreddraft",
       "weight": 1.0
     },
@@ -304192,7 +304192,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15003",
+      "source_location": "L15006",
       "target": "src_app_appworkspace_retiresessioncreation",
       "weight": 1.0
     },
@@ -304204,7 +304204,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15036",
+      "source_location": "L15039",
       "target": "src_app_appworkspace_settleattachmenttargetwaiters",
       "weight": 1.0
     },
@@ -304216,7 +304216,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15045",
+      "source_location": "L15048",
       "target": "src_app_appworkspace_updatecomposerdrafts",
       "weight": 1.0
     },
@@ -304228,7 +304228,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15006",
+      "source_location": "L15009",
       "target": "src_app_appworkspace_updateheldqueues",
       "weight": 1.0
     },
@@ -304240,7 +304240,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15031",
+      "source_location": "L15034",
       "target": "src_app_withoutsidequestions",
       "weight": 1.0
     },
@@ -304252,7 +304252,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15007",
+      "source_location": "L15010",
       "target": "src_held_messages_dropheldqueue",
       "weight": 1.0
     },
@@ -304264,7 +304264,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardcomputerlocalstate",
       "source_file": "src/App.tsx",
-      "source_location": "L15041",
+      "source_location": "L15044",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -304372,7 +304372,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardunpairedcomputers",
       "source_file": "src/App.tsx",
-      "source_location": "L15083",
+      "source_location": "L15086",
       "target": "src_app_appworkspace_discardcomputerlocalstate",
       "weight": 1.0
     },
@@ -304384,7 +304384,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardunpairedcomputers",
       "source_file": "src/App.tsx",
-      "source_location": "L15087",
+      "source_location": "L15090",
       "target": "src_app_appworkspace_tombstoneunpairedsession",
       "weight": 1.0
     },
@@ -304396,7 +304396,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardunpairedcomputers",
       "source_file": "src/App.tsx",
-      "source_location": "L15107",
+      "source_location": "L15110",
       "target": "src_app_fallbacksessionkey",
       "weight": 1.0
     },
@@ -304408,7 +304408,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardunpairedcomputers",
       "source_file": "src/App.tsx",
-      "source_location": "L15086",
+      "source_location": "L15089",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -304420,7 +304420,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_discardunpairedcomputers",
       "source_file": "src/App.tsx",
-      "source_location": "L15080",
+      "source_location": "L15083",
       "target": "src_session_response_order_nextsessioneventsequence",
       "weight": 1.0
     },
@@ -306220,7 +306220,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace_reconcileunseenpairingreply",
       "source_file": "src/App.tsx",
-      "source_location": "L14879",
+      "source_location": "L14877",
       "target": "src_app_appworkspace_checkcomputerconnections",
       "weight": 1.0
     },
@@ -311941,7 +311941,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24443",
+      "source_location": "L24449",
       "target": "src_app_test_get",
       "weight": 1.0
     },
@@ -312062,7 +312062,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24199",
+      "source_location": "L24205",
       "target": "src_app_test_mockguideknowledge",
       "weight": 1.0
     },
@@ -312095,7 +312095,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24503",
+      "source_location": "L24509",
       "target": "src_app_test_mocksessiondocuments",
       "weight": 1.0
     },
@@ -312117,7 +312117,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24221",
+      "source_location": "L24227",
       "target": "src_app_test_openknowledgereadme",
       "weight": 1.0
     },
@@ -312128,7 +312128,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24630",
+      "source_location": "L24636",
       "target": "src_app_test_opennote",
       "weight": 1.0
     },
@@ -312150,7 +312150,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24514",
+      "source_location": "L24520",
       "target": "src_app_test_opensessionreadme",
       "weight": 1.0
     },
@@ -312216,7 +312216,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24575",
+      "source_location": "L24581",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -312348,7 +312348,7 @@
       "relation": "contains",
       "source": "src_app_test",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24446",
+      "source_location": "L24452",
       "target": "src_app_test_set",
       "weight": 1.0
     },
@@ -312853,7 +312853,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24208",
+      "source_location": "L24214",
       "target": "src_api_listknowledgeentries",
       "weight": 1.0
     },
@@ -312865,7 +312865,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24211",
+      "source_location": "L24217",
       "target": "src_api_readknowledgefile",
       "weight": 1.0
     },
@@ -312877,7 +312877,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24208",
+      "source_location": "L24214",
       "target": "src_app_test_knowledgelistings",
       "weight": 1.0
     },
@@ -312889,7 +312889,7 @@
       "relation": "calls",
       "source": "src_app_test_mockguideknowledge",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24200",
+      "source_location": "L24206",
       "target": "src_app_test_mockknowledgeroots",
       "weight": 1.0
     },
@@ -312946,7 +312946,7 @@
       "relation": "indirect_call",
       "source": "src_app_test_mocksessiondocuments",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24504",
+      "source_location": "L24510",
       "target": "src_api_readworkspacefile",
       "weight": 1.0
     },
@@ -312980,7 +312980,7 @@
       "relation": "calls",
       "source": "src_app_test_openknowledgereadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24222",
+      "source_location": "L24228",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -312992,7 +312992,7 @@
       "relation": "calls",
       "source": "src_app_test_opensessionreadme",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24515",
+      "source_location": "L24521",
       "target": "src_app_test_render",
       "weight": 1.0
     },
@@ -313052,7 +313052,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24273",
+      "source_location": "L24279",
       "target": "src_markdown_document_pipeline_documentparts",
       "weight": 1.0
     },
@@ -313064,7 +313064,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24173",
+      "source_location": "L24179",
       "target": "src_markdown_document_pipeline_documentrenderevents",
       "weight": 1.0
     },
@@ -313076,7 +313076,7 @@
       "relation": "calls",
       "source": "src_app_test_render",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24271",
+      "source_location": "L24277",
       "target": "src_markdown_document_pipeline_renderdocumenttree",
       "weight": 1.0
     },
@@ -474930,7 +474930,7 @@
       "label": "App()",
       "norm_label": "app()",
       "source_file": "src/App.tsx",
-      "source_location": "L16855"
+      "source_location": "L16858"
     },
     {
       "_callable": true,
@@ -475014,7 +475014,7 @@
       "label": "applyComputerAddReply()",
       "norm_label": "applycomputeraddreply()",
       "source_file": "src/App.tsx",
-      "source_location": "L14883"
+      "source_location": "L14886"
     },
     {
       "_callable": true,
@@ -475026,7 +475026,7 @@
       "label": "applyComputerReconnectReply()",
       "norm_label": "applycomputerreconnectreply()",
       "source_file": "src/App.tsx",
-      "source_location": "L14899"
+      "source_location": "L14902"
     },
     {
       "_callable": true,
@@ -475038,7 +475038,7 @@
       "label": "applyComputerRemoveReply()",
       "norm_label": "applycomputerremovereply()",
       "source_file": "src/App.tsx",
-      "source_location": "L14908"
+      "source_location": "L14911"
     },
     {
       "_callable": true,
@@ -475290,7 +475290,7 @@
       "label": "checkComputerConnections()",
       "norm_label": "checkcomputerconnections()",
       "source_file": "src/App.tsx",
-      "source_location": "L15117"
+      "source_location": "L15120"
     },
     {
       "_callable": true,
@@ -475302,7 +475302,7 @@
       "label": "claimTombstone()",
       "norm_label": "claimtombstone()",
       "source_file": "src/App.tsx",
-      "source_location": "L15065"
+      "source_location": "L15068"
     },
     {
       "_callable": true,
@@ -475494,7 +475494,7 @@
       "label": "computerRemoved()",
       "norm_label": "computerremoved()",
       "source_file": "src/App.tsx",
-      "source_location": "L14929"
+      "source_location": "L14932"
     },
     {
       "_callable": true,
@@ -475506,7 +475506,7 @@
       "label": "computerReplaced()",
       "norm_label": "computerreplaced()",
       "source_file": "src/App.tsx",
-      "source_location": "L14941"
+      "source_location": "L14944"
     },
     {
       "_callable": true,
@@ -475602,7 +475602,7 @@
       "label": "discardComputerLocalState()",
       "norm_label": "discardcomputerlocalstate()",
       "source_file": "src/App.tsx",
-      "source_location": "L15000"
+      "source_location": "L15003"
     },
     {
       "_callable": true,
@@ -475626,7 +475626,7 @@
       "label": "discardUnpairedComputers()",
       "norm_label": "discardunpairedcomputers()",
       "source_file": "src/App.tsx",
-      "source_location": "L15074"
+      "source_location": "L15077"
     },
     {
       "_callable": true,
@@ -475902,7 +475902,7 @@
       "label": "isRetiredPairing()",
       "norm_label": "isretiredpairing()",
       "source_file": "src/App.tsx",
-      "source_location": "L14970"
+      "source_location": "L14973"
     },
     {
       "_callable": true,
@@ -475974,7 +475974,7 @@
       "label": "liftUnpairedTombstones()",
       "norm_label": "liftunpairedtombstones()",
       "source_file": "src/App.tsx",
-      "source_location": "L15069"
+      "source_location": "L15072"
     },
     {
       "_callable": true,
@@ -476274,7 +476274,7 @@
       "label": "pairingChanged()",
       "norm_label": "pairingchanged()",
       "source_file": "src/App.tsx",
-      "source_location": "L14986"
+      "source_location": "L14989"
     },
     {
       "_callable": true,
@@ -476490,7 +476490,7 @@
       "label": "rememberRetiredPairing()",
       "norm_label": "rememberretiredpairing()",
       "source_file": "src/App.tsx",
-      "source_location": "L14974"
+      "source_location": "L14977"
     },
     {
       "_callable": true,
@@ -477294,7 +477294,7 @@
       "label": "tombstoneUnpairedSession()",
       "norm_label": "tombstoneunpairedsession()",
       "source_file": "src/App.tsx",
-      "source_location": "L15056"
+      "source_location": "L15059"
     },
     {
       "_callable": true,
@@ -479047,7 +479047,7 @@
       "label": "get()",
       "norm_label": "get()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24443"
+      "source_location": "L24449"
     },
     {
       "_origin": "ast",
@@ -479173,7 +479173,7 @@
       "label": "mockGuideKnowledge()",
       "norm_label": "mockguideknowledge()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24199"
+      "source_location": "L24205"
     },
     {
       "_callable": true,
@@ -479246,7 +479246,7 @@
       "label": "mockSessionDocuments()",
       "norm_label": "mocksessiondocuments()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24503"
+      "source_location": "L24509"
     },
     {
       "_callable": true,
@@ -479295,7 +479295,7 @@
       "label": "openKnowledgeReadme()",
       "norm_label": "openknowledgereadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24221"
+      "source_location": "L24227"
     },
     {
       "_callable": true,
@@ -479307,7 +479307,7 @@
       "label": "openNote()",
       "norm_label": "opennote()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24630"
+      "source_location": "L24636"
     },
     {
       "_callable": true,
@@ -479331,7 +479331,7 @@
       "label": "openSessionReadme()",
       "norm_label": "opensessionreadme()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24514"
+      "source_location": "L24520"
     },
     {
       "_callable": true,
@@ -479404,7 +479404,7 @@
       "label": "render()",
       "norm_label": "render()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24172"
+      "source_location": "L24178"
     },
     {
       "_callable": true,
@@ -479545,7 +479545,7 @@
       "label": "set()",
       "norm_label": "set()",
       "source_file": "src/App.test.tsx",
-      "source_location": "L24446"
+      "source_location": "L24452"
     },
     {
       "_callable": true,

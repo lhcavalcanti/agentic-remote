@@ -14873,11 +14873,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function reconcileUnseenPairingReply(computerId: string) {
     // The mutation succeeded, but its destination may already have retired
     // without this tab seeing it. Only a fresh roster can install it.
-    const refresh = computerEventSequenceRef.current.has(computerId)
-      // Remove also discarded the sessions for a legacy same-ID pairing.
-      ? authoritativeRefreshRef.current()
-      : checkComputerConnections()
-    void refresh.catch(() => undefined)
+    const recoverSessions = computerEventSequenceRef.current.has(computerId)
+    void checkComputerConnections().then((roster) => {
+      // Remove discarded a legacy same-ID pairing's sessions. Recover them
+      // separately so a failed session read cannot hide a confirmed pairing.
+      if (recoverSessions && roster.some(({ id }) => id === computerId)) {
+        return authoritativeRefreshRef.current()
+      }
+    }).catch(() => undefined)
   }
 
   function applyComputerAddReply(computer: ComputerSummary) {

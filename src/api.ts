@@ -1,4 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
+import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
 import type {
@@ -1221,10 +1222,24 @@ function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
   return body
 }
 
-export async function transcribeAudio(file: File): Promise<AudioTranscription> {
+export async function getTranscriptionOwner(): Promise<AudioOwnerPin | undefined> {
+  try {
+    const result = await request<{ owner: AudioOwnerPin }>('/api/transcriptions/owner', { cache: 'no-store' })
+    if (!result.owner?.computerId || !result.owner.lifecycleGeneration) {
+      throw new Error('The hub did not confirm the transcription computer.')
+    }
+    return result.owner
+  } catch (error) {
+    if (error instanceof SubmissionError && error.statusCode === 404) return undefined
+    throw error
+  }
+}
+
+export async function transcribeAudio(file: File, owner?: AudioOwnerPin): Promise<AudioTranscription> {
   return request<AudioTranscription>('/api/transcriptions', {
     method: 'POST',
     body: fileUploadBody('audio', file),
+    headers: owner ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)) } : undefined,
   })
 }
 

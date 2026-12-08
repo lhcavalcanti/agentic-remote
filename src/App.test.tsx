@@ -127,6 +127,7 @@ import {
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
 } from './api'
 import { HubSignInExpiredError, setHubSignInExpired } from './hub-sign-in'
@@ -406,6 +407,7 @@ vi.mock('./api', async (importOriginal) => ({
   sendTestPushNotification: vi.fn(),
   setSessionNotificationsMuted: vi.fn(),
   transcribeAudio: vi.fn(),
+  getTranscriptionOwner: vi.fn(async () => undefined),
   uploadSessionFile: vi.fn(),
 }))
 
@@ -11011,6 +11013,8 @@ describe('App', () => {
 
 
   it('records microphone audio and transcribes it into the draft', async () => {
+    const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+    vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner)
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = vi.fn(() => true)
       state: RecordingState = 'inactive'
@@ -11064,6 +11068,7 @@ describe('App', () => {
     const recordedFile = vi.mocked(transcribeAudio).mock.calls[0][0]
     expect(recordedFile.name).toBe('recording.m4a')
     expect(recordedFile.type).toBe('audio/mp4')
+    expect(transcribeAudio).toHaveBeenCalledWith(recordedFile, owner)
     await waitFor(() =>
       expect(screen.getByLabelText('Message')).toHaveValue(
         'Transcribed walking idea',

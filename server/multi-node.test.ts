@@ -2351,7 +2351,7 @@ describe('multi-node hub', () => {
         payload: { reason: 'provider-error' },
       })
 
-      expect(response.statusCode).toBe(200)
+      expect(response.statusCode, response.body).toBe(200)
       expect(response.json().session).toMatchObject({
         id: 'remote-session-recovered',
         computerId: remote.identity.info.id,
@@ -3493,6 +3493,29 @@ describe('multi-node hub', () => {
       })
       expect(registered.statusCode).toBe(201)
       const computerId = registered.json().computer.id as string
+      const owner = registered.json().computer as {
+        id: string
+        name: string
+        lifecycleGeneration: string
+      }
+      const settings = await hub.app.inject({ method: 'GET', url: '/api/settings' })
+      const selected = await hub.app.inject({
+        method: 'PATCH',
+        url: '/api/settings',
+        payload: {
+          changes: {
+            transcriptionOwner: {
+              value: {
+                computerId: owner.id,
+                lifecycleGeneration: owner.lifecycleGeneration,
+                computerName: owner.name,
+              },
+              baseRevision: settings.json().settings.revision,
+            },
+          },
+        },
+      })
+      expect(selected.statusCode).toBe(200)
       for (let attempt = 0; attempt < 20; attempt += 1) {
         const status = await hub.app.inject({
           method: 'GET',
@@ -3522,7 +3545,7 @@ describe('multi-node hub', () => {
         payload,
       })
 
-      expect(response.statusCode).toBe(200)
+      expect(response.statusCode, response.body).toBe(200)
       expect(response.json()).toEqual({
         transcript: 'Ship the delegated transcriber',
         durationSeconds: 6,
@@ -3637,7 +3660,7 @@ describe('multi-node hub', () => {
         payload,
       })
 
-      expect(response.statusCode).toBe(503)
+      expect(response.statusCode).toBe(409)
       expect(response.json().error).toContain('missing-workstation')
     } finally {
       await hub.app.close()

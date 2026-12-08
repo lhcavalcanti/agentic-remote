@@ -10,6 +10,7 @@ import {
   cancelManager,
   editQueuedManagerMessage,
   getManager,
+  getTranscriptionOwner,
   removeQueuedManagerMessage,
   resetManager,
   resolveManagerConfirmation,
@@ -32,6 +33,7 @@ vi.mock('./api', () => ({
   getManager: vi.fn(),
   editQueuedManagerMessage: vi.fn(),
   transcribeAudio: vi.fn(),
+  getTranscriptionOwner: vi.fn(async () => undefined),
   sendManagerMessage: vi.fn(),
   retryManagerMessage: vi.fn(),
   resolveManagerConfirmation: vi.fn(),
@@ -1655,6 +1657,8 @@ describe('ManagerAssistant', () => {
     })
 
     it('records, transcribes on the hub, and adds what was said to the message', async () => {
+      const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+      vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner)
       vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'what is running right now' } as Awaited<ReturnType<typeof transcribeAudio>>)
       setup()
       await openPanel()
@@ -1667,6 +1671,7 @@ describe('ManagerAssistant', () => {
       const file = vi.mocked(transcribeAudio).mock.calls[0][0]
       expect(file.type).toBe('audio/webm')
       expect(file.name).toBe('recording.webm')
+      expect(transcribeAudio).toHaveBeenCalledWith(file, owner)
       await waitFor(() => expect(input).toHaveValue('Quick one: what is running right now'))
       expect(track.stop).toHaveBeenCalled()
       expect(sendManagerMessage).not.toHaveBeenCalled()

@@ -67,6 +67,8 @@ const props: AppSettingsDialogProps = {
   onOracleResponseStyleChange: noop,
   notificationScope: 'all',
   onNotificationScopeChange: noop,
+  onTranscriptionOwnerChange: noop,
+  onConversationOwnerChange: noop,
   statusline: {
     enabled: true, computer: true, provider: true, path: true, status: true,
     queue: true, backgroundTasks: true, sessionId: false, model: true, effort: true,

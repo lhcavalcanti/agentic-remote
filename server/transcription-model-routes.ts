@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { validateAudioOwner, type AudioOwnerBinding, type AudioOwnerSetting } from '../shared/audio-owners.js'
 import type { ComputerSummary } from '../shared/contracts.js'
 import {
   measureRequestSchema,
@@ -12,22 +13,21 @@ const LIST_TIMEOUT_MS = 5_000
 const MEASURE_TIMEOUT_MS = 15_000
 
 export interface TranscriptionModelComputers {
-  findComputer(nameOrId: string): ComputerSummary | undefined
-  transcriptionModels(computerId: string, signal?: AbortSignal): Promise<unknown>
-  measureTranscriptionModel(computerId: string, input: MeasureRequest, signal?: AbortSignal): Promise<unknown>
+  listComputers(): ComputerSummary[]
+  transcriptionModels(owner: AudioOwnerBinding, signal?: AbortSignal): Promise<unknown>
+  measureTranscriptionModel(owner: AudioOwnerBinding, input: MeasureRequest, signal?: AbortSignal): Promise<unknown>
 }
 
 export interface TranscriptionModelRouteOptions {
   /** This hub's own models. */
   local: TranscriptionModelsSource
   computers: TranscriptionModelComputers
-  /** The computer that transcribes audio (AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER); this hub when unset. */
-  computerName?: string
+  owner: () => AudioOwnerSetting
 }
 
 type Target =
   | { kind: 'local' }
-  | { kind: 'remote'; computer: ComputerSummary }
+  | { kind: 'remote'; computer: ComputerSummary; binding: AudioOwnerBinding }
   | { kind: 'unavailable'; computerName: string; reason: string }
 
 /**
@@ -44,7 +44,7 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
     const name = target.computer.name
     let reported: unknown
     try {
-      reported = await options.computers.transcriptionModels(target.computer.id, AbortSignal.timeout(LIST_TIMEOUT_MS))
+      reported = await options.computers.transcriptionModels(target.binding, AbortSignal.timeout(LIST_TIMEOUT_MS))
     } catch (error) {
       return unreachableTranscriptionModels(name, statusCodeOf(error) === 404
         ? `Update ${name} to see its speech-to-text models`
@@ -69,7 +69,7 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
     let started: unknown
     try {
       started = await options.computers.measureTranscriptionModel(
-        target.computer.id,
+        target.binding,
         input,
         AbortSignal.timeout(MEASURE_TIMEOUT_MS),
       )
@@ -111,15 +111,16 @@ export function registerNodeTranscriptionModelRoutes(node: FastifyInstance, loca
 }
 
 function transcriptionTarget(options: TranscriptionModelRouteOptions): Target {
-  const name = options.computerName
-  if (!name) return { kind: 'local' }
-  const computer = options.computers.findComputer(name)
-  if (!computer) return { kind: 'unavailable', computerName: name, reason: `${name} is not paired` }
+  const validation = validateAudioOwner(options.owner(), options.computers.listComputers())
+  if (!validation.valid) {
+    return { kind: 'unavailable', computerName: validation.computerName, reason: validation.message }
+  }
+  const { computer, binding } = validation
   if (computer.isLocal) return { kind: 'local' }
   if (!computer.online) {
     return { kind: 'unavailable', computerName: computer.name, reason: `${computer.name} is offline` }
   }
-  return { kind: 'remote', computer }
+  return { kind: 'remote', computer, binding }
 }
 
 function statusCodeOf(error: unknown): number | undefined {

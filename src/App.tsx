@@ -363,6 +363,7 @@ import {
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
 } from './api'
 import {
@@ -741,6 +742,8 @@ const settingNames: Record<SettingsProfileKey, string> = {
   previewFeatures: 'Preview features',
   schedulerAllowAllForOracle: 'Oracle schedule permissions',
   displayName: 'Display name',
+  transcriptionOwner: 'Dictation and transcription computer',
+  conversationOwner: 'Conversation computer',
 }
 
 /** Storage that may be blocked outright, as some private modes do. */
@@ -12474,6 +12477,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     targetSession: ManagedSession | undefined = selected,
     intakeSequence = eventSequenceRef.current,
     reportBatchError?: (message: string) => void,
+    owner?: import('../shared/audio-owners').AudioOwnerPin,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
@@ -12482,7 +12486,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setTranscribing(true)
     if (!reportBatchError) setError(undefined)
     try {
-      const result = await transcribeAudio(file)
+      const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
       if (
@@ -12575,6 +12579,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     setError(undefined)
     try {
+      const owner = await getTranscriptionOwner()
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const preferredType = [
         'audio/mp4',
@@ -12613,7 +12618,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, undefined, owner))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -16616,6 +16621,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}
         onNotificationScopeChange={(next) => saveSetting('notificationScope', next)}
+        transcriptionOwner={profile.transcriptionOwner}
+        onTranscriptionOwnerChange={(next) => saveSetting('transcriptionOwner', next)}
+        conversationOwner={profile.conversationOwner}
+        onConversationOwnerChange={(next) => saveSetting('conversationOwner', next)}
         schedulerAllowAllForOracle={profile.schedulerAllowAllForOracle === true}
         onSchedulerAllowAllForOracleChange={(next) => saveSetting('schedulerAllowAllForOracle', next)}
         onClose={() => setSettingsOpen(false)}

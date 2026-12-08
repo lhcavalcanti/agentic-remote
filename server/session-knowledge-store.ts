@@ -20,13 +20,18 @@ const rootSchema = z.object({
   path: z.string().min(1),
   name: z.string(),
   createdAt: z.string().min(1),
-}).strict()
+  // Recover snapshots from builds that copied the newer catalog shape.
+  lifecycleGeneration: z.string().min(1).optional(),
+}).strict().transform(({ lifecycleGeneration: _embeddedPairing, ...root }) => root)
 
-const bindingSchema = z.object({
+const bindingVersionSchema = z.object({
   computerId: z.string().min(1),
   sessionId: z.string().min(1),
   rootId: z.string().min(1).nullable(),
   revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+})
+
+const bindingSchema = bindingVersionSchema.extend({
   root: rootSchema.optional(),
 }).strict().refine(
   (binding) => binding.rootId === null
@@ -48,11 +53,8 @@ const recoverySchema = z.object({
   previous: z.string().nullable(),
 }).strict()
 
-const pathRecordSchema = z.object({
-  computerId: z.string().min(1),
-  sessionId: z.string().min(1),
+const pathRecordSchema = bindingVersionSchema.extend({
   rootId: z.string().min(1),
-  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   rootPath: z.string().transform((value) =>
     normalizeKnowledgeRelativePath(value),
   ).refine((value) => value !== '.', 'A nested path record cannot name the root'),
@@ -62,20 +64,38 @@ const pathStateSchema = z.object({
   paths: z.array(pathRecordSchema),
 }).strict().refine(
   ({ paths }) =>
-    new Set(paths.map(pathRecordKey)).size === paths.length,
+    new Set(paths.map(bindingRevisionKey)).size === paths.length,
   'A binding revision cannot have more than one nested Knowledge path',
+)
+
+const pairingRecordSchema = bindingVersionSchema.extend({
+  ownerGeneration: z.string().min(1),
+}).strict()
+const pairingStateSchema = z.object({
+  version: z.literal(1),
+  bindings: z.array(pairingRecordSchema),
+}).strict().refine(
+  ({ bindings }) => new Set(bindings.map(bindingRevisionKey)).size === bindings.length,
+  'A binding revision cannot have more than one owner pairing',
 )
 
 type PersistedBinding = z.infer<typeof bindingSchema>
 type PersistedState = z.infer<typeof stateSchema>
 type PathRecord = z.infer<typeof pathRecordSchema>
 type PathState = z.infer<typeof pathStateSchema>
-type StoredBinding = PersistedBinding & { rootPath: string }
+type PairingRecord = z.infer<typeof pairingRecordSchema>
+type PairingState = z.infer<typeof pairingStateSchema>
+type StoredBinding = PersistedBinding & { rootPath: string; ownerGeneration?: string }
 type State = { version: 1; bindings: StoredBinding[] }
 type Identity = Pick<SessionKnowledgeBinding, 'computerId' | 'sessionId'>
 
 interface RootCatalog {
   getRoot(id: string): KnowledgeRoot | undefined
+}
+
+interface PairingPolicy {
+  ownerGeneration(computerId: string): string | undefined
+  isCurrent(computerId: string, generation?: string): boolean
 }
 
 interface SessionKnowledgeEvents {
@@ -86,8 +106,8 @@ function bindingKey({ computerId, sessionId }: Identity): string {
   return JSON.stringify([computerId, sessionId])
 }
 
-function pathRecordKey(
-  { computerId, sessionId, rootId, revision }: PathRecord,
+function bindingRevisionKey(
+  { computerId, sessionId, rootId, revision }: z.infer<typeof bindingVersionSchema>,
 ): string {
   return JSON.stringify([computerId, sessionId, rootId, revision])
 }
@@ -95,19 +115,23 @@ function pathRecordKey(
 function persistedState(state: State): PersistedState {
   return {
     version: 1,
-    bindings: state.bindings.map(({ rootPath: _rootPath, ...binding }) =>
+    bindings: state.bindings.map(({ rootPath: _rootPath, ownerGeneration: _ownerGeneration, ...binding }) =>
       binding),
   }
 }
 
-function stateWithPaths(
+function stateWithMetadata(
   state: PersistedState,
   paths: PathState,
+  pairings: PairingState,
 ): State {
+  const generations = new Map(pairings.bindings.map((binding) =>
+    [bindingRevisionKey(binding), binding.ownerGeneration]))
   return {
     version: 1,
     bindings: state.bindings.map((binding) => ({
       ...binding,
+      ownerGeneration: generations.get(bindingRevisionKey(binding)),
       rootPath:
         binding.rootId === null
           ? '.'
@@ -133,9 +157,32 @@ function pathStateFor(current: State, next: State): PathState {
       revision: binding.revision,
       rootPath: binding.rootPath,
     }
-    records.set(pathRecordKey(record), record)
+    records.set(bindingRevisionKey(record), record)
   }
   return { version: 1, paths: [...records.values()] }
+}
+
+function pairingStateFor(current: State, next: State): PairingState {
+  const records = new Map<string, PairingRecord>()
+  for (const { computerId, sessionId, rootId, revision, ownerGeneration } of [...current.bindings, ...next.bindings]) {
+    if (!ownerGeneration) continue
+    const record = { computerId, sessionId, rootId, revision, ownerGeneration }
+    records.set(bindingRevisionKey(record), record)
+  }
+  return { version: 1, bindings: [...records.values()] }
+}
+
+function rollbackRoot(root: KnowledgeRoot): PersistedBinding['root'] {
+  const { id, computerId, computerName, path, name, createdAt } = root
+  return { id, computerId, computerName, path, name, createdAt }
+}
+
+function nextBindingRevision(previous: number): number {
+  const revision = previous + 1
+  if (!Number.isSafeInteger(revision)) {
+    throw new SessionKnowledgeReferenceError('The Knowledge binding revision cannot advance.', 409)
+  }
+  return revision
 }
 
 export class SessionKnowledgeConflictError extends Error {
@@ -178,6 +225,8 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
   private readonly statePath: string
   private readonly recoveryPath: string
   private readonly pathStatePath: string
+  private readonly pairingStatePath: string
+  private pairingPolicy: PairingPolicy = { ownerGeneration: () => undefined, isCurrent: () => true }
   private state: State = { version: 1, bindings: [] }
   private pathState: PathState = { version: 1, paths: [] }
   private persisted: string | null = null
@@ -194,6 +243,11 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     this.statePath = path.join(directory, 'session-knowledge.json')
     this.recoveryPath = `${this.statePath}.recovery`
     this.pathStatePath = path.join(directory, 'session-knowledge-paths.json')
+    this.pairingStatePath = path.join(directory, 'session-knowledge-pairings.json')
+  }
+
+  setPairingPolicy(policy: PairingPolicy): void {
+    this.pairingPolicy = policy
   }
 
   async initialize(): Promise<void> {
@@ -224,7 +278,15 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
           )
         }
       }
-      this.state = stateWithPaths(state, this.pathState)
+      let pairings: PairingState = { version: 1, bindings: [] }
+      try {
+        pairings = pairingStateSchema.parse(JSON.parse(await readFile(this.pairingStatePath, 'utf8')))
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw new Error('Cannot load session Knowledge pairing metadata; the existing files were not changed.', { cause: error })
+        }
+      }
+      this.state = stateWithMetadata(state, this.pathState, pairings)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw new Error('Cannot load session Knowledge metadata; the existing file was not changed.', {
@@ -243,7 +305,15 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
 
   listBindings(): SessionKnowledgeBinding[] {
     this.requireReadable()
-    return this.state.bindings.map((binding) => this.snapshot(binding))
+    return this.state.bindings.filter((binding) => this.bindingIsCurrent(binding)).map((binding) => this.snapshot(binding))
+  }
+
+  nextUpdateRevision(computerId: string, sessionId: string, expectedRevision: number): number {
+    this.requireReadable()
+    const stored = this.state.bindings.find((binding) =>
+      binding.computerId === computerId && binding.sessionId === sessionId,
+    )
+    return nextBindingRevision(Math.max(expectedRevision, stored?.revision ?? 0))
   }
 
   update(
@@ -251,7 +321,7 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     sessionId: string,
     input: UpdateSessionKnowledgeRootInput,
     validate?: () => void,
-    options: { force?: boolean; root?: KnowledgeRoot } = {},
+    options: { force?: boolean; root?: KnowledgeRoot; reservedRevision?: number } = {},
   ): Promise<SessionKnowledgeBinding> {
     const identity = { computerId, sessionId }
     return this.change((next) => {
@@ -261,9 +331,6 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
       }
       if (current.revision !== input.expectedRevision) {
         throw new SessionKnowledgeConflictError(current)
-      }
-      if (current.revision === Number.MAX_SAFE_INTEGER) {
-        throw new SessionKnowledgeReferenceError('The Knowledge binding revision cannot advance.', 409)
       }
       let rootPath: string
       try {
@@ -294,9 +361,19 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
       const stored = next.bindings.find(
         (binding) => bindingKey(binding) === bindingKey(identity),
       )
+      const ownerGeneration = this.pairingPolicy.ownerGeneration(computerId)
+      // Do not reuse the tuple of a hidden binding: both revisions must be
+      // distinguishable while the sidecar and the rollback file commit.
+      const minimumRevision = nextBindingRevision(stored?.revision ?? 0)
+      const revision = options.reservedRevision ?? minimumRevision
+      if (!Number.isSafeInteger(revision) || revision < minimumRevision) {
+        throw new SessionKnowledgeConflictError(current)
+      }
       if (
         !options.force &&
         stored &&
+        this.bindingIsCurrent(stored) &&
+        stored.ownerGeneration === ownerGeneration &&
         stored.rootId === input.rootId &&
         stored.rootPath === rootPath &&
         stored.root?.path === root?.path
@@ -310,8 +387,9 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
         ...identity,
         rootId: input.rootId,
         rootPath,
-        revision: current.revision + 1,
-        ...(root ? { root: structuredClone(root) } : {}),
+        revision,
+        ownerGeneration,
+        ...(root ? { root: rollbackRoot(root) } : {}),
       }
       next.bindings = [
         ...next.bindings.filter((entry) => bindingKey(entry) !== bindingKey(identity)),
@@ -339,18 +417,26 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     const identity = { computerId, sessionId }
     const previous = new Set(replacedSessionIds.filter((id) => id !== sessionId))
     return this.change((next) => {
-      const recipient = next.bindings.find(
+      const storedRecipient = next.bindings.find(
         (binding) => bindingKey(binding) === bindingKey(identity),
       )
+      const recipient = storedRecipient && this.bindingIsCurrent(storedRecipient) ? storedRecipient : undefined
       const source = [...previous].reverse().map((id) => next.bindings.find(
-        (binding) => binding.computerId === computerId && binding.sessionId === id,
+        (binding) => binding.computerId === computerId && binding.sessionId === id && this.bindingIsCurrent(binding),
       )).find((binding) => binding !== undefined)
       const before = next.bindings.length
       next.bindings = next.bindings.filter(
         (binding) => binding.computerId !== computerId || !previous.has(binding.sessionId),
       )
       if (!recipient && source) {
-        next.bindings.push({ ...source, sessionId })
+        const revision = Math.max(source.revision, (storedRecipient?.revision ?? 0) + 1)
+        if (!Number.isSafeInteger(revision)) {
+          throw new SessionKnowledgeReferenceError('The Knowledge binding revision cannot advance.', 409)
+        }
+        next.bindings = next.bindings.filter((binding) => bindingKey(binding) !== bindingKey(identity))
+        next.bindings.push({
+          ...source, sessionId, revision, ownerGeneration: this.pairingPolicy.ownerGeneration(computerId),
+        })
       }
       return {
         changed: before !== next.bindings.length || (!recipient && source !== undefined),
@@ -367,8 +453,9 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     )
   }
 
-  removeComputer(computerId: string): Promise<void> {
-    return this.remove((binding) => binding.computerId === computerId)
+  removeComputer(computerId: string, retiredOnly = false): Promise<void> {
+    return this.remove((binding) => binding.computerId === computerId &&
+      (!retiredOnly || !this.bindingIsCurrent(binding)))
   }
 
   /** Called only after the shared catalog's removal has persisted. */
@@ -377,7 +464,7 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     const task = this.writeQueue.then(() => {
       this.requireReadable()
       for (const binding of this.state.bindings) {
-        if (binding.rootId !== null && roots.has(binding.rootId)) {
+        if (binding.rootId !== null && roots.has(binding.rootId) && this.bindingIsCurrent(binding)) {
           this.emit('updated', this.snapshot(binding))
         }
       }
@@ -408,26 +495,28 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
 
   private snapshot(identity: Identity): SessionKnowledgeBinding {
     const stored = this.state.bindings.find(
-      (binding) => bindingKey(binding) === bindingKey(identity),
+      (binding) => bindingKey(binding) === bindingKey(identity) && this.bindingIsCurrent(binding),
     )
-    const binding: SessionKnowledgeBinding = stored
-      ? {
-          ...structuredClone(stored),
-          knowledgeBasePath: stored.root
-            ? knowledgeAbsolutePath(stored.root.path, stored.rootPath)
-            : null,
-          available: stored.rootId !== null && this.catalog.getRoot(stored.rootId) !== undefined,
-        }
-      : {
-          ...identity,
-          rootId: null,
-          rootPath: '.',
-          knowledgeBasePath: null,
-          revision: 0,
-          available: false,
-        }
+    if (!stored) return Object.freeze({
+      computerId: identity.computerId,
+      sessionId: identity.sessionId,
+      rootId: null,
+      rootPath: '.',
+      knowledgeBasePath: null,
+      revision: 0,
+      available: false,
+    })
+    const { ownerGeneration: _ownerGeneration, ...binding } = structuredClone(stored)
     if (binding.root) Object.freeze(binding.root)
-    return Object.freeze(binding)
+    return Object.freeze({
+      ...binding,
+      knowledgeBasePath: binding.root ? knowledgeAbsolutePath(binding.root.path, binding.rootPath) : null,
+      available: binding.rootId !== null && this.catalog.getRoot(binding.rootId) !== undefined,
+    })
+  }
+
+  private bindingIsCurrent(binding: StoredBinding): boolean {
+    return this.pairingPolicy.isCurrent(binding.computerId, binding.ownerGeneration)
   }
 
   private change<TResult>(
@@ -479,7 +568,9 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     const contents = JSON.stringify(persistedState(state))
     try {
       await mkdir(this.directory, { recursive: true, mode: 0o700 })
-      await this.persistPaths(paths)
+      await this.persistCompanion(this.pathStatePath, paths.paths.length ? paths : undefined)
+      const pairings = pairingStateFor(this.state, state)
+      await this.persistCompanion(this.pairingStatePath, pairings.bindings.length ? pairings : undefined)
       validate?.()
       await writeFile(pending, contents, { mode: 0o600, flag: 'wx' })
       validate?.()
@@ -514,18 +605,18 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     }
   }
 
-  private async persistPaths(paths: PathState): Promise<void> {
-    if (paths.paths.length === 0) {
-      await rm(this.pathStatePath, { force: true })
+  private async persistCompanion(file: string, metadata?: PathState | PairingState): Promise<void> {
+    if (!metadata) {
+      await rm(file, { force: true })
       return
     }
-    const pending = `${this.pathStatePath}.${randomUUID()}.pending`
+    const pending = `${file}.${randomUUID()}.pending`
     try {
-      await writeFile(pending, JSON.stringify(paths), {
+      await writeFile(pending, JSON.stringify(metadata), {
         mode: 0o600,
         flag: 'wx',
       })
-      await rename(pending, this.pathStatePath)
+      await rename(pending, file)
     } catch (error) {
       await rm(pending, { force: true }).catch(() => undefined)
       throw error

@@ -667,6 +667,7 @@ export type HubEvent =
   | {
       type: 'session.upserted'
       session: ManagedSession
+      lifecycleGeneration?: string
       /**
        * A roster summary whose `messages` were never read, as a node resync
        * sends. Its metadata applies; the transcript already held is kept.
@@ -692,17 +693,29 @@ export type HubEvent =
       type: 'session.removed'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       /** See the node event above. */
       replacedBy?: string
       closed?: boolean
     }
-  | ({ type: 'session.tasks.updated'; computerId: string; sessionId: string } & BackgroundTaskSnapshot)
+  | ({
+      type: 'session.tasks.updated'
+      computerId: string
+      sessionId: string
+      lifecycleGeneration?: string
+    } & BackgroundTaskSnapshot)
   | { type: 'computer.updated'; computer: ComputerSummary }
-  | { type: 'computer.removed'; computerId: string }
+  | {
+      type: 'computer.removed'
+      computerId: string
+      /** The generation of the retired registration. */
+      lifecycleGeneration?: string
+    }
   | {
       type: 'error'
       computerId?: string
       sessionId?: string
+      lifecycleGeneration?: string
       message: string
       /** See the node event above. */
       notify?: boolean
@@ -763,17 +776,19 @@ type SessionTasksUpdated = Extract<HubEvent, { type: 'session.tasks.updated' }>
  */
 export type HubWireEvent =
   | Exclude<HubEvent, { type: 'session.upserted' } | SessionTasksUpdated>
-  | { type: 'session.upserted'; session: ManagedSession; patchVersion?: number; summary?: true }
+  | (Extract<HubEvent, { type: 'session.upserted' }> & { patchVersion?: number })
   | {
       type: 'session.patched'
       session: Omit<ManagedSession, 'messages'>
       patch: SessionMessagesPatch
+      lifecycleGeneration?: string
     }
   | (SessionTasksUpdated & { patchVersion?: number })
   | ({
       type: 'session.tasks.patched'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       patch: BackgroundTasksPatch
     } & Pick<BackgroundTaskSnapshot, 'runningCount' | 'supported' | 'hasRunningBackgroundAgent'>)
 
@@ -875,6 +890,11 @@ export interface AddComputerInput {
   baseUrl: string
   token: string
   name?: string
+}
+
+export interface ReplaceComputerInput extends AddComputerInput {
+  confirm: true
+  expectedLifecycleGeneration: string
 }
 
 export interface SlashCommand {
@@ -1009,6 +1029,7 @@ export interface KnowledgeRoot {
   id: string
   computerId: string
   computerName: string
+  lifecycleGeneration?: string
   /** Absolute path on the owning computer. */
   path: string
   name: string

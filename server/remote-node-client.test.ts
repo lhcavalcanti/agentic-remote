@@ -39,6 +39,54 @@ afterEach(async () => {
   }))
 })
 
+it('waits for the new event socket identity check even after a verified pairing probe', async () => {
+  const url = await listen((_request, response) => response.writeHead(500).end())
+  const sockets = new WebSocketServer({ server: servers.at(-1)! })
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  let release!: (response: Response) => void
+  const check = new Promise<Response>((resolve) => { release = resolve })
+  const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(check)
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: url, token: 'fixture-only',
+  }, vi.fn(), info)
+  const events = vi.fn()
+  owner.on('event', events)
+  try {
+    const connected = once(sockets, 'connection')
+    owner.connect()
+    const [peer] = await connected
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    const pong = once(peer, 'pong')
+    peer.send(JSON.stringify({ type: 'error', message: 'Unverified event' }))
+    peer.ping()
+    await pong
+    expect(events).not.toHaveBeenCalled()
+    expect(owner.online).toBe(false)
+    const online = once(owner, 'status')
+    release(Response.json(info))
+    expect(await online).toEqual([true])
+    peer.send(JSON.stringify({ type: 'error', message: 'Verified event' }))
+    await vi.waitFor(() => expect(events.mock.calls).toEqual([[{ type: 'error', message: 'Verified event' }]]))
+  } finally {
+    release(Response.json(info))
+    owner.stop()
+    for (const socket of sockets.clients) socket.terminate()
+    await new Promise<void>((resolve) => sockets.close(() => resolve()))
+  }
+})
+
+it('rejects a node info response without a usable computer name', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    id: 'paired-node', name: null, version: 'test',
+  }))
+  const owner = client('http://fixture.invalid')
+  try {
+    await expect(owner.getInfo()).rejects.toMatchObject({ statusCode: 502 })
+  } finally {
+    owner.stop()
+  }
+})
+
 describe('host telemetry request safety', () => {
   const info = { id: 'paired-node', name: 'Fictional node', version: '1.0.0', hostTelemetry: { version: 1, enabled: true } }
 

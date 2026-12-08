@@ -91,6 +91,17 @@ describe('SessionLauncher', () => {
     })
   })
 
+  it('refuses inactive creation before entering the host boundary', async () => {
+    const input = {
+      ...launchInput(), assertActive: () => { throw new Error('Stop was requested') },
+    }
+
+    await expect(launcher.createSession(input)).rejects.toMatchObject({
+      message: 'Stop was requested', uncertainDelivery: false,
+    })
+    expect(host.createSession).not.toHaveBeenCalled()
+  })
+
   it('rechecks the caller fence after asynchronous trust before identified root delivery', async () => {
     let active = true
     vi.spyOn(launcher, 'trustFolder').mockImplementation(async () => { active = false; return true })
@@ -344,7 +355,7 @@ describe('SessionLauncher', () => {
 describe('SessionLauncher owning-computer routing', () => {
   let manager: ComputerManager
   const providers = [
-    { id: 'copilot' as const, name: 'Copilot', available: true, terminalBacked: true },
+    { id: 'copilot' as const, name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true },
     { id: 'claude' as const, name: 'Claude Agent', available: true, terminalBacked: false },
   ]
   let local: {
@@ -383,6 +394,7 @@ describe('SessionLauncher owning-computer routing', () => {
       {
         initialize: async () => undefined,
         list: () => [{ id: 'worker', name: 'Worker', baseUrl: 'http://worker.example.test', token: 'synthetic-test-token' }],
+        isRetired: (id: string) => id === 'retired-computer',
       } as unknown as ComputerRegistry,
     )
     await manager.initialize()
@@ -393,9 +405,12 @@ describe('SessionLauncher owning-computer routing', () => {
     vi.restoreAllMocks()
   })
 
-  it('marks a missing-computer guard as certain before either owner receives a creation request', async () => {
-    await expect(manager.createSession('missing-computer', { cwd: '/projects/app' }))
-      .rejects.toMatchObject({ statusCode: 400, uncertainDelivery: false })
+  it.each([
+    ['missing-computer', 400],
+    ['retired-computer', 404],
+  ])('refuses creation on %s with certain non-delivery', async (computerId, statusCode) => {
+    await expect(manager.createSession(computerId, { cwd: '/projects/app' }))
+      .rejects.toMatchObject({ statusCode, uncertainDelivery: false })
     expect(local.createSession).not.toHaveBeenCalled()
     expect(RemoteNodeClient.prototype.createSession).not.toHaveBeenCalled()
   })
@@ -463,14 +478,30 @@ describe('SessionLauncher owning-computer routing', () => {
       expect(RemoteNodeClient.prototype.cancel).not.toHaveBeenCalled()
     } else {
       expect(RemoteNodeClient.prototype.getSession).toHaveBeenCalledExactlyOnceWith('session-1', { passive: true })
-      expect(RemoteNodeClient.prototype.sendMessage).toHaveBeenCalledExactlyOnceWith('session-1', { content: 'Review it.', enqueue: true })
-      expect(RemoteNodeClient.prototype.replyPermission).toHaveBeenCalledExactlyOnceWith('session-1', 'permission-1', { optionId: 'allow-once' })
+      expect(RemoteNodeClient.prototype.sendMessage).toHaveBeenCalledExactlyOnceWith('session-1', { content: 'Review it.', enqueue: true }, undefined)
+      expect(RemoteNodeClient.prototype.replyPermission).toHaveBeenCalledExactlyOnceWith('session-1', 'permission-1', { optionId: 'allow-once' }, undefined)
       expect(RemoteNodeClient.prototype.replyUserInput).toHaveBeenCalledExactlyOnceWith('session-1', 'question-1', reply)
       expect(RemoteNodeClient.prototype.cancel).toHaveBeenCalledExactlyOnceWith('session-1')
       expect(local.getSession).not.toHaveBeenCalled()
       expect(local.sendMessage).not.toHaveBeenCalled()
       expect(local.cancel).not.toHaveBeenCalled()
     }
+  })
+
+  it.each(['hub', 'worker'])('fences identified delivery after owner lookup on %s', async (computerId) => {
+    let active = true
+    vi.spyOn(manager, 'readSession').mockImplementation(async () => {
+      active = false
+      return session({ computerId, provider: 'copilot' })
+    })
+    const launcher = new SessionLauncher<Provenance>(manager, { recordProvenance: async () => undefined })
+
+    await expect(launcher.deliverPrompt({
+      session: session({ computerId }), folderTrust: 'ask',
+      assertActive: () => { if (!active) throw new Error('Stop was requested') },
+    }, 'Fictional root', { deliveryId: 'root-delivery' })).rejects.toThrow('Stop was requested')
+    expect(local.sendMessage).not.toHaveBeenCalled()
+    expect(RemoteNodeClient.prototype.sendMessage).not.toHaveBeenCalled()
   })
 
   it.each(['hub', 'worker'].flatMap((computerId) =>
@@ -497,7 +528,7 @@ describe('SessionLauncher owning-computer routing', () => {
         expect(local.replyPermission).toHaveBeenCalledExactlyOnceWith('session-1', 'trust-1', 'terminal:allow')
         expect(RemoteNodeClient.prototype.replyPermission).not.toHaveBeenCalled()
       } else {
-        expect(RemoteNodeClient.prototype.replyPermission).toHaveBeenCalledExactlyOnceWith('session-1', 'trust-1', { optionId: 'terminal:allow' })
+        expect(RemoteNodeClient.prototype.replyPermission).toHaveBeenCalledExactlyOnceWith('session-1', 'trust-1', { optionId: 'terminal:allow' }, undefined)
         expect(local.replyPermission).not.toHaveBeenCalled()
       }
     }

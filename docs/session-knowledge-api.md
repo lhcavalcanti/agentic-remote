@@ -152,7 +152,13 @@ matching claim before moving or removing its binding.
 - Removing a shared root leaves a named unavailable association.
 - Deleting a session removes its association, not the root or folder.
 - Removing or re-pairing a computer retires stale path responses and follows
-  the existing root/binding cleanup rules.
+  the existing root/binding cleanup rules. A replacement pairing cannot read
+  or inherit the old session owner's binding, even when it reuses the same
+  computer and session IDs and cleanup did not finish.
+- The hub keeps remote owner generations in `session-knowledge-pairings.json`,
+  separate from the rollback-readable `session-knowledge.json`. Each pin
+  matches the exact session, root, and binding revision; a session's linked
+  root can still live on a different computer.
 
 ## Security boundary
 

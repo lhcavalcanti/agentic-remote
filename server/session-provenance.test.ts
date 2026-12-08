@@ -33,6 +33,7 @@ const session: ManagedSession = {
   id: 'one', computerId: 'studio', computerName: 'Studio', title: 'Untitled', cwd: '/fictional',
   status: 'idle', messages: [], updatedAt: '2026-11-14T20:00:00Z',
 }
+const studio = { id: 'studio', name: 'Studio', online: true, isLocal: true, lifecycleGeneration: 'studio-generation' }
 
 describe('hub session provenance projection', () => {
   it.each([false, true])('records API creation as user independently of baseline timing (%s)', async (baseline) => {
@@ -41,6 +42,7 @@ describe('hub session provenance projection', () => {
     const recorder = new JournalRecorder(store)
     if (baseline) await recorder.reconcile([], ['studio'])
     const manager = {
+      listComputers: () => [studio],
       createSession: vi.fn(async () => {
         recorder.handle({ type: 'session.upserted', session })
         await recorder.flush()
@@ -290,7 +292,7 @@ describe('hub session provenance projection', () => {
     const app = Fastify()
     const createSession = vi.fn(async () => session)
     const dependencies: Parameters<typeof registerHubRoutes> = [
-      app, { createSession, on: vi.fn(), off: vi.fn(), emit: vi.fn() } as unknown as ComputerManager, {} as KnowledgeStore,
+      app, { createSession, listComputers: () => [studio], on: vi.fn(), off: vi.fn(), emit: vi.fn() } as unknown as ComputerManager, {} as KnowledgeStore,
     ]
     dependencies[14] = { sessionProvenance: () => undefined, recordUserSession: vi.fn().mockRejectedValue(new Error('disk refusal')) }
     try {
@@ -310,7 +312,7 @@ describe('hub session provenance projection', () => {
     await writeFile(path.join(store.directory, 'state.json'), '{broken unrelated Oracle state')
     const manager = Object.assign(new EventEmitter(), {
       initialize: async () => undefined, stop: () => undefined,
-      listComputers: () => [{ id: 'studio', name: 'Studio', online: true, isLocal: true }],
+      listComputers: () => [studio],
       createSession: async () => session,
     }) as unknown as ComputerManager
     const runtime = await buildApp({ dataDirectory: path.dirname(store.directory), manager, managerAgent: false, logger: false, serveStatic: false })

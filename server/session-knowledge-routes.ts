@@ -268,7 +268,7 @@ export async function registerSessionKnowledgeRoutes(
   const onEvent = (event: HubEvent): void => {
     if (event.type === 'computer.removed') {
       generations.delete(event.computerId)
-      const cleanup = store.removeComputer(event.computerId)
+      const cleanup = store.removeComputer(event.computerId, true)
       const queued = computerRemovals.get(event.computerId) ?? []
       queued.push(cleanup)
       computerRemovals.set(event.computerId, queued)
@@ -408,27 +408,35 @@ export async function registerSessionKnowledgeRoutes(
         let reservation: Awaited<
           ReturnType<KnowledgeStore['reserveRoot']>
         >
+        let reservedRevision: number
         try {
-          reservation = await knowledge.reserveRoot({
-            computerId,
-            computerName: computer.name,
-            path: location.path,
-            name: knowledgeBaseName(location.path),
-          }, {
-            confinementPath: location.confinementPath,
-            binding: {
+          reservedRevision = store.nextUpdateRevision(computerId, sessionId, input.expectedRevision)
+          const reserve = () => {
+            sessionIsCurrent()
+            return knowledge.reserveRoot({
               computerId,
-              sessionId,
-              expectedRevision: input.expectedRevision,
-              committed: {
-                rootId: committed.rootId,
-                rootPath: committed.rootPath ?? '.',
-                revision: committed.revision,
+              computerName: computer.name,
+              lifecycleGeneration: computer.isLocal ? undefined : computer.lifecycleGeneration,
+              path: location.path,
+              name: knowledgeBaseName(location.path),
+            }, {
+              confinementPath: location.confinementPath,
+              binding: {
+                computerId,
+                sessionId,
+                expectedRevision: input.expectedRevision,
+                reservedRevision,
+                committed: {
+                  rootId: committed.rootId,
+                  rootPath: committed.rootPath ?? '.',
+                  revision: committed.revision,
+                },
               },
-            },
-          })
+            })
+          }
+          reservation = await (manager.withComputerPairingExclusive?.(computerId, reserve) ?? reserve())
         } catch (error) {
-          if (error instanceof KnowledgeRootConfinementConflictError) {
+          if (error instanceof KnowledgeRootConfinementConflictError || error instanceof SessionKnowledgeReferenceError) {
             throw error
           }
           if (error instanceof RangeError) {
@@ -462,7 +470,7 @@ export async function registerSessionKnowledgeRoutes(
               expectedRevision: input.expectedRevision,
             },
             validate,
-            { force: reservation.requiresBindingCommit },
+            { force: reservation.requiresBindingCommit, reservedRevision },
           )
         } catch (error) {
           try {
@@ -517,6 +525,7 @@ export async function registerSessionKnowledgeRoutes(
       if (input.rootId !== null && !root) {
         throw new SessionKnowledgeReferenceError('Knowledge root not found. Choose a saved folder again.')
       }
+      const ownerIsCurrent = registrationGuard(computerId)
       const rootIsCurrent = root ? registrationGuard(root.computerId) : undefined
       let rootPath: string
       try {
@@ -537,18 +546,24 @@ export async function registerSessionKnowledgeRoutes(
             confinementPath,
           )
         } catch (error) {
+          rootIsCurrent?.()
           if (errorStatusCode(error) !== 404) throw error
         }
+        rootIsCurrent?.()
         const listing = await manager.listKnowledge(
           root.computerId,
           canonicalPath,
           rootPath,
           confinementPath,
-        )
+        ).catch((error: unknown) => {
+          rootIsCurrent?.()
+          throw error
+        })
         rootIsCurrent?.()
         root.path = canonicalPath
         rootPath = listing.path
       }
+      ownerIsCurrent()
       const sessionIsCurrent = (
         await knownSessionGuard(computerId, sessionId)
       ).validate
@@ -572,6 +587,7 @@ export async function registerSessionKnowledgeRoutes(
         )
       }
       const validate = () => {
+        ownerIsCurrent()
         sessionIsCurrent()
         rootIsCurrent?.()
         if (input.rootId !== null && !knowledge.getRoot(input.rootId)) {

@@ -194,19 +194,22 @@ describe('session resource hub and authenticated node routes', () => {
     expect(nodeService.openSession).not.toHaveBeenCalled()
   })
 
-  it('changes its public registration lifetime on same-ID re-pair and cancels the old owner', async () => {
+  it('publishes a fresh route on Replace and cancels the pending resource read on the retired route', async () => {
     const { hub, nodeService, computer, pairing, get } = await pairedFixture()
     const listeners = nodeService.listenerCount('event')
     const blocked = blockSkills(nodeService)
     const reading = get('skills')
     await vi.waitFor(() => expect(blocked.pending()).toBe(1))
-    const replacement = await hub.manager!.registerComputer(pairing)
-    expect(replacement.id).toBe(computer.id)
+    const replacement = await hub.manager!.replaceComputer(computer.id, {
+      ...pairing, confirm: true, expectedLifecycleGeneration: computer.lifecycleGeneration!,
+    })
+    expect(replacement.id).not.toBe(computer.id)
     expect(replacement.registrationId).toBeTruthy()
     expect(replacement.registrationId).not.toBe(computer.registrationId)
-    expect(hub.manager!.listComputers().find((entry) => entry.id === computer.id)?.registrationId)
+    expect(hub.manager!.listComputers().find((entry) => entry.id === replacement.id)?.registrationId)
       .toBe(replacement.registrationId)
-    expect((await reading).statusCode).toBe(409)
+    expect((await reading).statusCode).toBe(404)
+    expect((await get('skills')).statusCode).toBe(404)
     await vi.waitFor(() => expect(blocked.pending()).toBe(0))
     expect(nodeService.listenerCount('event')).toBe(listeners)
   })
@@ -374,13 +377,17 @@ describe('session resource hub and authenticated node routes', () => {
     const reading = get('skills').then((response) => response)
     await vi.waitFor(() => expect(nodeService.listSkills).toHaveBeenCalled())
     await hub.manager!.removeComputer(computer.id)
-    if (repair) await hub.manager!.registerComputer(pairing)
+    const repaired = repair ? await hub.manager!.registerComputer(pairing) : undefined
     pending.resolve(snapshot)
     const response = await reading
     // Cancellation settles at removal, before any later registration exists.
     expect(response.statusCode).toBe(404)
     expect(response.body).not.toContain('stale-response')
-    if (repair) expect((await get('skills')).json().skills[0].name).toBe('node-skill')
+    if (repaired) {
+      expect(repaired.id).not.toBe(computer.id)
+      expect((await get('skills')).statusCode).toBe(404)
+      expect((await get('skills', repaired.id)).json().skills[0].name).toBe('node-skill')
+    }
   })
 
   it.each(['cwd', 'provider', 'remove'] as const)('discards a resource read when the session changes %s', async (change) => {

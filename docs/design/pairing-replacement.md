@@ -12,6 +12,9 @@ different routing ID.
 
 The hub verifies each event socket's first identity frame against `nodeId`,
 not the routing ID. A separate HTTP probe cannot prove the socket's peer.
+After a matching frame, the hub holds a bounded queue of one-shot alerts
+until that socket's metadata read succeeds. It discards them if verification
+fails or the socket closes; session and task resync handles replayable state.
 Only hubs that request the frame receive it, so older hubs still get their
 normal events. A node without socket identity support cannot appear online
 to a new hub until the node is updated. Only those legacy nodes can still

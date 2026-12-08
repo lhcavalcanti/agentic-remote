@@ -5873,6 +5873,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   notificationScopeRef.current = profile.notificationScope
   const oracleOnScreenRef = useRef(false)
   const eventSocketRef = useRef<WebSocket | undefined>(undefined)
+  const eventSocketPatchesRef = useRef<SessionPatchReceiver | undefined>(undefined)
   /** Tells the hub whether Oracle is on screen, so it holds Oracle's pushes. */
   const reportOraclePresenceRef = useRef(() => {})
   reportOraclePresenceRef.current = () => {
@@ -8469,6 +8470,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       watchdog = undefined
       if (eventSocketRef.current === current) {
         eventSocketRef.current = undefined
+        eventSocketPatchesRef.current = undefined
       }
       setEventSocketOpen(false)
       return true
@@ -8517,6 +8519,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const patches = new SessionPatchReceiver((request) => {
         if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify(request))
       })
+      eventSocketPatchesRef.current = patches
       current.onopen = () => {
         if (socket !== current) return
         opened = true
@@ -14837,16 +14840,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function reconcileUnseenPairingReply(computerId: string) {
     // The mutation succeeded, but its destination may already have retired
     // without this tab seeing it. Only a fresh roster can install it.
-    const recoverSessions = computerEventSequenceRef.current.has(computerId)
     void checkComputerConnections()
       .catch((error: unknown) => {
         if (isHubReadTimeout(error) || isHubReadUnavailable(error)) return checkComputerConnections()
         throw error
       })
       .then((roster) => {
-        // A legacy same-ID re-pairing needs its removed sessions restored,
-        // but a failed session read must not hide a confirmed pairing.
-        if (recoverSessions && roster.some(({ id }) => id === computerId)) return authoritativeRefreshRef.current()
+        // The socket may have missed this pairing's existing sessions too.
+        // Fetch them separately so failure cannot hide a confirmed pairing.
+        if (roster.some(({ id }) => id === computerId)) return authoritativeRefreshRef.current()
       })
       .catch(() => undefined)
   }
@@ -14950,6 +14952,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A buffered removal is not the end of the fence. The hub can reuse the
     // ID after Remove/Add, but the retired generation never owns it again.
     const retired = retiredPairings.current.get(id) ?? new Set<string>()
+    if (retired.has(generation)) return
+    // The HTTP reply or roster can retire this pairing before its event.
+    eventSocketPatchesRef.current?.forgetComputer(id, generation)
     retired.add(generation)
     retiredPairings.current.set(id, retired)
   }

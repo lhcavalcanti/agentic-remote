@@ -273,9 +273,9 @@ describe('ActivityRow', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
     renderTranscript([row('completed')])
-    fireEvent.click(toggleFor(/^Completed: Bash/))
+    await act(async () => { fireEvent.click(toggleFor(/^Completed: Bash/)) })
 
-    const copyCommand = await screen.findByRole('button', { name: 'Copy command' })
+    const copyCommand = screen.getByRole('button', { name: 'Copy command' })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       await act(async () => { fireEvent.click(copyCommand) })
@@ -297,13 +297,17 @@ describe('ActivityRow', () => {
     Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
     vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
     renderTranscript([row('completed')])
-    fireEvent.click(toggleFor(/^Completed: Bash/))
-    // A busy host can take past findByRole's 1s default to load and copy.
-    const copy = await screen.findByRole('button', { name: 'Copy output' })
+    await act(async () => { fireEvent.click(toggleFor(/^Completed: Bash/)) })
+    const copy = screen.getByRole('button', { name: 'Copy output' })
     copy.focus()
 
-    fireEvent.click(copy)
-    expect(await screen.findByRole('button', { name: 'Output copied' })).toHaveFocus()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { fireEvent.click(copy) })
+      expect(screen.getByRole('button', { name: 'Output copied' })).toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
     expect(execCommand).toHaveBeenCalledExactlyOnceWith('copy')
     expect(copied).toBe(output)
     expect(document.getSelection()?.toString()).toBe('')

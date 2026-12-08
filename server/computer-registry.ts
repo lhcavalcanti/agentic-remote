@@ -135,13 +135,28 @@ export class ComputerRegistry {
     await this.commit((computers) => computers.filter((entry) => entry.id !== id), publishClient, id, publishWith)
   }
 
+  retireUnregisteredRoutes(ids: readonly string[]): Promise<string[]> {
+    return this.enqueue(async () => {
+      const active = new Set(this.state.computers.map(({ id }) => id))
+      const unregistered = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim() && !active.has(id)))]
+      const retired = new Set(this.state.retiredComputerIds)
+      const previousSize = retired.size
+      for (const id of unregistered) retired.add(id)
+      if (retired.size !== previousSize) {
+        const next = { ...this.state, retiredComputerIds: [...retired] }
+        await this.write(next, undefined, () => { this.state = next })
+      }
+      return unregistered
+    })
+  }
+
   private commit(
     change: (computers: DurableRegisteredComputer[]) => DurableRegisteredComputer[],
     publishClient?: () => void,
     retire?: string,
     publishWith?: RegistryPublication,
   ): Promise<void> {
-    const task = this.writeQueue.then(async () => {
+    return this.enqueue(async () => {
       const next = { ...this.state, computers: change(this.state.computers) }
       if (retire !== undefined && this.state.computers.some(({ id }) => id === retire)) {
         next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]
@@ -155,7 +170,11 @@ export class ComputerRegistry {
       })
       if (callbackFailure) throw callbackFailure.error
     })
-    this.writeQueue = task.catch(() => undefined)
+  }
+
+  private enqueue<T>(action: () => Promise<T>): Promise<T> {
+    const task = this.writeQueue.then(action)
+    this.writeQueue = task.then(() => undefined, () => undefined)
     return task
   }
 

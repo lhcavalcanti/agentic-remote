@@ -307,8 +307,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   a transcript or task snapshot to a resync request, the hub MUST verify
   that its pairing is still current. The version 2 registry and catalog MUST
   remain safe to read after rollback, and startup MUST restore the catalog
-  if a crash interrupts retirement before registry publication. See
-  [pairing replacement](design/pairing-replacement.md).
+  if a crash interrupts retirement before registry publication. Startup MUST
+  also reserve unregistered IDs still recorded in Knowledge after an interrupted
+  Remove on an older hub. An Add or Replace reply MUST NOT install a route that
+  the browser has not seen; a fresh roster decides whether it is still paired.
+  See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.

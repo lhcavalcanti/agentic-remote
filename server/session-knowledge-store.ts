@@ -308,6 +308,11 @@ export class SessionKnowledgeStore extends EventEmitter<SessionKnowledgeEvents> 
     return this.state.bindings.filter((binding) => this.bindingIsCurrent(binding)).map((binding) => this.snapshot(binding))
   }
 
+  storedComputerIds(): string[] {
+    this.requireReadable()
+    return this.state.bindings.flatMap(({ computerId, root }) => root ? [computerId, root.computerId] : [computerId])
+  }
+
   nextUpdateRevision(computerId: string, sessionId: string, expectedRevision: number): number {
     this.requireReadable()
     const stored = this.state.bindings.find((binding) =>

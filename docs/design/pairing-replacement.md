@@ -49,9 +49,13 @@ if post-swap session-link cleanup did not finish. Roots in both catalog
 files keep their older shape; pairing pins live separately in the private
 metadata so an older release can link a root and read the binding later.
 Pinless roots on a still-active route remain valid on re-upgrade because
-the route has never been reused. An older reader does not
-enforce retirement for new pairing writes; do not make pairing changes
-during a rollback.
+the route has never been reused. Startup reserves unregistered routing IDs
+still recorded by Knowledge roots or session links after a pre-upgrade
+interrupted Remove. Those records cannot become visible by adding the node
+again. After reserving the IDs, startup finishes cleaning up their catalog
+roots and session links so a rollback does not list them. An older reader
+does not enforce retirement for new pairing writes; do not make pairing
+changes during a rollback.
 
 ## No state transfer
 

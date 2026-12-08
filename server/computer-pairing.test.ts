@@ -14,6 +14,7 @@ import { ManagerStore } from './manager-store.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { RemoteNodeClient } from './remote-node-client.js'
 import { SessionOrderStore } from './session-order-store.js'
+import { SessionKnowledgeStore } from './session-knowledge-store.js'
 import type { SessionService } from './session-service.js'
 
 const disk = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
@@ -506,6 +507,51 @@ describe('computer pairing lifecycle', () => {
       .rejects.toMatchObject({ statusCode: 409 })
     expect(registry.get(repaired.id)?.lifecycleGeneration).toBe(repaired.lifecycleGeneration)
     manager.stop()
+  })
+
+  it.each(['catalog root', 'session link'] as const)('does not reissue a pre-upgrade orphan route recorded only by a %s', async (owner) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'knowledge-orphan-route-'))
+    directories.push(directory)
+    vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(RemoteNodeClient.prototype, 'listSessions').mockResolvedValue([])
+    vi.spyOn(RemoteNodeClient.prototype, 'getInfo').mockResolvedValue({
+      id: 'legacy-route', name: 'Fictional node', version: 'test',
+    })
+    const identity = new NodeIdentityStore(directory)
+    await identity.initialize()
+    const knowledgeStore = new KnowledgeStore(directory)
+    await knowledgeStore.initialize()
+    const root = await knowledgeStore.addRoot({
+      computerId: owner === 'catalog root' ? 'legacy-route' : identity.info.id,
+      computerName: 'Fictional owner', path: '/synthetic/notes', name: 'Old root',
+    })
+    const bindings = new SessionKnowledgeStore(directory, knowledgeStore)
+    await bindings.initialize()
+    if (owner === 'session link') {
+      await bindings.update('legacy-route', 'same-session', { rootId: root.id, rootPath: '.', expectedRevision: 0 })
+    }
+
+    const hub = await buildApp({
+      dataDirectory: directory, identity,
+      logger: false, managerAgent: false,
+      transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
+    })
+    try {
+      const current = await hub.manager!.addComputer({ baseUrl: 'http://fixture.invalid', token: 'fixture-only' })
+      expect(current.id).not.toBe('legacy-route')
+      expect(hub.sessionKnowledgeStore!.get(current.id, 'same-session').rootId).toBeNull()
+      expect(hub.knowledgeStore!.getRoot(root.id)?.id).toBe(owner === 'catalog root' ? undefined : root.id)
+
+      // A rolled-back catalog has no pairing filter.
+      const unfilteredCatalog = new KnowledgeStore(directory)
+      await unfilteredCatalog.initialize()
+      expect(unfilteredCatalog.getRoot(root.id)?.id).toBe(owner === 'catalog root' ? undefined : root.id)
+      const unfilteredLinks = new SessionKnowledgeStore(directory, unfilteredCatalog)
+      await unfilteredLinks.initialize()
+      expect(unfilteredLinks.get('legacy-route', 'same-session').rootId).toBeNull()
+    } finally { await hub.app.close() }
   })
 
   it('keeps the previous pairing when the replacement reports malformed providers', async () => {

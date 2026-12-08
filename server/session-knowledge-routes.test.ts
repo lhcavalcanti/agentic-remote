@@ -47,6 +47,7 @@ class FakeManager extends EventEmitter<{ event: [HubEvent] }> {
   initialize = vi.fn(async () => undefined)
   stop = vi.fn()
   listComputers = vi.fn(() => structuredClone(this.computers))
+  retireUnregisteredKnowledgeRoutes = vi.fn(async (): Promise<string[]> => [])
   knowledgePairingIsCurrent = (computerId: string, generation?: string) =>
     this.computers.some((computer) => computer.id === computerId &&
       (generation === undefined || computer.lifecycleGeneration === generation))

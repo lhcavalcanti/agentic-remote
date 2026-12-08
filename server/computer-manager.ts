@@ -253,6 +253,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return computer !== undefined && (generation === undefined || generation === computer.lifecycleGeneration)
   }
 
+  retireUnregisteredKnowledgeRoutes(ids: readonly string[]): Promise<string[]> {
+    return this.registry.retireUnregisteredRoutes(ids.filter((id) => id !== this.identity.info.id))
+  }
+
   async addComputer(input: AddComputerInput): Promise<ComputerSummary> {
     return this.pairingExclusive(async () => {
       const { baseUrl, token, info } = await this.probe(input)

@@ -14833,35 +14833,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   // The pending settings actions retain the callbacks from submission.
   const pairingReplySequence = eventSequenceRef.current
-  const pairingReplyRosterGeneration = computerRecordsSnapshotApplied.current
 
-  function recheckAbsentPairingReply(computerId: string): boolean {
-    if (unpairedSince(computerId, pairingReplySequence)) {
-      // We may have seen only the old pairing's removal.
-      void authoritativeRefreshRef.current().catch(() => undefined)
-    } else if (computerRecordsSnapshotApplied.current > pairingReplyRosterGeneration) {
-      // The newer roster omitted this destination, even if it never had a
-      // per-ID removal. Let a fresh roster decide whether it is still paired.
-      void checkComputerConnections().catch(() => undefined)
-    } else {
-      return false
-    }
-    return true
+  function reconcileUnseenPairingReply() {
+    // The mutation succeeded, but its destination may already have retired
+    // without this tab seeing it. Only a fresh roster can install it.
+    void checkComputerConnections().catch(() => undefined)
   }
 
   function applyComputerAddReply(computer: ComputerSummary) {
     if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
-    const submitted = computers.find(({ id }) => id === computer.id)
     const current = computersRef.current.find(({ id }) => id === computer.id)
-    if (!current && recheckAbsentPairingReply(computer.id)) return
-    if (unpairedSince(computer.id, pairingReplySequence)) return
-    if (current) {
-      // Add can reuse an ID when this tab missed Remove. Replace only the
-      // generation from submission, never a pairing already installed live.
-      if (!submitted?.lifecycleGeneration || current.lifecycleGeneration !== submitted.lifecycleGeneration ||
-        !pairingChanged(computer)) return
-      computerRemoved(computer.id)
+    if (!current) {
+      reconcileUnseenPairingReply()
+      return
     }
+    // Add can reuse an ID when this tab missed Remove. Replace only the
+    // generation from submission, never a pairing already installed live.
+    const submitted = computers.find(({ id }) => id === computer.id)
+    if (!submitted?.lifecycleGeneration || current.lifecycleGeneration !== submitted.lifecycleGeneration ||
+      unpairedSince(computer.id, pairingReplySequence) || !pairingChanged(computer)) return
+    computerRemoved(computer.id)
     computerAdded(computer)
   }
 
@@ -14924,18 +14915,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The reply proves that the original source generation retired even if
     // only the destination's event arrived. Leave a re-paired source alone.
     if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
-    if (destination?.lifecycleGeneration === computer.lifecycleGeneration ||
-      isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
-    if (!destination && recheckAbsentPairingReply(computer.id)) return
-    if (
-      !submitted?.lifecycleGeneration ||
-      (previous && !sourceMatches) ||
-      (destination && destination.id !== previousComputerId) ||
-      unpairedSince(computer.id, pairingReplySequence)
-    ) {
+    if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
+    if (!destination) {
+      reconcileUnseenPairingReply()
       return
     }
-    if (computer.id === previousComputerId && sourceMatches) computerRemoved(previousComputerId)
+    if (destination.lifecycleGeneration === computer.lifecycleGeneration) return
+    // Legacy Replace can reuse only the still-displayed source pairing.
+    if (computer.id !== previousComputerId || !sourceMatches || unpairedSince(computer.id, pairingReplySequence)) return
+    computerRemoved(previousComputerId)
     computerAdded(computer)
   }
 

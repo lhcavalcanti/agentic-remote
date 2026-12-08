@@ -549,6 +549,8 @@ export interface ComputerSummary {
   baseUrl?: string
   /** Durable pairing lifetime; stable across reconnects and process restarts. */
   lifecycleGeneration?: string
+  /** A fresh hub route cannot inherit a legacy, name-based audio selection. */
+  requiresExplicitAudioSelection?: true
   /** Opaque runtime registration lifetime; changes on a same-ID re-pair. */
   registrationId?: string
   providers?: AgentProviderCapability[]

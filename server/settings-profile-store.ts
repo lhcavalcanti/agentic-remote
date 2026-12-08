@@ -8,8 +8,10 @@ import {
   isSettingsProfileKey,
   isSettingsRevision,
   settingsValuesFrom,
+  sizeChecked,
   validateSettingsChanges,
   validateSettingsImport,
+  type SettingsProfileValues,
   type SettingsProfileRecord,
   type SettingsProfileSnapshot,
   type SettingsUpdateResult,
@@ -130,6 +132,33 @@ export class SettingsProfileStore {
   async import(values: Record<string, unknown>, deviceId?: string): Promise<SettingsProfileSnapshot> {
     const parsed = validateSettingsImport(values)
     return this.commit((record) => applySettingsImport(record, parsed, deviceId))
+  }
+
+  /**
+   * Adds startup-migrated defaults without advancing the user-edit revision.
+   * Routes are not registered yet, so no client can observe the transition;
+   * keeping the revision preserves every existing key's conflict base.
+   */
+  async seed(values: SettingsProfileValues): Promise<SettingsProfileSnapshot> {
+    const input: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(values)) input[key] = value
+    const parsed = validateSettingsImport(input)
+    const run = this.commits.then(async () => {
+      const additions = parsed.filter(([key]) => this.state.values[key] === undefined)
+      if (additions.length === 0) return this.snapshot()
+      const next: SettingsProfileState = {
+        ...this.state,
+        values: {
+          ...this.state.values,
+          ...Object.fromEntries(additions),
+        },
+      }
+      await this.persist(sizeChecked(next))
+      this.state = next
+      return this.snapshot()
+    })
+    this.commits = run.catch(() => undefined)
+    return run
   }
 
   /**

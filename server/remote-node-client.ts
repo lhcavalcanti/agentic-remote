@@ -322,10 +322,11 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     }
   }
 
-  connectVoice(
+  async connectVoice(
     streamId: string,
     options: Omit<RemoteVoiceClientOptions, 'registrationSignal'> = {},
   ): Promise<RemoteVoiceClient> {
+    await this.verifyIdentity(options.signal)
     return RemoteVoiceClient.connect(this.computer, streamId, {
       ...options,
       registrationSignal: this.resourceLifetime.signal,
@@ -360,16 +361,17 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
-  measureTranscriptionModel(input: MeasureRequest, signal?: AbortSignal): Promise<unknown> {
+  measureTranscriptionModel(input: MeasureRequest, signal: AbortSignal, assertOwner: () => void): Promise<unknown> {
     return this.request<unknown>(
       '/node-api/transcription/models/measure',
       {
         method: 'POST',
         body: JSON.stringify(input),
-        signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal,
+        signal: AbortSignal.any([signal, this.resourceLifetime.signal]),
       },
       15_000,
       false,
+      assertOwner,
     )
   }
 

@@ -195,6 +195,19 @@ describe('live dictation client', () => {
     expect(harness.sockets).toEqual([])
   })
 
+  it('pins the ticket request and does not fall back when the pairing changed', async () => {
+    const harness = setup()
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    harness.fetch.mockResolvedValueOnce(json({ error: 'Select dictation again' }, 409))
+    await expect(harness.client.start(owner)).rejects.toMatchObject({ code: 'owner_changed', fallback: false })
+    expect(harness.fetch).toHaveBeenCalledWith('/api/dictation/tickets', expect.objectContaining({
+      headers: expect.objectContaining({
+        'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(owner)),
+      }),
+    }))
+    expect(harness.sockets).toEqual([])
+  })
+
   it('falls back at once when the stream cannot be opened', async () => {
     const harness = setup({ streamId: () => { throw new TypeError('crypto.randomUUID is not a function') } })
     const starting = harness.client.start()

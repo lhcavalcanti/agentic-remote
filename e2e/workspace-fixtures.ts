@@ -1850,6 +1850,10 @@ export async function setupWorkspaceFixture(
       await respond({ measuring }, 202)
       return
     }
+    if (method === 'GET' && path === '/api/transcriptions/owner') {
+      await respond({ owner: { computerId: fixtureComputers[0].id, lifecycleGeneration: 'studio-pairing' } })
+      return
+    }
     if (method === 'POST' && path === '/api/transcriptions') {
       const file = await multipartFile(route, 'audio')
       if (!file || !file.type.startsWith('audio/')) {

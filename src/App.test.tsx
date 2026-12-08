@@ -127,6 +127,7 @@ import {
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
 } from './api'
 import { HubSignInExpiredError, setHubSignInExpired } from './hub-sign-in'
@@ -406,6 +407,7 @@ vi.mock('./api', async (importOriginal) => ({
   sendTestPushNotification: vi.fn(),
   setSessionNotificationsMuted: vi.fn(),
   transcribeAudio: vi.fn(),
+  getTranscriptionOwner: vi.fn(async () => undefined),
   uploadSessionFile: vi.fn(),
 }))
 
@@ -10759,6 +10761,27 @@ describe('App', () => {
     expect(transcribeAudio).toHaveBeenCalledWith(file)
   })
 
+  it('pins an attached recording at intake while an earlier file holds the upload queue', async () => {
+    let finishUpload!: () => void
+    vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => {
+      finishUpload = () => resolve({ name: 'notes.txt', path: '/synthetic/notes.txt', size: 4 })
+    }))
+    let selectedOwner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    const original = selectedOwner
+    vi.mocked(getTranscriptionOwner).mockImplementationOnce(async () => selectedOwner)
+    render(<App />)
+    await screen.findByLabelText('Message')
+    const input = screen.getByLabelText('File attachment')
+    const file = new File(['audio'], 'voice.webm', { type: 'audio/webm' })
+    fireEvent.change(input, { target: { files: [new File(['data'], 'notes.txt', { type: 'text/plain' })] } })
+    await waitFor(() => expect(uploadSessionFile).toHaveBeenCalledOnce())
+    fireEvent.change(input, { target: { files: [file] } })
+    selectedOwner = { computerId: 'new-route', lifecycleGeneration: 'new-generation' }
+    expect(transcribeAudio).not.toHaveBeenCalled()
+    await act(async () => { finishUpload() })
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalledWith(file, original))
+  })
+
   it('renders exact safe breaks in conversation Markdown without executing raw HTML', async () => {
     const marked = { ...session, messages: [{
       id: 'safe-break-message', role: 'assistant' as const,
@@ -11011,6 +11034,8 @@ describe('App', () => {
 
 
   it('records microphone audio and transcribes it into the draft', async () => {
+    const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+    vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockResolvedValueOnce(owner)
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = vi.fn(() => true)
       state: RecordingState = 'inactive'
@@ -11064,6 +11089,7 @@ describe('App', () => {
     const recordedFile = vi.mocked(transcribeAudio).mock.calls[0][0]
     expect(recordedFile.name).toBe('recording.m4a')
     expect(recordedFile.type).toBe('audio/mp4')
+    expect(transcribeAudio).toHaveBeenCalledWith(recordedFile, owner)
     await waitFor(() =>
       expect(screen.getByLabelText('Message')).toHaveValue(
         'Transcribed walking idea',
@@ -11114,6 +11140,53 @@ describe('App', () => {
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
       vi.unstubAllGlobals()
     })
+
+    it.each(['same owner', 'reselected owner', 'unmount during lookup', 'unmount during permission'] as const)(
+      'guards recorded fallback while the pairing check is pending: %s',
+      async (outcome) => {
+        liveDictationFake.capabilities = { live: false, computerName: 'Development' }
+        const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+        let finishLookup!: (next: typeof owner) => void
+        vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockReturnValueOnce(new Promise((resolve) => {
+          finishLookup = resolve
+        }))
+        const start = vi.fn()
+        vi.stubGlobal('MediaRecorder', class extends EventTarget {
+          static isTypeSupported = () => true
+          state = 'inactive'
+          start() { start() }
+        })
+        const getUserMedia = vi.mocked(navigator.mediaDevices.getUserMedia)
+        const stopTrack = vi.fn()
+        let grantPermission!: (stream: MediaStream) => void
+        if (outcome === 'unmount during permission') {
+          getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grantPermission = resolve }))
+        }
+        const view = render(<App />)
+        const mic = { name: 'Start microphone recording' }
+        fireEvent.click(await screen.findByRole('button', mic))
+        await waitFor(() => expect(getTranscriptionOwner).toHaveBeenCalledTimes(2))
+        expect(getUserMedia).not.toHaveBeenCalled()
+        if (outcome === 'unmount during lookup') view.unmount()
+        else fireEvent.click(screen.getByRole('button', mic))
+        await act(async () => {
+          finishLookup(outcome === 'reselected owner' ? { ...owner, lifecycleGeneration: 'different-generation' } : owner)
+        })
+        if (outcome === 'unmount during permission') {
+          expect(getUserMedia).toHaveBeenCalledOnce()
+          view.unmount()
+          await act(async () => { grantPermission({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream) })
+          expect(stopTrack).toHaveBeenCalledOnce()
+        }
+
+        expect(getTranscriptionOwner).toHaveBeenCalledTimes(2)
+        expect(getUserMedia).toHaveBeenCalledTimes(outcome === 'same owner' || outcome === 'unmount during permission' ? 1 : 0)
+        expect(start).toHaveBeenCalledTimes(outcome === 'same owner' ? 1 : 0)
+        if (outcome === 'reselected owner') {
+          expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
+        }
+      },
+    )
 
     it('shows words in the composer while speaking and saves only the final text', async () => {
       render(<App />)
@@ -21419,6 +21492,47 @@ describe('App', () => {
     } else {
       await waitFor(() => expect(within(settings).queryByRole('button', { name: 'Remove Current pairing' })).not.toBeInTheDocument())
     }
+  })
+
+  it.each(['both reads succeed', 'sessions fail', 'the first roster times out'] as const)('shows a same-ID re-pairing when %s', async (scenario) => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, name: 'Re-paired node', lifecycleGeneration: 'added-pairing' }
+    const oldChat = { ...secondSession, computerId: remote.id, title: 'Old paired chat' }
+    const freshChat = { ...oldChat, title: 'New paired chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, oldChat])
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
+    render(<App />)
+    await screen.findByRole('button', { name: /^Old paired chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+    fireEvent.change(dialog.getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
+    await act(async () => {
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+    })
+    vi.mocked(listComputers).mockResolvedValue([computer, fresh])
+    vi.mocked(listSessions).mockResolvedValue([session, freshChat])
+    if (scenario === 'sessions fail') {
+      vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Session listing refused', 403))
+    } else if (scenario === 'the first roster times out') {
+      vi.mocked(listComputers).mockRejectedValueOnce(
+        Object.assign(new Error('Computer listing timed out'), { hubUnreachable: true }),
+      )
+    }
+    await act(async () => { finishAdd(fresh) })
+
+    expect(await dialog.findByRole('button', { name: 'Remove Re-paired node' })).toBeVisible()
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    if (scenario !== 'sessions fail') {
+      expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
+    }
+    expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()
   })
 
   it('accepts a same-ID Add reply after an unseen removal without inheriting browser ownership', async () => {

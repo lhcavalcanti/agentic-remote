@@ -168,8 +168,9 @@ text. Nothing is submitted to Oracle and nothing is spoken.
 
 `scripts/live-dictation-benchmark.ts` streams the clean voice fixtures in real
 time, in 100 ms frames, through an in-process hub and paired node to the
-node's Parakeet worker, and compares the final text with the batch engine's
-on the same audio. It also dictates the four clips joined by 0.5 s pauses
+node's Parakeet worker. It explicitly selects the node's new pairing in the
+hub's settings after pairing, then compares the final text with the batch
+engine's on the same audio. It also dictates the four clips joined by 0.5 s pauses
 (35.5 s), three times. On development (Xeon W-2235, 4 threads, Parakeet Ultra
 int8):
 

@@ -75,13 +75,10 @@ export interface ReadOracleVoiceConfigOptions {
 
 export function readOracleVoiceSelection(
   env: NodeJS.ProcessEnv = process.env,
-): { enabled: false } | { enabled: true; computerName?: string } {
-  if (env.AGENTIC_REMOTE_ORACLE_VOICE !== 'on') {
-    return { enabled: false }
-  }
+): { enabled: boolean; computerName?: string } {
   const computerName = optionalValue(env, 'AGENTIC_REMOTE_VOICE_COMPUTER')
   return {
-    enabled: true,
+    enabled: env.AGENTIC_REMOTE_ORACLE_VOICE === 'on',
     ...(computerName ? { computerName } : {}),
   }
 }
@@ -92,7 +89,7 @@ export async function readOracleVoiceConfig(
   options: ReadOracleVoiceConfigOptions = {},
 ): Promise<OracleVoiceConfig> {
   const selection = readOracleVoiceSelection(env)
-  if (!selection.enabled) return selection
+  if (!selection.enabled) return { enabled: false }
   if (options.requireLocal === false && selection.computerName) {
     return { enabled: true, computerName: selection.computerName }
   }

@@ -160,7 +160,7 @@ export class ComputerRegistry {
         next.detachedComputerLabels = [...new Set([
           ...(next.detachedComputerLabels ?? []),
           ...detached.flatMap(({ id, nodeId, name }) => [id, nodeId ?? id, name]
-            .map((label) => label.trim().toLowerCase()).filter(Boolean)),
+            .flatMap((label) => typeof label === 'string' ? [label.trim().toLowerCase()] : []).filter(Boolean)),
         ])]
       }
       if (retire !== undefined) next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]

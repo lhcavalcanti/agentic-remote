@@ -665,12 +665,37 @@ function providerChecks() {
   }
 }
 
+function savedConversationOwner() {
+  let profile
+  try { profile = readJson(path.join(dataDirectory, 'settings-profile.json')) } catch { return }
+  if (profile?.version !== undefined && profile.version !== 1) return
+  const owner = profile?.values?.conversationOwner
+  if (!record(owner)) return
+  const validLabel = (label) => typeof label === 'string' && label.length <= 200 && label.trim().length > 0
+  const keys = Object.keys(owner)
+  if (owner.unavailable === true && validLabel(owner.legacyValue) &&
+      keys.every((key) => key === 'unavailable' || key === 'legacyValue')) return owner
+  const validId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 200
+  if (validId(owner.computerId) && validId(owner.lifecycleGeneration) && validLabel(owner.computerName) &&
+      keys.every((key) => key === 'computerId' || key === 'lifecycleGeneration' || key === 'computerName')) return owner
+}
+
 function assetChecks() {
   if (value('AGENTIC_REMOTE_ORACLE_VOICE') !== 'on') {
     return add('voice.assets', 'skip', 'Oracle voice is off')
   }
-  if (value('AGENTIC_REMOTE_ROLE', 'hub') === 'hub' && value('AGENTIC_REMOTE_VOICE_COMPUTER')) {
-    return add('voice.assets', 'skip', 'Oracle voice uses a remote computer; local assets are not required')
+  if (value('AGENTIC_REMOTE_ROLE', 'hub') === 'hub') {
+    const owner = savedConversationOwner()
+    if (owner) {
+      if (owner.unavailable) return add('voice.assets', 'skip', 'Choose the Conversation computer again in Settings')
+      let identity
+      try { identity = readJson(path.join(dataDirectory, 'node.json')) } catch {}
+      if (owner.computerId !== identity?.id || owner.lifecycleGeneration !== identity?.lifecycleGeneration) {
+        return add('voice.assets', 'skip', 'The saved Conversation pairing is not this hub; local assets are not required')
+      }
+    } else if (value('AGENTIC_REMOTE_VOICE_COMPUTER')) {
+      return add('voice.assets', 'skip', 'Oracle voice uses a remote computer; local assets are not required')
+    }
   }
   const assets = [
     ['AGENTIC_REMOTE_VOICE_STT_MODEL_DIR', 'directory'],

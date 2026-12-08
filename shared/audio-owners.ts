@@ -8,6 +8,14 @@ export interface AudioOwnerPin {
   lifecycleGeneration: string
 }
 
+export function audioOwnerPin({ computerId, lifecycleGeneration }: AudioOwnerPin): AudioOwnerPin {
+  return { computerId, lifecycleGeneration }
+}
+
+export function sameAudioOwnerPin(left: AudioOwnerPin, right: AudioOwnerPin): boolean {
+  return left.computerId === right.computerId && left.lifecycleGeneration === right.lifecycleGeneration
+}
+
 export interface AudioOwnerBinding extends AudioOwnerPin {
   /** Last known name, used only while the bound pairing is unavailable. */
   computerName: string
@@ -123,8 +131,5 @@ export function sameAudioOwner(
       && left.legacyValue === right.legacyValue
     )
   }
-  return (
-    left.computerId === right.computerId
-    && left.lifecycleGeneration === right.lifecycleGeneration
-  )
+  return sameAudioOwnerPin(left, right)
 }

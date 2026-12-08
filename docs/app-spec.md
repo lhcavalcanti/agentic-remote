@@ -984,7 +984,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   selects a current pairing; it MUST NOT follow the old name to another
   computer. A legacy name or ID MUST migrate only when it uniquely identifies
   one current pairing without a fresh replacement route or known detach
-  history. Otherwise it MUST remain unavailable rather than resolve later.
+  history, even if Conversation is off. Otherwise it MUST remain unavailable
+  rather than resolve later. `agentic-remote doctor` MUST use the saved
+  Conversation choice when deciding whether the hub needs local voice assets.
   The ticket MUST bind the selected pairing at issuance and reject reselection
   before redemption. Queued audio MUST be checked again at actual delivery.
 - Conversation microphone PCM MUST travel only to the hub and, when selected,
@@ -2251,10 +2253,12 @@ This does not change the app's upload limits on other access paths.
   current pairing without a fresh replacement route or known detach history.
   Otherwise it MUST remain unavailable. Speech-to-text model reads and
   measurements MUST use the same selected pairing as dictation.
-- The browser MUST pin the selected transcription pairing before recording.
-  Uploading the recording after changing owners MUST be refused. A pending
-  delegated upload MUST recheck the owner immediately before sending its
-  bytes, including after any node identity recheck.
+- The browser MUST pin the selected transcription pairing before recording
+  or when taking in an attached audio file, before it waits in an upload
+  queue. The hub MUST refuse uploads with a missing or stale pairing pin
+  before consuming the audio. A pending delegated upload MUST recheck the
+  exact pairing and that it is online immediately before sending bytes,
+  including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
 - Maximum audio size is 25 MiB and maximum duration is 15 minutes.
@@ -2375,9 +2379,8 @@ This does not change the app's upload limits on other access paths.
 ### 7.4 Speech-to-text models
 
 Settings → Models → Speech to text lists the speech-to-text models this
-release runs, as they stand on the computer that transcribes for the hub (the
-hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
-[the design](design/speech-to-text-models.md).
+release runs, as they stand on the selected Dictation and transcription
+computer. See [the design](design/speech-to-text-models.md).
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
@@ -2424,11 +2427,15 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   longer runs (such as Whisper small before 3.0.0), an entry this release
   cannot read, or a file of another format MUST be ignored, not fatal.
 - The hub MUST serve `GET /api/transcription/models` and
-  `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
-  `400` otherwise) under its Host and Origin policy, routed to the
-  transcribing computer as live dictation is, through its pairing-authenticated
-  `/node-api/transcription/models` routes, which refuse browser origins. The
-  hub MUST validate what a node reports: a measurement attached to another
+  `POST /api/transcription/models/measure` under its Host and Origin policy.
+  The list carries the hub routing ID and lifecycle generation behind the
+  model cards. A measurement POST MUST include that pairing as `owner`
+  alongside `modelId`; a stale pairing MUST be refused both at admission
+  and immediately before dispatch. The hub routes measurements to the
+  transcribing computer as it does live dictation, through its
+  pairing-authenticated `/node-api/transcription/models` routes, which accept
+  only `modelId` in the POST and refuse browser origins. The hub MUST validate
+  what a node reports: a measurement attached to another
   model or version is dropped, a list naming no model it knows falls back to
   the catalogue, and a start the node did not confirm fails with `502`. A
   computer without those routes MUST be asked to update, and an unpaired or

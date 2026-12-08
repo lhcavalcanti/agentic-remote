@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
+import { sameAudioOwnerPin, TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import {
   MAX_AUDIO_BYTES,
   TranscriptionError,
@@ -13,14 +13,17 @@ export const transcriptionMultipartOptions = {
 export async function registerTranscriptionRoutes(
   app: FastifyInstance,
   service: TranscriptionService,
-  captureOwner?: () => AudioOwnerPin,
+  captureOwner: () => AudioOwnerPin,
 ): Promise<void> {
-  if (captureOwner) app.get('/api/transcriptions/owner', async (_request, reply) => {
+  app.get('/api/transcriptions/owner', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     return { owner: captureOwner() }
   })
   app.post('/api/transcriptions', async (request, reply) => {
     const expectedOwner = parseOwnerHeader(request.headers[TRANSCRIPTION_OWNER_HEADER])
+    if (!sameAudioOwnerPin(expectedOwner, captureOwner())) {
+      throw new TranscriptionError('The transcription computer changed. Start a new recording or attach the audio again.', 409)
+    }
     const upload = await request.file({
       limits: {
         fields: 0,
@@ -40,7 +43,7 @@ export async function registerTranscriptionRoutes(
     try {
       return await service.transcribe(
         {
-          ...(expectedOwner ? { expectedOwner } : {}),
+          expectedOwner,
           filename: upload.filename,
           mimeType: upload.mimetype,
           stream: upload.file,
@@ -55,8 +58,10 @@ export async function registerTranscriptionRoutes(
   })
 }
 
-function parseOwnerHeader(header: string | string[] | undefined): AudioOwnerPin | undefined {
-  if (header === undefined) return undefined
+function parseOwnerHeader(header: string | string[] | undefined): AudioOwnerPin {
+  if (header === undefined) {
+    throw new TranscriptionError('Reload this page before starting a new recording or attaching audio again.', 409)
+  }
   if (typeof header === 'string') {
     try {
       const owner: unknown = JSON.parse(decodeURIComponent(header))

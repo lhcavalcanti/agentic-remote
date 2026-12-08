@@ -9,8 +9,8 @@ import type {
 } from '../shared/session-categories'
 import { skillSettingsSchema, type SkillSettingsSnapshot, type SkillToggle } from '../shared/skill-settings'
 import {
+  hubTranscriptionModelsSchema,
   measurementProgressSchema,
-  transcriptionModelsSchema,
   type MeasurementProgress,
   type SpeechModelId,
   type TranscriptionModels,
@@ -32,14 +32,14 @@ export async function getHubHealth(signal?: AbortSignal): Promise<HubHealth> {
 
 /** The speech-to-text models of the computer that transcribes for this hub. */
 export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<TranscriptionModels> {
-  return transcriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
+  return hubTranscriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
 }
 
 /** Starts measuring a model there; the result arrives in the model list. */
-export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress> {
+export async function measureTranscriptionModel(modelId: SpeechModelId, owner?: AudioOwnerPin): Promise<MeasurementProgress> {
   const started = await request<{ measuring?: unknown } | null>('/api/transcription/models/measure', {
     method: 'POST',
-    body: JSON.stringify({ modelId }),
+    body: JSON.stringify({ modelId, owner }),
   })
   const measuring = measurementProgressSchema.safeParse(started?.measuring)
   if (!measuring.success) throw new Error('The hub did not confirm the measurement')

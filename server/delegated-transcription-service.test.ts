@@ -373,7 +373,10 @@ describe('delegated transcription service', () => {
     expect(hub.transcribeAudio).not.toHaveBeenCalled()
   })
 
-  it('sends no audio if the selection changes during the remote identity read', async () => {
+  it.each([
+    ['the selection changes', 409],
+    ['the selected computer goes offline', 503],
+  ])('sends no audio if %s during the remote identity read', async (change, statusCode) => {
     let provideInfo!: (response: Response) => void
     const info = new Promise<Response>((resolve) => { provideInfo = resolve })
     const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(info)
@@ -382,16 +385,18 @@ describe('delegated transcription service', () => {
       id: workstation.id, baseUrl: 'http://fixture.invalid', name: workstation.name, token: 'synthetic-only',
     }, vi.fn())
     let owner = audioOwnerBinding(workstation)
-    const hub = manager([hubComputer, workstation], (_owner, filename, mimeType, data, signal, assertOwner) =>
+    const computers = [hubComputer, workstation]
+    const hub = manager(computers, (_owner, filename, mimeType, data, signal, assertOwner) =>
       client.transcribe(filename, mimeType, data, signal, assertOwner))
     const service = new DelegatedTranscriptionService({ manager: hub, local: localService(), owner: () => owner })
     const pending = service.transcribe(audio()).catch((error: unknown) => error)
     const ready = () => Response.json({ id: workstation.id, name: workstation.name, version: 'test' })
     try {
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
-      owner = audioOwnerBinding(hubComputer)
+      if (change === 'the selection changes') owner = audioOwnerBinding(hubComputer)
+      else computers[1] = { ...workstation, online: false }
       provideInfo(ready())
-      expect(await pending).toMatchObject({ statusCode: 409 })
+      expect(await pending).toMatchObject({ statusCode })
       expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
     } finally {
       provideInfo(ready())

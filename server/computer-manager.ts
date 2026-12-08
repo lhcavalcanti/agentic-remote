@@ -1087,12 +1087,12 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return this.requireClient(computer.id).transcriptionModels(signal)
   }
 
-  measureTranscriptionModel(owner: AudioOwnerBinding, input: MeasureRequest, signal?: AbortSignal) {
+  measureTranscriptionModel(owner: AudioOwnerBinding, input: MeasureRequest, signal: AbortSignal, assertOwner: () => void) {
     const computer = this.requireAudioOwner(owner)
     if (computer.isLocal) {
       throw new Error('Local speech-to-text models do not use a remote connection')
     }
-    return this.requireClient(computer.id).measureTranscriptionModel(input, signal)
+    return this.requireClient(computer.id).measureTranscriptionModel(input, signal, assertOwner)
   }
 
   async transcribeAudio(

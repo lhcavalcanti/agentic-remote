@@ -32,7 +32,7 @@ function multipartAudio(
 }
 
 describe('transcription routes', () => {
-  it.each([false, true])('streams one audio file with capture pin %s', async (captured) => {
+  it('streams one audio file with the captured pairing', async () => {
     const owner = { computerId: 'original-pairing', lifecycleGeneration: 'old-generation' }
     const transcribe = vi.fn(async (upload: AudioUpload) => {
       const chunks: Buffer[] = []
@@ -42,7 +42,7 @@ describe('transcription routes', () => {
       expect(Buffer.concat(chunks).toString()).toBe('audio data')
       expect(upload.filename).toBe('idea.m4a')
       expect(upload.mimeType).toBe('audio/x-m4a')
-      expect(upload.expectedOwner).toEqual(captured ? owner : undefined)
+      expect(upload.expectedOwner).toEqual(owner)
       return { transcript: 'An idea', durationSeconds: 4 }
     })
     const service: TranscriptionService = {
@@ -59,13 +59,13 @@ describe('transcription routes', () => {
       'audio data',
     )
 
-    const pin = captured ? (await app.inject('/api/transcriptions/owner')).json().owner : undefined
+    const pin = (await app.inject('/api/transcriptions/owner')).json().owner
     const response = await app.inject({
       method: 'POST',
       url: '/api/transcriptions',
       headers: {
         'content-type': `multipart/form-data; boundary=${boundary}`,
-        ...(pin ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(pin)) } : {}),
+        [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(pin)),
       },
       payload,
     })
@@ -77,5 +77,31 @@ describe('transcription routes', () => {
     })
     expect(transcribe).toHaveBeenCalledOnce()
     await app.close()
+  })
+
+  it.each(['missing', 'stale'])('refuses a %s capture pin before trying to read multipart audio', async (kind) => {
+    const original = { computerId: 'original-pairing', lifecycleGeneration: 'old-generation' }
+    let owner = original
+    const transcribe = vi.fn()
+    const app = Fastify({ logger: false })
+    try {
+      await app.register(fastifyMultipart, transcriptionMultipartOptions)
+      await registerTranscriptionRoutes(app, { initialize: vi.fn(), stop: vi.fn(), transcribe }, () => owner)
+      const { owner: captured } = (await app.inject('/api/transcriptions/owner')).json()
+      owner = { ...original, lifecycleGeneration: 'new-generation' }
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/transcriptions',
+        // There is no multipart body: refusing the pin must take priority.
+        headers: kind === 'stale'
+          ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(captured)) }
+          : {},
+      })
+      expect(response.statusCode).toBe(409)
+      expect(transcribe).not.toHaveBeenCalled()
+    } finally {
+      await app.close()
+    }
   })
 })

@@ -17,6 +17,14 @@ function currentValue(computer: ComputerSummary): string {
   return JSON.stringify([computer.id, computer.lifecycleGeneration])
 }
 
+function optionName(computer: ComputerSummary, options: ComputerSummary[]): string {
+  const name = computer.name.trim().toLowerCase()
+  if (!options.some((other) => other.id !== computer.id && other.name.trim().toLowerCase() === name)) {
+    return computer.name
+  }
+  return `${computer.name} (${computer.isLocal ? 'this hub' : `ID: ${computer.id}`})`
+}
+
 function OwnerSelect({
   computers,
   conversation,
@@ -81,7 +89,7 @@ function OwnerSelect({
         ) : null}
         {options.map((computer) => (
           <option key={currentValue(computer)} value={currentValue(computer)}>
-            {computer.name}{computer.online ? '' : ' (offline)'}
+            {optionName(computer, options)}{computer.online ? '' : ' (offline)'}
           </option>
         ))}
       </select>

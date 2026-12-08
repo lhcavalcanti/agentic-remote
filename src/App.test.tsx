@@ -10761,6 +10761,27 @@ describe('App', () => {
     expect(transcribeAudio).toHaveBeenCalledWith(file)
   })
 
+  it('pins an attached recording at intake while an earlier file holds the upload queue', async () => {
+    let finishUpload!: () => void
+    vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => {
+      finishUpload = () => resolve({ name: 'notes.txt', path: '/synthetic/notes.txt', size: 4 })
+    }))
+    let selectedOwner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    const original = selectedOwner
+    vi.mocked(getTranscriptionOwner).mockImplementationOnce(async () => selectedOwner)
+    render(<App />)
+    await screen.findByLabelText('Message')
+    const input = screen.getByLabelText('File attachment')
+    const file = new File(['audio'], 'voice.webm', { type: 'audio/webm' })
+    fireEvent.change(input, { target: { files: [new File(['data'], 'notes.txt', { type: 'text/plain' })] } })
+    await waitFor(() => expect(uploadSessionFile).toHaveBeenCalledOnce())
+    fireEvent.change(input, { target: { files: [file] } })
+    selectedOwner = { computerId: 'new-route', lifecycleGeneration: 'new-generation' }
+    expect(transcribeAudio).not.toHaveBeenCalled()
+    await act(async () => { finishUpload() })
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalledWith(file, original))
+  })
+
   it('renders exact safe breaks in conversation Markdown without executing raw HTML', async () => {
     const marked = { ...session, messages: [{
       id: 'safe-break-message', role: 'assistant' as const,

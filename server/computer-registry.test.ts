@@ -114,6 +114,28 @@ describe('ComputerRegistry', () => {
     )).toMatchObject({ version: 2 })
   })
 
+  it('detaches a historical pairing with a malformed name and remembers its valid labels', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-registry-test-'))
+    directories.push(directory)
+    await writeFile(path.join(directory, 'computers.json'), JSON.stringify({
+      version: 2,
+      computers: [{
+        id: 'legacy-route', nodeId: 'legacy-node', name: { unexpected: 'label' },
+        baseUrl: 'http://127.0.0.1:4001', token: 'legacy-token', lifecycleGeneration: 'legacy-generation',
+      }],
+    }))
+    const registry = new ComputerRegistry(directory)
+    await registry.initialize()
+    await registry.remove('legacy-route')
+
+    const restarted = new ComputerRegistry(directory)
+    await restarted.initialize()
+    expect(restarted.list()).toEqual([])
+    expect(restarted.wasDetached('LEGACY-ROUTE')).toBe(true)
+    expect(restarted.wasDetached('legacy-node')).toBe(true)
+    expect(restarted.wasDetached('[object Object]')).toBe(false)
+  })
+
   it('does not replace legacy pairings with an empty registry if the migration rename returns ENOENT', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-registry-test-'))
     directories.push(directory)

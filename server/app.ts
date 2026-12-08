@@ -629,9 +629,7 @@ export async function buildApp(
           : computer),
       {
         transcription: assignedComputer,
-        conversation: voiceSelection.enabled
-          ? voiceSelection.computerName
-          : undefined,
+        conversation: voiceSelection.computerName,
       },
       (legacyValue) => manager!.legacyAudioOwnerNeedsSelection(legacyValue),
     )

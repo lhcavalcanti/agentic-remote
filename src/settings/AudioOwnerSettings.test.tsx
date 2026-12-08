@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComputerSummary } from '../../shared/contracts'
 import { audioOwnerBinding } from '../../shared/audio-owners'
@@ -80,5 +80,30 @@ describe('audio owner settings', () => {
       lifecycleGeneration: 'replacement-generation',
       computerName: 'Studio',
     })
+  })
+
+  it('distinguishes same-name pairings in both controls without using connection details', () => {
+    const second = {
+      ...studio, id: 'studio-two', lifecycleGeneration: 'second-generation',
+      baseUrl: 'https://private-host.invalid', token: 'synthetic-secret',
+    }
+    const save = vi.fn()
+    render(
+      <AudioOwnerSettings
+        computers={[hub, studio, second]}
+        conversationOwner={audioOwnerBinding(studio)}
+        onConversationOwnerChange={save}
+        onTranscriptionOwnerChange={save}
+        transcriptionOwner={audioOwnerBinding(studio)}
+      />,
+    )
+    for (const name of ['Dictation and transcription', 'Conversation']) {
+      const select = screen.getByRole('combobox', { name })
+      const options = within(select)
+      expect(options.getByRole('option', { name: 'Studio (ID: studio)' })).toBeVisible()
+      const other = options.getByRole<HTMLOptionElement>('option', { name: 'Studio (ID: studio-two)' })
+      fireEvent.change(select, { target: { value: other.value } })
+    }
+    expect(save.mock.calls).toEqual([[audioOwnerBinding(second)], [audioOwnerBinding(second)]])
   })
 })

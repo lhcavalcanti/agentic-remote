@@ -15,6 +15,7 @@ import { Composer } from './composer/Composer'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import type { AudioOwnerPin } from '../shared/audio-owners'
 import {
   activeComposerPastes,
   applyComposerEdit,
@@ -727,6 +728,8 @@ function clearStored(key: string): void {
     // As above.
   }
 }
+
+type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
 
 const settingNames: Record<SettingsProfileKey, string> = {
   appearance: 'Appearance',
@@ -12474,10 +12477,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   async function transcribeFile(
     file: File,
-    targetSession: ManagedSession | undefined = selected,
-    intakeSequence = eventSequenceRef.current,
+    targetSession: ManagedSession | undefined,
+    intakeSequence: number,
+    capturedOwner: CapturedTranscriptionOwner | Promise<CapturedTranscriptionOwner>,
     reportBatchError?: (message: string) => void,
-    owner?: import('../shared/audio-owners').AudioOwnerPin,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
       return
@@ -12486,6 +12489,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setTranscribing(true)
     if (!reportBatchError) setError(undefined)
     try {
+      const capture = await capturedOwner
+      if (unpairedSince(targetSession.computerId, intakeSequence)) return
+      if ('error' in capture) throw capture.error
+      const { owner } = capture
       const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
@@ -12618,7 +12625,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, undefined, owner))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -12726,6 +12733,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   async function processAttachedFiles(
     files: File[],
     targetSession: ManagedSession,
+    capturedOwner: Promise<CapturedTranscriptionOwner> | undefined,
     preflightErrors = new Map<
       File,
       { message: string; retryable: boolean }
@@ -12811,11 +12819,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     for (const item of work) {
       if (item.audio) {
         try {
-          if (
+          if (capturedOwner && (
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
-          ) {
-            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
+          )) {
+            await transcribeFile(item.file, targetSession, intakeSequence, capturedOwner, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12875,6 +12883,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return Promise.resolve()
     }
     const intakeSequence = eventSequenceRef.current
+    // Capture before the batch can wait behind another upload or clipboard preflight.
+    const capturedOwner = files.some(isAudioFile)
+      ? getTranscriptionOwner().then((owner) => ({ owner }), (error: unknown) => ({ error }))
+      : undefined
     if (deduplicateClipboard) {
       const ownerKey = followReplacementsRef.current(sessionKey(targetSession))
       const now = Date.now()
@@ -12942,6 +12954,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             await processAttachedFiles(
               queuedFiles,
               targetSession,
+              capturedOwner,
               preflightErrors,
               releaseIntake,
               intakeSequence,
@@ -12959,7 +12972,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const releaseIntake = holdAttachmentIntake()
     const work = queueAttachmentWork(() =>
-      processAttachedFiles(files, targetSession, undefined, releaseIntake, intakeSequence),
+      processAttachedFiles(files, targetSession, capturedOwner, undefined, releaseIntake, intakeSequence),
     )
     void work.then(releaseIntake, releaseIntake)
     return work

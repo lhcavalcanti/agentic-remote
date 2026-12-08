@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
+import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import type {
   ActivityDetail,
   AgentMode,
@@ -758,7 +759,8 @@ function multipartAudio(
   filename: string,
   mimeType: string,
   content: string,
-): { boundary: string; payload: Buffer } {
+  owner: AudioOwnerPin,
+): { headers: Record<string, string>; payload: Buffer } {
   const boundary = 'agentic-remote-audio-boundary'
   const payload = Buffer.from(
     [
@@ -771,7 +773,13 @@ function multipartAudio(
       '',
     ].join('\r\n'),
   )
-  return { boundary, payload }
+  return {
+    headers: {
+      'content-type': `multipart/form-data; boundary=${boundary}`,
+      [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)),
+    },
+    payload,
+  }
 }
 
 function waitForEvent(
@@ -3531,18 +3539,12 @@ describe('multi-node hub', () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
 
-      const { boundary, payload } = multipartAudio(
-        'memo.m4a',
-        'audio/x-m4a',
-        'recorded audio',
-      )
+      const capture = await hub.app.inject('/api/transcriptions/owner')
+      expect(capture.json().owner).toEqual({ computerId, lifecycleGeneration: owner.lifecycleGeneration })
       const response = await hub.app.inject({
         method: 'POST',
         url: '/api/transcriptions',
-        headers: {
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
+        ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
       })
 
       expect(response.statusCode, response.body).toBe(200)
@@ -3609,18 +3611,12 @@ describe('multi-node hub', () => {
     })
 
     try {
-      const { boundary, payload } = multipartAudio(
-        'memo.m4a',
-        'audio/x-m4a',
-        'recorded audio',
-      )
+      const capture = await hub.app.inject('/api/transcriptions/owner')
+      expect(capture.statusCode).toBe(200)
       const response = await hub.app.inject({
         method: 'POST',
         url: '/api/transcriptions',
-        headers: {
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
+        ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
       })
 
       expect(response.statusCode).toBe(200)
@@ -3646,18 +3642,9 @@ describe('multi-node hub', () => {
     })
 
     try {
-      const { boundary, payload } = multipartAudio(
-        'memo.m4a',
-        'audio/x-m4a',
-        'recorded audio',
-      )
       const response = await hub.app.inject({
-        method: 'POST',
-        url: '/api/transcriptions',
-        headers: {
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
+        method: 'GET',
+        url: '/api/transcriptions/owner',
       })
 
       expect(response.statusCode).toBe(409)

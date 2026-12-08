@@ -1,7 +1,9 @@
-import type { AudioTranscription } from '../shared/contracts.js'
+import type { AudioTranscription, ComputerSummary } from '../shared/contracts.js'
 import type { ComputerManager } from './computer-manager.js'
 import {
+  audioOwnerPin,
   migrateLegacyAudioOwner,
+  sameAudioOwnerPin,
   validateAudioOwner,
   type AudioOwnerPin,
   type AudioOwnerSetting,
@@ -57,8 +59,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
   }
 
   captureOwner(): AudioOwnerPin {
-    const { computerId, lifecycleGeneration } = this.requireOwner().binding
-    return { computerId, lifecycleGeneration }
+    return audioOwnerPin(this.requireOwner().binding)
   }
 
   async transcribe(
@@ -70,12 +71,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     if (computer.isLocal) {
       return this.local.transcribe(upload, signal)
     }
-    if (!computer.online) {
-      throw new TranscriptionError(
-        `${computer.name} transcribes audio for this hub and is offline`,
-        503,
-      )
-    }
+    requireOnline(computer)
     if (this.active.size >= MAX_FORWARDED_RECORDINGS) {
       throw new TranscriptionError(
         'Another audio recording is already being transcribed',
@@ -96,7 +92,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     try {
       const audio = await collect(upload, controller.signal)
       const { binding } = initial
-      const assertOwner = () => { this.requireOwner(binding) }
+      const assertOwner = () => requireOnline(this.requireOwner(binding).computer)
       assertOwner()
       return await this.manager.transcribeAudio(
         binding,
@@ -146,11 +142,16 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     if (!validation.valid) {
       throw new TranscriptionError(validation.message, 409)
     }
-    if (expected && (expected.computerId !== validation.binding.computerId ||
-      expected.lifecycleGeneration !== validation.binding.lifecycleGeneration)) {
-      throw new TranscriptionError('The transcription computer changed. Start a new recording.', 409)
+    if (expected && !sameAudioOwnerPin(expected, validation.binding)) {
+      throw new TranscriptionError('The transcription computer changed. Start a new recording or attach the audio again.', 409)
     }
     return validation
+  }
+}
+
+function requireOnline(computer: ComputerSummary): void {
+  if (!computer.online) {
+    throw new TranscriptionError(`${computer.name} transcribes audio for this hub and is offline`, 503)
   }
 }
 

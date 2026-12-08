@@ -141,6 +141,11 @@ function tolerant<T extends z.ZodType>(schema: T) {
   })
 }
 
+const ownerPinSchema = z.object({
+  computerId: z.string().min(1).max(200),
+  lifecycleGeneration: z.string().min(1).max(200),
+}).strict()
+
 export const transcriptionModelsSchema = z.object({
   /** The computer that transcribes for this hub. */
   computerName,
@@ -159,10 +164,15 @@ export const transcriptionModelsSchema = z.object({
   /** Why the transcribing computer could not report its own models. */
   unavailable: z.string().min(1).max(300).optional(),
 })
-export type TranscriptionModels = z.infer<typeof transcriptionModelsSchema>
+export const hubTranscriptionModelsSchema = transcriptionModelsSchema.extend({
+  /** Hub routing identity behind this snapshot. Older hubs omit it. */
+  owner: ownerPinSchema.optional(),
+})
+export type TranscriptionModels = z.infer<typeof hubTranscriptionModelsSchema>
 
 export const measureRequestSchema = z.object({ modelId: speechModelIdSchema }).strict()
 export type MeasureRequest = z.infer<typeof measureRequestSchema>
+export const hubMeasureRequestSchema = measureRequestSchema.extend({ owner: ownerPinSchema })
 
 /**
  * The upper bound of each meter step, from five down to two; anything above

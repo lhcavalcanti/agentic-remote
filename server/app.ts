@@ -568,6 +568,7 @@ export async function buildApp(
     knowledgeStore = options.knowledgeStore ?? new KnowledgeStore(dataDirectory)
     knowledgeStore.setPairingPolicy((root) => manager!.knowledgePairingIsCurrent(root.computerId, root.lifecycleGeneration))
     await knowledgeStore.initialize()
+    await knowledgeStore.recoverPairingRetirement((id) => manager!.computerPairingGeneration(id))
     sessionKnowledgeStore = options.sessionKnowledgeStore ??
       new SessionKnowledgeStore(dataDirectory, knowledgeStore)
     sessionKnowledgeStore.setPairingPolicy({
@@ -617,6 +618,7 @@ export async function buildApp(
         options.scheduleLauncher ?? new SessionScheduleLauncher(manager, scheduleStore, managerStore), {
         targetOnline: (computerId) => manager!.listComputers().some((computer) => computer.id === computerId && computer.online),
         targetGeneration: (computerId) => manager!.listComputers().find((computer) => computer.id === computerId)?.lifecycleGeneration,
+        tryWithTargetPairing: manager.tryWithComputerPairingExclusive.bind(manager),
         warn: (message) => app.log.warn(message),
       })
       await startupPhases.run('scheduler.initialize', () => scheduleStore.initialize())

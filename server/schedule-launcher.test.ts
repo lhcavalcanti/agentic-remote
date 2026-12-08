@@ -259,6 +259,41 @@ describe('schedule runner', () => {
     }
   })
 
+  it.each(['succeeded', 'failed'] as const)(
+    'preserves a naturally %s run at its deadline while another launch holds the pairing lock', async (outcome) => {
+      const f = await fixture({ maxRuntimeMin: 5, workspace: 'worktree' })
+      const manager = new ComputerManager(
+        {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+      )
+      f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+      f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+      await f.runner.launch(f.run, f.schedule)
+      await f.store.changeRun(f.run.id, { status: 'running', startedAt: at })
+      let now = Date.parse(at)
+      const dispatcher = new SchedulerDispatcher(f.store, f.runner, { now: () => now })
+      dispatchers.push(dispatcher)
+      await dispatcher.start()
+
+      let release!: () => void
+      const inFlight = new Promise<void>((resolve) => { release = resolve })
+      const busy = manager.withComputerPairingExclusive('hub', () => inFlight)
+      try {
+        f.receipt.outcome = outcome
+        f.setDetail({ messages: [{ id: 'a', role: 'assistant', content: 'Finished naturally.', createdAt: at }] })
+        now += 5 * 60_000
+        await dispatcher.tick()
+        expect(f.store.getRun(f.run.id)).toMatchObject({
+          status: outcome, summary: 'Finished naturally.', worktree: { state: 'deferred' },
+        })
+        expect(f.host.cancelWithAck).not.toHaveBeenCalled()
+        expect(f.host.cleanupScheduleWorktree).not.toHaveBeenCalled()
+      } finally {
+        release()
+        await busy
+      }
+    },
+  )
+
   it.each([
     ['explicit Stop', 'running', false],
     ['max runtime', 'idle', true],

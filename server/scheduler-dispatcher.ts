@@ -52,6 +52,7 @@ export interface SchedulerDispatcherOptions {
   targetOnline?: (computerId: string) => boolean
   /** Returns the current durable pairing generation for a target. */
   targetGeneration?: (computerId: string) => string | undefined
+  tryWithTargetPairing?: <T>(computerId: string, operation: () => Promise<T>) => Promise<T | undefined>
   warn?: (message: string) => void
 }
 
@@ -63,6 +64,7 @@ export class SchedulerDispatcher {
   private timer?: ReturnType<typeof setTimeout>
   private work: Promise<unknown> = Promise.resolve()
   private launches = new Map<string, Promise<void>>()
+  private readonly deferredOverlaps = new Set<string>()
   private readonly stopAdmissions = new Map<string, Promise<ScheduleRun>>()
   private reconcilingRunId?: string
   private readonly changed = (event: SchedulerChanged) => {
@@ -239,18 +241,39 @@ export class SchedulerDispatcher {
   }
 
   private async overlap(run: ScheduleRun): Promise<void> {
-    if (!this.targetMatches(run)) {
-      await this.fencePending(run)
+    if (run.status !== 'pending') {
+      this.deferredOverlaps.delete(run.id)
       return
     }
-    for (const other of await this.store.applyOverlap(run.id, (candidate) => this.targetMatches(candidate))) {
-      await this.requestStop(other)
+    if (!this.targetMatches(run)) {
+      await this.fencePending(run)
+      this.deferredOverlaps.delete(run.id)
+      return
     }
+    this.deferredOverlaps.add(run.id)
+    const apply = () => this.store.applyOverlap(run.id, (candidate) => this.targetMatches(candidate))
+    // Order predecessor stop intent against retirement of the replacement's
+    // target. Release that lock before Stop, which may take a pairing lock.
+    const stopping = this.options.tryWithTargetPairing && this.store.scheduleForRun(run.id).overlap === 'replace'
+      ? await this.options.tryWithTargetPairing(run.computerId, apply)
+      : await apply()
+    if (!stopping) return
+    this.deferredOverlaps.delete(run.id)
+    for (const other of stopping) await this.requestStop(other)
   }
 
   private async drain(): Promise<void> {
-    for (const candidate of this.store.allRuns().filter((run) => run.status === 'pending')) {
+    const pending = this.store.allRuns().filter((run) => run.status === 'pending')
+    if (this.deferredOverlaps.size) {
+      const pendingIds = new Set(pending.map(({ id }) => id))
+      for (const id of this.deferredOverlaps) if (!pendingIds.has(id)) this.deferredOverlaps.delete(id)
+    }
+    for (const candidate of pending) {
       if (!this.active) return
+      if (this.deferredOverlaps.has(candidate.id)) {
+        await this.overlap(this.store.getRun(candidate.id))
+        if (this.deferredOverlaps.has(candidate.id)) continue
+      }
       const run = this.store.getRun(candidate.id)
       if (run.status !== 'pending') continue
       if (this.store.get(run.scheduleId).archived) {

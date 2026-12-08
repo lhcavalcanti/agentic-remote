@@ -756,9 +756,8 @@ describe('owning-computer launch transport', () => {
     const old = nodes[0]
     const providers = old.service.providers.bind(old.service)
     vi.spyOn(old.service, 'providers').mockImplementation(() => providers().map((entry) => ({ ...entry, supportsLaunchIdentity: undefined })))
-    // Re-pair to refresh the old capability snapshot instead of trusting version strings.
-    const port = (old.app.server.address() as AddressInfo).port
-    await hub.manager!.registerComputer({ baseUrl: `http://127.0.0.1:${port}`, token: old.identity.token })
+    // Reconnect with the saved pairing to refresh capabilities instead of trusting version strings.
+    await hub.manager!.reconnectComputer(old.identity.info.id)
     await vi.waitFor(() => {
       const provider = hub.manager!.listComputers().find((computer) => computer.id === old.identity.info.id)
         ?.providers?.find((provider) => provider.id === 'claude')
@@ -783,12 +782,12 @@ describe('owning-computer launch transport', () => {
     const pair = async (target: typeof node) => {
       await target.app.listen({ host: '127.0.0.1', port: 0 })
       const port = (target.app.server.address() as AddressInfo).port
-      await hub.manager!.registerComputer({ baseUrl: `http://127.0.0.1:${port}`, token: target.identity.token })
-      await vi.waitFor(() => expect(hub.manager!.listComputers().find((computer) => computer.id === target.identity.info.id)
+      const computer = await hub.manager!.registerComputer({ baseUrl: `http://127.0.0.1:${port}`, token: target.identity.token })
+      await vi.waitFor(() => expect(hub.manager!.listComputers().find(({ id }) => id === computer.id)
         ?.providers?.find((provider) => provider.id === 'claude')?.supportsLaunchIdentity).toBe(true))
+      return computer.id
     }
-    await pair(node)
-    const computerId = node.identity.info.id
+    const computerId = await pair(node)
     const create = node.service.createSession.bind(node.service)
     vi.spyOn(node.service, 'createSession').mockImplementationOnce(async (...args) => {
       await create(...args)
@@ -811,9 +810,11 @@ describe('owning-computer launch transport', () => {
     await hub.manager!.removeComputer(computerId)
     await node.app.close()
     const restarted = await runtime('node', node.location)
-    await pair(restarted)
-    expect((await hub.manager!.createSession(computerId, input)).id).toBe(sessionId)
-    await hub.manager!.sendMessage(computerId, sessionId, prompt)
+    const repairedId = await pair(restarted)
+    expect(repairedId).not.toBe(computerId)
+    await expect(hub.manager!.reconcileLaunch(computerId, input.launchId)).rejects.toMatchObject({ statusCode: 404 })
+    expect((await hub.manager!.createSession(repairedId, input)).id).toBe(sessionId)
+    await hub.manager!.sendMessage(repairedId, sessionId, prompt)
     expect(restarted.service.store.get(sessionId)?.queuedPrompts).toHaveLength(1)
     expect(restarted.prompts).toEqual([])
   })

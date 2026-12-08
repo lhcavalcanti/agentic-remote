@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import type { MeasurementProgress, SpeechModelId, TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
+import { nodeEventIdentity } from '../shared/event-socket.js'
 import type { LiveDictationEngine, LiveDictationEngineState } from './live-dictation-host.js'
 import type { LiveDecodeOptions, LiveDecodeResult } from './live-dictation-session.js'
 import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
@@ -175,7 +176,7 @@ async function olderNode(answer?: unknown, started?: unknown): Promise<{ baseUrl
   app.get('/node-api/info', async () => ({ id: 'older-node', name: 'Old box', version: '2.15.0' }))
   app.get('/node-api/sessions', async () => ({ sessions: [] }))
   app.get('/node-api/history', async () => ({ sessions: [] }))
-  app.get('/node-api/events', { websocket: true }, () => undefined)
+  app.get('/node-api/events', { websocket: true }, (socket) => socket.send(nodeEventIdentity('older-node')))
   if (answer !== undefined) app.get('/node-api/transcription/models', async () => answer)
   if (started !== undefined) app.post('/node-api/transcription/models/measure', async (_request, reply) => reply.code(202).send(started))
   apps.push(app)

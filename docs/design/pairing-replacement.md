@@ -10,6 +10,12 @@ stored endpoint's reported identity without changing its routing ID. Add
 rejects an already-paired node identity, including one registered under a
 different routing ID.
 
+The hub verifies each event socket's first identity frame against `nodeId`,
+not the routing ID. A separate HTTP probe cannot prove the socket's peer.
+Only hubs that request the frame receive it, so older hubs still get their
+normal events. A node without socket identity support cannot appear online
+to a new hub until the node is updated.
+
 Remove uses the same durable retirement rule. Adding the same node later
 allocates a different routing ID. This also keeps pre-pin scheduler state
 from finding a new owner through an old route during rollback.

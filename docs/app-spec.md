@@ -280,9 +280,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   error handling.
 - The hub MUST ping the browser event stream and paired-computer event streams
   every 25 seconds and terminate a socket that misses a pong. HTTP success
-  MUST NOT mark a paired computer online without an open event socket. The
-  hub MUST verify the stored node identity anew for each socket before
-  reporting it online or admitting its events.
+  MUST NOT mark a paired computer online without an open event socket.
+  Every new node event socket MUST report the stored node identity on that
+  authenticated connection before the hub reports it online or admits any
+  events. A separate HTTP identity response MUST NOT substitute for that
+  proof. Nodes that do not send it require an update to appear online.
   The hub MUST record unexpected node socket closes without pairing tokens.
   On visible pages, the browser MUST time out a stalled opening handshake
   after 60 seconds. Once the hub confirms keepalive support, it MUST also

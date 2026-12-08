@@ -695,6 +695,7 @@ describe('computer pairing lifecycle', () => {
     vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
     vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    vi.spyOn(RemoteNodeClient.prototype, 'listSessions').mockResolvedValue([])
     const providers: NodeInfo['providers'] = [
       { id: 'copilot', name: 'Copilot', available: true, terminalBacked: true },
     ]
@@ -717,7 +718,6 @@ describe('computer pairing lifecycle', () => {
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })
     const center = runtime.notificationCenter!
-    const admitted = center.admission.bind(center)
     let delayed = 0
     vi.spyOn(center, 'admission').mockImplementation((event) => {
       if ((event.type === 'session.upserted' && event.session.title === oldSession.title) ||
@@ -726,7 +726,7 @@ describe('computer pairing lifecycle', () => {
         delayed += 1
         return held
       }
-      return admitted(event)
+      return undefined
     })
     await runtime.app.ready()
     const socket = await runtime.app.injectWS('/api/events', { headers })

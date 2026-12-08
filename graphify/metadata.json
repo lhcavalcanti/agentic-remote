@@ -1196,7 +1196,7 @@
     "server/composer-layout.test.ts": "0b7caf9e806f4e775c5e60a228c8b780f230a8a61ebabf84a0d3ad1ee4ece80d",
     "server/computer-manager-metadata.test.ts": "9117681836bdd43899df00a34c00811277a3d1e793a822c8a68f92526695905e",
     "server/computer-manager.ts": "8c77d9cdc00c2d2672567696e471acf67d4dffbcd26df6fa9b5479f43278e924",
-    "server/computer-pairing.test.ts": "4553bf846e774b9c606f82e9d4cea1b7c908c6bed490b85e5f0f6e92756ecf25",
+    "server/computer-pairing.test.ts": "423e50692aeb6fd2040ca16f96351e7ef40aada1615abc4a11b1dcbd685ab8e5",
     "server/computer-registry.test.ts": "5817601209cec2f4c3417ae82428e599029ca0d0df4f1397b64905d12dc97107",
     "server/computer-registry.ts": "0b40c18c9ce608b119342de66135fd1809f083a9fb206f97063fc40c9b2dfd82",
     "server/conversation-recovery.test.ts": "fad449ecc076fe9358ec4900fce359b8e84b03d31e6abf853663c1a1c7c0af0d",
@@ -2189,20 +2189,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "fce12d68268e4e3e06904b6e046ac34c990dd57bcbbde535faa3b8fe83d22fcb",
+    "GRAPH_REPORT.md": "3b987259825232ee37aa2b4c9b2c0462e7f65146d87df1ab122c6fd535ee542a",
     "communities.json": "796d75e28b5f2c8d798535d50022c83cb6977961813f205e3fa9a6e09339e3e3",
-    "graph.html": "d7ac64d38053fa32dee3613389dd998b4e8a36b88b0937ee7f379c3f8a56802f",
-    "graph.json": "b934036cd107550bfbda30893e2b8721bf20576f459fec6f9f9afa45dd8098bf"
+    "graph.html": "4b9b22a871989c6d27a52ab9d64facfadb71d84256cccea972002882ef9e25d2",
+    "graph.json": "64314184d5990662ab1bb92eb2173aa4fa37da6f559e62499a8c3e214c01ec46"
   },
   "schema_version": 1,
-  "source_commit": "7a5b40dd1f2284cc2fa60e8756edce5775b14d4c",
-  "source_fingerprint": "435e51871c5a3ab9eaafb2dae2d016d89e24d4d72f2d07af3df132f91ae20b7f",
+  "source_commit": "6ff50c6a2c3b3a0a6e914fc3c3ff945e301a58f9",
+  "source_fingerprint": "c7205d26852646da8973063d6d29a27675a13a897b53c7a03be82155de0bcef1",
   "working_tree_changes": [
-    "server/computer-manager.ts",
-    "server/delegated-transcription-service.test.ts",
-    "server/delegated-transcription-service.ts",
-    "server/remote-node-client.test.ts",
-    "server/remote-node-client.ts",
-    "shared/contracts.ts"
+    "server/computer-pairing.test.ts"
   ]
 }

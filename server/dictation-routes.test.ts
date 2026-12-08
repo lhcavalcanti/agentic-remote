@@ -383,6 +383,19 @@ afterEach(async () => {
 })
 
 describe('live dictation routes', () => {
+  it('does not issue a ticket for a capture pinned to an earlier selection', async () => {
+    const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
+    const captured = {
+      computerId: hub.identity.info.id,
+      lifecycleGeneration: 'different-generation',
+    }
+    const result = await requestJson(hub.baseUrl, 'POST', '/api/dictation/tickets', {
+      ...trusted,
+      'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(captured)),
+    })
+    expect(result).toEqual({ statusCode: 409, body: { error: 'The transcription computer changed. Start dictation again.' } })
+  })
+
   it('binds single-use tickets to the browser and refuses foreign origins and hosts', async () => {
     const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
     expect((await requestJson(hub.baseUrl, 'POST', '/api/dictation/tickets', {

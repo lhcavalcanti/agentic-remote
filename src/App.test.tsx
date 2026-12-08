@@ -11035,7 +11035,7 @@ describe('App', () => {
 
   it('records microphone audio and transcribes it into the draft', async () => {
     const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
-    vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner)
+    vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockResolvedValueOnce(owner)
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = vi.fn(() => true)
       state: RecordingState = 'inactive'
@@ -11140,6 +11140,51 @@ describe('App', () => {
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
       vi.unstubAllGlobals()
     })
+
+    it.each(['same owner', 'reselected owner', 'unmount during lookup', 'unmount during permission'] as const)(
+      'guards recorded fallback while the pairing check is pending: %s',
+      async (outcome) => {
+        liveDictationFake.capabilities = { live: false, computerName: 'Development' }
+        const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+        let finishLookup!: (next: typeof owner) => void
+        vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockReturnValueOnce(new Promise((resolve) => {
+          finishLookup = resolve
+        }))
+        const start = vi.fn()
+        vi.stubGlobal('MediaRecorder', class extends EventTarget {
+          static isTypeSupported = () => true
+          state = 'inactive'
+          start() { start() }
+        })
+        const getUserMedia = vi.mocked(navigator.mediaDevices.getUserMedia)
+        const stopTrack = vi.fn()
+        let grantPermission!: (stream: MediaStream) => void
+        if (outcome === 'unmount during permission') {
+          getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grantPermission = resolve }))
+        }
+        const view = render(<App />)
+        const mic = { name: 'Start microphone recording' }
+        fireEvent.click(await screen.findByRole('button', mic))
+        await waitFor(() => expect(getTranscriptionOwner).toHaveBeenCalledTimes(2))
+        expect(getUserMedia).not.toHaveBeenCalled()
+        if (outcome === 'unmount during lookup') view.unmount()
+        else fireEvent.click(screen.getByRole('button', mic))
+        await act(async () => {
+          finishLookup(outcome === 'reselected owner' ? { ...owner, lifecycleGeneration: 'different-generation' } : owner)
+        })
+        if (outcome === 'unmount during permission') {
+          expect(getUserMedia).toHaveBeenCalledOnce()
+          view.unmount()
+          await act(async () => { grantPermission({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream) })
+          expect(stopTrack).toHaveBeenCalledOnce()
+        }
+
+        expect(getTranscriptionOwner).toHaveBeenCalledTimes(2)
+        expect(getUserMedia).toHaveBeenCalledTimes(outcome === 'same owner' || outcome === 'unmount during permission' ? 1 : 0)
+        expect(start).toHaveBeenCalledTimes(outcome === 'same owner' ? 1 : 0)
+        if (outcome === 'reselected owner') expect(screen.getByText(/transcription computer changed/i)).toBeVisible()
+      },
+    )
 
     it('shows words in the composer while speaking and saves only the final text', async () => {
       render(<App />)

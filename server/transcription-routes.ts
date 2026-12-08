@@ -20,7 +20,10 @@ export async function registerTranscriptionRoutes(
     return { owner: captureOwner() }
   })
   app.post('/api/transcriptions', async (request, reply) => {
-    const expectedOwner = parseOwnerHeader(request.headers[TRANSCRIPTION_OWNER_HEADER])
+    const expectedOwner = parseTranscriptionOwnerHeader(request.headers[TRANSCRIPTION_OWNER_HEADER])
+    if (!expectedOwner) {
+      throw new TranscriptionError('Reload this page before starting a new recording or attaching audio again.', 409)
+    }
     if (!sameAudioOwnerPin(expectedOwner, captureOwner())) {
       throw new TranscriptionError('The transcription computer changed. Start a new recording or attach the audio again.', 409)
     }
@@ -58,10 +61,8 @@ export async function registerTranscriptionRoutes(
   })
 }
 
-function parseOwnerHeader(header: string | string[] | undefined): AudioOwnerPin {
-  if (header === undefined) {
-    throw new TranscriptionError('Reload this page before starting a new recording or attaching audio again.', 409)
-  }
+export function parseTranscriptionOwnerHeader(header: string | string[] | undefined): AudioOwnerPin | undefined {
+  if (header === undefined) return undefined
   if (typeof header === 'string') {
     try {
       const owner: unknown = JSON.parse(decodeURIComponent(header))

@@ -155,6 +155,15 @@ describe('useVoiceRecorder', () => {
     expect(result.current.starting).toBe(false)
   })
 
+  it('does not record the fallback on a newly selected pairing', async () => {
+    vi.mocked(getTranscriptionOwner).mockResolvedValue({ ...originalOwner, lifecycleGeneration: 'different-generation' })
+    const onError = vi.fn()
+    const { result } = renderHook(() => useVoiceRecorder({ onTranscript: vi.fn(), onError }))
+    await act(() => result.current.start({ owner: originalOwner }))
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/transcription computer changed/i))
+  })
+
   it('releases the microphone when a recorder cannot be made for it', async () => {
     vi.stubGlobal('MediaRecorder', Object.assign(function Broken() {
       throw new Error('Recording is not available')

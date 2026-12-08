@@ -2329,11 +2329,12 @@ This does not change the app's upload limits on other access paths.
   unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
   takes a single-use ticket bound to its Origin, address, and selected
-  transcription pairing, under the hub's Host and Origin policy. A change to
-  the pairing before redemption MUST refuse the ticket. The hub MUST route
-  the stream to the computer that
-  transcribes its audio, relaying to a paired computer over the authenticated
-  node API, and MUST NOT retain what it relays.
+  transcription pairing, under the hub's Host and Origin policy. The browser
+  MUST capture that pairing before attempting live dictation. A change to
+  the pairing before issuance or redemption MUST refuse the ticket. The hub
+  MUST route the stream to the computer that transcribes its audio, relaying
+  to a paired computer over the authenticated node API, and MUST NOT retain
+  what it relays.
 - The hub MUST revalidate the transcription computer's ID and lifecycle
   generation before capability lookup, while a paired connection is pending,
   before recording upload, and before every relayed audio frame. A changed
@@ -2376,10 +2377,12 @@ This does not change the app's upload limits on other access paths.
   interruption MUST end dictation visibly and keep the confirmed words. A
   failed engine or connection MUST also keep them and show the failure where
   the composer shows its errors.
-- Without the Parakeet engine, with the transcription computer unpaired,
-  offline, or on an older release, with another stream running, or without
+- Without the Parakeet engine, with the transcription computer offline or on
+  an older release, with another stream running, or without
   AudioWorklet, the microphone MUST fall back to recording and uploading
-  (§7.2), announcing why.
+  (§7.2), announcing why, only if the captured pairing is still the selected
+  one. Otherwise, it MUST ask the user to start again without opening the
+  fallback microphone.
 
 ### 7.4 Speech-to-text models
 

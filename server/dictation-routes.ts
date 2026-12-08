@@ -3,6 +3,7 @@ import type WebSocket from 'ws'
 import type { ComputerSummary } from '../shared/contracts.js'
 import {
   DICTATION_LIMITS,
+  DICTATION_OWNER_CHANGED_MESSAGE,
   DICTATION_PROTOCOL,
   parseDictationClientMessage,
   parseDictationServerMessage,
@@ -20,9 +21,12 @@ import {
 } from './live-dictation-host.js'
 import { isWebSocketUpgrade, ticketClient } from './oracle-voice-routes.js'
 import { VoiceTicketStore } from './oracle-voice-tickets.js'
+import { parseTranscriptionOwnerHeader } from './transcription-routes.js'
 import {
   validateAudioOwner,
   sameAudioOwner,
+  sameAudioOwnerPin,
+  TRANSCRIPTION_OWNER_HEADER,
   type AudioOwnerBinding,
   type AudioOwnerSetting,
 } from '../shared/audio-owners.js'
@@ -102,7 +106,11 @@ export async function registerDictationRoutes(
   app.post('/api/dictation/tickets', async (request, reply) => {
     reply.header('cache-control', 'no-store')
     const client = ticketClient(request.headers.origin, request.ip, 'Live dictation')
+    const expectedOwner = parseTranscriptionOwnerHeader(request.headers[TRANSCRIPTION_OWNER_HEADER])
     const owner = validateAudioOwner(options.owner(), options.computers.listComputers())
+    if (expectedOwner && (!owner.valid || !sameAudioOwnerPin(expectedOwner, owner.binding))) {
+      return reply.code(409).send({ error: DICTATION_OWNER_CHANGED_MESSAGE })
+    }
     if (!owner.valid) {
       return reply.code(503).send({ error: owner.message })
     }
@@ -213,7 +221,7 @@ function validateTarget(
     return {
       valid: false,
       computerName: target.computer.name,
-      reason: 'The transcription computer changed. Start dictation again.',
+      reason: DICTATION_OWNER_CHANGED_MESSAGE,
     }
   }
   const validation = validateAudioOwner(target.binding, computers.listComputers())

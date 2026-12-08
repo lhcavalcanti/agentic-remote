@@ -1658,7 +1658,7 @@ describe('ManagerAssistant', () => {
 
     it('records, transcribes on the hub, and adds what was said to the message', async () => {
       const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
-      vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner)
+      vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockResolvedValueOnce(owner)
       vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'what is running right now' } as Awaited<ReturnType<typeof transcribeAudio>>)
       setup()
       await openPanel()

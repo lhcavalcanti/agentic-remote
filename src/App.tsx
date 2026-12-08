@@ -15,7 +15,8 @@ import { Composer } from './composer/Composer'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
-import type { AudioOwnerPin } from '../shared/audio-owners'
+import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
+import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
   activeComposerPastes,
   applyComposerEdit,
@@ -4902,6 +4903,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     >(),
   )
   const mediaRecorderRef = useRef<MediaRecorder | undefined>(undefined)
+  const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
   const recordingStreamRef = useRef<MediaStream | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
@@ -4930,7 +4932,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const key = dictationTargetRef.current
       if (key) storeDictatedDraft(key, draft, selection)
     },
-    startFallback: () => void startRecording(),
+    startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
     onEnd: (outcome) => {
@@ -7312,6 +7314,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   useEffect(
     () => () => {
+      if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       discardRecordingRef.current = true
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -12529,7 +12532,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Live dictation into the selected session, or recording when it cannot run. */
   function startDictation() {
-    if (!selected || !selectedKey || recording || transcribing || uploadingFile ||
+    if (!selected || !selectedKey || recordingStartupRef.current || mediaRecorderRef.current ||
+        recording || transcribing || uploadingFile ||
         liveDictation.status !== 'idle') {
       return
     }
@@ -12567,9 +12571,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
-  async function startRecording() {
+  async function startRecording(owner: AudioOwnerPin | undefined) {
     if (
       !selected ||
+      recordingStartupRef.current ||
+      mediaRecorderRef.current ||
       recording ||
       transcribing ||
       uploadingFile ||
@@ -12584,10 +12590,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       return
     }
+    const startup = { cancelled: false }
+    recordingStartupRef.current = startup
     setError(undefined)
     try {
-      const owner = await getTranscriptionOwner()
+      const current = await getTranscriptionOwner()
+      if (startup.cancelled) return
+      if (!sameAudioOwnerPin(owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (startup.cancelled) {
+        for (const track of stream.getTracks()) track.stop()
+        return
+      }
+      recordingStreamRef.current = stream
       const preferredType = [
         'audio/mp4',
         'audio/webm;codecs=opus',
@@ -12597,7 +12612,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         stream,
         preferredType ? { mimeType: preferredType } : undefined,
       )
-      recordingStreamRef.current = stream
       mediaRecorderRef.current = recorder
       recordingChunksRef.current = []
       recordingSessionRef.current = selected
@@ -12646,6 +12660,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }, 250)
     } catch (caught) {
+      if (startup.cancelled) return
       releaseRecording()
       setError(
         caught instanceof DOMException && caught.name === 'NotAllowedError'
@@ -12654,10 +12669,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ? caught.message
             : String(caught),
       )
+    } finally {
+      if (recordingStartupRef.current === startup) recordingStartupRef.current = undefined
     }
   }
 
   function stopRecording(discard = false) {
+    if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
     const recorder = mediaRecorderRef.current
     if (!recorder || recorder.state === 'inactive') {
       releaseRecording()

@@ -9,6 +9,7 @@ import {
   type DictationClientMessage,
   type DictationServerMessage,
 } from '../../shared/dictation'
+import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../../shared/audio-owners'
 import { hubFetch } from '../hub-sign-in'
 import { createPcmCapture, PcmCaptureError, type PcmCapture } from './capture'
 
@@ -134,10 +135,10 @@ export class LiveDictationClient {
   }
 
   /** Resolves once the transcription computer is ready and the microphone is on. */
-  async start(): Promise<void> {
+  async start(owner?: AudioOwnerPin): Promise<void> {
     if (this.#state !== 'idle') throw new Error('Live dictation already started')
     this.#state = 'connecting'
-    const ticket = await this.#ticket()
+    const ticket = await this.#ticket(owner)
     if (this.#state !== 'connecting') throw cancelled()
     await this.#connect(ticket)
     const capture = this.#deps.createCapture()
@@ -192,23 +193,27 @@ export class LiveDictationClient {
     this.#abandon()
   }
 
-  async #ticket(): Promise<string> {
+  async #ticket(owner?: AudioOwnerPin): Promise<string> {
     let response: Response
     try {
       response = await this.#deps.fetch('/api/dictation/tickets', {
         method: 'POST',
         cache: 'no-store',
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(owner ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)) } : {}),
+        },
       })
     } catch (error) {
       throw new LiveDictationStartError('unavailable', errorMessage(error, 'The hub could not be reached'), true)
     }
     const payload = await response.json().catch(() => undefined) as { ticket?: unknown; error?: unknown } | undefined
     if (!response.ok || typeof payload?.ticket !== 'string') {
+      const ownerChanged = response.status === 409
       throw new LiveDictationStartError(
-        'unavailable',
+        ownerChanged ? 'owner_changed' : 'unavailable',
         typeof payload?.error === 'string' ? payload.error : `Live dictation could not start (${response.status})`,
-        true,
+        !ownerChanged,
       )
     }
     return payload.ticket

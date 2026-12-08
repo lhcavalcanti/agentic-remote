@@ -132,6 +132,77 @@ afterEach(async () => {
 })
 
 describe('scheduler durable store', () => {
+  it('keeps pairing pins outside v1 history and restores them only for the exact saved snapshot', async () => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    const { directory, store, schedule } = await fixture({ target, enabled: false })
+    const run = (await store.admit(schedule.id, INITIAL, 'manual'))!
+    const create = await store.propose({ operation: 'create', payload: createInput({ name: 'Proposed', target }) })
+    const update = await store.propose({
+      operation: 'update', scheduleId: schedule.id, baseRevision: schedule.revision,
+      payload: { target: { ...target, lifecycleGeneration: 'pair-b' } },
+    })
+    const saved = await readFile(store.statePath, 'utf8')
+    const v1 = JSON.parse(saved)
+    expect(v1.version).toBe(1)
+    expect(saved).not.toContain('"lifecycleGeneration"')
+
+    // The metadata for the next commit may already be durable while state.json
+    // still names the previous commit.
+    const writer = store as unknown as { replaceFile(path: string, text: string): Promise<void> }
+    const replace = writer.replaceFile.bind(store)
+    let staged = false
+    const failStateWrite = vi.spyOn(writer, 'replaceFile').mockImplementation(async (destination, text) => {
+      if (destination === store.statePath) {
+        expect(staged).toBe(true)
+        throw new Error('Interrupted before state replacement')
+      }
+      await replace(destination, text)
+      staged = true
+    })
+    const retarget = { revision: schedule.revision, target: { ...target, lifecycleGeneration: 'pair-b' } }
+    await expect(store.update(schedule.id, retarget)).rejects.toThrow('Interrupted before state replacement')
+    failStateWrite.mockRestore()
+    expect(await readFile(store.statePath, 'utf8')).toBe(saved)
+    const restarted = new SchedulerStore(directory)
+    await restarted.initialize()
+    expect(restarted.get(schedule.id).target.lifecycleGeneration).toBe('pair-a')
+    expect(restarted.scheduleForRun(run.id).target.lifecycleGeneration).toBe('pair-a')
+    expect(restarted.getRun(run.id).lifecycleGeneration).toBe('pair-a')
+    expect(restarted.proposal(create.id).payload).toMatchObject({ target: { lifecycleGeneration: 'pair-a' } })
+    expect(restarted.proposal(update.id).payload).toMatchObject({ target: { lifecycleGeneration: 'pair-b' } })
+
+    await restarted.update(schedule.id, retarget)
+    const newest = new SchedulerStore(directory)
+    await newest.initialize()
+    expect(newest.get(schedule.id).target.lifecycleGeneration).toBe('pair-b')
+    expect(newest.getRun(run.id).lifecycleGeneration).toBe('pair-a')
+
+    v1.schedules[0].name = 'Older writer edited this schedule'
+    await writeFile(store.statePath, JSON.stringify(v1))
+    const edited = new SchedulerStore(directory)
+    await edited.initialize()
+    expect(edited.get(schedule.id)).toMatchObject({ name: v1.schedules[0].name, revision: schedule.revision })
+    expect(edited.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+    expect(edited.scheduleForRun(run.id).target.lifecycleGeneration).toBeUndefined()
+    expect(edited.getRun(run.id)).toMatchObject({ launchId: run.launchId, status: 'pending' })
+    expect(edited.getRun(run.id).lifecycleGeneration).toBeUndefined()
+    expect(edited.proposal(create.id).payload).toMatchObject({ target: { computerId: target.computerId } })
+    expect(JSON.stringify(edited.proposals())).not.toContain('"lifecycleGeneration"')
+  })
+
+  it('does not reattach discarded pins after normalizing a rewritten v1 snapshot', async () => {
+    const { directory, store, schedule } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'old-pairing' },
+    })
+    const v1 = JSON.parse(await readFile(store.statePath, 'utf8'))
+    await writeFile(store.statePath, JSON.stringify(v1, null, 2))
+    for (let restart = 0; restart < 2; restart++) {
+      const restored = new SchedulerStore(directory)
+      await restored.initialize()
+      expect(restored.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+    }
+  })
+
   it('pins runs to a pairing generation and lets only explicitly retargeted work proceed', async () => {
     const { store, schedule, launcher, dispatcher } = await fixture({
       target: { ...createInput().target, lifecycleGeneration: 'pair-a' },
@@ -269,19 +340,18 @@ describe('scheduler durable store', () => {
     else expect(launcher.stop).not.toHaveBeenCalled()
   })
 
-  it('frees capacity for retargeting after a queue fills with unlaunched stale pins', async () => {
+  it('frees capacity for retargeting after a queue fills with unlaunched unpinned legacy runs', async () => {
     const { store, schedule, directory, launcher } = await retainedHistory('never', 'failed')
     const target = { ...schedule.target, lifecycleGeneration: 'pair-b' }
     const state = JSON.parse(await readFile(store.statePath, 'utf8'))
-    state.schedules[0] = { ...schedule, target }
     for (const run of state.runs) {
       run.status = 'pending'
-      run.lifecycleGeneration = 'pair-a'
       delete run.endedAt
-      state.runSchedules[run.id].target.lifecycleGeneration = 'pair-a'
     }
     await writeFile(store.statePath, JSON.stringify(state))
     const restored = new SchedulerStore(directory)
+    await restored.initialize()
+    await restored.update(schedule.id, { revision: schedule.revision, target })
     const dispatcher = new SchedulerDispatcher(restored, launcher, { targetGeneration: () => 'pair-b' })
     dispatchers.push(dispatcher)
     await dispatcher.start()
@@ -997,6 +1067,30 @@ describe('hub schedule dispatcher', () => {
       }
     },
   )
+
+  it('applies all deferred replacements before admitting the newest run', async () => {
+    const { dispatcher, store, schedule, launcher, manager, previous } = await retargetedReplacement()
+    let release!: () => void
+    const inFlight = new Promise<void>((resolve) => { release = resolve })
+    const busy = manager.withComputerPairingExclusive('worker', () => inFlight)
+    const queued: ScheduleRun[] = []
+    try {
+      queued.push(await dispatcher.runNow(schedule.id))
+      queued.push(await dispatcher.runNow(schedule.id))
+      expect(queued.map((run) => run.status)).toEqual(['pending', 'pending'])
+    } finally {
+      release()
+      await busy
+    }
+
+    await settle(dispatcher)
+    const [older, newer] = queued
+    expect(launcher.calls.filter((call) => call.startsWith('launch:'))).toEqual([
+      `launch:${previous.id}`, `launch:${newer.id}`,
+    ])
+    expect(store.getRun(older.id).status).toBe('stopped')
+    expect(store.getRun(newer.id).status).toBe('running')
+  })
 
   it.each(['archived'] as const)('leaves live work untouched when %s commits after replacement admission before overlap', async (state) => {
     const { dispatcher, store, launcher, schedule } = await fixture({ overlap: 'replace' })

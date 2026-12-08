@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AudioOwnerPin } from '../shared/audio-owners'
+import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
+import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import { getTranscriptionOwner, transcribeAudio } from './api'
 
 /** "1:05" for a recording that has run 65 seconds. */
@@ -75,7 +76,7 @@ export function useVoiceRecorder({
     recorder.stop()
   }, [release])
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (capture?: { owner: AudioOwnerPin | undefined }) => {
     if (recorderRef.current || acquiringRef.current || transcribing || disposedRef.current) return
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       callbacks.current.onError('Microphone recording is not supported in this browser')
@@ -85,8 +86,10 @@ export function useVoiceRecorder({
     acquiringRef.current = acquisition
     setStarting(true)
     try {
-      const owner = await getTranscriptionOwner()
+      const current = await getTranscriptionOwner()
       if (!acquisition.wanted || disposedRef.current) return
+      if (capture && !sameAudioOwnerPin(capture.owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
+      const owner = capture ? capture.owner : current
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       // Held from here, so every way out below releases it.
       streamRef.current = stream
@@ -131,7 +134,7 @@ export function useVoiceRecorder({
       }, 250)
     } catch (caught) {
       release()
-      if (!disposedRef.current) {
+      if (acquisition.wanted && !disposedRef.current) {
         callbacks.current.onError(
           caught instanceof DOMException && caught.name === 'NotAllowedError'
             ? 'Microphone permission was denied'

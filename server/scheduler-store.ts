@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { constants } from 'node:fs'
 import { chmod, lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
@@ -14,13 +14,15 @@ import {
   type ScheduleProposal, type ScheduleProposalInput, type ScheduleProposalsChanged,
 } from '../shared/schedule-proposals.js'
 import {
-  scheduleCreateSchema, scheduleRunSchema, scheduleSchema, scheduleUpdateSchema, scheduleProviderUnavailableReason, SCHEDULE_ABANDONED_REASON,
+  scheduleCreateSchema, scheduleRunSchema, scheduleSchema, scheduleTargetSchema, scheduleUpdateSchema,
+  scheduleProviderUnavailableReason, SCHEDULE_ABANDONED_REASON,
   type Schedule, type ScheduleCreate, type ScheduleRun, type ScheduleRunPage, type ScheduleTarget,
   type ScheduleRunStatus, type ScheduleUpdate, type SchedulerChanged,
 } from '../shared/schedules.js'
 
 export const SCHEDULE_RUN_LIMIT = 200
 const MAX_FILE_BYTES = 64 * 1024 * 1024
+const MAX_PAIRINGS_BYTES = 2 * MAX_FILE_BYTES
 const timestamp = z.string().datetime({ offset: true })
 const stateSchema = z.object({
   version: z.literal(1),
@@ -40,12 +42,56 @@ const stateSchema = z.object({
   }).strict()).max(100_000).optional(),
 }).strict()
 type State = z.infer<typeof stateSchema>
+const pairingPins = z.record(z.string(), scheduleTargetSchema.shape.lifecycleGeneration.unwrap())
+const pairingSnapshot = z.object({
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  schedules: pairingPins,
+  runs: pairingPins,
+  proposals: pairingPins,
+}).strict()
+type PairingSnapshot = z.infer<typeof pairingSnapshot>
+const pairingMetadata = z.object({ version: z.literal(1), snapshots: z.array(pairingSnapshot).max(2) }).strict()
+const snapshotDigest = (raw: string) => createHash('sha256').update(raw).digest('hex')
 const empty = (): State => ({ version: 1, revision: 0, schedules: [], runs: [], runSchedules: {}, cursors: {}, occurrences: {}, proposals: [], notificationFences: [] })
 const failure = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode })
 export const occurrenceKey = (scheduleId: string, occurrenceAt: string) => JSON.stringify([scheduleId, occurrenceAt])
 export const isInFlight = (run: ScheduleRun) =>
   ['pending', 'launching', 'running', 'needs-input', 'stopping'].includes(run.status)
 export const holdsSlot = (run: ScheduleRun) => isInFlight(run) && run.status !== 'pending'
+
+function proposalTargets(state: State) {
+  return state.proposals.flatMap((proposal) =>
+    (proposal.operation === 'create' || proposal.operation === 'update') && proposal.payload.target
+      ? [{ id: proposal.id, target: proposal.payload.target }] : [])
+}
+
+function encodeState(state: State): { serialized: string; snapshot?: PairingSnapshot } {
+  const capture = (entries: ReadonlyArray<readonly [string, string | undefined]>): Record<string, string> =>
+    Object.fromEntries(entries.filter((pair): pair is readonly [string, string] => pair[1] !== undefined))
+  const schedules = capture(state.schedules.map(({ id, target }) => [id, target.lifecycleGeneration]))
+  const runs = capture(state.runs.map(({ id, lifecycleGeneration }) => [
+    id, lifecycleGeneration === state.runSchedules[id].target.lifecycleGeneration ? lifecycleGeneration : undefined,
+  ]))
+  const proposals = capture(proposalTargets(state).map(({ id, target }) => [id, target.lifecycleGeneration]))
+  const serialized = JSON.stringify(state, (key, value: unknown) => key === 'lifecycleGeneration' ? undefined : value)
+  return Object.keys(schedules).length || Object.keys(runs).length || Object.keys(proposals).length
+    ? { serialized, snapshot: { digest: snapshotDigest(serialized), schedules, runs, proposals } }
+    : { serialized }
+}
+
+function restorePairingPins(state: State, snapshot?: PairingSnapshot): void {
+  const restore = (entry: Pick<ScheduleTarget, 'lifecycleGeneration'>, id: string, pins?: Record<string, string>) => {
+    if (pins && Object.hasOwn(pins, id)) entry.lifecycleGeneration = pins[id]
+    else delete entry.lifecycleGeneration
+  }
+  for (const { id, target } of state.schedules) restore(target, id, snapshot?.schedules)
+  // A run and its immutable launch snapshot share one explicitly stored pin.
+  for (const run of state.runs) {
+    restore(run, run.id, snapshot?.runs)
+    if (Object.hasOwn(state.runSchedules, run.id)) restore(state.runSchedules[run.id].target, run.id, snapshot?.runs)
+  }
+  for (const { id, target } of proposalTargets(state)) restore(target, id, snapshot?.proposals)
+}
 
 function deferUnboundWorktree(run: ScheduleRun): void {
   if (isInFlight(run) || run.sessionId || !run.worktree ||
@@ -60,6 +106,9 @@ function deferUnboundWorktree(run: ScheduleRun): void {
 export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerChanged]; proposal: [event: ScheduleProposalsChanged] }> {
   readonly directory: string
   readonly statePath: string
+  private readonly pairingsPath: string
+  private committedPairings?: PairingSnapshot
+  private pairingMetadataNeedsReset = false
   private state = empty()
   private work: Promise<unknown> = Promise.resolve()
   private loading?: Promise<void>
@@ -76,6 +125,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     super()
     this.directory = path.join(dataDirectory, 'scheduler')
     this.statePath = path.join(this.directory, 'state.json')
+    this.pairingsPath = path.join(this.directory, 'pairings.json')
   }
 
   initialize(): Promise<void> { return this.loading ??= this.load() }
@@ -106,14 +156,21 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
     if (raw !== undefined) {
+      let next: State | undefined
       try {
-        const next = stateSchema.parse(JSON.parse(raw))
-        this.validateState(next)
-        next.runs.forEach(deferUnboundWorktree)
-        this.state = next
+        const parsed = stateSchema.parse(JSON.parse(raw))
+        restorePairingPins(parsed)
+        this.validateState(parsed)
+        next = parsed
       } catch {
         await rename(this.statePath, `${this.statePath}.corrupt-${randomUUID()}`)
         ;(this.options.warn ?? console.warn)('Corrupt scheduler state quarantined; starting with an empty scheduler')
+      }
+      if (next) {
+        this.committedPairings = await this.loadPairings(raw)
+        if (this.committedPairings) restorePairingPins(next, this.committedPairings)
+        next.runs.forEach(deferUnboundWorktree)
+        this.state = next
       }
     }
     for (const name of await readdir(this.directory)) {
@@ -127,6 +184,28 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     await this.persist(this.state)
     this.loadedProposalStatuses = new Map(this.state.proposals.map((proposal) => [proposal.id, proposal.status]))
     this.initialized = true
+  }
+
+  private async loadPairings(raw: string): Promise<PairingSnapshot | undefined> {
+    try {
+      const handle = await open(this.pairingsPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      try {
+        const info = await handle.stat()
+        this.owner(info)
+        if (!info.isFile() || info.size > MAX_PAIRINGS_BYTES) throw new Error('Invalid scheduler pairing metadata file')
+        await handle.chmod(0o600)
+        const metadata = pairingMetadata.parse(JSON.parse(await handle.readFile('utf8')))
+        const digest = snapshotDigest(raw)
+        const matches = metadata.snapshots.filter((snapshot) => snapshot.digest === digest)
+        this.pairingMetadataNeedsReset = matches.length !== 1 && metadata.snapshots.length > 0
+        return matches.length === 1 ? matches[0] : undefined
+      } finally { await handle.close() }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.pairingMetadataNeedsReset = true
+        ;(this.options.warn ?? console.warn)('Scheduler pairing metadata could not be read; retaining unpinned history')
+      }
+    }
   }
 
   private validateState(next: State): void {
@@ -149,7 +228,6 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         Object.keys(next.cursors).some((id) => !ids.has(id)) ||
         next.runs.some((run) => !ids.has(run.scheduleId) || next.runSchedules[run.id]?.id !== run.scheduleId ||
           next.runSchedules[run.id]?.target.computerId !== run.computerId ||
-          next.runSchedules[run.id]?.target.lifecycleGeneration !== run.lifecycleGeneration ||
           next.occurrences[occurrenceKey(run.scheduleId, run.occurrenceAt)] !== run.id)) {
       throw new Error('Invalid scheduler identities')
     }
@@ -606,6 +684,16 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     }))
   }
 
+  recordRootDelivery(
+    id: string, receipt: NonNullable<ScheduleRun['rootPromptAcceptance']>, replacedSessionId?: string,
+  ): Promise<ScheduleRun> {
+    return this.commit((next) => this.updateRun(next, id, (run) => {
+      const boundSession = run.sessionId ?? run.rootPromptAcceptance?.sessionId
+      if (boundSession && boundSession !== receipt.sessionId && boundSession !== replacedSessionId) return
+      return { sessionId: receipt.sessionId, rootPromptReceipt: receipt.promptId, rootPromptAcceptance: receipt }
+    }))
+  }
+
   private updateRun(
     next: State, id: string, update: (run: ScheduleRun) =>
       Partial<Omit<ScheduleRun, 'id' | 'scheduleId' | 'launchId' | 'occurrenceAt'>> | undefined,
@@ -613,8 +701,14 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     const position = next.runs.findIndex((run) => run.id === id)
     if (position < 0) throw failure('Schedule run not found', 404)
     const previous = next.runs[position]
-    const changes = previous.abandonedAt ? undefined : update(previous)
+    let changes = previous.abandonedAt ? undefined : update(previous)
     if (!changes) return { result: previous }
+    const terminalReceipt = previous.rootPromptAcceptance
+    if (terminalReceipt?.outcome && terminalReceipt.outcome !== 'unknown' &&
+        (Object.hasOwn(changes, 'rootPromptAcceptance') || Object.hasOwn(changes, 'rootPromptReceipt'))) {
+      // A late send reply or reconciliation snapshot cannot replace proven root termination.
+      changes = { ...changes, rootPromptAcceptance: terminalReceipt, rootPromptReceipt: terminalReceipt.promptId }
+    }
     const notified = !previous.attention && next.notificationFences.includes(
       notificationIdentity('schedule.run.needs-input', previous.scheduleId, previous.id, 'needs-input'))
     const attention = changes.attention ?? scheduleAttentionAfterStatus(previous, changes.status ?? previous.status, notified)
@@ -790,8 +884,26 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     this.owner(directory)
     if (!directory.isDirectory() || directory.dev !== this.directoryIdentity?.dev ||
         directory.ino !== this.directoryIdentity.ino) throw new Error('Scheduler directory was replaced')
-    const serialized = JSON.stringify(state)
+    const { serialized, snapshot } = encodeState(state)
     if (Buffer.byteLength(serialized) > MAX_FILE_BYTES) throw new Error('Scheduler storage capacity reached')
+    if (this.pairingMetadataNeedsReset || snapshot?.digest !== this.committedPairings?.digest) {
+      // Fsync metadata for both possible outcomes before replacing state.json.
+      // Its exact bytes are the commit marker for which pins can be trusted.
+      const digest = snapshot?.digest ?? snapshotDigest(serialized)
+      const snapshots = [
+        ...(this.committedPairings && this.committedPairings.digest !== digest ? [this.committedPairings] : []),
+        ...(snapshot ? [snapshot] : []),
+      ]
+      const metadata = JSON.stringify({ version: 1, snapshots })
+      if (Buffer.byteLength(metadata) > MAX_PAIRINGS_BYTES) throw new Error('Scheduler pairing metadata capacity reached')
+      await this.replaceFile(this.pairingsPath, metadata)
+      this.pairingMetadataNeedsReset = false
+    }
+    await this.replaceFile(this.statePath, serialized)
+    this.committedPairings = snapshot
+  }
+
+  private async replaceFile(destination: string, serialized: string): Promise<void> {
     const pending = path.join(this.directory, `state.${randomUUID()}.pending`)
     let replaced = false
     try {
@@ -800,12 +912,12 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         await handle.writeFile(serialized)
         await handle.sync()
       } finally { await handle.close() }
-      await rename(pending, this.statePath)
+      await rename(pending, destination)
       replaced = true
       const handleDirectory = await open(this.directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
       try { await handleDirectory.sync() } finally { await handleDirectory.close() }
     } catch (error) {
-      if (replaced) this.poisoned = true
+      if (replaced && destination === this.statePath) this.poisoned = true
       throw error
     } finally {
       await unlink(pending).catch((error: NodeJS.ErrnoException) => {

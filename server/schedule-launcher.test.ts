@@ -280,7 +280,12 @@ describe('schedule runner', () => {
       try {
         f.receipt.outcome = outcome
         f.setDetail({ messages: [{ id: 'a', role: 'assistant', content: 'Finished naturally.', createdAt: at }] })
-        now += 5 * 60_000
+        vi.mocked(f.host.reconcileLaunch!).mockClear()
+        now += 60_000
+        await dispatcher.tick()
+        expect(f.host.reconcileLaunch).not.toHaveBeenCalled()
+        expect(f.store.getRun(f.run.id).status).toBe('running')
+        now += 4 * 60_000
         await dispatcher.tick()
         expect(f.store.getRun(f.run.id)).toMatchObject({
           status: outcome, summary: 'Finished naturally.', worktree: { state: 'deferred' },
@@ -293,6 +298,38 @@ describe('schedule runner', () => {
       }
     },
   )
+
+  it('keeps the authoritative terminal receipt when the original send reply arrives late', async () => {
+    const f = await fixture({ maxRuntimeMin: 5 })
+    const manager = new ComputerManager(
+      {} as SessionService, {} as NodeIdentityStore, {} as ComputerRegistry,
+    )
+    f.host.withComputerPairingExclusive = manager.withComputerPairingExclusive.bind(manager)
+    f.host.tryWithComputerPairingExclusive = manager.tryWithComputerPairingExclusive.bind(manager)
+    let release!: () => void
+    const reply = new Promise<void>((resolve) => { release = resolve })
+    const terminalReceipt = { ...f.receipt, outcome: 'succeeded' as const }
+    vi.mocked(f.host.sendMessage).mockImplementationOnce(async () => {
+      f.setLaunch({ launchId: f.run.launchId, sessionId: f.receipt.sessionId, sessionStatus: 'idle', receipts: [terminalReceipt] })
+      await reply
+      return session({ promptReceipts: [f.receipt] })
+    })
+    let now = Date.parse(at)
+    const dispatcher = new SchedulerDispatcher(f.store, f.runner, { now: () => now })
+    dispatchers.push(dispatcher)
+    try {
+      await dispatcher.start()
+      await vi.waitFor(() => expect(f.host.sendMessage).toHaveBeenCalledOnce())
+      now += 5 * 60_000
+      await dispatcher.tick()
+      expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'succeeded', rootPromptAcceptance: terminalReceipt })
+    } finally {
+      release()
+      await manager.withComputerPairingExclusive('hub', async () => {})
+    }
+    expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'succeeded', rootPromptAcceptance: terminalReceipt })
+    expect(f.host.cancelWithAck).not.toHaveBeenCalled()
+  })
 
   it.each([
     ['explicit Stop', 'running', false],

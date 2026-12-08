@@ -12,7 +12,8 @@ export function audioOwnerPin({ computerId, lifecycleGeneration }: AudioOwnerPin
   return { computerId, lifecycleGeneration }
 }
 
-export function sameAudioOwnerPin(left: AudioOwnerPin, right: AudioOwnerPin): boolean {
+export function sameAudioOwnerPin(left: AudioOwnerPin | undefined, right: AudioOwnerPin | undefined): boolean {
+  if (!left || !right) return left === right
   return left.computerId === right.computerId && left.lifecycleGeneration === right.lifecycleGeneration
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { SessionEvent } from '@github/copilot-sdk'
-import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { ServerEvent, SessionDetail } from '../shared/contracts.js'
 import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
@@ -1298,6 +1298,136 @@ afterEach(async () => {
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
   }
+})
+
+describe('Terminal handoff start deadline', () => {
+  const content = 'Review the recovery report'
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-06T01:00:00Z'))
+  })
+
+  afterEach(() => { vi.useRealTimers() })
+
+  async function deliver(enqueue = false, onSend?: () => void) {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    const restart = vi.fn(async () => true)
+    Object.assign(f.terminal, { restart })
+    const idle: SessionEvent = {
+      id: 'previous-idle', parentId: null, timestamp, type: 'session.idle', data: {}, ephemeral: true,
+    }
+    f.readEvents.mockResolvedValue([idle])
+    f.eventVersion.mockResolvedValue('idle-version')
+    await f.service.start()
+    if (onSend) f.terminal.send.mockImplementationOnce(async () => { onSend(); return true })
+    const delivered = await f.service.sendMessage('pending', content, enqueue)
+    expect(delivered).toMatchObject({ status: 'running', foregroundTurnActive: true })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+    const dispatchedAt = f.store.queueDispatchAt('pending')!
+    const advance = (ms: number) => vi.setSystemTime(Date.parse(dispatchedAt) + ms)
+    function append(event: SessionEvent) {
+      f.readEvents.mockResolvedValue([idle, event])
+      f.eventVersion.mockResolvedValue(`with-${event.id}`)
+    }
+    return { ...f, restart, advance, append, dispatchedAt }
+  }
+
+  it.each(['direct', 'queued and stopped'] as const)(
+    'keeps a %s unstarted handoff recoverable after in-place Restart', async (mode) => {
+      const f = await deliver(mode === 'queued and stopped')
+      f.advance(10_000)
+      if (mode === 'queued and stopped') {
+        await f.service.sendMessage('pending', 'Later queued work', true)
+        await f.service.cancel('pending')
+        f.append({
+          id: 'stop-with-no-turn',
+          parentId: null,
+          timestamp: new Date(Date.now()).toISOString(),
+          type: 'abort',
+          data: {},
+        } as SessionEvent)
+      }
+      await f.service.refreshTranscripts()
+      expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+      f.advance(61_000)
+      await f.service.refreshTranscripts()
+
+      const recovery = f.service.getSession('pending')
+      expect(recovery).toMatchObject({
+        isOpen: true,
+        status: 'error',
+        foregroundTurnActive: false,
+        failedPrompt: { content, uncertain: true },
+        messages: expect.arrayContaining([
+          expect.objectContaining({ role: 'notice', content: expect.stringMatching(/delivered.*did not start/i) }),
+        ]),
+      })
+      expect(f.store.queueDispatchAt('pending')).toBeUndefined()
+      expect((await f.persisted()).sessions.pending.failedPrompt).toEqual(recovery?.failedPrompt)
+
+      const restarted = await f.service.restartSession('pending')
+      expect(f.restart).toHaveBeenCalledWith('pending', f.directory)
+      expect(restarted).toMatchObject({
+        isOpen: true, status: 'idle', failedPrompt: recovery?.failedPrompt,
+        queuedPrompts: mode === 'queued and stopped' ? [expect.objectContaining({ content: 'Later queued work' })] : [],
+      })
+      expect(f.store.queueDispatchAt('pending')).toBeUndefined()
+      expect(f.terminal.send).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('gives a delayed handoff a full start wait after the terminal confirms delivery', async () => {
+    const f = await deliver(false, () => vi.setSystemTime(Date.now() + 50_000))
+    f.advance(61_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ status: 'running' })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    f.advance(111_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toMatchObject({ content, uncertain: true })
+  })
+
+  it('restores the accepted handoff text after the service restarts before timeout', async () => {
+    const f = await deliver(true)
+    await f.service.stop()
+    f.advance(61_000)
+    const next = new AgentService(new SessionStore(f.stateDirectory), f.client, f.active,
+      f.stopper, f.readEvents, f.eventVersion, f.terminal, async () => undefined, async () => undefined)
+    try {
+      await next.start()
+      await next.refreshTranscripts()
+      expect(next.getSession('pending')).toMatchObject({
+        failedPrompt: { content, uncertain: true }, queuedPrompts: [],
+      })
+      expect(next.getSession('pending')?.status).not.toBe('running')
+      expect(next.store.queueDispatchAt('pending')).toBeUndefined()
+      expect(f.terminal.send).toHaveBeenCalledOnce()
+    } finally {
+      await next.stop()
+    }
+  })
+
+  it.each([
+    ['user.message', { content }],
+    ['assistant.turn_start', { turnId: 'foreground' }],
+  ] as const)('does not expire a handoff after a logged %s', async (type, data) => {
+    const f = await deliver()
+    f.advance(3_000)
+    f.append({
+      id: 'recorded-start', parentId: null,
+      timestamp: new Date(Date.now()).toISOString(), type, data,
+    } as SessionEvent)
+    await f.service.refreshTranscripts()
+    f.advance(61_000)
+    await f.service.refreshTranscripts()
+
+    expect(f.service.getSession('pending')).toMatchObject({ status: 'running', foregroundTurnActive: true })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    expect(f.store.queueDispatchAt('pending')).toBe(f.dispatchedAt)
+  })
 })
 
 describe('Closed terminal activation', () => {

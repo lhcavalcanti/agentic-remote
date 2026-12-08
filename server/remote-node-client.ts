@@ -47,7 +47,6 @@ import type {
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
-import type { MeasureRequest } from '../shared/transcription-models.js'
 import type { RegisteredComputer } from './computer-registry.js'
 import {
   RemoteVoiceClient,
@@ -356,19 +355,6 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       '/node-api/transcription/models',
       { signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal },
       5_000,
-      false,
-    )
-  }
-
-  measureTranscriptionModel(input: MeasureRequest, signal?: AbortSignal): Promise<unknown> {
-    return this.request<unknown>(
-      '/node-api/transcription/models/measure',
-      {
-        method: 'POST',
-        body: JSON.stringify(input),
-        signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal,
-      },
-      15_000,
       false,
     )
   }

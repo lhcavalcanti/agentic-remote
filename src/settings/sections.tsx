@@ -103,7 +103,8 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     searchLabels: [
       'New sessions', 'Model', 'Reasoning effort', 'Context size', 'Agent mode', 'Start new sessions in', 'How new sessions start',
       'Speech to text', 'Speech-to-text models', 'Transcription', 'Transcribing computer', 'Transcribes on', 'Engine', 'Live dictation', 'Dictation',
-      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Measure', ...SPEECH_MODELS.map((model) => model.name),
+      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Published benchmarks', 'About these benchmarks',
+      ...SPEECH_MODELS.map((model) => model.name),
       ...(['copilot', 'claude'] as const).flatMap((provider) =>
         ['model', 'reasoning effort', 'context size', 'agent mode'].map((field) => `${providerName(provider)} default ${field}`)),
     ],

@@ -1,105 +1,112 @@
 import { describe, expect, it } from 'vitest'
 import {
-  formatRealTimeFactor,
-  formatSpeechSeconds,
-  formatWordErrorRate,
-  qualityStep,
-  speechModelMeasurementSchema,
-  speedStep,
-  summarizeMeasurement,
+  SPEECH_MODELS,
+  SPEECH_MODEL_BENCHMARKS,
+  describeQualityBenchmark,
+  describeSpeedBenchmark,
+  formatBenchmarkDate,
+  publishedBenchmarks,
   transcriptionModelsSchema,
-  type SpeechModelMeasurement,
+  type BenchmarkSource,
 } from './transcription-models.js'
 
-function measurement(fixtures: SpeechModelMeasurement['fixtures']): SpeechModelMeasurement {
-  return {
-    schemaVersion: 1,
-    modelId: 'parakeet-ultra',
-    modelVersion: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8',
-    engine: 'parakeet',
-    threads: 4,
-    measuredAt: '2026-12-05T18:00:00.000Z',
-    computerName: 'development',
-    fixtures,
-  }
+const source: BenchmarkSource = {
+  name: 'A model card',
+  url: 'https://example.com/card',
+  date: '2026-09-22',
+  dated: 'published',
 }
 
-const clip = (fixture: string, language: string, audioSeconds: number, elapsedMs: number, referenceWords: number, edits: number, tags = ['clean']) =>
-  ({ fixture, language, audioSeconds, elapsedMs, referenceWords, edits, outcome: referenceWords ? 'transcribed' : 'no-speech', tags } as const)
-
-describe('meter steps', () => {
-  it('scores speed by real-time factor, inclusive at each bound', () => {
-    expect([0.05, 0.1, 0.1001, 0.2, 0.35, 0.6, 0.61, 3].map(speedStep)).toEqual([5, 5, 4, 4, 3, 2, 1, 1])
+describe('published benchmarks', () => {
+  it('gives every catalogue model its figures for the pinned build, and none for another build', () => {
+    for (const model of SPEECH_MODELS) {
+      expect(publishedBenchmarks(model)).toBe(SPEECH_MODEL_BENCHMARKS[model.id])
+      expect(publishedBenchmarks({ id: model.id, version: `${model.version}-newer` })).toBeUndefined()
+    }
   })
 
-  it('scores quality by overall word error rate, inclusive at each bound', () => {
-    expect([0, 0.05, 0.0501, 0.1, 0.15, 0.25, 0.2501, 1].map(qualityStep)).toEqual([5, 5, 4, 4, 3, 2, 1, 1])
+  it('cites an HTTPS source with a date for every figure, and keeps each figure plausible', () => {
+    for (const benchmarks of Object.values(SPEECH_MODEL_BENCHMARKS)) {
+      const sources = [benchmarks.speed?.source, benchmarks.quality?.source].filter((cited) => cited !== undefined)
+      expect(sources.length).toBeGreaterThan(0)
+      for (const cited of sources) {
+        expect(new URL(cited.url).protocol).toBe('https:')
+        expect(cited.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+        expect(Number.isNaN(Date.parse(cited.date))).toBe(false)
+      }
+      if (benchmarks.speed) expect(benchmarks.speed.value).toBeGreaterThan(0)
+      if (benchmarks.quality) {
+        for (const rate of [benchmarks.quality.wordErrorRate, ...benchmarks.quality.more.map((figure) => figure.wordErrorRate)]) {
+          expect(rate).toBeGreaterThan(0)
+          expect(rate).toBeLessThan(100)
+        }
+      }
+    }
+  })
+
+  it('writes speed in the unit the source published, as times real time where it can', () => {
+    expect(describeSpeedBenchmark({
+      measure: 'times-real-time', value: 9743, testSet: 'LibriSpeech test-clean', hardware: 'one NVIDIA B200 GPU', source,
+    })).toEqual({ value: '9,743× real time', detail: 'LibriSpeech test-clean, one NVIDIA B200 GPU' })
+    expect(describeSpeedBenchmark({
+      measure: 'real-time-factor', value: 0.038, testSet: 'One LibriSpeech clip', hardware: 'one CPU thread', source,
+    })).toEqual({ value: '26× real time', detail: 'One LibriSpeech clip, one CPU thread (real-time factor 0.038)' })
+    expect(describeSpeedBenchmark({
+      measure: 'concurrent-streams', value: 480, testSet: '160 ms chunks', hardware: 'one NVIDIA H100 GPU', source,
+    })).toEqual({ value: '480 live streams at once', detail: '160 ms chunks, one NVIDIA H100 GPU' })
+  })
+
+  it('writes error rates with the precision the source published, what they count, and where', () => {
+    expect(describeQualityBenchmark({
+      wordErrorRate: 10,
+      errors: 'words-and-characters',
+      testSet: 'FLEURS, 19 locales',
+      hardware: 'hardware not stated',
+      more: [{ label: 'English', wordErrorRate: 8.88 }, { label: 'Portuguese', wordErrorRate: 6.1 }],
+      source,
+    })).toEqual({
+      value: '10.00% word and character errors',
+      detail: 'FLEURS, 19 locales, hardware not stated',
+      more: 'English 8.88%, Portuguese 6.10%',
+    })
+    expect(describeQualityBenchmark({
+      wordErrorRate: 5.8,
+      testSet: 'Open ASR Leaderboard',
+      hardware: 'on an NVIDIA GPU',
+      moreTestSet: 'FLEURS',
+      more: [{ label: 'English', wordErrorRate: 3.55 }, { label: 'Portuguese', wordErrorRate: 3.96 }],
+      source,
+    }).more).toBe('FLEURS: English 3.55%, Portuguese 3.96%')
+    expect(describeQualityBenchmark({ wordErrorRate: 9.79, testSet: 'LibriSpeech test-other', hardware: 'hardware not stated', more: [], source }))
+      .toEqual({ value: '9.79% word errors', detail: 'LibriSpeech test-other, hardware not stated', more: undefined })
+  })
+
+  it('dates a source by month, in UTC', () => {
+    expect(formatBenchmarkDate('2026-09-22')).toBe('Sep 2026')
+    expect(formatBenchmarkDate('2023-02-01')).toBe('Feb 2023')
   })
 })
 
-describe('measurement summary', () => {
-  it('pools time over audio for every clip, and scores quality on clean speech apart from the harder clips', () => {
-    const summary = summarizeMeasurement(measurement([
-      clip('en-a.wav', 'en', 4, 400, 10, 2),
-      clip('en-b.wav', 'en-US', 6, 300, 20, 0),
-      clip('pt-a.wav', 'pt-BR', 8, 500, 40, 1),
-      clip('en-noisy.wav', 'en', 4, 300, 10, 10, ['noisy']),
-      clip('silence.wav', 'und', 2, 100, 0, 2, ['silence']),
-    ]))
-    expect(summary.audioSeconds).toBe(24)
-    expect(summary.clips).toBe(5)
-    expect(summary.realTimeFactor).toBeCloseTo(1.6 / 24)
-    expect(summary.secondsPerTenSeconds).toBeCloseTo(16 / 24)
-    expect(summary.quality.overall).toEqual({ edits: 3, words: 70, rate: 3 / 70 })
-    expect(summary.quality.english).toEqual({ edits: 2, words: 30, rate: 2 / 30 })
-    expect(summary.quality.portuguese).toEqual({ edits: 1, words: 40, rate: 1 / 40 })
-    // Words heard in silence count against the harder clips.
-    expect(summary.harder).toEqual({ edits: 12, words: 10, rate: 1.2 })
-  })
-
-  it('leaves out a language and harder clips the measurement did not cover', () => {
-    const summary = summarizeMeasurement(measurement([clip('en-a.wav', 'en', 4, 400, 10, 1)]))
-    expect(summary.quality.portuguese).toBeUndefined()
-    expect(summary.harder).toBeUndefined()
-  })
-})
-
-describe('formatting', () => {
-  it('writes speed as a factor and as seconds for ten seconds of speech', () => {
-    expect(formatRealTimeFactor(0.0712)).toBe('0.07×')
-    expect(formatRealTimeFactor(0.004)).toBe('under 0.01×')
-    expect(formatRealTimeFactor(1.234)).toBe('1.23×')
-    expect(formatSpeechSeconds(0.712)).toBe('0.7 s')
-    expect(formatSpeechSeconds(0.04)).toBe('under 0.1 s')
-    expect(formatSpeechSeconds(12.34)).toBe('12 s')
-  })
-
-  it('writes word error rates as percentages', () => {
-    expect(formatWordErrorRate(0)).toBe('0%')
-    expect(formatWordErrorRate(0.0456)).toBe('4.6%')
-    expect(formatWordErrorRate(0.25)).toBe('25%')
-  })
-})
+const parakeet = {
+  id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8',
+  use: 'transcription', languages: '25 European languages', licence: 'CC-BY-4.0', state: 'in-use',
+}
 
 describe('schemas', () => {
-  it('accepts a measurement with fields from a newer computer and refuses impossible values', () => {
-    const value = { ...measurement([clip('en-a.wav', 'en', 4, 400, 10, 1)]), extra: 'newer field' }
-    expect(speechModelMeasurementSchema.parse(value)).not.toHaveProperty('extra')
-    expect(speechModelMeasurementSchema.safeParse({ ...value, threads: 0 }).success).toBe(false)
-    expect(speechModelMeasurementSchema.safeParse({ ...value, fixtures: [] }).success).toBe(false)
-    expect(speechModelMeasurementSchema.safeParse({ ...value, schemaVersion: 2 }).success).toBe(false)
+  it('reads a list from an older computer that still reports measuring', () => {
+    const parsed = transcriptionModelsSchema.parse({
+      computerName: 'development',
+      models: [{ ...parakeet, measurable: true, measurement: { schemaVersion: 1, modelId: 'parakeet-ultra' } }],
+      measuring: { modelId: 'parakeet-ultra', phase: 'measuring', completed: 1, total: 9, startedAt: '2026-12-05T18:00:00.000Z' },
+    })
+    expect(parsed.models[0]).not.toHaveProperty('measurement')
+    // Nothing measures any more, whatever an older computer says.
+    expect(parsed.models[0].measurable).toBe(false)
+    expect(parsed).not.toHaveProperty('measuring')
   })
 
-  it('drops a measurement a computer attached to another model or version', () => {
-    const card = {
-      id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8',
-      use: 'transcription', languages: '25 European languages', licence: 'CC-BY-4.0', state: 'in-use', measurable: true,
-    }
-    const own = measurement([clip('en-a.wav', 'en', 4, 400, 10, 1)])
-    const parse = (value: unknown) => transcriptionModelsSchema.parse({ computerName: 'development', models: [value] }).models[0]
-    expect(parse({ ...card, measurement: own }).measurement).toEqual(own)
-    expect(parse({ ...card, measurement: { ...own, modelId: 'zipformer-en' } })).not.toHaveProperty('measurement')
-    expect(parse({ ...card, measurement: { ...own, modelVersion: 'an-older-export' } })).not.toHaveProperty('measurement')
+  it('reads a list that no longer says whether a model can be measured', () => {
+    expect(transcriptionModelsSchema.parse({ computerName: 'development', models: [parakeet] }).models[0].state).toBe('in-use')
   })
 
   it('refuses a model list with no model it can read', () => {
@@ -111,15 +118,8 @@ describe('schemas', () => {
     const parsed = transcriptionModelsSchema.parse({
       computerName: 'development',
       models: [
-        {
-          id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'v1',
-          use: 'transcription', languages: '25 European languages', licence: 'CC-BY-4.0',
-          state: 'in-use', measurable: true,
-        },
-        {
-          id: 'future-model', name: 'Future', description: 'Later', version: 'v9',
-          use: 'transcription', languages: 'Many', licence: 'MIT', state: 'installed', measurable: true,
-        },
+        parakeet,
+        { ...parakeet, id: 'future-model', name: 'Future', version: 'v9', state: 'installed' },
       ],
     })
     expect(parsed.models.map((model) => model.id)).toEqual(['parakeet-ultra'])
@@ -130,15 +130,8 @@ describe('schemas', () => {
       computerName: 'Old box',
       engine: { name: 'whisper', threads: 3 },
       models: [
-        {
-          id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'v1',
-          use: 'transcription', languages: '25 European languages', licence: 'CC-BY-4.0',
-          state: 'installed', measurable: true,
-        },
-        {
-          id: 'whisper-small', name: 'Whisper small', description: 'Recordings', version: 'ggml-small.bin',
-          use: 'transcription', languages: '99 languages', licence: 'MIT', state: 'in-use', measurable: true,
-        },
+        { ...parakeet, state: 'installed' },
+        { ...parakeet, id: 'whisper-small', name: 'Whisper small', version: 'ggml-small.bin', languages: '99 languages', licence: 'MIT' },
       ],
     })
     expect(parsed.engine).toBeUndefined()

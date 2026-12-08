@@ -79,20 +79,13 @@ replace an installed copy that fails its integrity check: move
 
 Settings → Models → Speech to text lists every speech-to-text model this
 release runs, with its size, languages, licence, and whether the computer that
-transcribes has it installed or in use. Each card rates **Speed** and
-**Quality** in five steps and shows the numbers behind them: how long 10 s of
-speech takes there, and the share of words wrong on clean English and
-Portuguese speech, with noisy and interrupted clips scored apart.
-
-**Measure on <computer>** times the committed FLEURS clips through the same
-path a recording takes on that computer and keeps the result there. It runs
-one model at a time, waits while a recording or live dictation is being
-transcribed, and takes a few seconds for Parakeet. A model it has not
-measured says so instead of showing a number.
-Oracle voice's streaming recognizers are listed but not measured yet. To
-measure from a shell, run `node --import tsx scripts/measure-speech-models.ts`
-in a checkout with that computer's transcription settings; see
-[Speech-to-text models](design/speech-to-text-models.md).
+transcribes has it installed or in use. Each card shows the **Speed** and
+**Quality** the model's maker or packager published, with the test set, the
+hardware, and a link to the source. They are not measured on your computer:
+most were measured on datacenter GPUs at full precision, while this app runs
+int8 builds on the CPU. A model without a published figure says so; see
+[Speech-to-text models](design/speech-to-text-models.md) for the sources and
+how the figures were chosen.
 
 ## Transcribing on another computer
 

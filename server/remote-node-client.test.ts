@@ -3,6 +3,7 @@ import { createServer, type RequestListener, type Server } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import { RemoteNodeClient } from './remote-node-client.js'
+import { NODE_EVENT_IDENTITY_HEADER, nodeEventIdentity } from '../shared/event-socket.js'
 import { TERMINAL_REQUEST_TIMEOUT_MS, TERMINAL_STARTUP_TIMEOUT_MS } from '../shared/terminal-timing.js'
 
 const servers: Server[] = []
@@ -54,7 +55,9 @@ it('waits for the new event socket identity check even after a verified pairing 
   try {
     const connected = once(sockets, 'connection')
     owner.connect()
-    const [peer] = await connected
+    const [peer, request] = await connected
+    expect(request.headers[NODE_EVENT_IDENTITY_HEADER]).toBe('1')
+    peer.send(nodeEventIdentity(info.id))
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
     const pong = once(peer, 'pong')
     peer.send(JSON.stringify({ type: 'error', message: 'Unverified event' }))
@@ -69,6 +72,43 @@ it('waits for the new event socket identity check even after a verified pairing 
     await vi.waitFor(() => expect(events.mock.calls).toEqual([[{ type: 'error', message: 'Verified event' }]]))
   } finally {
     release(Response.json(info))
+    owner.stop()
+    for (const socket of sockets.clients) socket.terminate()
+    await new Promise<void>((resolve) => sockets.close(() => resolve()))
+  }
+})
+
+it.each(['different peer', 'no proof'] as const)('refuses an event socket with %s even when HTTP identifies the intended peer', async (identity) => {
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const url = await listen((_request, response) => {
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify(info))
+  })
+  const sockets = new WebSocketServer({ server: servers.at(-1)! })
+  const mismatch = vi.fn()
+  const warn = vi.fn()
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: url, token: 'fixture-only',
+  }, mismatch, info, undefined, { warn })
+  const events = vi.fn()
+  owner.on('event', events)
+  try {
+    const connected = once(sockets, 'connection')
+    owner.connect()
+    const [peer] = await connected
+    expect(await owner.getInfo()).toEqual(info)
+    if (identity === 'different peer') {
+      peer.send(nodeEventIdentity('other-fixture-peer'))
+    }
+    peer.send(JSON.stringify({ type: 'error', message: 'Synthetic event' }))
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 1008 }),
+      expect.stringContaining('event socket closed'),
+    ))
+    expect(events).not.toHaveBeenCalled()
+    expect(owner.online).toBe(false)
+    expect(mismatch).toHaveBeenCalledTimes(identity === 'different peer' ? 1 : 0)
+  } finally {
     owner.stop()
     for (const socket of sockets.clients) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
@@ -102,6 +142,7 @@ describe('host telemetry request safety', () => {
   it.each(['snapshot', 'history', 'processes'] as const)('keeps session connectivity online when a slow %s read times out', async (read) => {
     const url = await listen((_request, response) => { response.writeHead(500).end() })
     const sockets = new WebSocketServer({ server: servers.at(-1)! })
+    sockets.on('connection', (socket) => socket.send(nodeEventIdentity(info.id)))
     const fetch = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json(info))
       .mockResolvedValueOnce(Response.json(info))

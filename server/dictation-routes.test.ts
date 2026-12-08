@@ -15,6 +15,7 @@ import {
 } from '../shared/dictation.js'
 import { ORACLE_VOICE_SAMPLE_RATE } from '../shared/oracle-voice.js'
 import type { ComputerSummary } from '../shared/contracts.js'
+import { nodeEventIdentity } from '../shared/event-socket.js'
 import { buildApp } from './app.js'
 import { registerDictationRoutes } from './dictation-routes.js'
 import { LiveDictationHost, type LiveDictationEngine, type LiveDictationEngineState } from './live-dictation-host.js'
@@ -357,7 +358,7 @@ async function outdatedNode(): Promise<{ baseUrl: string; token: string }> {
   app.get('/node-api/info', async () => ({ id: 'outdated-node', name: 'Old box', version: '2.0.0' }))
   app.get('/node-api/sessions', async () => ({ sessions: [] }))
   app.get('/node-api/history', async () => ({ sessions: [] }))
-  app.get('/node-api/events', { websocket: true }, () => undefined)
+  app.get('/node-api/events', { websocket: true }, (socket) => socket.send(nodeEventIdentity('outdated-node')))
   apps.push(app)
   await app.listen({ host: '127.0.0.1', port: 0 })
   const { port } = app.server.address() as AddressInfo

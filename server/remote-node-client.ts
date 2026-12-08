@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import WebSocket from 'ws'
 import type { FastifyBaseLogger } from 'fastify'
-import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay } from '../shared/event-socket.js'
+import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay, NODE_EVENT_IDENTITY_HEADER, NODE_EVENT_IDENTITY_TYPE } from '../shared/event-socket.js'
 import { keepEventSocketAlive } from './event-socket-heartbeat.js'
 import type {
   ActivityDetail,
@@ -1073,18 +1073,32 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       handshakeTimeout: 5_000,
       headers: {
         authorization: `Bearer ${this.computer.token}`,
+        [NODE_EVENT_IDENTITY_HEADER]: '1',
       },
     })
     this.socket = socket
     const lifetime = new AbortController()
+    let identityTimer: NodeJS.Timeout | undefined
+    let peerIdentified = false
     let closeReason: string | undefined
     let socketError: string | undefined
+    const rejectSocketIdentity = (reason: string) => {
+      closeReason = reason
+      socket.close(1008, reason)
+    }
     socket.on('open', () => {
       if (this.socket !== socket) return
       this.stopHeartbeat = keepEventSocketAlive(socket, {
         onMissedPong: () => { closeReason = 'Missed pong' },
       })
-      // Prior HTTP verification cannot admit events from this new socket.
+      identityTimer = setTimeout(() => {
+        if (this.socket === socket && !peerIdentified) rejectSocketIdentity('Node event identity missing; update the node')
+      }, 5_000)
+      identityTimer.unref()
+    })
+    const refreshSocketMetadata = () => {
+      // This separate HTTP read can refresh capabilities but cannot prove who
+      // owns the event socket. Only the authenticated socket's first frame can.
       void this.getInfo(AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)])).then(() => {
         if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
         this.verifiedEventSocket = socket
@@ -1095,14 +1109,37 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         closeReason = 'Node info request failed'
         socket.close()
       })
-    })
-    socket.on('message', (data) => {
-      if (this.socket !== socket ||
-        (this.onIdentityMismatch && (this.verifiedEventSocket !== socket || !this.identityVerified))) return
+    }
+    socket.on('message', (data, binary) => {
+      if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
+      let frame: unknown
       try {
-        this.emit('event', JSON.parse(data.toString()) as ServerEvent)
+        frame = JSON.parse(data.toString())
       } catch {
         socket.close(1003, 'Invalid event payload')
+        return
+      }
+      const identity = typeof frame === 'object' && frame !== null && 'type' in frame &&
+        frame.type === NODE_EVENT_IDENTITY_TYPE ? frame : undefined
+      if (!peerIdentified) {
+        if (binary || !identity || !('nodeId' in identity) || typeof identity.nodeId !== 'string' || !identity.nodeId) {
+          rejectSocketIdentity('Node event identity missing; update the node')
+          return
+        }
+        if (identity.nodeId !== this.expectedNodeId) {
+          this.identityVerified = false
+          rejectSocketIdentity('Node event socket identifies a different computer')
+          this.onIdentityMismatch?.()
+          return
+        }
+        peerIdentified = true
+        clearTimeout(identityTimer)
+        refreshSocketMetadata()
+        return
+      }
+      if (!identity && this.verifiedEventSocket === socket && this.identityVerified) {
+        try { this.emit('event', frame as ServerEvent) }
+        catch { socket.close(1003, 'Invalid event payload') }
       }
     })
     socket.on('error', (error) => {
@@ -1110,6 +1147,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       socket.close()
     })
     socket.once('close', (code, reason) => {
+      clearTimeout(identityTimer)
       lifetime.abort()
       if (this.socket !== socket) return
       this.identityVerified = false
@@ -1291,7 +1329,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
 
   private setOnline(online: boolean): void {
     if (online && (this.socket?.readyState !== WebSocket.OPEN ||
-      (this.onIdentityMismatch && this.verifiedEventSocket !== this.socket))) return
+      this.verifiedEventSocket !== this.socket || !this.identityVerified)) return
     if (this._online === online) {
       return
     }

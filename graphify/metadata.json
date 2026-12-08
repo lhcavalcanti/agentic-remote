@@ -987,7 +987,7 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-search-chromium-linux.png": "48f637264360835b7a5252072653b0a0d0005455a42d071ca540745dd3bbb806",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-skill-confirmation-chromium-linux.png": "b727d2dc05913e0f7506ad0703206ba1f31df82322eb3fbeeb5e290876d70b66",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-skills-chromium-linux.png": "4bf69d210efb2fa812c08984ff60fe43fbf93b0ade8acc354002c8374208ab6b",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-chromium-linux.png": "128174da891024abbac8bcbbff5229999c35fa2e0d4d775902f68369286fbb77",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-chromium-linux.png": "c9e8584dee4c0cafebcb21abe28f09b1eb3603c8895fdb08b43d88a63d7bc60b",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-delete-chromium-linux.png": "3526435f8aaa92fea0a13e536bcd55c315a8ae699fbfd333989f6812fb45e07a",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-list-chromium-linux.png": "69d31e369dcd671be8c81716d9658c45b46e9021a2034c99e5bcc0d76d055097",
     "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-manage-chromium-linux.png": "f5eeababd862ede518512b30708543c00dcb5a237e643cbb33d1f1fcf38fcf04",
@@ -1046,7 +1046,7 @@
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-search-chromium-linux.png": "96c9de2a1a3eeaf3a9aebcb3d5c6a75be41f07cf2f65f4faaf5e98ade75189b2",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-skill-confirmation-chromium-linux.png": "cf2105661ee9b2f64ca783cea37ec92411e7b7ffe01995538dc7e55b0c1a1473",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-skills-chromium-linux.png": "28e0ffd0740ee2ebbeb6d32536259767978f56120da0c1b1bcd284e01db931d7",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-chromium-linux.png": "6de5559d34bd9930af729387241c635c1b198016ec09f48f79bdd6b4618dca6b",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-chromium-linux.png": "b2f4ad2aed4da231e32aab1c64111a4d5321d53ac781c6a9fe45f46cdee1dfe1",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-delete-chromium-linux.png": "41c99afe925c8727341115b7c08ecfcd4a7d8d4bb3892393d1985c7f21168b53",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-list-chromium-linux.png": "4c1460e816b82c7ecc883dca04f81aa84a05dd3e394b175cfc17326d3ab4c9cb",
     "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-manage-chromium-linux.png": "9dc9327b7433b5547f76c81e7b365251c26e6e5361e68ed799862b1a6cc468f9",
@@ -1106,7 +1106,7 @@
     "e2e/ui-locks.pw.ts-snapshots/phone-settings-search-chromium-linux.png": "97dcd4907617f088e6527b1fae7da7bdf64cc7dac9a20fb3de84a75efd9607aa",
     "e2e/ui-locks.pw.ts-snapshots/phone-settings-skill-confirmation-chromium-linux.png": "b5a55f7a4df7e694ab0724fbff755fa450e97c52880cc667f497088941c7c3a8",
     "e2e/ui-locks.pw.ts-snapshots/phone-settings-skills-chromium-linux.png": "5c14573ddccc285cf8b38a85e837ddbd8bde62f4e7a3331cd94a385a512798a8",
-    "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-chromium-linux.png": "ae2da2f5f5dd27215fc21eca8cc0a64d6b813eb59748573e51cfa44e5aad63ae",
+    "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-chromium-linux.png": "42a3d1332bd10a3b62048e8339518ae022701611a65e8b8d599cba383fc64c7b",
     "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-delete-chromium-linux.png": "1e2966694c0caa26562a769a4c046e76b0c0688eaa813318efae18e611e62ba6",
     "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-list-chromium-linux.png": "88ae29ebb1378d98efa6c784a26db0ff221f8487039db735fa154bcea8fff7c7",
     "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-manage-chromium-linux.png": "3de49667dc581fd819dd2b4579de893b995db0e603eb21e4470b6463d106582c",
@@ -2195,25 +2195,17 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "547c8b3c8eed2fd7a2d91c89e68febedef4a08fa1264182b6b2c9d1d33ba0b84",
+    "GRAPH_REPORT.md": "b53f1a25103d305bd9d0bb8d11aae5d11a46bd7507df64dc5b27668e98034eec",
     "communities.json": "0f6b3fb66e1bb281b72fec382bf5eae65f4b3f8d99efef5e18664002f0ee24ef",
-    "graph.html": "ed5b6229f483f4e0de9cc1e095b81045c63ceb266c0b3b3fbb662df95ec155bb",
-    "graph.json": "f40b56c220e7472b62295818ba249ef69dd9e95a798f4de803eea450ccefff97"
+    "graph.html": "f9f7b723128d56beb6dea2a54c861962b7f5995b349e6b5da41f7c3921f3f82c",
+    "graph.json": "70532f0252c33f42ad904020964ded559591795fb3afda3f3bf51cf7a3023258"
   },
   "schema_version": 1,
-  "source_commit": "44ebdf2aebc5171d0e29005dbdff6e2e89311bc9",
-  "source_fingerprint": "944a4873eb669efadabd2b00b539c2affc938aa181b4681ad3b636af1e8729a0",
+  "source_commit": "3fc1e470fa34d6c563bcfbf27cf1e113042d8dc7",
+  "source_fingerprint": "adef18ce8487b708b744308fade2adbdeb08bd380163897f3f1922ca0b80b9c5",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/speech-to-text-models.md",
-    "server/speech-model-archive.ts",
-    "server/speech-model-catalog.test.ts",
-    "server/speech-model-catalog.ts",
-    "server/speech-model-downloads.test.ts",
-    "server/speech-model-downloads.ts",
-    "server/speech-model-manager.test.ts",
-    "server/speech-model-manager.ts",
-    "src/settings/SpeechModelManagement.test.tsx",
-    "src/settings/TranscriptionSettings.tsx"
+    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-chromium-linux.png"
   ]
 }

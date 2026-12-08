@@ -30,7 +30,7 @@ export interface ScheduleLauncher {
   tryLaunch?(
     run: ScheduleRun, schedule: Schedule, beginLaunch: () => Promise<ScheduleRun | undefined>,
   ): Promise<{ completion: Promise<void> } | undefined>
-  reconcile(run: ScheduleRun): Promise<ScheduleReconciliation>
+  reconcile(run: ScheduleRun, options?: { atDeadline: true }): Promise<ScheduleReconciliation>
   stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement>
 }
 
@@ -86,13 +86,14 @@ export class SchedulerDispatcher {
       await this.store.initialize()
       await this.store.expireProposals()
       // Pending intent is reconciled too: no catch-up or fresh launch may run first.
-      for (const run of this.store.allRuns().filter(isInFlight)) await this.reconcile(run)
+      const runtimeAt = this.now()
+      for (const run of this.store.allRuns().filter(isInFlight)) await this.reconcile(run, runtimeAt)
       if (this.closed) return
       // Admission may have committed just before a crash, before overlap policy.
       for (const run of this.store.allRuns().filter((entry) => entry.status === 'pending')) await this.overlap(run)
       this.active = true
       this.store.on('changed', this.changed)
-      await this.cycle(false)
+      await this.cycle(false, runtimeAt)
       this.planWake()
     })
   }
@@ -180,18 +181,16 @@ export class SchedulerDispatcher {
     return task
   }
 
-  private async cycle(reconcile: boolean): Promise<void> {
+  private async cycle(reconcile: boolean, runtimeAt = this.now()): Promise<void> {
     await this.store.expireProposals()
     await this.settleStalePending()
     if (reconcile) {
       for (const run of this.store.allRuns().filter(isInFlight)) {
-        if (run.status !== 'pending') await this.reconcile(run)
+        if (run.status !== 'pending') await this.reconcile(run, runtimeAt)
       }
     }
     for (const run of this.store.allRuns().filter(holdsSlot)) {
-      const schedule = this.store.scheduleForRun(run.id)
-      if (run.status === 'stopping' || (run.startedAt &&
-          this.now() - Date.parse(run.startedAt) >= schedule.maxRuntimeMin * 60_000)) await this.requestStop(run)
+      if (run.status === 'stopping' || this.runtimeExpired(run, runtimeAt)) await this.requestStop(run)
     }
     for (const schedule of this.store.list(false).filter((entry) => entry.enabled)) {
       try { await this.due(schedule) }
@@ -264,16 +263,24 @@ export class SchedulerDispatcher {
 
   private async drain(): Promise<void> {
     const pending = this.store.allRuns().filter((run) => run.status === 'pending')
+    const awaitingOverlap = new Set<string>()
     if (this.deferredOverlaps.size) {
       const pendingIds = new Set(pending.map(({ id }) => id))
       for (const id of this.deferredOverlaps) if (!pendingIds.has(id)) this.deferredOverlaps.delete(id)
+      // Resolve overlap for the whole batch before any older intent can launch.
+      for (const { id } of pending) {
+        if (!this.active) return
+        if (this.deferredOverlaps.has(id)) await this.overlap(this.store.getRun(id))
+      }
+      if (this.deferredOverlaps.size) {
+        for (const run of this.store.allRuns()) {
+          if (run.status === 'pending' && this.deferredOverlaps.has(run.id)) awaitingOverlap.add(run.scheduleId)
+        }
+      }
     }
     for (const candidate of pending) {
       if (!this.active) return
-      if (this.deferredOverlaps.has(candidate.id)) {
-        await this.overlap(this.store.getRun(candidate.id))
-        if (this.deferredOverlaps.has(candidate.id)) continue
-      }
+      if (awaitingOverlap.has(candidate.scheduleId)) continue
       const run = this.store.getRun(candidate.id)
       if (run.status !== 'pending') continue
       if (this.store.get(run.scheduleId).archived) {
@@ -360,7 +367,11 @@ export class SchedulerDispatcher {
     return run
   }
 
-  private async reconcile(run: ScheduleRun): Promise<void> {
+  private runtimeExpired(run: ScheduleRun, at: number): boolean {
+    return !!run.startedAt && at - Date.parse(run.startedAt) >= this.store.scheduleForRun(run.id).maxRuntimeMin * 60_000
+  }
+
+  private async reconcile(run: ScheduleRun, runtimeAt?: number): Promise<void> {
     // Don't start recovering a pending run while Stop is committing a
     // terminal result based on the absence of an active reconciliation.
     const stopping = this.stopAdmissions.get(run.id)
@@ -368,11 +379,11 @@ export class SchedulerDispatcher {
     const current = this.store.getRun(run.id)
     if (!isInFlight(current)) return
     this.reconcilingRunId = run.id
-    try { await this.reconcileRun(current) }
+    try { await this.reconcileRun(current, runtimeAt) }
     finally { this.reconcilingRunId = undefined }
   }
 
-  private async reconcileRun(run: ScheduleRun): Promise<void> {
+  private async reconcileRun(run: ScheduleRun, runtimeAt?: number): Promise<void> {
     if (!this.targetMatches(run)) {
       if (run.status === 'pending') {
         await this.fencePending(run)
@@ -385,7 +396,11 @@ export class SchedulerDispatcher {
       return
     }
     let result: ScheduleReconciliation
-    try { result = await this.launcher.reconcile(run) }
+    try {
+      result = runtimeAt !== undefined && run.status !== 'stopping' && this.runtimeExpired(run, runtimeAt)
+        ? await this.launcher.reconcile(run, { atDeadline: true })
+        : await this.launcher.reconcile(run)
+    }
     catch { result = { state: 'unknown' } }
     if (result.state === 'deferred') return
     if (this.store.isRunAbandoned(run.id)) return

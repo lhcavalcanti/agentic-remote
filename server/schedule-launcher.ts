@@ -220,19 +220,18 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
     if (!delivery.receipt || delivery.receipt.deliveryId !== `${run.launchId}:root` ||
         delivery.receipt.sessionId !== session.id) throw new Error('Missing or mismatched scheduled root-prompt receipt')
     if (this.store.isLaunchAbandoned(run.launchId)) return delivery.receipt
-    await this.store.changeRun(run.id, {
-      sessionId: session.id, rootPromptReceipt: delivery.receipt.promptId, rootPromptAcceptance: delivery.receipt,
-    })
+    const recorded = await this.store.recordRootDelivery(run.id, delivery.receipt, replacedSessionId)
+    if (recorded.sessionId !== session.id) throw new Error('The session binding changed; reconcile accepted delivery')
     return delivery.receipt
   }
 
-  async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
+  async reconcile(run: ScheduleRun, options?: { atDeadline: true }): Promise<ScheduleReconciliation> {
     if (this.host.tryWithComputerPairingExclusive) {
       const result = await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.reconcilePinned(run))
       if (result) return result
       // Another launch can hold the lock at this run's deadline. Observe the
       // pinned session without recovering delivery or cleaning its worktree.
-      if (run.sessionId || run.rootPromptAcceptance) {
+      if (options?.atDeadline && (run.sessionId || run.rootPromptAcceptance)) {
         try {
           const observed = await this.reconcilePinned(run, 'observe')
           if (observed.state === 'terminated' && this.currentPairing(run)) return observed

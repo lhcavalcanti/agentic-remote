@@ -366,7 +366,7 @@ describe('schedule runner', () => {
         now += 5 * 60_000
         await dispatcher.tick()
       }
-      expect(f.store.getRun(f.run.id).status).toBe('stopped')
+      await vi.waitFor(() => expect(f.store.getRun(f.run.id).status).toBe('stopped'))
       expect(f.host.cancelWithAck).toHaveBeenCalledExactlyOnceWith('worker', 'session-one', undefined)
     } finally {
       release()
@@ -1352,8 +1352,10 @@ describe('schedule runner', () => {
     expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
     expect(holdsSlot(f.store.getRun(f.run.id))).toBe(true)
     f.setTermination('stopped')
-    await dispatcher.tick()
-    expect(f.store.getRun(f.run.id).status).toBe('stopped')
+    await vi.waitFor(async () => {
+      await dispatcher.tick()
+      expect(f.store.getRun(f.run.id).status).toBe('stopped')
+    })
   })
 
   it.each(['stopped', 'unknown'] as const)('keeps max-runtime slots until termination acknowledgement is %s', async (outcome) => {
@@ -1369,10 +1371,12 @@ describe('schedule runner', () => {
     f.setTermination(outcome)
     vi.setSystemTime(new Date(Date.parse(at) + 5 * 60_000))
     await dispatcher.tick()
+    await vi.waitFor(() => {
+      expect(f.host.cancelWithAck).toHaveBeenCalledWith('hub', 'session-one', undefined)
+      expect(f.store.getRun(f.run.id).status).toBe(outcome === 'stopped' ? 'stopped' : 'stopping')
+    })
     const current = f.store.getRun(f.run.id)
-    expect(current.status).toBe(outcome === 'stopped' ? 'stopped' : 'stopping')
     expect(holdsSlot(current)).toBe(outcome === 'unknown')
-    expect(f.host.cancelWithAck).toHaveBeenCalledWith('hub', 'session-one', undefined)
     expect(f.host.cancel).not.toHaveBeenCalled()
     if (outcome === 'unknown') expect(f.host.cleanupScheduleWorktree).not.toHaveBeenCalled()
   })
@@ -1516,6 +1520,36 @@ describe('schedule runner', () => {
     expect(await f.runner.stop(current)).toEqual({ outcome: 'stopped', sessionId: 'session-two' })
     expect(vi.mocked(f.host.cancelWithAck!).mock.calls.at(-1)?.slice(0, 2)).toEqual(['hub', 'session-two'])
   })
+
+  it.each(['with', 'without'] as const)(
+    'persists a verified successor binding %s a new receipt without carrying the old session receipt', async (evidence) => {
+      const f = await fixture()
+      await f.runner.launch(f.run, f.schedule)
+      const oldReceipt = { ...f.receipt, outcome: 'succeeded' as const }
+      f.setLaunch({ launchId: f.run.launchId, sessionId: 'session-one', receipts: [oldReceipt] })
+      f.setDetail({ status: 'running' })
+      const dispatcher = new SchedulerDispatcher(f.store, f.runner)
+      dispatchers.push(dispatcher)
+      await dispatcher.start()
+      expect(f.store.getRun(f.run.id)).toMatchObject({ status: 'running', rootPromptAcceptance: oldReceipt })
+
+      const successor = { ...f.receipt, sessionId: 'session-two' }
+      f.setLaunch({
+        launchId: f.run.launchId, sessionId: successor.sessionId,
+        receipts: evidence === 'with' ? [successor] : [],
+      })
+      f.setDetail({ id: successor.sessionId, launchId: f.run.launchId, replacedSessionIds: ['session-one'] })
+      await dispatcher.tick()
+
+      const reopened = new SchedulerStore(f.directory)
+      await reopened.initialize()
+      const rebound = reopened.getRun(f.run.id)
+      expect(rebound).toMatchObject({ sessionId: successor.sessionId, rootPromptReceipt: successor.promptId })
+      expect(rebound.rootPromptAcceptance).toEqual(evidence === 'with' ? successor : undefined)
+      expect(await f.store.recordRootDelivery(f.run.id, oldReceipt)).toEqual(rebound)
+      expect(f.host.sendMessage).toHaveBeenCalledOnce()
+    },
+  )
 
   it('does not trust mismatched root, session or termination evidence', async () => {
     const f = await fixture()

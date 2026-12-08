@@ -132,8 +132,8 @@ export class ComputerRegistry {
     }, publishClient, id, publishWith)
   }
 
-  async remove(id: string, publishClient?: () => void): Promise<void> {
-    await this.commit((computers) => computers.filter((entry) => entry.id !== id), publishClient)
+  async remove(id: string, publishClient?: () => void, publishWith?: RegistryPublication): Promise<void> {
+    await this.commit((computers) => computers.filter((entry) => entry.id !== id), publishClient, id, publishWith)
   }
 
   private commit(
@@ -144,7 +144,9 @@ export class ComputerRegistry {
   ): Promise<void> {
     const task = this.writeQueue.then(async () => {
       const next = { ...this.state, computers: change(this.state.computers) }
-      if (retire !== undefined) next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]
+      if (retire !== undefined && this.state.computers.some(({ id }) => id === retire)) {
+        next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]
+      }
       let callbackFailure: { error: unknown } | undefined
       await this.write(next, publishWith, () => {
         this.state = next

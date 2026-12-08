@@ -503,7 +503,14 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       receipt.deliveryId === `${run.launchId}:root` && receipt.sessionId === launch.sessionId &&
       receipt.state !== 'rejected')) return { outcome: 'unknown' }
     if (!this.currentPairing(run)) return { outcome: 'unknown' }
-    await this.store.changeRun(run.id, { sessionId: launch.sessionId })
+    const receipt = expectedSession && expectedSession !== launch.sessionId
+      ? launch.receipts.find((entry) => entry.deliveryId === `${run.launchId}:root` &&
+        entry.sessionId === launch.sessionId && (!run.rootPromptReceipt || entry.promptId === run.rootPromptReceipt))
+      : undefined
+    await this.store.changeRun(run.id, {
+      sessionId: launch.sessionId,
+      ...(receipt ? { rootPromptAcceptance: receipt } : {}),
+    })
     if (!this.currentPairing(run)) return { outcome: 'unknown' }
     const ack = await this.sessions.cancelWithAck({ computerId: run.computerId, id: launch.sessionId })
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }

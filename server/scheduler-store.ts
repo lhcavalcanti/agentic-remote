@@ -109,6 +109,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
   private readonly pairingsPath: string
   private committedPairings?: PairingSnapshot
   private pairingMetadataNeedsReset = false
+  private pairingMetadataReadOnly = false
   private state = empty()
   private work: Promise<unknown> = Promise.resolve()
   private loading?: Promise<void>
@@ -129,6 +130,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
   }
 
   initialize(): Promise<void> { return this.loading ??= this.load() }
+  isReadOnly(): boolean { return this.pairingMetadataReadOnly }
   private now(): string { return new Date((this.options.now ?? Date.now)()).toISOString() }
 
   private owner(info: { uid: number }): void {
@@ -155,6 +157,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
+    let loadedState = false
     if (raw !== undefined) {
       let next: State | undefined
       try {
@@ -171,6 +174,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         if (this.committedPairings) restorePairingPins(next, this.committedPairings)
         next.runs.forEach(deferUnboundWorktree)
         this.state = next
+        loadedState = true
       }
     }
     for (const name of await readdir(this.directory)) {
@@ -181,7 +185,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       if (!info.isFile()) throw new Error('Invalid scheduler staging file')
       await unlink(staging)
     }
-    await this.persist(this.state)
+    await this.persist(this.state, loadedState)
     this.loadedProposalStatuses = new Map(this.state.proposals.map((proposal) => [proposal.id, proposal.status]))
     this.initialized = true
   }
@@ -429,6 +433,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
 
   async expireProposals(): Promise<void> {
     await this.work
+    if (this.pairingMetadataReadOnly) return
     if (!this.state.proposals.some((proposal) =>
       proposal.status === 'pending' && Date.parse(proposal.expiresAt) <= Date.parse(this.now()))) return
     return this.commit((next) => {
@@ -703,11 +708,22 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     const previous = next.runs[position]
     let changes = previous.abandonedAt ? undefined : update(previous)
     if (!changes) return { result: previous }
-    const terminalReceipt = previous.rootPromptAcceptance
-    if (terminalReceipt?.outcome && terminalReceipt.outcome !== 'unknown' &&
+    const previousReceipt = previous.rootPromptAcceptance
+    const sessionId = changes.sessionId ?? previous.sessionId ?? previousReceipt?.sessionId
+    const matchingReceipt = previousReceipt?.sessionId === sessionId ? previousReceipt : undefined
+    const incomingReceipt = changes.rootPromptAcceptance
+    if (matchingReceipt?.outcome && matchingReceipt.outcome !== 'unknown' &&
         (Object.hasOwn(changes, 'rootPromptAcceptance') || Object.hasOwn(changes, 'rootPromptReceipt'))) {
-      // A late send reply or reconciliation snapshot cannot replace proven root termination.
-      changes = { ...changes, rootPromptAcceptance: terminalReceipt, rootPromptReceipt: terminalReceipt.promptId }
+      // Terminal evidence is monotonic for this binding, not for its successor.
+      changes = { ...changes, rootPromptAcceptance: matchingReceipt, rootPromptReceipt: matchingReceipt.promptId }
+    } else if (incomingReceipt && (!sessionId || incomingReceipt.sessionId === sessionId)) {
+      changes = { ...changes, rootPromptReceipt: incomingReceipt.promptId }
+    } else if (incomingReceipt || (previousReceipt && !matchingReceipt)) {
+      // Preserve the acceptance fence even when a verified successor has not yet supplied a receipt.
+      changes = {
+        ...changes, rootPromptAcceptance: matchingReceipt,
+        rootPromptReceipt: matchingReceipt?.promptId ?? previous.rootPromptReceipt ?? previousReceipt?.promptId,
+      }
     }
     const notified = !previous.attention && next.notificationFences.includes(
       notificationIdentity('schedule.run.needs-input', previous.scheduleId, previous.id, 'needs-input'))
@@ -855,6 +871,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     const task = this.work.then(async () => {
       if (!this.initialized) throw new Error('Scheduler store is not initialized')
       if (this.poisoned) throw new Error('Scheduler commit outcome is uncertain; restart to reload durable state')
+      if (this.pairingMetadataReadOnly) throw failure('Scheduler pairing storage is read-only until repaired and restarted', 503)
       const next = structuredClone(this.state)
       const { result, scheduleId, runId, runIds, proposalId } = mutate(next)
       next.runs.forEach(deferUnboundWorktree)
@@ -879,7 +896,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
     return task
   }
 
-  private async persist(state: State): Promise<void> {
+  private async persist(state: State, allowUnpinnedLoad = false): Promise<void> {
     const directory = await lstat(this.directory)
     this.owner(directory)
     if (!directory.isDirectory() || directory.dev !== this.directoryIdentity?.dev ||
@@ -896,7 +913,15 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       ]
       const metadata = JSON.stringify({ version: 1, snapshots })
       if (Buffer.byteLength(metadata) > MAX_PAIRINGS_BYTES) throw new Error('Scheduler pairing metadata capacity reached')
-      await this.replaceFile(this.pairingsPath, metadata)
+      try { await this.replaceFile(this.pairingsPath, metadata) }
+      catch (error) {
+        if (!allowUnpinnedLoad || !this.pairingMetadataNeedsReset || this.committedPairings || snapshot) throw error
+        // In particular, do not normalize bytes into a match with old metadata
+        // we couldn't durably clear. Expose the validated v1 history read-only.
+        this.pairingMetadataReadOnly = true
+        ;(this.options.warn ?? console.warn)('Scheduler pairing metadata could not be reset; history is read-only until repaired and restarted')
+        return
+      }
       this.pairingMetadataNeedsReset = false
     }
     await this.replaceFile(this.statePath, serialized)

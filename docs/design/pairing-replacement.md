@@ -10,6 +10,10 @@ stored endpoint's reported identity without changing its routing ID. Add
 rejects an already-paired node identity, including one registered under a
 different routing ID.
 
+Remove uses the same durable retirement rule. Adding the same node later
+allocates a different routing ID. This also keeps pre-pin scheduler state
+from finding a new owner through an old route during rollback.
+
 After confirming Replace and authenticating the candidate, the hub stages an
 updated version 2 registry. Before publishing it, the hub removes the old
 computer's catalog roots. Root reservations serialize with the swap so a stale

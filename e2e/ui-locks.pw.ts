@@ -293,6 +293,51 @@ test.describe('speech-to-text models on a phone', () => {
   })
 })
 
+test.describe('speech-to-text model management', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('downloads a model, switches to it and back, and deletes it, with focus kept in place', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'settings-speech-models')!.setup(page)
+    try {
+      const speech = page.getByRole('dialog', { name: 'App settings', exact: true }).getByRole('region', { name: 'Speech to text', exact: true })
+      const zipformer = speech.getByRole('listitem', { name: 'Zipformer English', exact: true })
+      const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
+      const settled = { timeout: 10_000 }
+
+      // By keyboard, focus stays on the card: the button pressed becomes Cancel, then Use for dictation.
+      await zipformer.getByRole('button', { name: 'Download 128 MB, Zipformer English', exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await expect(zipformer.getByRole('progressbar', { name: 'Downloading Zipformer English', exact: true })).toBeVisible()
+      await expect(zipformer.getByRole('button', { name: 'Cancel downloading Zipformer English', exact: true })).toBeFocused()
+      await expect(speech.getByRole('status').filter({ hasText: 'Downloaded Zipformer English on Studio' })).toBeAttached(settled)
+      await expect(zipformer.getByText('Installed', { exact: true })).toBeVisible()
+      await expect(zipformer.getByRole('button', { name: 'Use for dictation, Zipformer English', exact: true })).toBeFocused()
+
+      await page.keyboard.press('Enter')
+      await expect(speech.getByRole('status').filter({ hasText: 'Studio now transcribes with Zipformer English' })).toBeAttached(settled)
+      await expect(zipformer.getByText('In use', { exact: true })).toBeVisible()
+      // The model in use has nothing left to press, so its name keeps focus.
+      await expect(zipformer.getByRole('heading', { name: 'Zipformer English', exact: true })).toBeFocused()
+
+      await parakeet.getByRole('button', { name: 'Use for dictation, Parakeet Ultra', exact: true }).click()
+      await expect(parakeet.getByText('In use', { exact: true })).toBeVisible(settled)
+
+      await zipformer.getByRole('button', { name: 'Delete Zipformer English', exact: true }).click()
+      const confirm = zipformer.getByRole('group', { name: 'Confirm deleting Zipformer English', exact: true })
+      await expect(confirm.getByRole('button', { name: 'Keep', exact: true })).toBeFocused()
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+      await expect(speech.getByRole('status').filter({ hasText: 'Deleted Zipformer English from Studio' })).toBeAttached()
+      await expect(zipformer.getByText('Not installed', { exact: true })).toBeVisible()
+      await expect(zipformer.getByRole('button', { name: 'Download 128 MB, Zipformer English', exact: true })).toBeFocused()
+      expect(fixture.requests.filter((request) => request.method !== 'GET' && request.path.startsWith('/api/transcription/'))).toEqual([
+        { method: 'POST', path: '/api/transcription/models/zipformer-en/download' },
+        { method: 'POST', path: '/api/transcription/models/zipformer-en/use' },
+        { method: 'POST', path: '/api/transcription/models/parakeet-ultra/use' },
+        { method: 'DELETE', path: '/api/transcription/models/zipformer-en' },
+      ])
+    } finally { fixture.assertHealthy() }
+  })
+})
+
 for (const viewport of uiViewports) {
   test.describe(`recently closed ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })

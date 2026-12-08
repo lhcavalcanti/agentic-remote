@@ -75,6 +75,8 @@ export const uiSceneNames = [
   'settings-health',
   'settings-speech-models',
   'settings-speech-models-list',
+  'settings-speech-models-manage',
+  'settings-speech-models-delete',
   'settings-skills',
   'settings-skill-confirmation',
   'settings-invalid-skill',
@@ -330,6 +332,21 @@ export function createUIScenes(
         state.settings.values = { displayName: 'Alex Morgan' }
         state.dictationCapabilities = { live: true, computerName: 'Studio' }
       }
+      if (name === 'settings-speech-models-manage' || name === 'settings-speech-models-delete') {
+        // Zipformer downloaded in Settings and in use, Nemotron a third of the way down.
+        const speech = state.speechModels
+        state.speechModels = {
+          ...speech,
+          engine: { name: 'parakeet', threads: 4, model: 'zipformer-en' },
+          download: {
+            modelId: 'nemotron-streaming', phase: 'downloading', receivedBytes: 158_424_454, totalBytes: 475_273_363, startedAt: FIXTURE_NOW,
+          },
+          models: speech.models.map((model) => model.id === 'zipformer-en'
+            ? { ...model, state: name === 'settings-speech-models-delete' ? 'installed' : 'in-use', installedBy: 'settings', usedBytes: 136_398_588, removable: name === 'settings-speech-models-delete' }
+            : model.id === 'parakeet-ultra' && name === 'settings-speech-models-manage' ? { ...model, state: 'installed' } : model),
+        }
+        if (name === 'settings-speech-models-delete') state.speechModels.engine = { name: 'parakeet', threads: 4, model: 'parakeet-ultra' }
+      }
       if (name === 'settings-health') {
         state.settings.values = {
           previewFeatures: { desktopRail: true, hostMonitorView: true, schedulerView: true },
@@ -410,6 +427,7 @@ export function createUIScenes(
         activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
         hostMonitor: Boolean(hostStatus) || name === 'host-monitor' || name === 'host-processes' || name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-health' || name === 'settings-skills' || name === 'settings-skill-confirmation',
         hostMonitorWsl: name === 'host-monitor' || name === 'host-processes',
+        holdSpeechModelProgress: name === 'settings-speech-models-manage' || name === 'settings-speech-models-delete',
         scheduler: name === 'oracle-schedule-approval' ? {
           schedules: [], runs: [], proposals: fixtureScheduleProposals,
         } : name.startsWith('scheduler') || name === 'notification-panel'
@@ -600,7 +618,19 @@ export function createUIScenes(
         await expect(speech.getByRole('group', { name: 'Published benchmarks for Parakeet Ultra', exact: true }))
           .toContainText('9,743× real time')
         await expect(speech.getByRole('group', { name: 'Transcribing computer' })).toContainText('Available')
-        const shown = name === 'settings-speech-models-list' ? speech.locator('.speech-model-list') : speech
+        let shown = name === 'settings-speech-models' ? speech : speech.locator('.speech-model-list')
+        if (name === 'settings-speech-models-manage') {
+          // Nemotron downloading above Zipformer in use.
+          const nemotron = speech.getByRole('listitem', { name: 'Nemotron 3.5 streaming', exact: true })
+          await expect(nemotron.getByRole('progressbar', { name: 'Downloading Nemotron 3.5 streaming', exact: true })).toBeVisible()
+          shown = nemotron
+        }
+        if (name === 'settings-speech-models-delete') {
+          const zipformer = speech.getByRole('listitem', { name: 'Zipformer English', exact: true })
+          await zipformer.getByRole('button', { name: 'Delete Zipformer English', exact: true }).click()
+          await expect(zipformer.getByRole('button', { name: 'Keep', exact: true })).toBeFocused()
+          shown = zipformer
+        }
         // Scrolls only the settings pane, so the dialog stays where it opened.
         await shown.evaluate((element, margin) => {
           let pane = element.parentElement

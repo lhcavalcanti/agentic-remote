@@ -148,6 +148,31 @@ it.each([false, true])('uses verified HTTP-only recordings for legacy nodes only
   } finally { owner.stop() }
 })
 
+it.each([false, true])('retries a failed startup probe before recording (modern node: %s)', async (modern) => {
+  const info = {
+    id: 'real-peer', name: 'Fictional node', version: 'test',
+    ...(modern ? { eventSocketIdentity: 1 as const } : {}),
+  }
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Synthetic startup failure'))
+    .mockImplementation(async (input) => new URL(String(input)).pathname === '/node-api/info'
+      ? Response.json(info)
+      : Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn())
+  try {
+    await expect(owner.getInfo()).rejects.toThrow('Synthetic startup failure')
+    expect(owner.transcriptionViaHttp).toBeUndefined()
+    const recording = owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'))
+    if (modern) await expect(recording).rejects.toMatchObject({ statusCode: 503 })
+    else await expect(recording).resolves.toMatchObject({ transcript: 'Synthetic recording' })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/node-api/info', '/node-api/info', ...(modern ? [] : ['/node-api/transcriptions']),
+    ])
+    expect(owner.online).toBe(false)
+  } finally { owner.stop() }
+})
+
 it('rejects a node info response without a usable computer name', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
     id: 'paired-node', name: null, version: 'test',

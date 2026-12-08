@@ -150,7 +150,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
 }
 
 function requireRecordingTarget(computer: ComputerSummary): void {
-  if (!computer.online && !computer.transcriptionViaHttp) {
+  if (!computer.online && computer.transcriptionViaHttp === false) {
     throw new TranscriptionError(`${computer.name} transcribes audio for this hub and is offline`, 503)
   }
 }

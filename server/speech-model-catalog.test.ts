@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -148,25 +148,29 @@ describe('speech model catalogue', () => {
     expect(await state()).toBe('installed')
   })
 
-  it('reports the build a configured directory holds, so other weights get no published figures', async () => {
+  it('reports a configured directory outside the pinned install as a custom build, so other weights get no published figures', async () => {
     const data = await dataDirectory()
     await installModels(data)
-    const pinned = await catalogue(data, parakeetEngine(data), {
+    const nemotron = path.join(data, 'models/oracle-voice/active/multilingual-quality/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11')
+    // Named directly, or through another path to the same place, the pinned install keeps its build.
+    await symlink(installedParakeetModelDirectory(data), path.join(data, 'parakeet-link'))
+    const pinned = await catalogue(data, { engine: 'parakeet', parakeet: { modelDirectory: path.join(data, 'parakeet-link'), threads: 4 } }, {
       voiceSttProfile: 'nemotron',
-      voiceSttDirectory: path.join(data, 'models/oracle-voice/active/multilingual-quality/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11'),
+      voiceSttDirectory: nemotron,
     }).snapshot()
     expect(pinned.models.map((model) => model.version)).toEqual(SPEECH_MODELS.map((model) => model.version))
 
-    const custom = path.join(data, 'models/custom/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8')
+    // A directory named like the pinned build is still not known to hold it.
+    const custom = path.join(data, 'models/custom/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8')
     for (const file of PARAKEET_MODEL_FILES) await touch(path.join(custom, file))
     const configured = await catalogue(data, { engine: 'parakeet', parakeet: { modelDirectory: custom, threads: 4 } }, {
       voiceSttProfile: 'zipformer',
-      voiceSttDirectory: path.join(data, 'voices/my-zipformer'),
+      voiceSttDirectory: path.join(data, 'voices', 'z'.repeat(240)),
     }).snapshot()
     expect(Object.fromEntries(configured.models.map((model) => [model.id, model.version]))).toEqual({
-      'parakeet-ultra': 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+      'parakeet-ultra': 'custom',
       'nemotron-streaming': 'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11',
-      'zipformer-en': 'my-zipformer',
+      'zipformer-en': 'custom',
     })
   })
 

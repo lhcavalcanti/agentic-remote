@@ -2365,10 +2365,11 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   published real-time factor as times real time. A figure for the model a
   build was made from MUST say so, and an average that mixes word and
   character error rates MUST say that too. A model without a published
-  figure, or installed as a build the figures were not checked against (a
-  directory `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice names that is
-  not the pinned build's), MUST say "No published benchmark" rather than show
-  a number. The figures live with the catalogue (`SPEECH_MODEL_BENCHMARKS` in
+  figure, or installed as a build the figures were not checked against, MUST
+  say "No published benchmark" rather than show a number. A directory
+  `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice names counts as the
+  pinned build only when it is where setup or voice-install put it (followed
+  through links); the list MUST report any other as the `custom` build. The figures live with the catalogue (`SPEECH_MODEL_BENCHMARKS` in
   `shared/transcription-models.ts`), keyed to the pinned build; a new pin
   needs them checked again.
 - Speed MUST be seconds of audio one device transcribes per second (times real

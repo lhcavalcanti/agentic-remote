@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import {
   SPEECH_MODELS,
@@ -95,15 +95,19 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
   }
 
   /**
-   * The build a configured directory holds, by its name, which is the pinned
-   * build's where setup or voice-install put it. Another build's card then
-   * shows no published figures, since they were measured on other weights.
+   * The pinned build where setup or voice-install put it, however the
+   * directory is named; any other directory holds weights this release
+   * cannot vouch for, so its card shows no published figures.
    */
   #version(id: SpeechModelId, pinned: string, installed: Set<SpeechModelId>): string {
     const { paths, voiceSttProfile, voiceSttDirectory } = this.#options
-    if (id === 'parakeet-ultra' && installed.has(id)) return buildName(paths.parakeetDirectory, pinned)
-    if (VOICE_PROFILES[id]?.recognizer === voiceSttProfile && voiceSttDirectory) return buildName(voiceSttDirectory, pinned)
-    return pinned
+    const voice = VOICE_PROFILES[id]
+    const loaded = id === 'parakeet-ultra'
+      ? installed.has(id) ? paths.parakeetDirectory : undefined
+      : voice?.recognizer === voiceSttProfile ? voiceSttDirectory : undefined
+    if (!loaded) return pinned
+    const install = path.join(paths.voiceProfiles, voice?.profile ?? 'parakeet-ultra', pinned)
+    return sameDirectory(loaded, install) ? pinned : CUSTOM_BUILD
   }
 
   #state(id: SpeechModelId, installed: Set<SpeechModelId>): SpeechModelState {
@@ -129,8 +133,15 @@ function engineReport(engine: TranscriptionEngineConfig, transcribing: boolean):
     : { name: 'parakeet', available: false }
 }
 
-function buildName(directory: string, pinned: string): string {
-  return path.basename(path.resolve(directory)) || pinned
+/** The build reported for weights in a directory setup or voice-install did not put there. */
+export const CUSTOM_BUILD = 'custom'
+
+function sameDirectory(left: string, right: string): boolean {
+  try {
+    return realpathSync(left) === realpathSync(right)
+  } catch {
+    return false
+  }
 }
 
 /** The catalogue alone, for a transcribing computer that cannot say what it holds. */

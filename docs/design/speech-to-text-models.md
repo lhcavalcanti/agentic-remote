@@ -39,10 +39,11 @@ SpeechModelCard ◀─ SPEECH_MODEL_BENCHMARKS (shared/transcription-models.ts),
 3. The card takes the published figures from the catalogue the page was built
    with, matched by model id and pinned build, so they do not depend on the
    transcribing computer's release. A build the figures were not checked
-   against shows "No published benchmark": the list names the build a
-   directory set by `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice's
-   configuration holds by that directory's name, which is the pinned build's
-   only where setup or voice-install put it.
+   against shows "No published benchmark". A directory set by
+   `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice's configuration counts
+   as the pinned build only when it is where setup or voice-install put it,
+   followed through links, whatever it is called; the list reports any other
+   as the `custom` build, since its weights may differ.
 4. Each model in the list carries `measurable: false`, because hubs on
    releases 2.16 to 3.2 require that field. Drop it once no host runs them.
    An older node's measurement fields are ignored and its `measurable` read

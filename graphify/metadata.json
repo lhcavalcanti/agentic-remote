@@ -768,9 +768,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 292,
+  "communities": 289,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30490,
+  "edges": 30491,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -810,7 +810,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "a414064ae4c2c0f096d668766b6d7fb1972a28087a8f6a96f0216d37c0b54782",
+    "docs/app-spec.md": "3a0c42f28647b863a5cbd98d55aae2427aa7b344c84003c0fea8541c9dd47583",
     "docs/architecture.md": "e14352cb67293c555d88d5dec7ffd0eda343a4a908a53436ccc8a12789ed9ee9",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -834,7 +834,7 @@
     "docs/design/session-manager.md": "ce5b96a86d19e2c5b22825402dc8dc6bb8204a2c7872fd70143e647a17d5e98b",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
-    "docs/design/speech-to-text-models.md": "452e5aea369dbca5d7290c25ab96f1e34f9e10e34d5a8b6eee11995bef2de665",
+    "docs/design/speech-to-text-models.md": "088db08aa3e1ec575247c63ab02a2bb202c4925b1be170d5ef9a73fc9c2ad8d3",
     "docs/development.md": "6759f83710859a76465e5e47cb65209df1241f93120b67a82eee88860558d63f",
     "docs/images/desktop-composer-busy-queue-light.png": "09242d00ec3237c832c1dbdc02be5ccede923fede7d4088dccf2b88bf0310337",
     "docs/images/desktop-settings-navigation.png": "df1ea4dfcf2611277c68f3eae5fbe1e422c1c02dc2fd5334559a829f930ea70b",
@@ -1448,8 +1448,8 @@
     "server/skill-settings-routes.ts": "9010ee3f127be7374e82d1f451278c94f8a472c4ef5c9966ecc7ea351dec3bf8",
     "server/skill-settings.test.ts": "04edd4b7bb3f9c038b930853c617b11bdd708e67aa6beb4fd32eb668beea975d",
     "server/skill-settings.ts": "e032e8a35f8e957846e7aff9fb4ffe43305e1c8f7827bc900b45c58517dbc817",
-    "server/speech-model-catalog.test.ts": "0d2ec34a4ff45c2d320ca6397b0416d00f34381312b21696cdc5ba37cb546990",
-    "server/speech-model-catalog.ts": "85384f922fa8f91723e2b01ad26e75500e427338d3f4119ab7b2cde7c7b17de8",
+    "server/speech-model-catalog.test.ts": "a6ffe1339202a58024a0fd8a84939da588f3a663188259dc053af1f54b6eb80e",
+    "server/speech-model-catalog.ts": "795d5a461495fa899553f28d0bf5e99d3948a19bfa2afc8778d5ad4c32163737",
     "server/startup-phases.test.ts": "0e011eb08c02cf537ef7501ff2185530d5f587010587760ca94d26eaa6718c4d",
     "server/startup-phases.ts": "cf52a86b5a0ba81c0b84fafb0e7d9605e8786908718d66c1b62ea034b4354bfa",
     "server/static-files.test.ts": "88c95cb104722baf160c9ed7dd8faf8272908a5af0df449e91f1d3242c01bb16",
@@ -1849,7 +1849,7 @@
     "vite.config.ts": "b1fddbca3b9ed2fe58e96498bfbfc79725e24143b1aadb7f9ed9df790cb69cee"
   },
   "mode": "local-ast-only",
-  "nodes": 10636,
+  "nodes": 10637,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2159,29 +2159,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d74385bdb22e971703d554936d98f7c0cab7aeb1f51a5897c9ef1ae370df4470",
-    "communities.json": "4ad6a8432fb977f5fbe52b582dd66dee4686d9574da11aa78a8efc52f4e503b6",
-    "graph.html": "37ca8fd9ba7d06c13b4c7c38b01207829bf3f649878b1b7c9154738dc1567d49",
-    "graph.json": "1784fb47be70a184e9beda1de0c52a870aa04b9e3eb1a31513d05fe4a5113552"
+    "GRAPH_REPORT.md": "233fb5700744e1bf5ba4d4d93468dac0b79b324d6d24f4d50372e8302655f846",
+    "communities.json": "4334911011ddf005e263fcb1a631293e4f2bb0679a2b0031bf06ef441a39c1a6",
+    "graph.html": "7c678cdef349b54e79effcd37b4db25e6820eb6ff71f5711a4d1022408c5123f",
+    "graph.json": "353de9f25cba1e149a7f4d2b0f2cdee534b9383c0e47bf341a62b13ccad2378d"
   },
   "schema_version": 1,
-  "source_commit": "858006fcd4acfc702aab0ec24b246e9832f370c9",
-  "source_fingerprint": "cfed874107ae02c9953d3ec41dcb0cc534d3ccf0ba11580237ab3aa57543ccc3",
+  "source_commit": "18b7f94104b140fbbb5863b2b1aff694887cde5a",
+  "source_fingerprint": "6de1c19fcde7efe1dc95d2232971871897abb9eba271704b12ce8eec654fc876",
   "working_tree_changes": [
     "docs/app-spec.md",
     "docs/design/speech-to-text-models.md",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-list-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-list-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-list-chromium-linux.png",
-    "server/app.ts",
     "server/speech-model-catalog.test.ts",
-    "server/speech-model-catalog.ts",
-    "server/transcription-model-routes.test.ts",
-    "shared/transcription-models.test.ts",
-    "shared/transcription-models.ts",
-    "src/settings/TranscriptionSettings.test.tsx"
+    "server/speech-model-catalog.ts"
   ]
 }

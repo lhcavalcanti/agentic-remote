@@ -21494,7 +21494,7 @@ describe('App', () => {
     }
   })
 
-  it.each(['succeeds', 'fails'] as const)('shows a same-ID re-pairing when its session refresh %s', async (listing) => {
+  it.each(['both reads succeed', 'sessions fail', 'the first roster times out'] as const)('shows a same-ID re-pairing when %s', async (scenario) => {
     const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
     const fresh = { ...remote, name: 'Re-paired node', lifecycleGeneration: 'added-pairing' }
     const oldChat = { ...secondSession, computerId: remote.id, title: 'Old paired chat' }
@@ -21518,14 +21518,18 @@ describe('App', () => {
     })
     vi.mocked(listComputers).mockResolvedValue([computer, fresh])
     vi.mocked(listSessions).mockResolvedValue([session, freshChat])
-    if (listing === 'fails') {
+    if (scenario === 'sessions fail') {
       vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Session listing refused', 403))
+    } else if (scenario === 'the first roster times out') {
+      vi.mocked(listComputers).mockRejectedValueOnce(
+        Object.assign(new Error('Computer listing timed out'), { hubUnreachable: true }),
+      )
     }
     await act(async () => { finishAdd(fresh) })
 
     expect(await dialog.findByRole('button', { name: 'Remove Re-paired node' })).toBeVisible()
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
-    if (listing === 'succeeds') {
+    if (scenario !== 'sessions fail') {
       expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
     }
     expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()

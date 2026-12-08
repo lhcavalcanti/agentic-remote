@@ -14880,6 +14880,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (recoverSessions && roster.some(({ id }) => id === computerId)) {
         return authoritativeRefreshRef.current()
       }
+    }, (error: unknown) => {
+      if (recoverSessions && (isHubReadTimeout(error) || isHubReadUnavailable(error))) {
+        return authoritativeRefreshRef.current()
+      }
     }).catch(() => undefined)
   }
 

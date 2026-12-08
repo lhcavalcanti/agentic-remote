@@ -782,9 +782,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 301,
+  "communities": 305,
   "community_algorithm": "louvain-seed-42",
-  "edges": 31743,
+  "edges": 31745,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1596,8 +1596,8 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "7aa739ca430a2989ac9ef3e73a0f54ab9be4502c41c012da10b0d4b6d3ac8b60",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "8dc8a960df0d6a94ab514e804fb53e756fb79a8b981f4a6707660b1cc0de2033",
-    "src/App.tsx": "42e0411b6c264275783944cb0e0ed0c8378b0495699f10e3f494b3f9c3ee4237",
+    "src/App.test.tsx": "0383315d651883cfde0c1765edc2d9eb0be3320bd2f859f9c2a93863cef791f3",
+    "src/App.tsx": "470fec9b5a4575918cf3418b73858cb5cbaa6a8a90d474e5e82e49863962c39b",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2189,14 +2189,14 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a5309b74d6bcdae64c9f292fcb8dd29e04debc4afd386233ad46f6c01fbb1254",
-    "communities.json": "4d01fb819a5a744faf014b539d15c30a008b8adda7c8ee77694764c28474e3b4",
-    "graph.html": "22001974b40662e5dfdd50e99882722aa1c3b6ab44914fbdf281201f283af5c4",
-    "graph.json": "6f556d36596158b1779cd5fc26d7780b24b15f9bd648ec713e5e5dc4157bdbe9"
+    "GRAPH_REPORT.md": "56539b46c58b0a3500c7e7b577049a49530ffe1bd4b63e5e78c182736658c4eb",
+    "communities.json": "c719571a0ec689afadd204fd795277026890043b3e800c5b6980993597971682",
+    "graph.html": "f1a713e62af7632fd51a9181c48378619dc0ccbb9bb73383aeead6a7f5900cde",
+    "graph.json": "e4f1c29fe7433fd23144028035bbf326119453c0cb87e9dd40c13f4333bca492"
   },
   "schema_version": 1,
-  "source_commit": "aeeb8ba752902029fc7c85d57192c3301e220f25",
-  "source_fingerprint": "b5e8d2b67c33421bcb52574a0a36cf5e2144be3329275d16a0f17992c13bf2a8",
+  "source_commit": "91202e3c6d78e43a9111f9fd51f927fed3922ecc",
+  "source_fingerprint": "cbd658cb3d41017f4061460590e60e36be7277a80ceed4f08917c8abdfd36716",
   "working_tree_changes": [
     "src/App.test.tsx",
     "src/App.tsx"

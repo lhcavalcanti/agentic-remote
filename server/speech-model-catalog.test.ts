@@ -2,13 +2,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SPEECH_MODELS, type SpeechModelMeasurement } from '../shared/transcription-models.js'
+import { SPEECH_MODELS } from '../shared/transcription-models.js'
 import {
   LocalTranscriptionModels,
   speechModelPaths,
   unreachableTranscriptionModels,
 } from './speech-model-catalog.js'
-import { SpeechModelMeasurements, type MeasurableModel } from './speech-model-measurement.js'
 import { ORACLE_VOICE_RECOGNIZER_FILES } from './oracle-voice-config.js'
 import {
   installedParakeetModelDirectory,
@@ -42,35 +41,16 @@ async function installModels(data: string): Promise<void> {
   for (const file of ['tokens.txt', ...Object.values(ORACLE_VOICE_RECOGNIZER_FILES.nemotron)]) await touch(path.join(nemotron, file))
 }
 
-function measurement(modelVersion: string): SpeechModelMeasurement {
-  return {
-    schemaVersion: 1, modelId: 'parakeet-ultra', modelVersion, engine: 'parakeet', threads: 4,
-    measuredAt: '2026-12-05T18:00:00.000Z', computerName: 'development',
-    fixtures: [{ fixture: 'en.wav', language: 'en', audioSeconds: 4, elapsedMs: 280, referenceWords: 10, edits: 1, outcome: 'transcribed', tags: ['clean'] }],
-  }
-}
-
-async function catalogue(data: string, engine: TranscriptionEngineConfig, options: {
+function catalogue(data: string, engine: TranscriptionEngineConfig, options: {
   voiceSttProfile?: 'zipformer' | 'nemotron'
-  measurable?: (id: string) => MeasurableModel | undefined
   worker?: { readonly state: 'stopped' | 'starting' | 'ready' | 'failed' }
 } = {}) {
-  const paths = speechModelPaths(data, {}, engine)
-  const measurable = options.measurable ?? (() => undefined)
-  const measurements = new SpeechModelMeasurements({
-    dataDirectory: data,
-    computerName: () => 'development',
-    model: measurable as never,
-    activity: () => ({ busy: false, started: 0 }),
-  })
   return new LocalTranscriptionModels({
     computerName: () => 'development',
     engine,
     worker: options.worker,
     voiceSttProfile: options.voiceSttProfile,
-    paths,
-    measurable: measurable as never,
-    measurements,
+    paths: speechModelPaths(data, {}, engine),
   })
 }
 
@@ -119,7 +99,7 @@ describe('speech model catalogue', () => {
     const data = await dataDirectory()
     await installModels(data)
 
-    const parakeet = await (await catalogue(data, parakeetEngine(data))).snapshot()
+    const parakeet = await catalogue(data, parakeetEngine(data)).snapshot()
     expect(parakeet.computerName).toBe('development')
     expect(parakeet.engine).toEqual({ name: 'parakeet', threads: 4 })
     expect(Object.fromEntries(parakeet.models.map((model) => [model.id, model.state]))).toEqual({
@@ -128,7 +108,7 @@ describe('speech model catalogue', () => {
       'zipformer-en': 'not-installed',
     })
 
-    const unverified = await (await catalogue(data, unavailableEngine(data, true), { voiceSttProfile: 'zipformer' })).snapshot()
+    const unverified = await catalogue(data, unavailableEngine(data, true), { voiceSttProfile: 'zipformer' }).snapshot()
     expect(unverified.engine).toEqual({ name: 'parakeet', available: false })
     expect(Object.fromEntries(unverified.models.map((model) => [model.id, model.state]))).toEqual({
       'parakeet-ultra': 'installed',
@@ -141,16 +121,16 @@ describe('speech model catalogue', () => {
   it('reads the engine as unavailable while its model is missing or its worker has failed', async () => {
     const data = await dataDirectory()
     // Named explicitly, the engine leaves checking the model's files to its worker.
-    const missing = await (await catalogue(data, parakeetEngine(data))).snapshot()
+    const missing = await catalogue(data, parakeetEngine(data)).snapshot()
     expect(missing.engine).toEqual({ name: 'parakeet', available: false })
     expect(missing.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('not-installed')
 
     await installModels(data)
-    const failed = await (await catalogue(data, parakeetEngine(data), { worker: { state: 'failed' } })).snapshot()
+    const failed = await catalogue(data, parakeetEngine(data), { worker: { state: 'failed' } }).snapshot()
     expect(failed.engine).toEqual({ name: 'parakeet', available: false })
     expect(failed.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('installed')
 
-    const ready = await (await catalogue(data, parakeetEngine(data), { worker: { state: 'ready' } })).snapshot()
+    const ready = await catalogue(data, parakeetEngine(data), { worker: { state: 'ready' } }).snapshot()
     expect(ready.engine).toEqual({ name: 'parakeet', threads: 4 })
     expect(ready.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('in-use')
   })
@@ -159,56 +139,22 @@ describe('speech model catalogue', () => {
     const data = await dataDirectory()
     const zipformer = path.join(data, 'models/oracle-voice/active/fast-en/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17')
     await touch(path.join(zipformer, 'tokens.txt'))
-    const state = async () => (await (await catalogue(data, unavailableEngine(data))).snapshot())
+    const state = async () => (await catalogue(data, unavailableEngine(data)).snapshot())
       .models.find((model) => model.id === 'zipformer-en')?.state
     expect(await state()).toBe('not-installed')
     for (const file of Object.values(ORACLE_VOICE_RECOGNIZER_FILES.zipformer)) await touch(path.join(zipformer, file))
     expect(await state()).toBe('installed')
   })
 
-  it('drops the numbers of a model that is no longer installed', async () => {
-    const data = await dataDirectory()
-    const file = path.join(data, 'transcription/model-measurements.json')
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, JSON.stringify({
-      schemaVersion: 1, measurements: { 'parakeet-ultra': measurement('sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8') },
-    }))
-    const parakeet = (await (await catalogue(data, unavailableEngine(data))).snapshot())
-      .models.find((model) => model.id === 'parakeet-ultra')
-    expect(parakeet?.state).toBe('not-installed')
-    expect(parakeet).not.toHaveProperty('measurement')
-  })
-
-  it('shows a measurement only for the installed version, and only measurable models offer measuring', async () => {
+  it('tells hubs on releases that measured models that none can be measured', async () => {
     const data = await dataDirectory()
     await installModels(data)
-    const file = path.join(data, 'transcription/model-measurements.json')
-    await mkdir(path.dirname(file), { recursive: true })
-    const current = measurement('sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8')
-    await writeFile(file, JSON.stringify({ schemaVersion: 1, measurements: { 'parakeet-ultra': current } }))
-    const parakeetModel = { id: 'parakeet-ultra' } as MeasurableModel
-    const models = await (await catalogue(data, parakeetEngine(data), {
-      measurable: (id) => (id === 'parakeet-ultra' ? parakeetModel : undefined),
-    })).snapshot()
-    const parakeet = models.models.find((model) => model.id === 'parakeet-ultra')!
-    expect(parakeet).toMatchObject({ measurable: true, measurement: current })
-    expect(models.models.filter((model) => model.measurable).map((model) => model.id)).toEqual(['parakeet-ultra'])
-
-    await writeFile(file, JSON.stringify({ schemaVersion: 1, measurements: { 'parakeet-ultra': measurement('an-older-export') } }))
-    const older = await (await catalogue(data, parakeetEngine(data))).snapshot()
-    expect(older.models.find((model) => model.id === 'parakeet-ultra')).not.toHaveProperty('measurement')
-  })
-
-  it('refuses to measure a model that is not installed, or one this release cannot measure, by name', async () => {
-    const data = await dataDirectory()
-    await installModels(data)
-    const models = await catalogue(data, parakeetEngine(data))
-    await expect(models.measure('zipformer-en')).rejects.toMatchObject({
-      statusCode: 409, message: 'Zipformer English is not installed on development',
-    })
-    await expect(models.measure('nemotron-streaming')).rejects.toMatchObject({
-      statusCode: 409, message: 'Nemotron 3.5 streaming cannot be measured here yet',
-    })
+    // A stale cache from those releases changes nothing.
+    await touch(path.join(data, 'transcription/model-measurements.json'))
+    const models = await catalogue(data, parakeetEngine(data)).snapshot()
+    expect(models.models.map((model) => model.measurable)).toEqual([false, false, false])
+    expect(models.models.some((model) => 'measurement' in model)).toBe(false)
+    expect(models).not.toHaveProperty('measuring')
   })
 
   it('lists the catalogue without states when the transcribing computer cannot be asked', () => {

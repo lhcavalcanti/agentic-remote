@@ -4,14 +4,12 @@ import {
   SPEECH_MODELS,
   SPEECH_MODEL_IDS,
   speechModelFacts,
-  type MeasurementProgress,
   type SpeechModelId,
   type SpeechModelState,
   type TranscriptionModels,
 } from '../shared/transcription-models.js'
 import { ORACLE_VOICE_RECOGNIZER_FILES, type OracleVoiceSttProfile } from './oracle-voice-config.js'
 import type { ParakeetWorkerState } from './parakeet-worker.js'
-import { MeasurementRefusal, type MeasurableModel, type SpeechModelMeasurements } from './speech-model-measurement.js'
 import {
   holdsParakeetModel,
   parakeetModelDirectory,
@@ -58,7 +56,6 @@ export function installedSpeechModels(paths: SpeechModelPaths): Set<SpeechModelI
 
 export interface TranscriptionModelsSource {
   snapshot(): Promise<TranscriptionModels>
-  measure(id: SpeechModelId): Promise<MeasurementProgress>
 }
 
 export interface LocalTranscriptionModelsOptions {
@@ -70,11 +67,9 @@ export interface LocalTranscriptionModelsOptions {
   /** The recognizer Oracle voice runs here, when it runs here. */
   voiceSttProfile?: OracleVoiceSttProfile
   paths: SpeechModelPaths
-  measurable: (id: SpeechModelId) => MeasurableModel | undefined
-  measurements: SpeechModelMeasurements
 }
 
-/** This computer's speech-to-text models, what it uses, and how each measured here. */
+/** This computer's speech-to-text models, and which of them it uses. */
 export class LocalTranscriptionModels implements TranscriptionModelsSource {
   readonly #options: LocalTranscriptionModelsOptions
 
@@ -83,41 +78,14 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
   }
 
   async snapshot(): Promise<TranscriptionModels> {
-    const { computerName, engine, measurements } = this.#options
+    const { computerName, engine } = this.#options
     const installed = installedSpeechModels(this.#options.paths)
-    const results = await measurements.results()
-    const measuring = measurements.progress()
-    const lastFailure = measurements.lastFailure()
     const reported = engineReport(engine, this.#transcribing(installed))
     return {
       computerName: computerName(),
       ...(reported ? { engine: reported } : {}),
-      models: SPEECH_MODELS.map((facts) => {
-        const state = this.#state(facts.id, installed)
-        // A model that is gone shows no numbers, whatever it measured before.
-        const measurement = state === 'not-installed' ? undefined : results[facts.id]
-        return {
-          ...facts,
-          state,
-          measurable: state !== 'not-installed' && this.#options.measurable(facts.id) !== undefined,
-          ...(measurement && measurement.modelVersion === facts.version ? { measurement } : {}),
-        }
-      }),
-      ...(measuring ? { measuring } : {}),
-      ...(lastFailure ? { lastFailure } : {}),
+      models: SPEECH_MODELS.map((facts) => ({ ...facts, state: this.#state(facts.id, installed), measurable: false })),
     }
-  }
-
-  async measure(id: SpeechModelId): Promise<MeasurementProgress> {
-    const computer = this.#options.computerName()
-    const facts = speechModelFacts(id)
-    if (this.#state(id, installedSpeechModels(this.#options.paths)) === 'not-installed') {
-      throw new MeasurementRefusal(`${facts.name} is not installed on ${computer}`, 409)
-    }
-    if (!this.#options.measurable(id)) {
-      throw new MeasurementRefusal(`${facts.name} cannot be measured here yet`, 409)
-    }
-    return this.#options.measurements.start(id)
   }
 
   #state(id: SpeechModelId, installed: Set<SpeechModelId>): SpeechModelState {

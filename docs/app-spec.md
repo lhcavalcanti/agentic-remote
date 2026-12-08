@@ -2352,370 +2352,46 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   says why. The engine MUST read as unavailable, and no model as **In use**
   for transcription, on a computer with no Parakeet model to load (missing, or
   rejected by its last setup) or whose Parakeet worker has failed.
-- Each card MUST show **Speed** and **Quality** as five-step meters with the
-  number and where and when it was measured beside them, never a bare score,
-  and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
-  s of speech in 0.7 s, measured on development, Dec 5"), not by colour alone.
-  A model without a measurement on that computer, or no longer installed
-  there, MUST say "Not measured on <computer>" rather than show a number. A
-  figure not measured there, if one is ever shown, MUST cite its source and be
-  labelled as published.
-- Speed is the real-time factor: processing time over audio time, pooled over
-  every clip, also stated as how long 10 s of speech takes. Its steps are 5 up
-  to 0.10, 4 up to 0.20, 3 up to 0.35, 2 up to 0.60, and 1 above.
-- Quality is the word error rate on the committed clean FLEURS clips
-  (`fixtures/voice/manifest.json`), for English and Portuguese together and
-  each apart. Its steps are 5 up to 5%, 4 up to 10%, 3 up to 15%, 2 up to 25%,
-  and 1 above. Clips with noise, a second voice, a false start, or silence MUST
-  be scored apart from it and shown beside it. Steps change only with evidence.
-- **Measure on <computer>** MUST run every committed clip through the path a
-  recording takes there (upload, probe, conversion, then the model), after an
-  untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet now), one measurement at a time per transcribing computer,
-  and MUST NOT run while a recording or live dictation is being transcribed
-  there: it waits for them, measures a clip again when one started during it,
-  however briefly, and gives up once waiting and repeated clips have cost it
-  10 minutes. A measurement that ends early MUST keep the previous result and
-  say why.
-  Progress MUST show while it runs, including one already running when
-  Settings opens, and the result MUST be announced.
-- The result MUST stay on the computer that measured it, in
-  `<data directory>/transcription/model-measurements.json`: a small versioned
-  file with the model's id and version, engine, threads, time, and each clip's
-  timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version or for a model this release no
-  longer runs (such as Whisper small before 3.0.0), an entry this release
-  cannot read, or a file of another format MUST be ignored, not fatal.
-- The hub MUST serve `GET /api/transcription/models` and
-  `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
-  `400` otherwise) under its Host and Origin policy, routed to the
-  transcribing computer as live dictation is, through its pairing-authenticated
-  `/node-api/transcription/models` routes, which refuse browser origins. The
-  hub MUST validate what a node reports: a measurement attached to another
-  model or version is dropped, a list naming no model it knows falls back to
-  the catalogue, and a start the node did not confirm fails with `502`. A
-  computer without those routes MUST be asked to update, and an unpaired or
+- Each card MUST show **Speed** and **Quality** as published benchmarks:
+  figures the model's maker, or the project that packages it, published,
+  never figures measured on the computer. Each figure MUST name its test set
+  and hardware, and the card MUST link every source it cites, with its date
+  (the publication date, or when an undated page was read), and say how what
+  was measured differs from what this app runs (for example, full precision on
+  a GPU against an int8 build on the CPU). The figures MUST be read as text,
+  not shown as a meter or score, because they come from different test sets
+  and hardware.
+- Every figure MUST come from its source unchanged, apart from stating a
+  published real-time factor as times real time. A figure for the model a
+  build was made from MUST say so. A model without a published figure, or
+  reported in a build the figures were not checked against, MUST say "No
+  published benchmark" rather than show a number. The figures live with the
+  catalogue (`SPEECH_MODEL_BENCHMARKS` in `shared/transcription-models.ts`),
+  keyed to the pinned build; a new pin needs them checked again.
+- Speed MUST be seconds of audio one device transcribes per second (times real
+  time), or, for a streaming model whose source publishes no such figure, how
+  many live streams one device keeps up with at once. Quality MUST be the word
+  error rate: the source's average over several test sets when it publishes
+  one, otherwise its hardest English test set, with its other published
+  figures (by language, or on an easier set) beside it.
+- The hub MUST serve `GET /api/transcription/models` under its Host and Origin
+  policy, routed to the transcribing computer as live dictation is, through its
+  pairing-authenticated `/node-api/transcription/models` route, which refuses
+  browser origins. The hub MUST validate what a node reports: a list naming no
+  model it knows falls back to the catalogue, and fields from releases that
+  measured models (2.16 to 3.2) are ignored. Each listed model MUST carry
+  `measurable: false` while hubs on those releases may read the list. A
+  computer without the route MUST be asked to update, and an unpaired or
   offline one named, without failing the page.
 - Downloading, deleting, and switching models are not part of this section
   (#737).
-
-## 8. Session files and Knowledge
-
-### 8.1 Read-only workspace browser
-
-- The chat folder button MUST open at the selected session's current working
-  directory.
-- All paths MUST be relative to and confined within that directory.
-- Absolute paths, traversal, hidden path segments, and symlinks escaping the
-  root MUST be rejected.
-- Hidden files/directories MUST be omitted by default. Visibility MUST be
-  checked on both the requested path and its canonical target; an alias
-  MUST NOT make a hidden target visible.
-- Markdown and HTML MUST support rendered and raw views labeled Preview and
-  Source. HTML MUST be a distinct file kind, not rendered as Markdown.
-- HTML Preview MUST render in an opaque-origin iframe sandbox without scripts,
-  same-origin access, permissions, referrers, navigation, forms, popups,
-  downloads, frames, plugins, or network assets. A restrictive CSP before the
-  document content MUST allow only inline CSS plus data images and fonts.
-  Audio, video, and their source/track elements MUST be removed, including
-  data-backed media and elements inside templates; media loading MUST be
-  denied by CSP. Interactive and navigation markup MUST also be neutralized
-  before rendering. Source MUST preserve the exact file text.
-- Rendered Markdown across the app MAY convert only exact `<br>`, `<br/>`, and
-  `<br />` raw HTML nodes (case-insensitive) to hard breaks. All other raw HTML,
-  including break tags with attributes, MUST remain inert; raw HTML parsing
-  MUST NOT be enabled. Code fences, inline code, escaped tags, and Source mode
-  MUST retain their original text.
-- The document outline MUST remain Markdown-only and keyboard-accessible
-  without pushing document content away.
-  Repeated headings, colliding slugs, and reference headings MUST navigate to
-  their own rendered positions in both Knowledge and session-file outlines.
-  Copying a code fence MUST require an explicit action, retain its exact text,
-  and report clipboard failure rather than claiming success.
-- Drawing a Markdown preview MUST NOT freeze the app, however long the
-  document: past a small size it MUST be parsed off the page's thread and
-  drawn in parts, showing its opening first; a long table, list, quote,
-  paragraph, or fence is filled across several, and a fence's copy waits until
-  all of it is drawn. The final page MUST equal a
-  whole-document render, and an opening the whole document reads differently
-  MUST be replaced. A section, the outline, and a remembered scroll offset
-  MUST apply to the Preview once it is wholly drawn, waiting through a switch
-  to Source; only then MAY a section be reported missing. A reader who scrolls
-  the Preview before then keeps their place.
-- Relative Markdown document links MUST open through the owning workspace or
-  Knowledge root without navigating away from the app. Section links MUST stay
-  inside the displayed document, with unique anchors for repeated headings.
-- Refused links, missing documents, and missing section anchors MUST report an
-  explicit error without discarding the current document or conversation draft.
-- Text previews MUST be limited to 2 MiB.
-- PDF previews MUST be limited to 25 MiB and rendered in the browser with
-  PDF.js.
-- Search MUST be scoped to the currently viewed folder.
-- Search MUST bound file count, result count, individual text size, and total
-  text bytes, and SHOULD skip generated dependency/build directories.
-- Preview and search reads MUST stay bounded if a file grows after its size
-  was checked. Search MUST charge the total budget for bytes actually read,
-  even from files later refused.
-- Insert path and Ask agent about file MUST update the draft without auto-send.
-  File references MUST belong to the current online owning computer and session.
-  A history preview MUST NOT replace the hidden unsent text or collapsed pastes
-  when a reference is appended. A cached session-file preview MUST be reopened
-  when the session or its working folder changes.
-
-### 8.2 Phone reading mode
-
-- Sessions, Knowledge file navigation, and the reader MUST fill the available
-  phone viewport, rather than leaving an unused strip beside a narrow drawer.
-  File navigation MUST have its own full-height phone surface, not share the
-  visible height with the session list.
-- Layout MUST honor the visual viewport and safe areas when the keyboard opens.
-  Phone text inputs and selects MUST use at least 16px text without disabling
-  browser zoom.
-- Selecting a file on phone MUST hide the tree and search controls.
-- The preview MUST use the full workspace panel with readable 16px-or-larger
-  text.
-- Back to files MUST restore folder navigation.
-  Switching from files to Sessions and back MUST preserve the file tree's
-  scroll position; a CSS-hidden surface MUST NOT overwrite it with zero.
-- PDF page controls MUST remain reachable without overlapping the home
-  indicator.
-
-### 8.3 Knowledge
-
-- Knowledge MUST be the single place for reading files; there is no separate
-  saved-paths panel.
-- Root creation MUST be entered from Knowledge itself, not from the Sessions
-  sidebar.
-- Opening Knowledge with an active session and no configured roots MUST open
-  the root picker on that session's computer and current working folder. The
-  user MAY add that folder directly or browse to another readable folder.
-- A knowledge root is a computer plus an absolute folder and MUST be browsable
-  with no session in existence.
-- A session MAY explicitly link one root from the shared Knowledge catalog.
-  The association MUST belong to its owning computer and stable session ID,
-  survive hub/client restarts, and remain separate from the session's cwd.
-  Several sessions MAY link the same root while keeping separate reading
-  positions. Linking MUST NOT copy files, mount a remote folder, activate an
-  agent, or send a prompt.
-- The session Knowledge API MAY create or select a dedicated folder by a
-  relative path under the session's unchanged cwd. Path mode MUST resolve and
-  create the folder on the session's owning computer, MUST NOT accept an
-  absolute path or another computer, and MUST reject traversal, hidden or
-  sensitive segments, symbolic links, and resolved escapes. Creation MUST use
-  verified no-follow directory handles so a concurrent cwd or ancestor
-  replacement cannot redirect a new segment outside confinement. The response
-  MUST expose the canonical absolute Knowledge base path and persist the
-  canonical owner-returned session cwd as its confinement. Every later read
-  through a path-created root MUST atomically resolve and verify that the root
-  remains a non-symlinked descendant of that cwd before resolving the requested
-  entry.
-  File reads MUST open the resolved entry without following a replacement
-  symbolic link and verify the opened file identity before reading content.
-  Paired nodes MUST acknowledge that they applied this confinement; the hub
-  MUST reject a confined response from an older or rolled-back node that omits
-  that acknowledgment. Confined roots and their confinement metadata MUST
-  persist outside the catalog file earlier hub releases read, so a rolled-back
-  hub hides them instead of serving them unconfined, and upgrading again
-  restores them. A confinement added to an existing catalog root MUST be
-  recoverable across restart: retain it only when a path-mode binding for the
-  claimed root ID and root path exists at the exact committed revision,
-  otherwise roll it back. Finalization MUST promote only the claim token
-  associated with that binding commit. Before a later update advances the
-  binding revision, any pending claim proven by the current durable binding
-  MUST be finalized. Session replacement and deletion MUST also finalize a
-  matching committed claim before moving or removing its binding. Creation
-  rollback MUST NOT remove a pathname after only a prior identity check; when
-  identity-bound directory removal is unavailable, it MUST retain a randomized
-  quarantine rather than risk deleting a replacement.
-- Path-first updates MUST use the same persisted revision and replacement
-  lineage as catalog-root updates. Saving the same current folder MUST be a
-  no-op. Active and historical sessions MUST be handled passively;
-  changing Knowledge MUST NOT open or resume them. Persisted reads MAY succeed
-  while the owner is offline, but path validation or creation MUST fail
-  explicitly until the owner is reachable. If catalog finalization fails after
-  the binding commit, the API MUST return `503` with the committed binding so
-  callers continue from its revision instead of retrying stale input.
-- A session MAY root its Knowledge tree at a nested folder inside a shared
-  root. The nested path MUST persist with the hub-side session association and
-  MUST use the canonical path returned by the owning computer's listing, not a
-  caller-supplied symbolic-link alias. The nested path MUST
-  become the true top of that session's tree: parent folders above it MUST NOT
-  appear in scoped list, file, breadcrumb, or relative-link responses.
-- Choosing a shared root or the session folder MUST open a recursive subfolder
-  browser without changing the shared root choices. Browsing changes only the
-  pending session choice. **Save this root folder** MUST be the explicit action
-  that adds the browsed folder to the shared catalog and selects it for the
-  session.
-- Root associations MUST use separate hub metadata. Opening Knowledge MUST NOT
-  silently promote browser-local reading positions into hub associations.
-  An unassigned session with no remembered position MUST offer an explicit
-  working-folder suggestion or root choice, not another session's document.
-- Root updates MUST compare the persisted revision. A rejected update MUST
-  retain the pending choice for review/retry instead of silently overwriting
-  another client's change. An explicit unlink MUST remain distinguishable
-  from a session that has never had an association.
-- Choosing a root MUST allow any folder on the owning computer that the user can
-  read, not only the home directory. Session working directories remain
-  confined; a root is read-only. Legacy unconfined roots MUST still pass
-  through readable-directory validation so missing or unreadable roots return
-  mapped client errors. An older paired node that lacks the standalone
-  validation endpoint MAY use its legacy unconfined listing path; confined
-  roots MUST continue to fail closed without capability acknowledgment.
-- A root MUST be validated on its owning computer, and every path browsed under
-  it MUST stay inside it. Catalog and session root snapshots MUST persist the
-  canonical path returned by the owning computer rather than an alias or
-  symbolic-link spelling supplied by the caller.
-- Validation and pending Knowledge responses MUST belong to the same pairing
-  lifetime that requested them. Re-pairing the same computer ID MUST NOT revive
-  old responses or make a stale validation create a root.
-- Root creation MUST recheck registration after persistence. A re-pairing
-  announced by another tab MUST allow fresh requests without reviving older
-  responses or removing the new pairing's roots.
-- Initial and reconnect computer snapshots MUST preserve newer computer events.
-  An older partial session refresh MUST NOT undo a newer computer removal.
-- The reader MUST reopen the root, folder, and document last being read, so
-  returning does not mean choosing them again. Changing folder MUST remain an
-  explicit action.
-- A URL MAY name a Knowledge document with `computer`, `session`, and a
-  root-relative `file` query parameter. Opening or changing that URL MUST select
-  the session, use its authoritative root association, load the document's
-  ancestor folders, and open the document. File paths MUST continue through the
-  owning computer's normal root-confinement validation.
-- User-driven Knowledge file navigation MUST update `file` in the address.
-  Closing the panel or returning to its folder MUST remove `file`; reopening a
-  remembered document MUST restore it. Browser Back, Forward, reload, and a
-  manually edited `file` value MUST update the reader without creating
-  duplicate history entries during restoration.
-- Knowledge MUST open as a panel beside the selected session, docked next to
-  the conversation or expanded over it, and MUST NOT be a second sidebar tab.
-- Whether the panel is open, and how much room it takes, is a workspace mode:
-  it MUST persist across session switches, so a document being read is not
-  dismissed by moving to another session.
-- Hiding Knowledge MUST remember its last visible mode. The open/close shortcut
-  MUST reopen an expanded panel as expanded and a docked panel as docked,
-  retaining the docked reader's saved width. Hiding the panel MUST NOT replace
-  that remembered visible mode.
-- The docked desktop reader MUST support resizing its left edge with a pointer
-  or the arrow keys, with Shift taking larger steps. Home or a double-click
-  MUST restore the responsive default width. The preferred width MUST persist
-  in browser-local storage, remain bounded by the available workspace without
-  crowding out the conversation, and MUST NOT affect phone full-screen reading.
-- Each session MUST keep its own reading position — root, folder, and
-  document — and switching sessions MUST show that session's position.
-- Reopening Knowledge or switching between docked and expanded modes MUST
-  refetch the active document in place while preserving its root, path,
-  fragment, view mode, and scroll position. A late refresh MUST NOT replace a
-  newer root, folder, document, or session selection.
-- Clearing a conversation replaces a session rather than deleting it, so the
-  removal event MUST name the replacement and every client MUST carry that
-  session's reading position across rather than discard it. The hub root
-  association MUST follow the same replacement lineage, including
-  reconciliation after missed events, without overwriting an explicit
-  association on the recipient.
-- File navigation MUST stay in the same place in every mode, so choosing a
-  file does not depend on how much room the reader is taking.
-- Reopening the panel MUST resume the tree where it was left rather than
-  scrolling back to the top.
-- Returning from a file-to-draft handoff to the same session's unchanged
-  document MUST preserve its scroll, section anchor, and rendered/raw view.
-- Folders MUST expand in place as a tree rather than replacing the listing, so
-  a parent stays visible while a child is open. Children are loaded on first
-  expansion and reused afterwards.
-- File listings SHOULD put folders before files and sort names naturally.
-  Root selection MUST identify the owning computer and keep full paths
-  available. A compact selector MAY open a scoped chooser instead of keeping
-  every root permanently expanded.
-- Removing a shared root MUST require an explicit impact confirmation and
-  MUST NOT delete files. Referencing sessions MUST retain a named unavailable
-  association rather than silently switch to another root. Deleting a session
-  removes its association, not a root shared with other sessions.
-- Refreshing a folder MUST preserve the open document. Failed refreshes MUST
-  remain visible beside their branch, with existing loaded entries retained
-  and a reachable retry action.
-  A superseded load MUST reject stale contents and release only its own loading
-  state, without clearing a newer request's state across file, session, root,
-  or pairing changes.
-- Expanded folders MUST be remembered per root, and reopening a remembered
-  document MUST open the folders above it.
-- A folder that cannot be read MUST report the failure on its own branch and
-  leave the rest of the tree usable.
-- The tree MUST expose `tree`/`treeitem` semantics with expansion state and
-  depth, and support ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, and End.
-- Knowledge stores root metadata on the hub; file content MUST remain on the
-  owning computer.
-- Ask agent about file MUST append a root-qualified file reference to the
-  selected session's existing draft without sending it. It MUST be disabled
-  with an explanation when there is no session, the session belongs to
-  another computer, or the owning computer is offline. This action MUST reveal
-  the composer (docked reading on desktop, conversation on phone), retaining
-  the document for reopening.
-
-
-## 9. Runtime configuration
-
-- The UI MUST expose model, reasoning effort, numeric context capacity, and
-  agent mode.
-- App settings MUST expose independent optional default model IDs for Copilot
-  and Claude. Blank defaults MUST preserve each provider's own default.
-- App settings MUST expose a default agent mode for Copilot and Claude,
-  Interactive unless changed. A new session MUST start in that mode, whether
-  SDK- or tmux-backed, and persist it so recovery restores it; a mode the
-  provider refuses MUST fail creation rather than start another mode.
-- Provider defaults MUST apply only when creating a new session; existing
-  sessions MUST keep their selected runtime model and mode.
-- Context choices MUST show token capacity rather than labels such as Default or
-  Long.
-- Supported modes are Interactive, Plan, and Autopilot.
-- SDK mode changes MUST use the session mode RPC.
-- tmux runtime changes MAY restart the process with model, effort, context, and
-  mode flags while preserving session state.
-- Partial runtime failures MUST surface explicitly and MUST NOT persist false
-  success.
-- Provider-specific capabilities MUST be derived from advertised runtime
-  options rather than assuming Copilot and Claude have identical controls.
-- Model IDs, names, and capabilities MUST come from Copilot CLI or Claude
-  discovery, not an embedded model list. Documentation examples and test
-  fixtures MUST use neutral synthetic models rather than named offerings.
-- The composer runtime summary MUST show a neutral model-family glyph beside the model. Classification uses model identity, not the owning provider or execution backend; unrecognized models use a generic glyph. These original glyphs are not official brand marks.
-- Opening Model and context or App settings MUST request a fresh catalog from
-  the owning providers, bypassing browser and SDK lifetime caches without
-  restarting sessions. Concurrent discovery requests MAY share one in-flight
-  request; a subsequent opening MUST trigger another discovery request.
-- A transient provider-authentication failure during startup MUST NOT leave the
-  runtime model catalog permanently empty; model discovery MUST retry when
-  runtime options are requested.
-- Runtime option loading MUST reconcile stale terminal status before deciding
-  whether Apply is available.
-- Shared mode labels MUST NOT imply identical provider semantics. Provider
-  differences MUST be documented in `docs/provider-compatibility.md`.
-- A session MUST remain owned by exactly one provider. Agentic Remote MUST NOT
-  merge, translate, or claim to transfer conversation history between Copilot
-  and Claude.
-
-### 9.1 Appearance
-
-- App settings MUST offer named, accessible accent-color presets including the
-  original Agentic green.
-- The selected accent MUST apply to primary actions, focus states, activity
-  indicators, and other non-semantic accent treatments.
-- Warning, error, computer-identity, and background-task colors MUST retain
-  their semantic meaning.
-- The accent MUST follow the settings profile (§9.3) and fall back to Agentic
-  green for an unknown value.
-- Appearance MUST offer System, Graphite, and Light. System, and an
-  appearance never chosen, MUST follow the device's `prefers-color-scheme`
-  live; Graphite or Light MUST pin it on every device.
-- The saved appearance MUST paint before the app bundle loads, so a Light
-  choice never flashes dark.
-- The top-left brand mark and browser-tab icon MUST use the fixed Relay
-  artwork in Agentic green and remain independent of the chosen accent.
 
 ### 9.2 App settings layout
 
 - App settings MUST group settings by what they are about, in this order:
   - **Models**: new sessions' defaults per provider, then **Speech to text**
     (§7.4): the computer that transcribes, its engine, live dictation
-    availability, each speech-to-text model with its measured speed and
+    availability, each speech-to-text model with its published speed and
     quality, and this browser's microphone permission.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
@@ -3088,7 +2764,7 @@ Every material release SHOULD preserve:
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation | `server/live-dictation-session.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `src/dictation/` |
-| Speech-to-text models and their measurements | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
+| Speech-to-text models and their published benchmarks | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | PWA update logic | `src/pwa.ts`, `public/sw.js` |
 

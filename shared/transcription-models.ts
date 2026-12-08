@@ -5,42 +5,12 @@ export const SPEECH_MODEL_IDS = ['parakeet-ultra', 'nemotron-streaming', 'zipfor
 export const speechModelIdSchema = z.enum(SPEECH_MODEL_IDS)
 export type SpeechModelId = z.infer<typeof speechModelIdSchema>
 
-export const SPEECH_MODEL_MEASUREMENT_VERSION = 1
-
-const timestamp = z.iso.datetime({ offset: true })
 const computerName = z.string().min(1).max(200)
-
-export const clipMeasurementSchema = z.object({
-  fixture: z.string().min(1).max(200),
-  language: z.string().min(1).max(35),
-  audioSeconds: z.number().positive().max(3_600),
-  /** Upload to transcript through the computer's real transcription path. */
-  elapsedMs: z.number().nonnegative().max(3_600_000),
-  referenceWords: z.number().int().nonnegative().max(100_000),
-  edits: z.number().int().nonnegative().max(100_000),
-  outcome: z.enum(['transcribed', 'no-speech']),
-  /** From the clip manifest; `clean` marks unmodified speech. */
-  tags: z.array(z.string().min(1).max(40)).max(10),
-})
-export type ClipMeasurement = z.infer<typeof clipMeasurementSchema>
-
-/** One model's measurement on the computer that transcribes, as cached there. */
-export const speechModelMeasurementSchema = z.object({
-  schemaVersion: z.literal(SPEECH_MODEL_MEASUREMENT_VERSION),
-  modelId: speechModelIdSchema,
-  modelVersion: z.string().min(1).max(200),
-  engine: z.enum(['parakeet']),
-  threads: z.number().int().positive().max(1_024),
-  measuredAt: timestamp,
-  computerName,
-  fixtures: z.array(clipMeasurementSchema).min(1).max(100),
-})
-export type SpeechModelMeasurement = z.infer<typeof speechModelMeasurementSchema>
 
 export const speechModelStateSchema = z.enum(['in-use', 'installed', 'not-installed', 'unknown'])
 export type SpeechModelState = z.infer<typeof speechModelStateSchema>
 
-const speechModelFields = z.object({
+export const speechModelSchema = z.object({
   id: speechModelIdSchema,
   name: z.string().min(1).max(80),
   description: z.string().max(300),
@@ -53,20 +23,16 @@ const speechModelFields = z.object({
   licence: z.string().min(1).max(120),
   licenceUrl: z.url({ protocol: /^https$/ }).max(500).optional(),
   state: speechModelStateSchema,
-  /** Whether this computer's release can measure it. */
-  measurable: z.boolean(),
-  measurement: speechModelMeasurementSchema.optional(),
+  /**
+   * Always false: releases 2.16 to 3.2 measured models on the computer and
+   * read this from it. Sent until no hub runs those releases.
+   */
+  measurable: z.boolean().optional(),
 })
 
-/** A measurement belongs on its own model's card, and only for the version installed. */
-export const speechModelSchema = speechModelFields.transform(({ measurement, ...model }): SpeechModel => (
-  measurement && measurement.modelId === model.id && measurement.modelVersion === model.version
-    ? { ...model, measurement }
-    : model
-))
-export type SpeechModel = z.output<typeof speechModelFields>
+export type SpeechModel = z.output<typeof speechModelSchema>
 
-export type SpeechModelFacts = Omit<SpeechModel, 'state' | 'measurable' | 'measurement'>
+export type SpeechModelFacts = Omit<SpeechModel, 'state' | 'measurable'>
 
 /**
  * The speech-to-text models this release runs. They mirror their pinned
@@ -116,23 +82,6 @@ export function speechModelFacts(id: SpeechModelId): SpeechModelFacts {
   return SPEECH_MODELS.find((model) => model.id === id)!
 }
 
-export const measurementProgressSchema = z.object({
-  modelId: speechModelIdSchema,
-  /** Waiting for a recording or live dictation to finish, loading and warming up the model, or measuring a clip. */
-  phase: z.enum(['waiting', 'preparing', 'measuring']),
-  completed: z.number().int().nonnegative().max(100),
-  total: z.number().int().positive().max(100),
-  startedAt: timestamp,
-})
-export type MeasurementProgress = z.infer<typeof measurementProgressSchema>
-
-export const measurementFailureSchema = z.object({
-  modelId: speechModelIdSchema,
-  message: z.string().min(1).max(300),
-  at: timestamp,
-})
-export type MeasurementFailure = z.infer<typeof measurementFailureSchema>
-
 /** Drops what fails to parse, so a newer computer's extra model or state does not hide the rest. */
 function tolerant<T extends z.ZodType>(schema: T) {
   return z.unknown().transform((value) => {
@@ -154,112 +103,187 @@ export const transcriptionModelsSchema = z.object({
     const parsed = speechModelSchema.safeParse(model)
     return parsed.success ? [parsed.data] : []
   })).refine((models) => models.length > 0, 'The list names no speech-to-text model this release knows'),
-  measuring: tolerant(measurementProgressSchema).optional(),
-  lastFailure: tolerant(measurementFailureSchema).optional(),
   /** Why the transcribing computer could not report its own models. */
   unavailable: z.string().min(1).max(300).optional(),
 })
 export type TranscriptionModels = z.infer<typeof transcriptionModelsSchema>
 
-export const measureRequestSchema = z.object({ modelId: speechModelIdSchema }).strict()
-export type MeasureRequest = z.infer<typeof measureRequestSchema>
+/** Where a published figure comes from. */
+export interface BenchmarkSource {
+  /** Link text naming the publication. */
+  name: string
+  url: string
+  /** ISO date the figures were published, or, for an undated page, read. */
+  date: string
+  dated: 'published' | 'retrieved'
+}
+
+/** Speed as its source published it: one device, on named audio. */
+export interface SpeedBenchmark {
+  /**
+   * `times-real-time`: seconds of audio per second of processing;
+   * `real-time-factor`: processing time over audio time;
+   * `concurrent-streams`: live streams one device keeps up with at once.
+   */
+  measure: 'times-real-time' | 'real-time-factor' | 'concurrent-streams'
+  value: number
+  /** The audio, or the setting, the figure was measured with. */
+  testSet: string
+  hardware: string
+  source: BenchmarkSource
+}
+
+/** Word error rates in percent, as their source published them. */
+export interface QualityBenchmark {
+  /** The source's own average when it gives one, else its hardest English test set. */
+  wordErrorRate: number
+  testSet: string
+  /** The same source's figures by language, or on an easier test set. */
+  more: Array<{ label: string; wordErrorRate: number }>
+  /** The test set of all of `more`, when it is not the headline's. */
+  moreTestSet?: string
+  source: BenchmarkSource
+}
+
+export interface SpeechModelBenchmarks {
+  /** The pinned build the figures were checked against; a new pin needs them checked again. */
+  version: string
+  speed?: SpeedBenchmark
+  quality?: QualityBenchmark
+  /** What was measured, and how it differs from what this app runs: say so when it is only the base model. */
+  caveat: string
+}
+
+const MOONDREAM_CARD: BenchmarkSource = {
+  name: 'Moondream model card',
+  url: 'https://huggingface.co/moondream/parakeet-ultra',
+  date: '2026-09-22',
+  dated: 'published',
+}
+
+const NVIDIA_NEMOTRON_CARD: BenchmarkSource = {
+  name: 'NVIDIA model card',
+  url: 'https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b',
+  date: '2026-06-04',
+  dated: 'published',
+}
 
 /**
- * The upper bound of each meter step, from five down to two; anything above
- * the last is one. See docs/design/speech-to-text-models.md before changing them.
+ * Figures published for each model, never measured here; see
+ * docs/design/speech-to-text-models.md for how they were chosen.
  */
-export const SPEED_STEP_BOUNDS = [0.10, 0.20, 0.35, 0.60] as const
-export const QUALITY_STEP_BOUNDS = [0.05, 0.10, 0.15, 0.25] as const
-
-export type MeterStep = 1 | 2 | 3 | 4 | 5
-
-function step(value: number, bounds: readonly number[]): MeterStep {
-  const index = bounds.findIndex((bound) => value <= bound)
-  return (index < 0 ? 1 : 5 - index) as MeterStep
-}
-
-/** Five for a model that transcribes 10 s of speech in a second or less. */
-export function speedStep(realTimeFactor: number): MeterStep {
-  return step(realTimeFactor, SPEED_STEP_BOUNDS)
-}
-
-/** Five for at most one word in twenty wrong. */
-export function qualityStep(wordErrorRate: number): MeterStep {
-  return step(wordErrorRate, QUALITY_STEP_BOUNDS)
-}
-
-export interface ErrorRate {
-  edits: number
-  words: number
-  rate: number
-}
-
-export interface MeasurementSummary {
-  /** Processing time over audio time, pooled across every clip. */
-  realTimeFactor: number
-  secondsPerTenSeconds: number
-  audioSeconds: number
-  clips: number
-  /** Word errors on clean speech, which the quality meter scores. */
-  quality: {
-    overall: ErrorRate
-    english?: ErrorRate
-    portuguese?: ErrorRate
-  }
-  /** Word errors on the other clips: noise, a second voice, a false start, and words heard in silence. */
-  harder?: ErrorRate
-}
-
-function errorRate(clips: readonly ClipMeasurement[]): ErrorRate {
-  const edits = clips.reduce((total, clip) => total + clip.edits, 0)
-  const words = clips.reduce((total, clip) => total + clip.referenceWords, 0)
-  return { edits, words, rate: words > 0 ? edits / words : edits > 0 ? 1 : 0 }
-}
-
-function inLanguage(clips: readonly ClipMeasurement[], language: string): ErrorRate | undefined {
-  const matching = clips.filter((clip) => clip.language.split('-')[0].toLowerCase() === language)
-  return matching.length > 0 ? errorRate(matching) : undefined
-}
-
-/**
- * Time over audio across every clip, and edits over reference words: on the
- * clean clips for quality, and on the rest apart from them.
- */
-export function summarizeMeasurement(measurement: SpeechModelMeasurement): MeasurementSummary {
-  const clips = measurement.fixtures
-  const audioSeconds = clips.reduce((total, clip) => total + clip.audioSeconds, 0)
-  const elapsedSeconds = clips.reduce((total, clip) => total + clip.elapsedMs, 0) / 1_000
-  const realTimeFactor = elapsedSeconds / audioSeconds
-  const clean = clips.filter((clip) => clip.tags.includes('clean'))
-  const harder = clips.filter((clip) => !clip.tags.includes('clean'))
-  const scored = clean.length > 0 ? clean : clips
-  const english = inLanguage(scored, 'en')
-  const portuguese = inLanguage(scored, 'pt')
-  return {
-    realTimeFactor,
-    secondsPerTenSeconds: realTimeFactor * 10,
-    audioSeconds,
-    clips: clips.length,
-    quality: {
-      overall: errorRate(scored),
-      ...(english ? { english } : {}),
-      ...(portuguese ? { portuguese } : {}),
+export const SPEECH_MODEL_BENCHMARKS: Readonly<Record<SpeechModelId, SpeechModelBenchmarks>> = {
+  'parakeet-ultra': {
+    version: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8',
+    speed: {
+      measure: 'times-real-time',
+      value: 9_743,
+      testSet: 'LibriSpeech test-clean',
+      hardware: 'one NVIDIA B200 GPU with 128 requests at a time',
+      source: MOONDREAM_CARD,
     },
-    ...(clean.length > 0 && harder.length > 0 ? { harder: errorRate(harder) } : {}),
+    quality: {
+      wordErrorRate: 5.8,
+      testSet: 'Average of the Open ASR Leaderboard’s 7 English test sets',
+      more: [
+        { label: 'English', wordErrorRate: 3.55 },
+        { label: 'Portuguese', wordErrorRate: 3.96 },
+      ],
+      moreTestSet: 'FLEURS',
+      source: MOONDREAM_CARD,
+    },
+    caveat: 'Published for the full-precision model on an NVIDIA GPU. This app runs its int8 sherpa-onnx build on the CPU, which is slower, and its words can differ slightly.',
+  },
+  'nemotron-streaming': {
+    version: 'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11',
+    speed: {
+      measure: 'concurrent-streams',
+      value: 480,
+      testSet: '160 ms chunks',
+      hardware: 'one NVIDIA H100 GPU',
+      source: NVIDIA_NEMOTRON_CARD,
+    },
+    quality: {
+      wordErrorRate: 10,
+      testSet: 'FLEURS, average of 19 locales, 160 ms chunks with the language given',
+      more: [
+        { label: 'English', wordErrorRate: 8.88 },
+        { label: 'Portuguese', wordErrorRate: 6.1 },
+      ],
+      source: NVIDIA_NEMOTRON_CARD,
+    },
+    caveat: 'Published for the full-precision model on NVIDIA GPUs; it averages 10.67% when it detects the language itself. This app runs the int8 sherpa-onnx build of its 160 ms setting on the CPU.',
+  },
+  'zipformer-en': {
+    version: 'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17',
+    speed: {
+      measure: 'real-time-factor',
+      value: 0.038,
+      testSet: 'One LibriSpeech clip',
+      hardware: 'one CPU thread',
+      source: {
+        name: 'sherpa-onnx documentation',
+        url: 'https://k2-fsa.github.io/sherpa/onnx/pretrained_models/online-transducer/zipformer-transducer-models.html#csukuangfj-sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-english',
+        date: '2026-12-08',
+        dated: 'retrieved',
+      },
+    },
+    quality: {
+      wordErrorRate: 9.79,
+      testSet: 'LibriSpeech test-other, greedy search',
+      more: [{ label: 'LibriSpeech test-clean', wordErrorRate: 3.94 }],
+      source: {
+        name: 'icefall model card',
+        url: 'https://huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small',
+        date: '2023-02-12',
+        dated: 'published',
+      },
+    },
+    caveat: 'Speed is an example run of the int8 build this app uses; quality is for the full-precision checkpoint that build was exported from.',
+  },
+}
+
+/** A model's published figures, when they were checked against the build it reports. */
+export function publishedBenchmarks(model: { id: SpeechModelId; version: string }): SpeechModelBenchmarks | undefined {
+  const benchmarks = SPEECH_MODEL_BENCHMARKS[model.id]
+  return benchmarks.version === model.version ? benchmarks : undefined
+}
+
+const wholeNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+
+export function describeSpeedBenchmark(speed: SpeedBenchmark): { value: string; detail: string } {
+  const where = `${speed.testSet}, ${speed.hardware}`
+  switch (speed.measure) {
+    case 'times-real-time':
+      return { value: `${wholeNumber.format(speed.value)}× real time`, detail: where }
+    case 'real-time-factor':
+      return {
+        value: `${wholeNumber.format(1 / speed.value)}× real time`,
+        detail: `${where} (real-time factor ${speed.value})`,
+      }
+    case 'concurrent-streams':
+      return { value: `${wholeNumber.format(speed.value)} live streams at once`, detail: where }
   }
 }
 
-export function formatRealTimeFactor(realTimeFactor: number): string {
-  return realTimeFactor < 0.01 ? 'under 0.01×' : `${realTimeFactor.toFixed(2)}×`
+function percent(rate: number): string {
+  return `${rate.toFixed(2)}%`
 }
 
-/** How long ten seconds of speech take, for example "0.7 s". */
-export function formatSpeechSeconds(seconds: number): string {
-  if (seconds < 0.1) return 'under 0.1 s'
-  return seconds >= 10 ? `${Math.round(seconds)} s` : `${seconds.toFixed(1)} s`
+export function describeQualityBenchmark(quality: QualityBenchmark): { value: string; detail: string; more?: string } {
+  return {
+    value: `${percent(quality.wordErrorRate)} word errors`,
+    detail: quality.testSet,
+    more: quality.more.length > 0
+      ? `${quality.moreTestSet ? `${quality.moreTestSet}: ` : ''}${quality.more
+        .map((figure) => `${figure.label} ${percent(figure.wordErrorRate)}`).join(', ')}`
+      : undefined,
+  }
 }
 
-export function formatWordErrorRate(rate: number): string {
-  const percent = rate * 100
-  return `${Number.isInteger(percent) ? percent : percent.toFixed(1)}%`
+const monthYear = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** "Sep 2026" for 2026-09-22. */
+export function formatBenchmarkDate(isoDate: string): string {
+  return monthYear.format(new Date(`${isoDate}T00:00:00Z`))
 }

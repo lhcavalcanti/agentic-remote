@@ -84,7 +84,6 @@ export class LiveDictationHost {
   readonly #limits: LiveDictationHostLimits
   readonly #connections = new Set<DictationConnection>()
   #active: DictationConnection | undefined
-  #started = 0
 
   constructor(options: LiveDictationHostOptions) {
     this.#options = options
@@ -93,11 +92,6 @@ export class LiveDictationHost {
 
   get busy(): boolean {
     return this.#active !== undefined
-  }
-
-  /** How many streams it has taken, so a short one between two looks is not missed. */
-  get started(): number {
-    return this.#started
   }
 
   capabilities(): DictationCapabilities {
@@ -116,7 +110,6 @@ export class LiveDictationHost {
       unavailableReason: () => this.#unavailableReason(),
       claim: (claimant) => {
         if (this.#active && this.#active !== claimant) return false
-        if (this.#active !== claimant) this.#started += 1
         this.#active = claimant
         return true
       },

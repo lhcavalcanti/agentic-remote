@@ -85,7 +85,7 @@ it.each(['different peer', 'no proof'] as const)('refuses an event socket with %
     response.end(JSON.stringify(info))
   })
   const sockets = new WebSocketServer({ server: servers.at(-1)! })
-  const mismatch = vi.fn()
+  const mismatch = vi.fn(() => owner.stop())
   const warn = vi.fn()
   const owner = new RemoteNodeClient({
     id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: url, token: 'fixture-only',
@@ -108,11 +108,44 @@ it.each(['different peer', 'no proof'] as const)('refuses an event socket with %
     expect(events).not.toHaveBeenCalled()
     expect(owner.online).toBe(false)
     expect(mismatch).toHaveBeenCalledTimes(identity === 'different peer' ? 1 : 0)
+    if (identity === 'different peer') {
+      expect(warn.mock.invocationCallOrder[0]).toBeLessThan(mismatch.mock.invocationCallOrder[0])
+    }
   } finally {
     owner.stop()
     for (const socket of sockets.clients) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
   }
+})
+
+it.each([false, true])('uses verified HTTP-only recordings for legacy nodes only (socket identity: %s)', async (modern) => {
+  const legacyInfo = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const info = modern ? { ...legacyInfo, eventSocketIdentity: 1 as const } : legacyInfo
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+    new URL(String(input)).pathname === '/node-api/info'
+      ? Response.json(legacyInfo)
+      : Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn(), info)
+  try {
+    if (modern) {
+      // Missing metadata on a later read must not downgrade a known modern peer.
+      await owner.getInfo()
+      fetch.mockClear()
+      await expect(owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'))).rejects.toMatchObject({
+        statusCode: 503,
+      })
+      expect(fetch).not.toHaveBeenCalled()
+    } else {
+      await expect(owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio')))
+        .resolves.toMatchObject({ transcript: 'Synthetic recording' })
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        '/node-api/info', '/node-api/transcriptions',
+      ])
+    }
+    expect(owner.online).toBe(false)
+  } finally { owner.stop() }
 })
 
 it('rejects a node info response without a usable computer name', async () => {

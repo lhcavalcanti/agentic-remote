@@ -370,6 +370,7 @@ export async function registerNodeRoutes(
 
       node.get('/info', async () => ({
         ...identity.info,
+        eventSocketIdentity: 1,
         providers: service.providers(),
         ...(voice ? { voice: voice.capability() } : {}),
         hostTelemetry: { version: HOST_TELEMETRY_CAPABILITY_VERSION, enabled: hostTelemetry !== undefined },

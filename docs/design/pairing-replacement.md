@@ -14,7 +14,8 @@ The hub verifies each event socket's first identity frame against `nodeId`,
 not the routing ID. A separate HTTP probe cannot prove the socket's peer.
 Only hubs that request the frame receive it, so older hubs still get their
 normal events. A node without socket identity support cannot appear online
-to a new hub until the node is updated.
+to a new hub until the node is updated. Only those legacy nodes can still
+receive a recorded transcription after a fresh HTTP identity check.
 
 Remove uses the same durable retirement rule. Adding the same node later
 allocates a different routing ID. This also keeps pre-pin scheduler state

@@ -1906,6 +1906,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       name: computer.name,
       isLocal: false,
       online: this.clients.get(computer.id)?.online ?? false,
+      ...(this.clients.get(computer.id)?.transcriptionViaHttp ? { transcriptionViaHttp: true } : {}),
       version: this.clients.get(computer.id)?.version,
       baseUrl: computer.baseUrl,
       lifecycleGeneration: computer.lifecycleGeneration,

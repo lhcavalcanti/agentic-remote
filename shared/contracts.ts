@@ -543,6 +543,8 @@ export interface ComputerSummary {
   name: string
   isLocal: boolean
   online: boolean
+  /** A verified legacy node can take recordings over HTTP without an event stream. */
+  transcriptionViaHttp?: true
   version?: string
   baseUrl?: string
   /** Durable pairing lifetime; stable across reconnects and process restarts. */
@@ -604,6 +606,7 @@ export interface NodeInfo {
   id: string
   name: string
   version: string
+  eventSocketIdentity?: 1
   skillSettings?: { version: number }
   providers?: AgentProviderCapability[]
   voice?: VoiceBackendCapability

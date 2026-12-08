@@ -190,6 +190,19 @@ describe('scheduler durable store', () => {
     expect(JSON.stringify(edited.proposals())).not.toContain('"lifecycleGeneration"')
   })
 
+  it('does not reattach discarded pins after normalizing a rewritten v1 snapshot', async () => {
+    const { directory, store, schedule } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'old-pairing' },
+    })
+    const v1 = JSON.parse(await readFile(store.statePath, 'utf8'))
+    await writeFile(store.statePath, JSON.stringify(v1, null, 2))
+    for (let restart = 0; restart < 2; restart++) {
+      const restored = new SchedulerStore(directory)
+      await restored.initialize()
+      expect(restored.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+    }
+  })
+
   it('pins runs to a pairing generation and lets only explicitly retargeted work proceed', async () => {
     const { store, schedule, launcher, dispatcher } = await fixture({
       target: { ...createInput().target, lifecycleGeneration: 'pair-a' },

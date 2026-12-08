@@ -108,6 +108,7 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
   readonly statePath: string
   private readonly pairingsPath: string
   private committedPairings?: PairingSnapshot
+  private pairingMetadataNeedsReset = false
   private state = empty()
   private work: Promise<unknown> = Promise.resolve()
   private loading?: Promise<void>
@@ -196,10 +197,12 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         const metadata = pairingMetadata.parse(JSON.parse(await handle.readFile('utf8')))
         const digest = snapshotDigest(raw)
         const matches = metadata.snapshots.filter((snapshot) => snapshot.digest === digest)
+        this.pairingMetadataNeedsReset = matches.length !== 1 && metadata.snapshots.length > 0
         return matches.length === 1 ? matches[0] : undefined
       } finally { await handle.close() }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.pairingMetadataNeedsReset = true
         ;(this.options.warn ?? console.warn)('Scheduler pairing metadata could not be read; retaining unpinned history')
       }
     }
@@ -883,13 +886,18 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
         directory.ino !== this.directoryIdentity.ino) throw new Error('Scheduler directory was replaced')
     const { serialized, snapshot } = encodeState(state)
     if (Buffer.byteLength(serialized) > MAX_FILE_BYTES) throw new Error('Scheduler storage capacity reached')
-    if (snapshot && snapshot.digest !== this.committedPairings?.digest) {
+    if (this.pairingMetadataNeedsReset || snapshot?.digest !== this.committedPairings?.digest) {
       // Fsync metadata for both possible outcomes before replacing state.json.
       // Its exact bytes are the commit marker for which pins can be trusted.
-      const snapshots = this.committedPairings ? [this.committedPairings, snapshot] : [snapshot]
+      const digest = snapshot?.digest ?? snapshotDigest(serialized)
+      const snapshots = [
+        ...(this.committedPairings && this.committedPairings.digest !== digest ? [this.committedPairings] : []),
+        ...(snapshot ? [snapshot] : []),
+      ]
       const metadata = JSON.stringify({ version: 1, snapshots })
       if (Buffer.byteLength(metadata) > MAX_PAIRINGS_BYTES) throw new Error('Scheduler pairing metadata capacity reached')
       await this.replaceFile(this.pairingsPath, metadata)
+      this.pairingMetadataNeedsReset = false
     }
     await this.replaceFile(this.statePath, serialized)
     this.committedPairings = snapshot

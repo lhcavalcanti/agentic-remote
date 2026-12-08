@@ -775,9 +775,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 298,
+  "communities": 287,
   "community_algorithm": "louvain-seed-42",
-  "edges": 31327,
+  "edges": 31328,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1392,8 +1392,8 @@
     "server/scheduler-proposals.test.ts": "c3f9202ac293a7ee8b884dac72ef4cc939e7483e4ad01960bbaa02812481decb",
     "server/scheduler-routes.test.ts": "cf7f268786e50bc935f85d0bb32139f217dd687f600e4feeb0e2384efdaf69a8",
     "server/scheduler-routes.ts": "42d5785c8dbbb544393fb7680dbd0b98d20c4a903c0b281500cd92854b39602f",
-    "server/scheduler-store.ts": "e5f4ab7f37114a914793605ea01e4d100907c3c05149d8fc1db165cd02460592",
-    "server/scheduler.test.ts": "6716db1a1cca0ca55e13fa4e9aa11b649ff8a7c01e7926c7b803dd5a18a2c697",
+    "server/scheduler-store.ts": "3ba2d05a8763650c470bc88b0e9a2cce1427f81679bd4db23f6d8b1e25658f0d",
+    "server/scheduler.test.ts": "41a484bb6f76c8ac56d77d05b7319fee1801c4a3a4dda9152904f4e0777b9691",
     "server/send-matrix.integration.test.ts": "07c24c032017ed5667b6e8bc705d70d8d598160882d2737f168985b558ebae7c",
     "server/service-unit.test.ts": "7b78bab1401fe1ebeec3cedee090e354c4c28b0adabd92c7c1f5e9e9a1803601",
     "server/service-worker.test.ts": "d950b4cd69d64709df16c9d237eb5e296a7258ade1c0bd033dfc561e967ae1b1",
@@ -2175,19 +2175,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b1b65d586bc27285ebf7de8bd3188add4c3e25d0452d2ebc0003f8884b23c9bb",
-    "communities.json": "1108c1d4420f51c3f3d64f68daff152a9deadc0d12317103412ff9ce01d2f6d3",
-    "graph.html": "9eec8f13bcab44ea009e3f0b3e323dc4daef0930b5ce1626f304362d142556e9",
-    "graph.json": "08647fa065276756995da8ead13828b7b3ba1e7ffb1dff23af1cb0c1795d46f9"
+    "GRAPH_REPORT.md": "ac6c858eb07399676d5e492f893df95faea65f803fe09c63cd4c39289a6899fe",
+    "communities.json": "8cb16d7edc3ad322c3a5df45b2b5d254542b5b89e54954c0c9099d19278d5bc4",
+    "graph.html": "04e0cfdd3c07616f92efc1c63d5d11f2e9b4df190243c4bfb212a1ca62121197",
+    "graph.json": "1d5081a440ed6fca22207e67a8cb9ec09e18413bd8496c590994450f538c15e8"
   },
   "schema_version": 1,
-  "source_commit": "c3b790ca6e4952e3a3ec584b40917ee99e34f3ee",
-  "source_fingerprint": "3377c7015f0f9989c13a945c0c04e6dcd119704e2060fa67dc1713a6eda22865",
+  "source_commit": "d908f315499974a6b60a7688fe668d0ec83e4596",
+  "source_fingerprint": "530844759666f89ab242716d38b6c802ccc4cfc1ba1355f24c7c18bc0d0d3a47",
   "working_tree_changes": [
-    "docs/design/scheduler.md",
-    "server/schedule-launcher.test.ts",
-    "server/schedule-launcher.ts",
-    "server/scheduler-dispatcher.ts",
     "server/scheduler-store.ts",
     "server/scheduler.test.ts"
   ]

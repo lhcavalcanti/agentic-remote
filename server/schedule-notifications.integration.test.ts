@@ -4,7 +4,6 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HubEvent, ManagedSession } from '../shared/contracts.js'
 import type { LaunchReconciliation, PromptAcceptanceReceipt } from '../shared/launch-identity.js'
-import type { ScheduleRun } from '../shared/schedules.js'
 import { buildApp } from './app.js'
 import { PushNotificationService } from './push-notification-service.js'
 import { ComputerManager } from './computer-manager.js'
@@ -16,7 +15,7 @@ import { ManagerStore } from './manager-store.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { recordScheduleProvenance } from './schedule-launcher.js'
 import { classifyScheduleNotification } from './notification-classifier.js'
-import { occurrenceKey, SchedulerStore, SCHEDULE_RUN_LIMIT } from './scheduler-store.js'
+import { SchedulerStore, SCHEDULE_RUN_LIMIT } from './scheduler-store.js'
 
 const headers = { host: 'localhost', origin: 'http://localhost' }
 const offlineOwner = { id: 'offline-studio', name: 'Fictional Studio', isLocal: false, online: false, lifecycleGeneration: 'paired-offline' }
@@ -129,20 +128,13 @@ describe('hub schedule notification integration', () => {
       target: offlineTarget,
       recurrence: { type: 'once', at: dueAt }, timezone: 'UTC', notify: 'always',
     })
-    const retained: ScheduleRun[] = Array.from({ length: SCHEDULE_RUN_LIMIT }, (_, index) => ({
-      id: `retained-${index}`, scheduleId: schedule.id, launchId: `retained-launch-${index}`,
-      computerId: schedule.target.computerId, lifecycleGeneration: schedule.target.lifecycleGeneration,
-      occurrenceAt: new Date(seedNow + index).toISOString(),
-      trigger: 'manual', status: 'failed', endedAt: new Date(seedNow + index).toISOString(),
+    // Use real admission and the paired snapshot writer without fsyncing each fixture row separately.
+    const retained = await seed['commit']((state) => ({
+      result: Array.from({ length: SCHEDULE_RUN_LIMIT }, (_, index) =>
+        seed['admitRun'](state, schedule.id, new Date(seedNow + index).toISOString(), 'manual', 'failed').result!),
     }))
     const notifications = retained.map((run) => classifyScheduleNotification(schedule, run, dueAt)[0])
-    const state = JSON.parse(await readFile(seed.statePath, 'utf8'))
-    state.runs = retained
-    state.runSchedules = Object.fromEntries(retained.map((run) => [run.id, schedule]))
-    state.occurrences = Object.fromEntries(retained.map((run) =>
-      [occurrenceKey(run.scheduleId, run.occurrenceAt), run.id]))
-    state.notificationFences = notifications.slice(1).map((notification) => notification.id)
-    await writeFile(seed.statePath, JSON.stringify(state))
+    await seed.claimNotifications(notifications.slice(1).map((notification) => notification.id))
     const push = new PushNotificationService(directory, sender)
     await push.initialize()
     await push.subscribe({ endpoint: 'https://push.example.test/fictional', keys: { p256dh: 'public', auth: 'auth' } })
@@ -154,8 +146,10 @@ describe('hub schedule notification integration', () => {
     await runtime.notificationCenter!.flush()
     const runs = runtime.scheduler!.store.allRuns()
     expect(runs).toHaveLength(SCHEDULE_RUN_LIMIT)
-    expect(runs.some((run) => run.occurrenceAt === dueAt && run.trigger === 'schedule')).toBe(true)
-    expect(runs.some((run) => run.id === retained[0].id)).toBe(true)
+    expect(runs.find((run) => run.occurrenceAt === dueAt && run.trigger === 'schedule')).toMatchObject({
+      status: 'pending', lifecycleGeneration: offlineOwner.lifecycleGeneration,
+    })
+    expect(runs.find((run) => run.id === retained[0].id)?.lifecycleGeneration).toBe(offlineOwner.lifecycleGeneration)
     expect(runs.some((run) => run.id === retained[1].id)).toBe(false)
     expect((await runtime.notificationCenter!.store.list()).filter((record) => record.id === notifications[0].id))
       .toHaveLength(failReplay ? 0 : 1)

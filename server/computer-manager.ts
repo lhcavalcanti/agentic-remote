@@ -253,9 +253,8 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   knowledgePairingIsCurrent(computerId: string, generation?: string): boolean {
     if (computerId === this.identity.info.id) return true
     const computer = this.registry.get(computerId)
-    return computer !== undefined && (generation === undefined
-      ? !computer.requiresKnowledgePairingPin
-      : generation === computer.lifecycleGeneration)
+    // An active routing ID cannot have belonged to a retired pairing.
+    return computer !== undefined && (generation === undefined || generation === computer.lifecycleGeneration)
   }
 
   async addComputer(input: AddComputerInput): Promise<ComputerSummary> {
@@ -280,7 +279,6 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         baseUrl,
         token,
         lifecycleGeneration: randomUUID(),
-        requiresKnowledgePairingPin: true,
       }
       await this.registry.upsert(computer)
       this.addClient(computer, info)
@@ -348,7 +346,6 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
         baseUrl,
         token,
         lifecycleGeneration: randomUUID(),
-        requiresKnowledgePairingPin: true,
       }
       // Authentication completed before this serialized swap. The old client
       // is never asked to stop its work; only the hub's binding is retired.

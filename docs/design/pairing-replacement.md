@@ -45,7 +45,11 @@ The version 2 registry adds optional `nodeId` and `retiredComputerIds` fields.
 The 3.2.2 reader can open the same registry and sees only the new route.
 Retirement metadata survives an unrelated registry write on that release.
 Its generation-blind Knowledge catalog does not retain the old roots, even
-if post-swap session-link cleanup did not finish. An older reader does not
+if post-swap session-link cleanup did not finish. Roots in both catalog
+files keep their older shape; pairing pins live separately in the private
+metadata so an older release can link a root and read the binding later.
+Pinless roots on a still-active route remain valid on re-upgrade because
+the route has never been reused. An older reader does not
 enforce retirement for new pairing writes; do not make pairing changes
 during a rollback.
 

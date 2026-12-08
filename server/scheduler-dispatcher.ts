@@ -392,10 +392,7 @@ export class SchedulerDispatcher {
         await this.fencePending(run)
         return
       }
-      await this.store.changeRun(run.id, {
-        outcomeUnknown: true,
-        error: 'Target pairing changed; retarget the schedule before recovery',
-      }, run.status)
+      await this.markPairingMismatch(run)
       return
     }
     let result: ScheduleReconciliation
@@ -449,10 +446,7 @@ export class SchedulerDispatcher {
     const stopping = run.status === 'stopping' ? this.store.getRun(run.id) : await this.store.beginStop(run.id, this.at())
     if (stopping.status !== 'stopping' || this.closed) return {}
     if (!this.targetMatches(stopping)) {
-      await this.store.changeRun(stopping.id, {
-        outcomeUnknown: true,
-        error: 'Target pairing changed; stopping requires the pinned pairing',
-      }, stopping.status)
+      await this.markPairingMismatch(stopping)
       return {}
     }
     if (this.launches.has(run.id) && !stopping.sessionId) return {}
@@ -495,6 +489,12 @@ export class SchedulerDispatcher {
     if (!this.options.targetGeneration) return true
     const current = this.options.targetGeneration(run.computerId)
     return current !== undefined && run.lifecycleGeneration === current
+  }
+
+  private async markPairingMismatch(run: ScheduleRun): Promise<void> {
+    const error = 'Target pairing changed; recovery and Stop require the pinned pairing'
+    if (run.outcomeUnknown && run.error === error) return
+    await this.store.changeRun(run.id, { outcomeUnknown: true, error }, run.status)
   }
 
   private async fencePending(run: ScheduleRun): Promise<void> {

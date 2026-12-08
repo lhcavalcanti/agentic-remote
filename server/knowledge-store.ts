@@ -38,6 +38,7 @@ const CONFINED_STATE_FILE = 'knowledge-confined.json'
 interface PersistedKnowledgeState
   extends Partial<Omit<KnowledgeState, 'provisionalRootConfinements'>> {
   order?: unknown
+  rootPairings?: Record<string, unknown>
   provisionalRootConfinements?: Record<string, {
     path?: unknown
     claims?: Array<
@@ -254,6 +255,14 @@ export class KnowledgeStore {
       ...(catalog.roots ?? []).filter((root) => !hiddenIds.has(root.id)),
       ...hidden,
     ]
+    const inlinePins = loaded.some(({ lifecycleGeneration }) => lifecycleGeneration !== undefined)
+    const rootPairings = confined.rootPairings ?? {}
+    const restorePairing = (root: KnowledgeRoot): KnowledgeRoot => {
+      const generation = Object.hasOwn(rootPairings, root.id) ? rootPairings[root.id] : undefined
+      return typeof generation === 'string' && generation
+        ? { ...root, lifecycleGeneration: generation }
+        : root
+    }
     const order = new Map(
       (Array.isArray(confined.order) ? confined.order : [])
         .filter((id): id is string => typeof id === 'string')
@@ -266,12 +275,12 @@ export class KnowledgeStore {
         ...loaded
           .filter((root) => order.has(root.id))
           .sort((left, right) => order.get(left.id)! - order.get(right.id)!),
-      ],
+      ].map(restorePairing),
       ...metadata,
     }
     this.persistedText = { catalog: catalogText, confined: confinedText }
     this.rootReservations.clear()
-    if (catalogText === undefined || legacyCatalog) await this.persist()
+    if (catalogText === undefined || legacyCatalog || inlinePins) await this.persist()
   }
 
   setPairingPolicy(isCurrent: (root: KnowledgeRoot) => boolean): void {
@@ -904,27 +913,32 @@ export class KnowledgeStore {
   private async write(state: KnowledgeState): Promise<void> {
     const confined = (root: KnowledgeRoot, from: KnowledgeState) =>
       from.rootConfinements[root.id] !== undefined
+    // Older releases may copy a root into a strict v1 binding as-is.
+    const catalogRoot = ({ lifecycleGeneration: _pin, ...root }: KnowledgeRoot) => root
     const catalog = JSON.stringify(
-      { roots: state.roots.filter((root) => !confined(root, state)) },
+      { roots: state.roots.filter((root) => !confined(root, state)).map(catalogRoot) },
       null,
       2,
     )
     const hiddenRoots = state.roots.filter((root) => confined(root, state))
+    const rootPairings = Object.fromEntries(state.roots.flatMap(({ id, lifecycleGeneration }) =>
+      lifecycleGeneration ? [[id, lifecycleGeneration]] : []))
     const metadata = {
       provisionalRootIds: state.provisionalRootIds,
       rootConfinements: state.rootConfinements,
       provisionalRootConfinements: state.provisionalRootConfinements,
+      ...(Object.keys(rootPairings).length ? { rootPairings } : {}),
     }
     const hidden = JSON.stringify(
       {
         order: state.roots.map((root) => root.id),
-        roots: hiddenRoots,
+        roots: hiddenRoots.map(catalogRoot),
         ...metadata,
       },
       null,
       2,
     )
-    // A hub that has never confined or reserved a root needs no second file.
+    // A hub with no extra root metadata needs no second file.
     const unused =
       this.persistedText.confined === undefined &&
       hiddenRoots.length === 0 &&

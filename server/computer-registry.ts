@@ -10,7 +10,6 @@ export interface RegisteredComputer {
   baseUrl: string
   token: string
   lifecycleGeneration?: string
-  requiresKnowledgePairingPin?: true
 }
 
 interface DurableRegisteredComputer extends RegisteredComputer {

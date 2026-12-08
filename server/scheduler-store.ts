@@ -788,10 +788,10 @@ export class SchedulerStore extends EventEmitter<{ changed: [event: SchedulerCha
       // Overlap can update several runs; invalidate the whole schedule.
       const change = { result: stopping, scheduleId: run.scheduleId, runIds: [] as string[] }
       if (run.status !== 'pending' || !pairingIsCurrent(run)) return change
-      const previous = next.runs.slice(0, position).filter((other) =>
-        other.scheduleId === run.scheduleId && isInFlight(other) && pairingIsCurrent(other))
-      if (!previous.length) return change
       const policy = next.runSchedules[id].overlap
+      const previous = next.runs.slice(0, position).filter((other) =>
+        other.scheduleId === run.scheduleId && isInFlight(other) && (policy !== 'replace' || pairingIsCurrent(other)))
+      if (!previous.length) return change
       const endedAt = this.now()
       if (policy === 'skip') {
         next.runs[position] = scheduleRunSchema.parse({

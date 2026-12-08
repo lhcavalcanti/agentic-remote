@@ -21327,6 +21327,59 @@ describe('App', () => {
     expect(within(dialog).getByLabelText('Pairing token')).toHaveValue('')
   })
 
+  it.each([
+    ['Add', 'still absent'],
+    ['Add', 'confirmed'],
+    ['Replace', 'still absent'],
+    ['Replace', 'confirmed'],
+  ] as const)('rechecks an unseen destination omitted after %s submission (%s)', async (action, outcome) => {
+    const source = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-pairing' }
+    const reply = { ...source, id: 'unseen-route', name: 'Delayed reply name', lifecycleGeneration: 'fresh-pairing' }
+    const confirmed = { ...reply, name: 'Verified pairing' }
+    vi.mocked(listComputers).mockResolvedValue(action === 'Replace' ? [computer, source] : [computer])
+    let finishPairing!: (value: ComputerSummary) => void
+    const pending = new Promise<ComputerSummary>((resolve) => { finishPairing = resolve })
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    if (action === 'Replace') {
+      vi.mocked(replaceComputer).mockReturnValueOnce(pending)
+      fireEvent.click(dialog.getByRole('button', { name: 'Replace' }))
+      fireEvent.change(dialog.getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-replace' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Confirm replacement' }))
+    } else {
+      vi.mocked(addComputer).mockReturnValueOnce(pending)
+      fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+      fireEvent.change(dialog.getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
+    }
+
+    // Neither the mutation's destination nor any event for it reached the tab.
+    vi.mocked(listComputers).mockResolvedValue([computer])
+    const check = dialog.getByRole('button', { name: 'Check connection' })
+    fireEvent.click(check)
+    await dialog.findByText(`${computer.name}: Online`)
+    expect(dialog.queryByRole('button', { name: 'Remove Previous pairing' })).not.toBeInTheDocument()
+
+    let finishVerification!: (value: ComputerSummary[]) => void
+    vi.mocked(listComputers).mockReturnValue(new Promise((resolve) => { finishVerification = resolve }))
+    const reads = vi.mocked(listComputers).mock.calls.length
+    await act(async () => { finishPairing(reply) })
+    expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
+    expect(listComputers).toHaveBeenCalledTimes(reads + 1)
+
+    await act(async () => { finishVerification(outcome === 'confirmed' ? [computer, confirmed] : [computer]) })
+    expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
+    if (outcome === 'confirmed') {
+      expect(dialog.getByRole('button', { name: 'Remove Verified pairing' })).toBeVisible()
+    } else {
+      expect(dialog.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    }
+  })
+
   it.each([true, false])('reconciles an overtaken Remove reply when the newer pairing still exists: %s', async (retained) => {
     const remote = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-generation' }
     const current = { ...remote, name: 'Current pairing', lifecycleGeneration: 'new-generation' }
@@ -21372,7 +21425,8 @@ describe('App', () => {
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, oldChat])
     vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? oldChat : session)
-    vi.mocked(addComputer).mockResolvedValueOnce(fresh)
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
     window.history.replaceState({}, '', `/?computer=${remote.id}&session=${oldChat.id}`)
     render(<App />)
     await screen.findByRole('button', { name: /^Old paired chat,/ })
@@ -21383,7 +21437,14 @@ describe('App', () => {
     fireEvent.change(within(dialog).getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
     fireEvent.change(within(dialog).getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add computer' }))
+    // This roster was read before the unseen Remove/Add and still shows the
+    // submitted generation. The Add reply is the first evidence of its successor.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
+    await within(dialog).findByText(`${computer.name}: Online · ${remote.name}: Online`)
+    const reads = vi.mocked(listComputers).mock.calls.length
+    await act(async () => { finishAdd(fresh) })
     expect(await within(dialog).findByText(fresh.name, { exact: true })).toBeVisible()
+    expect(listComputers).toHaveBeenCalledTimes(reads)
 
     vi.mocked(getSession).mockImplementation(async (id) => id === fresh.id ? freshChat : session)
     await act(async () => {

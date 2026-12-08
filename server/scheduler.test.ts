@@ -383,6 +383,51 @@ describe('scheduler durable store', () => {
     else expect(launcher.stop).not.toHaveBeenCalled()
   })
 
+  it.each(['skip', 'replace'] as const)('honors %s after retargeting without stopping a retired predecessor', async (overlap) => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    let retired = false
+    const { store, schedule, launcher, dispatcher } = await fixture({ target, overlap, enabled: false }, () => true,
+      (id) => id === target.computerId ? (retired ? undefined : 'pair-a') : 'pair-b')
+    await dispatcher.start()
+    const previous = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    retired = true
+    await store.update(schedule.id, {
+      revision: schedule.revision,
+      target: { ...target, computerId: 'other-studio', lifecycleGeneration: 'pair-b' },
+    })
+
+    const next = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(store.getRun(next.id).status).toBe(overlap === 'skip' ? 'missed' : 'pending')
+    if (overlap === 'skip') expect(store.getRun(next.id).error).toMatch(/skipped because another run is in flight/i)
+    expect(store.getRun(previous.id)).toMatchObject({ status: 'running', outcomeUnknown: true })
+    expect(launcher.stop).not.toHaveBeenCalled()
+    expect(launcher.launch).toHaveBeenCalledOnce()
+  })
+
+  it('does not rewrite state or pairing metadata while polling a retired stopping run', async () => {
+    let generation: string | undefined = 'pair-a'
+    const { store, schedule, launcher, dispatcher } = await fixture({
+      enabled: false, target: { ...createInput().target, lifecycleGeneration: generation },
+    }, () => true, () => generation)
+    await dispatcher.start()
+    const run = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    launcher.reconcile.mockClear()
+    generation = undefined
+    expect(await dispatcher.stopRun(run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    const files = [store.statePath, path.join(store.directory, 'pairings.json')]
+    const stamped = await Promise.all(files.map((file) => readFile(file, 'utf8')))
+
+    await settle(dispatcher)
+
+    expect(await Promise.all(files.map((file) => readFile(file, 'utf8')))).toEqual(stamped)
+    expect(store.getRun(run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    expect(launcher.stop).not.toHaveBeenCalled()
+    expect(launcher.reconcile).not.toHaveBeenCalled()
+  })
+
   it('frees capacity for retargeting after a queue fills with unlaunched unpinned legacy runs', async () => {
     const { store, schedule, directory, launcher } = await retainedHistory('never', 'failed')
     const target = { ...schedule.target, lifecycleGeneration: 'pair-b' }

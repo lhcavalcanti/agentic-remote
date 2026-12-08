@@ -14831,17 +14831,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setComputers(computersRef.current)
   }
 
-  const settingsReplyRenderSequence = eventSequenceRef.current
+  // The pending settings actions retain the callbacks from submission.
+  const pairingReplySequence = eventSequenceRef.current
+  const pairingReplyRosterGeneration = computerRecordsSnapshotApplied.current
+
+  function recheckAbsentPairingReply(computerId: string): boolean {
+    if (unpairedSince(computerId, pairingReplySequence)) {
+      // We may have seen only the old pairing's removal.
+      void authoritativeRefreshRef.current().catch(() => undefined)
+    } else if (computerRecordsSnapshotApplied.current > pairingReplyRosterGeneration) {
+      // The newer roster omitted this destination, even if it never had a
+      // per-ID removal. Let a fresh roster decide whether it is still paired.
+      void checkComputerConnections().catch(() => undefined)
+    } else {
+      return false
+    }
+    return true
+  }
+
   function applyComputerAddReply(computer: ComputerSummary) {
     if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
     const submitted = computers.find(({ id }) => id === computer.id)
     const current = computersRef.current.find(({ id }) => id === computer.id)
-    if (unpairedSince(computer.id, settingsReplyRenderSequence)) {
-      // We may have seen only the old pairing's removal. Confirm the new
-      // owner rather than installing a reply that could have been overtaken.
-      if (!current) void authoritativeRefreshRef.current().catch(() => undefined)
-      return
-    }
+    if (!current && recheckAbsentPairingReply(computer.id)) return
+    if (unpairedSince(computer.id, pairingReplySequence)) return
     if (current) {
       // Add can reuse an ID when this tab missed Remove. Replace only the
       // generation from submission, never a pairing already installed live.
@@ -14894,7 +14907,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     discardUnpairedComputers(new Set([computerId]))
   }
 
-  const replacementRenderSequence = eventSequenceRef.current
   function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
     // Replace checks the displayed generation before submitting and keeps this
     // render's callback. Compare it with the live records, even before React
@@ -14914,19 +14926,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
     if (destination?.lifecycleGeneration === computer.lifecycleGeneration ||
       isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
-    const retiredSinceSubmission =
-      (computerEventSequenceRef.current.get(computer.id) || 0) > replacementRenderSequence
-    if (retiredSinceSubmission && !destination && previousComputerId === computer.id) {
-      // The socket might have delivered only the removal half of this swap.
-      // Read the current pairing rather than trusting an ambiguous reply.
-      void authoritativeRefreshRef.current().catch(() => undefined)
-      return
-    }
+    if (!destination && recheckAbsentPairingReply(computer.id)) return
     if (
       !submitted?.lifecycleGeneration ||
       (previous && !sourceMatches) ||
       (destination && destination.id !== previousComputerId) ||
-      retiredSinceSubmission
+      unpairedSince(computer.id, pairingReplySequence)
     ) {
       return
     }

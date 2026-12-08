@@ -2570,7 +2570,7 @@ describe('App', () => {
       capturedAt: '2026-09-05T00:00:00.000Z',
       servers: [{ name: 'project-tools', status: 'connected', source: 'project' }],
     }))
-    vi.mocked(createSession).mockResolvedValue(session)
+    vi.mocked(createSession).mockReset().mockResolvedValue(session)
     vi.mocked(getRuntimeOptions).mockResolvedValue({
       current: {
         model: 'fixture-model',
@@ -2674,7 +2674,7 @@ describe('App', () => {
         allowDuringAgentExecution: true,
       },
     ])
-    vi.mocked(sendMessage).mockResolvedValue(session)
+    vi.mocked(sendMessage).mockReset().mockResolvedValue(session)
     vi.mocked(transcribeAudio).mockResolvedValue({
       transcript: 'Transcribed walking idea',
       durationSeconds: 12,
@@ -15132,12 +15132,18 @@ describe('App', () => {
 
     async function startSession(computerId?: string) {
       fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
+      const dialog = within(await screen.findByRole('dialog', { name: 'Choose a folder' }))
       if (computerId) {
-        const dialog = screen.getByRole('dialog', { name: 'Choose a folder' })
-        fireEvent.change(within(dialog).getByLabelText('Computer'), { target: { value: computerId } })
-        await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Create session' })).toBeEnabled())
+        const computer = dialog.getByLabelText<HTMLSelectElement>('Computer')
+        if (computer.value !== computerId) fireEvent.change(computer, { target: { value: computerId } })
       }
-      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      const create = dialog.getByRole('button', { name: 'Create session' })
+      await waitFor(() => {
+        if (computerId) expect(dialog.getByLabelText('Computer')).toHaveValue(computerId)
+        expect(dialog.queryByText('Loading folders…')).not.toBeInTheDocument()
+        expect(create).toBeEnabled()
+      })
+      await act(async () => { fireEvent.click(create) })
       return within(screen.getByRole('main')).findByRole('status', { name: 'Starting session' })
     }
 
@@ -15288,13 +15294,13 @@ describe('App', () => {
       const creation = slowCreation()
       vi.mocked(listComputers).mockResolvedValue([computer, remote])
       answerAs(old)
-      let finishSend!: (value: ManagedSession) => void
-      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((resolve) => { finishSend = resolve }))
       render(<App />)
       await screen.findByRole('button', { name: /^Project chat,/ })
       await startSession(remote.id)
       send('First held prompt')
       send('Second held prompt')
+      let finishSend!: (value: ManagedSession) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((resolve) => { finishSend = resolve }))
       await creation.finish(old)
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
 

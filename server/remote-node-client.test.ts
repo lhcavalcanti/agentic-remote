@@ -187,6 +187,55 @@ it.each([false, true])('retries a failed startup probe before recording (modern 
   } finally { owner.stop() }
 })
 
+it.each(['finishes', 'browser cancels'] as const)('lets a dispatched recording continue after its client retires until it %s', async (outcome) => {
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn(), info)
+  let dispatch!: (signal: AbortSignal) => void
+  let finish!: (response: Response) => void
+  const dispatched = new Promise<AbortSignal>((resolve) => { dispatch = resolve })
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
+  const browser = new AbortController()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (new URL(String(input)).pathname === '/node-api/info') return Response.json(info)
+    dispatch(init!.signal!)
+    return pending
+  })
+  const result = owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'), browser.signal)
+  const observed = result.catch((error: unknown) => error)
+  try {
+    const requestSignal = await dispatched
+    owner.stop()
+    expect(requestSignal.aborted).toBe(false)
+    if (outcome === 'browser cancels') {
+      browser.abort()
+      expect(requestSignal.aborted).toBe(true)
+    }
+    finish(Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+    if (outcome === 'browser cancels') await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    else await expect(result).resolves.toMatchObject({ transcript: 'Synthetic recording' })
+  } finally {
+    owner.stop()
+    finish(Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+    await observed
+  }
+})
+
+it('does not dispatch a recording when the client retires during the identity read', async () => {
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn(), info)
+  let finish!: (response: Response) => void
+  const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const recording = owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'))
+  owner.stop()
+  finish(Response.json(info))
+  await expect(recording).rejects.toThrow()
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+})
+
 it('rejects a node info response without a usable computer name', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
     id: 'paired-node', name: null, version: 'test',

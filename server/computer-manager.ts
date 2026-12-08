@@ -457,6 +457,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     retireState = false,
   ): void {
     const previous = this.clients.get(previousId)
+    if (!retireState && previousId === computer.id && previous?.requiresEventSocketIdentity) {
+      // Reconnect replaces the transport, not what we know about this pairing.
+      info = { ...info, eventSocketIdentity: 1 }
+    }
     this.clients.delete(previousId)
     if (previousId !== computer.id) this.remoteStopFences.delete(previousId)
     this.invalidateRemoteReads(previousId)

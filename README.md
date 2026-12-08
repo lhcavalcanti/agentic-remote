@@ -220,7 +220,7 @@ hub and paired computers.
 | --- | --- |
 | [Using Agentic Remote](docs/usage.md) | Sessions, the queue, Knowledge, shortcuts, providers, tmux |
 | [Oracle](docs/oracle.md) | Ask and Delegate, its settings and memory, Conversation mode |
-| [Voice](docs/voice.md) | Live dictation, the Parakeet engine, transcribing on another computer |
+| [Voice](docs/voice.md) | Live dictation, the Parakeet engine, choosing separate computers for dictation and Conversation |
 | [Running Agentic Remote](docs/operations.md) | Setup, service commands, feature flags, Dev Tunnels, troubleshooting |
 | [Security policy](SECURITY.md) | The trust boundary, allowed origins and folders, reporting a vulnerability |
 | [Deployment and promotion](docs/deployment-promotion.md) | Development and production runtimes, the merge gate, promotion, rollback |

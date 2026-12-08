@@ -1,4 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
+import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
 import type {
@@ -8,8 +9,8 @@ import type {
 } from '../shared/session-categories'
 import { skillSettingsSchema, type SkillSettingsSnapshot, type SkillToggle } from '../shared/skill-settings'
 import {
+  hubTranscriptionModelsSchema,
   measurementProgressSchema,
-  transcriptionModelsSchema,
   type MeasurementProgress,
   type SpeechModelId,
   type TranscriptionModels,
@@ -31,14 +32,14 @@ export async function getHubHealth(signal?: AbortSignal): Promise<HubHealth> {
 
 /** The speech-to-text models of the computer that transcribes for this hub. */
 export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<TranscriptionModels> {
-  return transcriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
+  return hubTranscriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
 }
 
 /** Starts measuring a model there; the result arrives in the model list. */
-export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress> {
+export async function measureTranscriptionModel(modelId: SpeechModelId, owner?: AudioOwnerPin): Promise<MeasurementProgress> {
   const started = await request<{ measuring?: unknown } | null>('/api/transcription/models/measure', {
     method: 'POST',
-    body: JSON.stringify({ modelId }),
+    body: JSON.stringify({ modelId, owner }),
   })
   const measuring = measurementProgressSchema.safeParse(started?.measuring)
   if (!measuring.success) throw new Error('The hub did not confirm the measurement')
@@ -1221,10 +1222,24 @@ function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
   return body
 }
 
-export async function transcribeAudio(file: File): Promise<AudioTranscription> {
+export async function getTranscriptionOwner(): Promise<AudioOwnerPin | undefined> {
+  try {
+    const result = await request<{ owner: AudioOwnerPin }>('/api/transcriptions/owner', { cache: 'no-store' })
+    if (!result.owner?.computerId || !result.owner.lifecycleGeneration) {
+      throw new Error('The hub did not confirm the transcription computer.')
+    }
+    return result.owner
+  } catch (error) {
+    if (error instanceof SubmissionError && error.statusCode === 404) return undefined
+    throw error
+  }
+}
+
+export async function transcribeAudio(file: File, owner?: AudioOwnerPin): Promise<AudioTranscription> {
   return request<AudioTranscription>('/api/transcriptions', {
     method: 'POST',
     body: fileUploadBody('audio', file),
+    headers: owner ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)) } : undefined,
   })
 }
 

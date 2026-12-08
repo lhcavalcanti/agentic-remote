@@ -16,7 +16,8 @@ async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'r
   await installFakeDictationCapture(page)
   const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden' })
   const context = page.context()
-  await context.route((url) => url.pathname.startsWith('/api/dictation/'), (route) => route.continue())
+  await context.route((url) => url.pathname.startsWith('/api/dictation/') ||
+    url.pathname === '/api/transcriptions/owner', (route) => route.continue())
   await context.routeWebSocket((url) => url.pathname === '/api/dictation', (socket) => {
     socket.connectToServer()
   })

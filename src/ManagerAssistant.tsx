@@ -916,7 +916,7 @@ export function ManagerAssistant({
         if (input && document.activeElement === input) input.setSelectionRange(selection[0], selection[1])
       })
     },
-    startFallback: () => void voice.start(),
+    startFallback: (owner) => void voice.start({ owner }),
     announce: (message) => announce(message),
     onError: (message) => setSendError(message),
     onEnd: (outcome) => {

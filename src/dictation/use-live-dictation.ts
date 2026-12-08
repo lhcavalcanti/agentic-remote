@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
+import { getTranscriptionOwner } from '../api'
 import {
   beginSpan,
   cancelSpan,
@@ -31,12 +33,13 @@ export type LiveDictationOutcome = 'finished' | 'cancelled' | 'failed'
 const FOLLOW_SLACK_PX = 8
 
 export interface LiveDictationClientLike {
-  start(): Promise<void>
+  start(owner?: AudioOwnerPin): Promise<void>
   stop(): Promise<void>
   cancel(): void
 }
 
 export interface LiveDictationDependencies {
+  captureOwner(): Promise<AudioOwnerPin | undefined>
   fetchCapabilities(): Promise<DictationCapabilities>
   createClient(callbacks: LiveDictationCallbacks): LiveDictationClientLike
   audioWorkletSupported(): boolean
@@ -53,7 +56,7 @@ export interface UseLiveDictationOptions {
   /** Stores the draft when dictation ends; tentative text never reaches it. */
   setDraft: (draft: string, selection?: [number, number]) => void
   /** Today's record-and-upload dictation. */
-  startFallback: () => void
+  startFallback: (owner: AudioOwnerPin | undefined) => void
   /** The composer's polite live region. */
   announce: (message: string) => void
   /** Shows a failure where the composer shows its other errors, so it is seen and stays. */
@@ -87,6 +90,7 @@ interface Stream {
 }
 
 const defaultDependencies: LiveDictationDependencies = {
+  captureOwner: getTranscriptionOwner,
   fetchCapabilities: () => fetchDictationCapabilities(),
   createClient: (callbacks) => new LiveDictationClient(callbacks),
   audioWorkletSupported: () => typeof globalThis.AudioWorkletNode === 'function',
@@ -257,13 +261,25 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const stream: Stream = { text: '', ended: false }
     streamRef.current = stream
     setStatus('connecting')
+    let owner: AudioOwnerPin | undefined
     const fallback = (reason?: string) => {
       settle(stream, 'failed')
-      optionsRef.current.startFallback()
+      optionsRef.current.startFallback(owner)
       optionsRef.current.announce(reason ? `Recording instead. ${reason}` : 'Recording instead')
+    }
+    const fail = (error: unknown) => {
+      if (stream.ended) return
+      settle(stream, 'failed')
+      optionsRef.current.onError(error instanceof Error && error.message ? error.message : 'Live dictation could not start')
     }
     const deps: LiveDictationDependencies = { ...defaultDependencies, ...optionsRef.current.dependencies }
     if (!deps.microphoneSupported()) return fallback('This page cannot use the microphone')
+    try {
+      owner = await deps.captureOwner()
+    } catch (error) {
+      return fail(error)
+    }
+    if (stream.ended) return
     let capabilities: DictationCapabilities | undefined
     try {
       capabilities = await deps.fetchCapabilities()
@@ -296,12 +312,11 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     })
     stream.client = client
     try {
-      await client.start()
+      await client.start(owner)
     } catch (error) {
       if (stream.ended) return
       if (error instanceof LiveDictationStartError && error.fallback) return fallback(error.message)
-      settle(stream, 'failed')
-      optionsRef.current.onError(error instanceof Error && error.message ? error.message : 'Live dictation could not start')
+      fail(error)
       return
     }
     if (stream.ended) return

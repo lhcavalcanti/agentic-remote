@@ -8,12 +8,17 @@ import Fastify from 'fastify'
 import fastifyWebsocket from '@fastify/websocket'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
+import { audioOwnerBinding } from '../shared/audio-owners.js'
+import type { ComputerSummary } from '../shared/contracts.js'
+import type { SettingsProfileSnapshot } from '../shared/settings-profile.js'
 import type { MeasurementProgress, SpeechModelId, TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
+import { ComputerRegistry } from './computer-registry.js'
 import type { LiveDictationEngine, LiveDictationEngineState } from './live-dictation-host.js'
 import type { LiveDecodeOptions, LiveDecodeResult } from './live-dictation-session.js'
 import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
 import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
+import { RemoteNodeClient } from './remote-node-client.js'
 import type { SessionService } from './session-service.js'
 import type { TranscriptionModelsSource } from './speech-model-catalog.js'
 import { MeasurementRefusal } from './speech-model-measurement.js'
@@ -159,9 +164,24 @@ const models = (runtime: Runtime, headers = trusted) =>
 const measure = (runtime: Runtime, body: unknown, headers = trusted) =>
   requestJson(runtime.baseUrl, 'POST', '/api/transcription/models/measure', headers, body)
 
-async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name = 'Speech node'): Promise<void> {
+async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name = 'Speech node'): Promise<ComputerSummary> {
   const paired = await requestJson(hub.baseUrl, 'POST', '/api/computers', trusted, { baseUrl: node.baseUrl, token: node.token, name })
   expect(paired.statusCode).toBe(201)
+  return (paired.body as { computer: ComputerSummary }).computer
+}
+
+async function selectTranscriptionOwner(hub: Runtime, computer: ComputerSummary): Promise<void> {
+  const profile = await requestJson(hub.baseUrl, 'GET', '/api/settings')
+  const { settings } = profile.body as { settings: SettingsProfileSnapshot }
+  const updated = await requestJson(hub.baseUrl, 'PATCH', '/api/settings', trusted, {
+    changes: {
+      transcriptionOwner: {
+        value: audioOwnerBinding(computer),
+        baseRevision: settings.revision,
+      },
+    },
+  })
+  expect(updated.statusCode).toBe(200)
 }
 
 /** A paired computer released before speech model measurements, or one that answers nonsense. */
@@ -207,8 +227,13 @@ describe('speech model routes', () => {
     const local = new FakeModels('Studio')
     const hub = await runtime({ role: 'hub', models: local })
 
-    expect(await models(hub)).toEqual({ statusCode: 200, body: await local.snapshot() })
-    expect(await measure(hub, { modelId: 'parakeet-ultra' })).toEqual({
+    const listed = await models(hub)
+    const { owner } = listed.body as TranscriptionModels
+    expect(listed).toEqual({ statusCode: 200, body: {
+      ...await local.snapshot(),
+      owner: { computerId: expect.any(String), lifecycleGeneration: expect.any(String) },
+    } })
+    expect(await measure(hub, { modelId: 'parakeet-ultra', owner })).toEqual({
       statusCode: 202,
       body: { measuring: { modelId: 'parakeet-ultra', phase: 'waiting', completed: 0, total: 9, startedAt: '2026-12-05T18:00:00.000Z' } },
     })
@@ -216,7 +241,7 @@ describe('speech model routes', () => {
 
     for (const headers of [{ host: trusted.host, origin: 'https://evil.test' }, { host: 'evil.test', origin: trusted.origin }]) {
       expect((await models(hub, headers)).statusCode).toBe(403)
-      expect((await measure(hub, { modelId: 'parakeet-ultra' }, headers)).statusCode).toBe(403)
+      expect((await measure(hub, { modelId: 'parakeet-ultra', owner }, headers)).statusCode).toBe(403)
     }
     expect(local.measured).toEqual(['parakeet-ultra'])
   })
@@ -224,11 +249,12 @@ describe('speech model routes', () => {
   it('refuses a request that does not name one known model, and passes on a refusal', async () => {
     const local = new FakeModels('Studio')
     const hub = await runtime({ role: 'hub', models: local })
-    for (const body of [{}, { modelId: 'gpt-voice' }, { modelId: 'parakeet-ultra', url: 'https://models.test/x.bin' }]) {
+    const { owner } = (await models(hub)).body as TranscriptionModels
+    for (const body of [{ owner }, { owner, modelId: 'gpt-voice' }, { owner, modelId: 'parakeet-ultra', url: 'https://models.test/x.bin' }]) {
       expect((await measure(hub, body)).statusCode).toBe(400)
     }
     local.refusal = new MeasurementRefusal('Studio is already measuring a model', 409)
-    expect(await measure(hub, { modelId: 'parakeet-ultra' })).toEqual({
+    expect(await measure(hub, { modelId: 'parakeet-ultra', owner })).toEqual({
       statusCode: 409, body: { error: 'Studio is already measuring a model' },
     })
     expect(local.measured).toEqual([])
@@ -237,20 +263,21 @@ describe('speech model routes', () => {
   it('asks the paired computer that transcribes for this hub, which accepts only its hub', async () => {
     const remote = new FakeModels('Speech node')
     const node = await runtime({ role: 'node', models: remote })
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Speech node')
     const local = new FakeModels('Studio')
     const hub = await runtime({ role: 'hub', models: local })
-    await pair(hub, node)
+    const computer = await pair(hub, node)
+    await selectTranscriptionOwner(hub, computer)
+    const owner = { computerId: computer.id, lifecycleGeneration: computer.lifecycleGeneration }
 
     await vi.waitFor(async () => {
-      expect(await models(hub)).toEqual({ statusCode: 200, body: { ...await remote.snapshot(), computerName: 'Speech node' } })
+      expect(await models(hub)).toEqual({ statusCode: 200, body: { ...await remote.snapshot(), computerName: 'Speech node', owner } })
     })
-    expect((await measure(hub, { modelId: 'parakeet-ultra' })).statusCode).toBe(202)
+    expect((await measure(hub, { modelId: 'parakeet-ultra', owner })).statusCode).toBe(202)
     expect(remote.measured).toEqual(['parakeet-ultra'])
     expect(local.measured).toEqual([])
 
     remote.refusal = new MeasurementRefusal('Parakeet Ultra is not installed on Speech node', 409)
-    expect(await measure(hub, { modelId: 'parakeet-ultra' })).toEqual({
+    expect(await measure(hub, { modelId: 'parakeet-ultra', owner })).toEqual({
       statusCode: 409, body: { error: 'Parakeet Ultra is not installed on Speech node' },
     })
 
@@ -265,9 +292,9 @@ describe('speech model routes', () => {
   it('lists the catalogue and says why when the transcribing computer cannot answer', async () => {
     const older = await olderNode()
     const confused = await olderNode({ computerName: 7, models: 'none' })
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Old box')
     const hub = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(hub, older, 'Old box')
+    const old = await pair(hub, older, 'Old box')
+    await selectTranscriptionOwner(hub, old)
 
     await vi.waitFor(async () => {
       const listed = (await models(hub)).body as TranscriptionModels
@@ -276,33 +303,136 @@ describe('speech model routes', () => {
     const listed = (await models(hub)).body as TranscriptionModels
     expect(listed.computerName).toBe('Old box')
     expect(listed.models.map((model) => model.state)).toEqual(['unknown', 'unknown', 'unknown'])
-    expect(await measure(hub, { modelId: 'parakeet-ultra' })).toEqual({
+    const owner = { computerId: old.id, lifecycleGeneration: old.lifecycleGeneration }
+    expect(await measure(hub, { modelId: 'parakeet-ultra', owner })).toEqual({
       statusCode: 409, body: { error: 'Update Old box to measure its speech-to-text models' },
     })
 
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Confused box')
     const second = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(second, confused, 'Confused box')
+    await selectTranscriptionOwner(second, await pair(second, confused, 'Confused box'))
     await vi.waitFor(async () => {
       expect(((await models(second)).body as TranscriptionModels).unavailable)
         .toBe('Confused box sent a list of speech-to-text models this hub cannot read')
     })
 
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Quiet box')
     const quiet = await olderNode(await new FakeModels('Quiet box').snapshot(), {})
     const fourth = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(fourth, quiet, 'Quiet box')
+    await selectTranscriptionOwner(fourth, await pair(fourth, quiet, 'Quiet box'))
     await vi.waitFor(async () => {
       expect(((await models(fourth)).body as TranscriptionModels).unavailable).toBeUndefined()
     })
-    expect(await measure(fourth, { modelId: 'parakeet-ultra' })).toEqual({
+    const quietOwner = ((await models(fourth)).body as TranscriptionModels).owner
+    expect(await measure(fourth, { modelId: 'parakeet-ultra', owner: quietOwner })).toEqual({
       statusCode: 502, body: { error: 'Quiet box did not confirm the measurement' },
     })
 
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Nowhere')
     const third = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    expect(((await models(third)).body as TranscriptionModels).unavailable).toBe('Nowhere is not paired')
-    expect(await measure(third, { modelId: 'parakeet-ultra' })).toEqual({ statusCode: 503, body: { error: 'Nowhere is not paired' } })
+    const reason = '"Nowhere" did not identify one paired computer. Choose it again.'
+    expect(((await models(third)).body as TranscriptionModels).unavailable).toBe(reason)
+    expect(await measure(third, { modelId: 'parakeet-ultra', owner })).toEqual({ statusCode: 409, body: { error: reason } })
+  })
+
+  it('does not measure on a same-name replacement until its new pairing is selected', async () => {
+    const retired = await runtime({ role: 'node' })
+    const replacementModels = new FakeModels('Replacement')
+    const replacement = await runtime({ role: 'node', models: replacementModels })
+    const hub = await runtime({ role: 'hub' })
+    const original = await pair(hub, retired)
+    await selectTranscriptionOwner(hub, original)
+    const stale = { computerId: original.id, lifecycleGeneration: original.lifecycleGeneration }
+    const replaced = await requestJson(hub.baseUrl, 'POST', `/api/computers/${original.id}/replace`, trusted, {
+      baseUrl: replacement.baseUrl,
+      token: replacement.token,
+      name: original.name,
+      expectedLifecycleGeneration: original.lifecycleGeneration,
+      confirm: true,
+    })
+    expect(replaced.statusCode).toBe(200)
+    const current = (replaced.body as { computer: ComputerSummary }).computer
+    expect(current).toMatchObject({ name: original.name, requiresExplicitAudioSelection: true })
+    expect(current.id).not.toBe(original.id)
+    expect((await measure(hub, { modelId: 'parakeet-ultra', owner: stale })).statusCode).toBe(409)
+    expect(replacementModels.measured).toEqual([])
+
+    await selectTranscriptionOwner(hub, current)
+    await vi.waitFor(async () => {
+      expect(((await models(hub)).body as TranscriptionModels).unavailable).toBeUndefined()
+    })
+    expect((await measure(hub, { modelId: 'parakeet-ultra', owner: stale })).statusCode).toBe(409)
+    expect(replacementModels.measured).toEqual([])
+    const { owner } = (await models(hub)).body as TranscriptionModels
+    expect(owner).toEqual({ computerId: current.id, lifecycleGeneration: current.lifecycleGeneration })
+    expect((await measure(hub, { modelId: 'parakeet-ultra', owner })).statusCode).toBe(202)
+    expect(replacementModels.measured).toEqual(['parakeet-ultra'])
+  })
+
+  it('refuses unpinned and stale cards when the selected pairing has changed', async () => {
+    const first = new FakeModels('Speech node')
+    const local = new FakeModels('Hub')
+    const node = await runtime({ role: 'node', models: first })
+    const hub = await runtime({ role: 'hub', models: local })
+    const original = await pair(hub, node)
+    const localCard = await models(hub)
+    await selectTranscriptionOwner(hub, original)
+    const modelId = 'parakeet-ultra'
+
+    expect((await measure(hub, { modelId })).statusCode).toBe(400)
+    const { owner } = localCard.body as { owner: unknown }
+    expect(owner).toMatchObject({ computerId: expect.any(String), lifecycleGeneration: expect.any(String) })
+    expect((await measure(hub, { modelId, owner })).statusCode).toBe(409)
+    expect(first.measured).toEqual([])
+    expect(local.measured).toEqual([])
+  })
+
+  it('refuses to dispatch a measurement if the selected owner changes during HTTP identity verification', async () => {
+    const root = await testRoot('transcription-models-verify')
+    const registry = new ComputerRegistry(root)
+    await registry.initialize()
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    await registry.upsert({
+      id: owner.computerId, lifecycleGeneration: owner.lifecycleGeneration,
+      nodeId: 'original-node', name: 'Speech node', baseUrl: 'http://fixture.invalid', token: 'synthetic-only',
+    })
+    const connection = vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const online = vi.spyOn(RemoteNodeClient.prototype, 'online', 'get').mockReturnValue(true)
+    let provideInfo!: (response: Response) => void
+    const info = new Promise<Response>((resolve) => { provideInfo = resolve })
+    let checkingIdentity!: () => void
+    const checking = new Promise<void>((resolve) => { checkingIdentity = resolve })
+    let reads = 0
+    const outbound = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const pathname = new URL(String(url)).pathname
+      if (pathname === '/node-api/info') {
+        if (++reads === 1) return Response.json({}, { status: 503 }) // Startup read.
+        checkingIdentity()
+        return info
+      }
+      if (pathname === '/node-api/transcription/models/measure') {
+        return Response.json({ measuring: await new FakeModels('Speech node').measure('parakeet-ultra') })
+      }
+      return Response.json({ sessions: [] })
+    })
+    try {
+      const hub = await runtime({ role: 'hub', root })
+      const available = await requestJson(hub.baseUrl, 'GET', '/api/computers')
+      const { computers } = available.body as { computers: ComputerSummary[] }
+      await selectTranscriptionOwner(hub, computers.find((computer) => computer.id === owner.computerId)!)
+      const pending = measure(hub, { modelId: 'parakeet-ultra', owner })
+      expect(await Promise.race([checking.then(() => 'verifying'), pending.then((result) => result.statusCode)]))
+        .toBe('verifying')
+
+      await selectTranscriptionOwner(hub, computers.find((computer) => computer.isLocal)!)
+      provideInfo(Response.json({ id: 'original-node', name: 'Speech node', version: 'test' }))
+      expect((await pending).statusCode).toBe(409)
+      expect(outbound.mock.calls.map(([url]) => new URL(String(url)).pathname))
+        .not.toContain('/node-api/transcription/models/measure')
+    } finally {
+      provideInfo(Response.json({}, { status: 503 }))
+      outbound.mockRestore()
+      online.mockRestore()
+      connection.mockRestore()
+    }
   })
 })
 
@@ -400,7 +530,7 @@ describe('speech model measurement on this computer', () => {
     const dictation = await openDictation(hub)
     dictation.send(JSON.stringify({ protocol: 1, type: 'start', streamId: 'stream-1' }))
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect((await measure(hub, { modelId: 'parakeet-ultra' })).statusCode).toBe(202)
+    expect((await measure(hub, { modelId: 'parakeet-ultra', owner: before.owner })).statusCode).toBe(202)
     await new Promise((resolve) => setTimeout(resolve, 600))
     expect(((await models(hub)).body as TranscriptionModels).measuring).toMatchObject({
       modelId: 'parakeet-ultra', phase: 'waiting', completed: 0,

@@ -984,6 +984,18 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   is available. There MUST be no automatic/default Conversation profile, and
   setup and startup MUST NOT download Conversation models or enable the
   feature.
+- App settings MUST keep Conversation's selected computer independently from
+  the transcription computer as the paired computer ID plus its durable
+  lifecycle generation. Renaming that pairing MUST preserve the selection.
+  Removing or replacing it MUST make Conversation unavailable until the user
+  selects a current pairing; it MUST NOT follow the old name to another
+  computer. A legacy name or ID MUST migrate only when it uniquely identifies
+  one current pairing without a fresh replacement route or known detach
+  history, even if Conversation is off. Otherwise it MUST remain unavailable
+  rather than resolve later. `agentic-remote doctor` MUST use the saved
+  Conversation choice when deciding whether the hub needs local voice assets.
+  The ticket MUST bind the selected pairing at issuance and reject reselection
+  before redemption. Queued audio MUST be checked again at actual delivery.
 - Conversation microphone PCM MUST travel only to the hub and, when selected,
   one authenticated paired node. The selected computer MUST perform STT and
   TTS locally. Conversation mode MUST NOT persist raw PCM, synthesized audio,
@@ -2239,6 +2251,21 @@ This does not change the app's upload limits on other access paths.
 
 ### 7.2 Audio transcription
 
+- App settings MUST keep one transcription computer for recorded and live
+  dictation as the paired computer ID plus its durable lifecycle generation,
+  independently of Conversation's computer. Renaming that pairing MUST
+  preserve the selection. Removing or replacing it MUST require reselection
+  and MUST NOT send recording bytes, open a live stream, or fall back by name.
+  A legacy name or ID MUST migrate only when it uniquely identifies one
+  current pairing without a fresh replacement route or known detach history.
+  Otherwise it MUST remain unavailable. Speech-to-text model reads and
+  measurements MUST use the same selected pairing as dictation.
+- The browser MUST pin the selected transcription pairing before recording
+  or when taking in an attached audio file, before it waits in an upload
+  queue. The hub MUST refuse uploads with a missing or stale pairing pin
+  before consuming the audio. A pending delegated upload MUST recheck the
+  exact pairing and that it is online immediately before sending bytes,
+  including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
 - Maximum audio size is 25 MiB and maximum duration is 15 minutes.
@@ -2303,10 +2330,17 @@ This does not change the app's upload limits on other access paths.
   past it, keep the newest words in view, also before text that follows them,
   unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
-  takes a single-use ticket bound to its Origin and address, under the hub's
-  Host and Origin policy. The hub MUST route the stream to the computer that
-  transcribes its audio, relaying to a paired computer over the authenticated
-  node API, and MUST NOT retain what it relays.
+  takes a single-use ticket bound to its Origin, address, and selected
+  transcription pairing, under the hub's Host and Origin policy. The browser
+  MUST capture that pairing before attempting live dictation. A change to
+  the pairing before issuance or redemption MUST refuse the ticket. The hub
+  MUST route the stream to the computer that transcribes its audio, relaying
+  to a paired computer over the authenticated node API, and MUST NOT retain
+  what it relays.
+- The hub MUST revalidate the transcription computer's ID and lifecycle
+  generation before capability lookup, while a paired connection is pending,
+  before recording upload, and before every relayed audio frame. A changed
+  pairing MUST close the stream without forwarding that frame.
 - Partial and final text MUST reach only the socket that sent the audio. Audio,
   partial text, and final text MUST NOT be written to disk, logs, or the
   browser's saved drafts before dictation ends; logs MAY carry stream IDs,
@@ -2345,17 +2379,18 @@ This does not change the app's upload limits on other access paths.
   interruption MUST end dictation visibly and keep the confirmed words. A
   failed engine or connection MUST also keep them and show the failure where
   the composer shows its errors.
-- Without the Parakeet engine, with the transcription computer unpaired,
-  offline, or on an older release, with another stream running, or without
+- Without the Parakeet engine, with the transcription computer offline or on
+  an older release, with another stream running, or without
   AudioWorklet, the microphone MUST fall back to recording and uploading
-  (§7.2), announcing why.
+  (§7.2), announcing why, only if the captured pairing is still the selected
+  one. Otherwise, it MUST ask the user to start again without opening the
+  fallback microphone.
 
 ### 7.4 Speech-to-text models
 
 Settings → Models → Speech to text lists the speech-to-text models this
-release runs, as they stand on the computer that transcribes for the hub (the
-hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
-[the design](design/speech-to-text-models.md).
+release runs, as they stand on the selected Dictation and transcription
+computer. See [the design](design/speech-to-text-models.md).
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
@@ -2402,11 +2437,15 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   longer runs (such as Whisper small before 3.0.0), an entry this release
   cannot read, or a file of another format MUST be ignored, not fatal.
 - The hub MUST serve `GET /api/transcription/models` and
-  `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
-  `400` otherwise) under its Host and Origin policy, routed to the
-  transcribing computer as live dictation is, through its pairing-authenticated
-  `/node-api/transcription/models` routes, which refuse browser origins. The
-  hub MUST validate what a node reports: a measurement attached to another
+  `POST /api/transcription/models/measure` under its Host and Origin policy.
+  The list carries the hub routing ID and lifecycle generation behind the
+  model cards. A measurement POST MUST include that pairing as `owner`
+  alongside `modelId`; a stale pairing MUST be refused both at admission
+  and immediately before dispatch. The hub routes measurements to the
+  transcribing computer as it does live dictation, through its
+  pairing-authenticated `/node-api/transcription/models` routes, which accept
+  only `modelId` in the POST and refuse browser origins. The hub MUST validate
+  what a node reports: a measurement attached to another
   model or version is dropped, a list naming no model it knows falls back to
   the catalogue, and a start the node did not confirm fails with `502`. A
   computer without those routes MUST be asked to update, and an unpaired or

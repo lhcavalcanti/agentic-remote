@@ -18,6 +18,7 @@ const client: VoiceTicketClient = {
   origin: 'https://hub.test',
   address: '10.0.0.4',
 }
+const owner = { computerId: 'owner', lifecycleGeneration: 'registered', computerName: 'Owner' }
 
 describe('VoiceTicketStore', () => {
   it('normalizes the client binding and consumes a ticket exactly once', () => {
@@ -26,10 +27,11 @@ describe('VoiceTicketStore', () => {
     const ticket = tickets.issue({
       origin: 'https://HUB.test:443/',
       address: ' ::ffff:10.0.0.4 ',
-    })
+    }, owner)
 
     expect(tickets.consume(ticket, client)).toEqual({
       expiresAt: Date.parse('2026-10-17T00:00:30.000Z'),
+      owner,
     })
     expect(tickets.consume(ticket, client)).toBeUndefined()
   })
@@ -37,7 +39,7 @@ describe('VoiceTicketStore', () => {
   it('expires tickets and prunes them at the lifetime boundary', () => {
     const time = clock()
     const tickets = new VoiceTicketStore({ ttlMs: 30_000, now: time.now })
-    const ticket = tickets.issue(client)
+    const ticket = tickets.issue(client, owner)
 
     time.advance(30_000)
 
@@ -46,8 +48,8 @@ describe('VoiceTicketStore', () => {
 
   it('binds tickets to both origin and address and burns a mismatched attempt', () => {
     const tickets = new VoiceTicketStore()
-    const wrongOrigin = tickets.issue(client)
-    const wrongAddress = tickets.issue(client)
+    const wrongOrigin = tickets.issue(client, owner)
+    const wrongAddress = tickets.issue(client, owner)
 
     expect(tickets.consume(wrongOrigin, {
       ...client,
@@ -67,7 +69,7 @@ describe('VoiceTicketStore', () => {
     const tickets = new VoiceTicketStore({
       randomBytes: () => Buffer.from(String(token++).padStart(32, '0')),
     })
-    const issued = Array.from({ length: 65 }, () => tickets.issue(client))
+    const issued = Array.from({ length: 65 }, () => tickets.issue(client, owner))
 
     expect(tickets.consume(issued[0], client)).toBeUndefined()
     for (const ticket of issued.slice(1)) {
@@ -78,9 +80,9 @@ describe('VoiceTicketStore', () => {
   it('rejects malformed client bindings before issuing a bearer value', () => {
     const tickets = new VoiceTicketStore()
 
-    expect(() => tickets.issue({ ...client, origin: 'null' }))
+    expect(() => tickets.issue({ ...client, origin: 'null' }, owner))
       .toThrow('valid HTTP origin')
-    expect(() => tickets.issue({ ...client, address: 'not-an-address' }))
+    expect(() => tickets.issue({ ...client, address: 'not-an-address' }, owner))
       .toThrow('valid remote address')
   })
 

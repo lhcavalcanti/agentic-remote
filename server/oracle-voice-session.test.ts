@@ -14,6 +14,7 @@ import {
   type VoiceUtteranceAudioFrame,
 } from './oracle-voice-engine.js'
 import type { EnabledOracleVoiceConfig } from './oracle-voice-config.js'
+import { localConnector } from './oracle-voice-routes.js'
 import {
   DEFAULT_VOICE_BACKEND_LIMITS,
   LocalVoiceBackend,
@@ -372,6 +373,50 @@ describe('VoiceBackendSession', () => {
     expect(engine.calls.filter((call) => (
       call.type === 'stt.accept' || call.type === 'stt.end'
     )).map((call) => call.type)).toEqual(['stt.accept', 'stt.end'])
+  })
+
+  it('does not pass queued pre-roll to local STT after the Conversation owner changes', async () => {
+    let acceptStarted!: () => void
+    let release!: () => void
+    const started = new Promise<void>((resolve) => { acceptStarted = resolve })
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    class BlockingEngine extends FakeVoiceEngine {
+      override async accept(input: VoiceUtteranceAudioFrame): Promise<void> {
+        await super.accept(input)
+        if (input.sequence === 0) {
+          acceptStarted()
+          await gate
+        }
+      }
+    }
+    const engine = new BlockingEngine()
+    const backend = new LocalVoiceBackend(new FakeVoiceEngineFactory(engine), config)
+    const disconnect = vi.fn(async () => undefined)
+    let ownerChanged = false
+    const session = await localConnector(
+      backend,
+      { id: 'hub', name: 'Hub', version: '1.17.0' },
+      () => ownerChanged ? 'Conversation owner changed' : undefined,
+    ).connect({ streamId, output: async () => undefined, disconnect })
+
+    try {
+      await beginUtterance(session)
+      await session.audio(frame(2, 0))
+      await started
+      await session.audio(frame(2, 1))
+      await session.audio(frame(2, 2))
+      const ending = session.control(control('speech_end', 2, { utteranceId: 'u2' }))
+      ownerChanged = true
+      release()
+      await expect(ending).rejects.toMatchObject({ closeCode: 1008, message: 'Conversation owner changed' })
+
+      expect(engine.calls.filter((call) => call.type === 'stt.accept').map((call) => call.sequence))
+        .toEqual([0])
+      expect(disconnect).toHaveBeenCalledWith(expect.objectContaining({ code: 1008 }))
+    } finally {
+      release()
+      await session.close('test complete')
+    }
   })
 
   it('does not overwrite a synchronous final with a recognizing state', async () => {

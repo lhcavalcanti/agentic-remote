@@ -2,8 +2,10 @@ import { EventEmitter } from 'node:events'
 import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import type { TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
+import { ComputerRegistry } from './computer-registry.js'
 import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
 import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
 import {
@@ -135,13 +137,14 @@ function nodeRecording(token: string) {
   }
 }
 
-function recording(): { headers: Record<string, string>; payload: Buffer } {
+function recording(owner: AudioOwnerPin): { headers: Record<string, string>; payload: Buffer } {
   const boundary = 'transcription-app-boundary'
   return {
     headers: {
       host: 'hub.example.test',
       origin: 'https://hub.example.test',
       'content-type': `multipart/form-data; boundary=${boundary}`,
+      [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)),
     },
     payload: Buffer.from([
       `--${boundary}`,
@@ -156,6 +159,31 @@ function recording(): { headers: Record<string, string>; payload: Buffer } {
 }
 
 describe('transcription engine wiring', () => {
+  it('saves the legacy Conversation pairing even when Conversation is off', async () => {
+    const root = await fixtureDirectory()
+    const registry = new ComputerRegistry(root)
+    await registry.initialize()
+    await registry.upsert({
+      id: 'legacy-conversation', name: 'Speech node', lifecycleGeneration: 'conversation-generation',
+      baseUrl: 'http://127.0.0.1:0', token: 'synthetic-only',
+    })
+    vi.stubEnv('AGENTIC_REMOTE_ORACLE_VOICE', 'off')
+    vi.stubEnv('AGENTIC_REMOTE_VOICE_COMPUTER', ' Speech node ')
+    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
+    const runtime = await buildApp({ dataDirectory: root, logger: false, role: 'hub', managerAgent: false })
+    try {
+      expect(runtime.voiceConfig.enabled).toBe(false)
+      expect(runtime.settingsProfileStore?.snapshot().values).toMatchObject({
+        conversationOwner: {
+          computerId: 'legacy-conversation', lifecycleGeneration: 'conversation-generation', computerName: 'Speech node',
+        },
+        transcriptionOwner: { computerId: runtime.identity.info.id },
+      })
+    } finally {
+      await runtime.app.close()
+    }
+  })
+
   it('refuses to start with an unknown transcription engine', async () => {
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_ENGINE', 'gpu')
     const dataDirectory = await fixtureDirectory()
@@ -322,7 +350,11 @@ describe('transcription engine wiring', () => {
       expect(models.models.map((model) => model.id)).toEqual(['parakeet-ultra', 'nemotron-streaming', 'zipformer-en'])
       expect(models.models[0]).toMatchObject({ state: 'not-installed', measurable: false })
 
-      const recorded = await runtime.app.inject({ method: 'POST', url: '/api/transcriptions', ...recording() })
+      const recorded = await runtime.app.inject({
+        method: 'POST',
+        url: '/api/transcriptions',
+        ...recording({ computerId: runtime.identity.info.id, lifecycleGeneration: runtime.identity.lifecycleGeneration }),
+      })
       expect(recorded.statusCode, recorded.body).toBe(503)
       expect(recorded.body).toContain('voice-install parakeet-ultra')
       expect(lines.map((line) => JSON.parse(line))).toContainEqual(expect.objectContaining({
@@ -437,7 +469,7 @@ describe('transcription engine wiring', () => {
       const response = await runtime.app.inject({
         method: 'POST',
         url: '/api/transcriptions',
-        ...recording(),
+        ...recording({ computerId: runtime.identity.info.id, lifecycleGeneration: runtime.identity.lifecycleGeneration }),
       })
 
       expect(response.statusCode, response.body).toBe(503)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
 import type {
   MeasurementProgress,
@@ -13,7 +14,7 @@ type MicrophonePermission = PermissionState | 'unknown'
 
 export interface TranscriptionSettingsProps {
   fetchModels?: (signal?: AbortSignal) => Promise<TranscriptionModels>
-  startMeasurement?: (modelId: SpeechModelId) => Promise<MeasurementProgress>
+  startMeasurement?: (modelId: SpeechModelId, owner?: AudioOwnerPin) => Promise<MeasurementProgress>
   fetchCapabilities?: () => Promise<DictationCapabilities>
   queryMicrophonePermission?: () => Promise<PermissionState>
   /** How often a measurement's progress is read. */
@@ -151,12 +152,12 @@ export function TranscriptionSettings({
 
   const measure = useCallback(async (modelId: SpeechModelId) => {
     const model = models?.models.find((entry) => entry.id === modelId)
-    if (!model) return
+    if (!models || !model) return
     setStarting(modelId)
     setStartErrors((errors) => ({ ...errors, [modelId]: undefined }))
     setAnnouncement('')
     try {
-      const progress = await startMeasurement(modelId)
+      const progress = await startMeasurement(modelId, models.owner)
       if (!mounted.current) return
       setWatched({ modelId, name: model.name, measuredBefore: model.measurement?.measuredAt, startedAt: progress.startedAt })
       setModels((previous) => (previous ? { ...previous, measuring: previous.measuring ?? progress } : previous))

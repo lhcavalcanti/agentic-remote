@@ -1,33 +1,35 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { audioOwnerPin, sameAudioOwnerPin, validateAudioOwner, type AudioOwnerBinding, type AudioOwnerSetting } from '../shared/audio-owners.js'
 import type { ComputerSummary } from '../shared/contracts.js'
 import {
+  hubMeasureRequestSchema,
   measureRequestSchema,
   measurementProgressSchema,
   transcriptionModelsSchema,
   type MeasureRequest,
 } from '../shared/transcription-models.js'
 import { unreachableTranscriptionModels, type TranscriptionModelsSource } from './speech-model-catalog.js'
+import { MeasurementRefusal } from './speech-model-measurement.js'
 
 const LIST_TIMEOUT_MS = 5_000
 const MEASURE_TIMEOUT_MS = 15_000
 
 export interface TranscriptionModelComputers {
-  findComputer(nameOrId: string): ComputerSummary | undefined
-  transcriptionModels(computerId: string, signal?: AbortSignal): Promise<unknown>
-  measureTranscriptionModel(computerId: string, input: MeasureRequest, signal?: AbortSignal): Promise<unknown>
+  listComputers(): ComputerSummary[]
+  transcriptionModels(owner: AudioOwnerBinding, signal?: AbortSignal): Promise<unknown>
+  measureTranscriptionModel(owner: AudioOwnerBinding, input: MeasureRequest, signal: AbortSignal, assertOwner: () => void): Promise<unknown>
 }
 
 export interface TranscriptionModelRouteOptions {
   /** This hub's own models. */
   local: TranscriptionModelsSource
   computers: TranscriptionModelComputers
-  /** The computer that transcribes audio (AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER); this hub when unset. */
-  computerName?: string
+  owner: () => AudioOwnerSetting
 }
 
 type Target =
-  | { kind: 'local' }
-  | { kind: 'remote'; computer: ComputerSummary }
+  | { kind: 'local'; binding: AudioOwnerBinding }
+  | { kind: 'remote'; computer: ComputerSummary; binding: AudioOwnerBinding }
   | { kind: 'unavailable'; computerName: string; reason: string }
 
 /**
@@ -39,12 +41,12 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
   app.get('/api/transcription/models', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     const target = transcriptionTarget(options)
-    if (target.kind === 'local') return options.local.snapshot()
+    if (target.kind === 'local') return { ...await options.local.snapshot(), owner: audioOwnerPin(target.binding) }
     if (target.kind === 'unavailable') return unreachableTranscriptionModels(target.computerName, target.reason)
     const name = target.computer.name
     let reported: unknown
     try {
-      reported = await options.computers.transcriptionModels(target.computer.id, AbortSignal.timeout(LIST_TIMEOUT_MS))
+      reported = await options.computers.transcriptionModels(target.binding, AbortSignal.timeout(LIST_TIMEOUT_MS))
     } catch (error) {
       return unreachableTranscriptionModels(name, statusCodeOf(error) === 404
         ? `Update ${name} to see its speech-to-text models`
@@ -54,24 +56,35 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
     if (!parsed.success) {
       return unreachableTranscriptionModels(name, `${name} sent a list of speech-to-text models this hub cannot read`)
     }
-    return { ...parsed.data, computerName: name }
+    return { ...parsed.data, computerName: name, owner: audioOwnerPin(target.binding) }
   })
 
   app.post('/api/transcription/models/measure', async (request, reply) => {
     reply.header('cache-control', 'no-store')
-    const input = measureRequestSchema.parse(request.body)
-    const target = transcriptionTarget(options)
-    if (target.kind === 'local') {
-      return reply.code(202).send({ measuring: await options.local.measure(input.modelId) })
+    const { owner, modelId } = hubMeasureRequestSchema.parse(request.body)
+    const requireTarget = () => {
+      const target = validateAudioOwner(options.owner(), options.computers.listComputers())
+      if (!target.valid) throw new MeasurementRefusal(target.message, 409)
+      if (!sameAudioOwnerPin(owner, target.binding)) {
+        throw new MeasurementRefusal('The transcription computer changed. Reopen Speech to text and try again.', 409)
+      }
+      if (!target.computer.isLocal && !target.computer.online) {
+        throw new MeasurementRefusal(`${target.computer.name} is offline`, 503)
+      }
+      return target
     }
-    if (target.kind === 'unavailable') return reply.code(503).send({ error: target.reason })
-    const name = target.computer.name
+    const { computer, binding } = requireTarget()
+    if (computer.isLocal) {
+      return reply.code(202).send({ measuring: await options.local.measure(modelId) })
+    }
+    const name = computer.name
     let started: unknown
     try {
       started = await options.computers.measureTranscriptionModel(
-        target.computer.id,
-        input,
+        binding,
+        { modelId },
         AbortSignal.timeout(MEASURE_TIMEOUT_MS),
+        requireTarget,
       )
     } catch (error) {
       const statusCode = statusCodeOf(error)
@@ -111,15 +124,16 @@ export function registerNodeTranscriptionModelRoutes(node: FastifyInstance, loca
 }
 
 function transcriptionTarget(options: TranscriptionModelRouteOptions): Target {
-  const name = options.computerName
-  if (!name) return { kind: 'local' }
-  const computer = options.computers.findComputer(name)
-  if (!computer) return { kind: 'unavailable', computerName: name, reason: `${name} is not paired` }
-  if (computer.isLocal) return { kind: 'local' }
+  const validation = validateAudioOwner(options.owner(), options.computers.listComputers())
+  if (!validation.valid) {
+    return { kind: 'unavailable', computerName: validation.computerName, reason: validation.message }
+  }
+  const { computer, binding } = validation
+  if (computer.isLocal) return { kind: 'local', binding }
   if (!computer.online) {
     return { kind: 'unavailable', computerName: computer.name, reason: `${computer.name} is offline` }
   }
-  return { kind: 'remote', computer }
+  return { kind: 'remote', computer, binding }
 }
 
 function statusCodeOf(error: unknown): number | undefined {

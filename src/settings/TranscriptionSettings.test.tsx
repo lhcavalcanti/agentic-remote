@@ -131,11 +131,12 @@ describe('Speech to text models', () => {
   })
 
   it('measures a model on the transcribing computer, shows its progress, and announces the result', async () => {
+    const owner = { computerId: 'card-computer', lifecycleGeneration: 'card-generation' }
     const waiting: MeasurementProgress = { modelId: 'parakeet-ultra', phase: 'waiting', completed: 0, total: 9, startedAt: measuredAt }
     // A computer on a later release may measure another model too; only one is measured at a time.
     const twoMeasurable = (change: Partial<TranscriptionModels> = {}) => {
       const listed = listing(change)
-      return { ...listed, models: listed.models.map((entry) => entry.id === 'zipformer-en' ? model('zipformer-en', 'installed') : entry) }
+      return { ...listed, owner, models: listed.models.map((entry) => entry.id === 'zipformer-en' ? model('zipformer-en', 'installed') : entry) }
     }
     const startMeasurement = vi.fn(async () => waiting)
     const { fetchModels } = setup({
@@ -144,7 +145,7 @@ describe('Speech to text models', () => {
         twoMeasurable(),
         twoMeasurable({ measuring: waiting }),
         twoMeasurable({ measuring: { ...waiting, phase: 'measuring', completed: 3 } }),
-        twoMeasurable({ models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, measurement: remeasured } : entry) }),
+        { ...listing({ owner }), models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, measurement: remeasured } : entry) },
       ],
       pollMs: 60_000,
     })
@@ -154,7 +155,7 @@ describe('Speech to text models', () => {
     button.focus()
     fireEvent.click(button)
     await act(async () => { await Promise.resolve() })
-    expect(startMeasurement).toHaveBeenCalledWith('parakeet-ultra')
+    expect(startMeasurement).toHaveBeenCalledWith('parakeet-ultra', owner)
     // Still focusable, so the keyboard does not lose its place.
     expect(button).toHaveFocus()
     expect(button).not.toBeDisabled()

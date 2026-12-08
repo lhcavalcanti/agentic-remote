@@ -16,7 +16,8 @@ async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'r
   await installFakeDictationCapture(page)
   const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden' })
   const context = page.context()
-  await context.route((url) => url.pathname.startsWith('/api/dictation/'), (route) => route.continue())
+  await context.route((url) => url.pathname.startsWith('/api/dictation/') ||
+    url.pathname === '/api/transcriptions/owner', (route) => route.continue())
   await context.routeWebSocket((url) => url.pathname === '/api/dictation', (socket) => {
     socket.connectToServer()
   })
@@ -184,6 +185,25 @@ test.describe('live dictation', () => {
     await expect(page.locator('.recording-panel')).toContainText('Recording 0:0')
     await page.getByRole('button', { name: /Stop & transcribe/ }).click()
     await expect(composer).toHaveValue('Transcribed fixture note')
+    fixture.assertHealthy()
+  })
+
+  test('does not fall back when a rolled-back hub rejects a pinned ticket', async ({ page }, testInfo) => {
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!)
+    const audioRequests: string[] = []
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url())
+      if (request.method() === 'POST' && /^\/api\/(dictation|transcriptions)\b/.test(pathname)) audioRequests.push(pathname)
+    })
+    await page.route('**/api/dictation/pinned-tickets', (route) =>
+      route.fulfill({ status: 404, json: { error: 'Route not found' } }))
+    await composer.fill('Keep this draft')
+    await page.getByRole('button', { name: 'Start microphone recording' }).click()
+
+    await expect(page.getByRole('alert').getByText(/reload the page before trying again/i)).toBeVisible()
+    await expect(composer).toHaveValue('Keep this draft')
+    await expect(page.locator('.recording-panel')).toHaveCount(0)
+    expect(audioRequests).toEqual(['/api/dictation/pinned-tickets'])
     fixture.assertHealthy()
   })
 

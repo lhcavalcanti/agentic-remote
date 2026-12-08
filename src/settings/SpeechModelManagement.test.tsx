@@ -131,7 +131,8 @@ describe('managing speech-to-text models', () => {
   })
 
   it('asks before deleting, starting on Keep, and returns focus where it belongs', async () => {
-    const { manageModel } = setup([installed], async () => notInstalled)
+    const owner = { computerId: 'shown-node', lifecycleGeneration: 'shown-pairing' }
+    const { manageModel } = setup([{ ...installed, owner }], async () => ({ ...notInstalled, owner }))
     const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
     const remove = within(zipformer).getByRole('button', { name: 'Delete Zipformer English' })
     fireEvent.click(remove)
@@ -146,7 +147,7 @@ describe('managing speech-to-text models', () => {
     fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' }))
     fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText('Deleted Zipformer English from development')).toHaveAttribute('role', 'status')
-    expect(manageModel).toHaveBeenCalledWith('delete', 'zipformer-en')
+    expect(manageModel).toHaveBeenCalledWith('delete', 'zipformer-en', owner)
     // Focus moves once the list has been redrawn, which can come a moment after the announcement.
     await vi.waitFor(() => expect(within(zipformer).getByRole('button', { name: 'Download 128 MB, Zipformer English' })).toHaveFocus())
   })

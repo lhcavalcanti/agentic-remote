@@ -26,11 +26,13 @@ draft span at the caret ◀────── text / final ◀──────
 ```
 
 1. The microphone control asks `GET /api/dictation/capabilities`. When the
-   transcription computer can stream, it takes a ticket
-   (`POST /api/dictation/tickets`) and opens the `/api/dictation` WebSocket.
-2. The hub sends the stream to the computer that transcribes its audio:
-   `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`, else itself. A paired computer is
-   reached over its authenticated node API; the hub only relays.
+   transcription computer can stream, it takes a ticket for its captured
+   pairing (`POST /api/dictation/pinned-tickets`) and opens the `/api/dictation`
+   WebSocket. A hub without the pinned ticket route cannot start that capture;
+   the browser does not retry through the legacy ticket route.
+2. The hub sends the stream to the exact pairing selected for Dictation, or
+   to itself if selected. A paired computer is reached over its authenticated
+   node API; the hub only relays.
 3. That computer runs one `LiveDictationSession` per stream. About every
    750 ms it decodes the audio from a second before the last confirmed word
    to the end, plus a second of silence, with the worker's idle-only
@@ -168,8 +170,9 @@ text. Nothing is submitted to Oracle and nothing is spoken.
 
 `scripts/live-dictation-benchmark.ts` streams the clean voice fixtures in real
 time, in 100 ms frames, through an in-process hub and paired node to the
-node's Parakeet worker, and compares the final text with the batch engine's
-on the same audio. It also dictates the four clips joined by 0.5 s pauses
+node's Parakeet worker. It explicitly selects the node's new pairing in the
+hub's settings after pairing, then compares the final text with the batch
+engine's on the same audio. It also dictates the four clips joined by 0.5 s pauses
 (35.5 s), three times. On development (Xeon W-2235, 4 threads, Parakeet Ultra
 int8):
 

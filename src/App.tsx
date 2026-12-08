@@ -15,6 +15,8 @@ import { Composer } from './composer/Composer'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
+import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
   activeComposerPastes,
   applyComposerEdit,
@@ -363,6 +365,7 @@ import {
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
 } from './api'
 import {
@@ -727,6 +730,8 @@ function clearStored(key: string): void {
   }
 }
 
+type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
+
 const settingNames: Record<SettingsProfileKey, string> = {
   appearance: 'Appearance',
   accent: 'Accent',
@@ -741,6 +746,8 @@ const settingNames: Record<SettingsProfileKey, string> = {
   previewFeatures: 'Preview features',
   schedulerAllowAllForOracle: 'Oracle schedule permissions',
   displayName: 'Display name',
+  transcriptionOwner: 'Dictation and transcription computer',
+  conversationOwner: 'Conversation computer',
 }
 
 /** Storage that may be blocked outright, as some private modes do. */
@@ -4896,6 +4903,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     >(),
   )
   const mediaRecorderRef = useRef<MediaRecorder | undefined>(undefined)
+  const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
   const recordingStreamRef = useRef<MediaStream | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
@@ -4924,7 +4932,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const key = dictationTargetRef.current
       if (key) storeDictatedDraft(key, draft, selection)
     },
-    startFallback: () => void startRecording(),
+    startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
     onEnd: (outcome) => {
@@ -7307,6 +7315,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   useEffect(
     () => () => {
+      if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       discardRecordingRef.current = true
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -12474,8 +12483,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   async function transcribeFile(
     file: File,
-    targetSession: ManagedSession | undefined = selected,
-    intakeSequence = eventSequenceRef.current,
+    targetSession: ManagedSession | undefined,
+    intakeSequence: number,
+    capturedOwner: CapturedTranscriptionOwner | Promise<CapturedTranscriptionOwner>,
     reportBatchError?: (message: string) => void,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
@@ -12485,7 +12495,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setTranscribing(true)
     if (!reportBatchError) setError(undefined)
     try {
-      const result = await transcribeAudio(file)
+      const capture = await capturedOwner
+      if (unpairedSince(targetSession.computerId, intakeSequence)) return
+      if ('error' in capture) throw capture.error
+      const { owner } = capture
+      const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
       if (
@@ -12521,7 +12535,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Live dictation into the selected session, or recording when it cannot run. */
   function startDictation() {
-    if (!selected || !selectedKey || recording || transcribing || uploadingFile ||
+    if (!selected || !selectedKey || recordingStartupRef.current || mediaRecorderRef.current ||
+        recording || transcribing || uploadingFile ||
         liveDictation.status !== 'idle') {
       return
     }
@@ -12559,9 +12574,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
-  async function startRecording() {
+  async function startRecording(owner: AudioOwnerPin | undefined) {
     if (
       !selected ||
+      recordingStartupRef.current ||
+      mediaRecorderRef.current ||
       recording ||
       transcribing ||
       uploadingFile ||
@@ -12576,9 +12593,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       return
     }
+    const startup = { cancelled: false }
+    recordingStartupRef.current = startup
     setError(undefined)
     try {
+      const current = await getTranscriptionOwner()
+      if (startup.cancelled) return
+      if (!sameAudioOwnerPin(owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (startup.cancelled) {
+        for (const track of stream.getTracks()) track.stop()
+        return
+      }
+      recordingStreamRef.current = stream
       const preferredType = [
         'audio/mp4',
         'audio/webm;codecs=opus',
@@ -12588,7 +12615,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         stream,
         preferredType ? { mimeType: preferredType } : undefined,
       )
-      recordingStreamRef.current = stream
       mediaRecorderRef.current = recorder
       recordingChunksRef.current = []
       recordingSessionRef.current = selected
@@ -12616,7 +12642,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -12637,6 +12663,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }, 250)
     } catch (caught) {
+      if (startup.cancelled) return
       releaseRecording()
       setError(
         caught instanceof DOMException && caught.name === 'NotAllowedError'
@@ -12645,10 +12672,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ? caught.message
             : String(caught),
       )
+    } finally {
+      if (recordingStartupRef.current === startup) recordingStartupRef.current = undefined
     }
   }
 
   function stopRecording(discard = false) {
+    if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
     const recorder = mediaRecorderRef.current
     if (!recorder || recorder.state === 'inactive') {
       releaseRecording()
@@ -12724,6 +12754,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   async function processAttachedFiles(
     files: File[],
     targetSession: ManagedSession,
+    capturedOwner: Promise<CapturedTranscriptionOwner> | undefined,
     preflightErrors = new Map<
       File,
       { message: string; retryable: boolean }
@@ -12809,11 +12840,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     for (const item of work) {
       if (item.audio) {
         try {
-          if (
+          if (capturedOwner && (
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
-          ) {
-            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
+          )) {
+            await transcribeFile(item.file, targetSession, intakeSequence, capturedOwner, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12873,6 +12904,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return Promise.resolve()
     }
     const intakeSequence = eventSequenceRef.current
+    // Capture before the batch can wait behind another upload or clipboard preflight.
+    const capturedOwner = files.some(isAudioFile)
+      ? getTranscriptionOwner().then((owner) => ({ owner }), (error: unknown) => ({ error }))
+      : undefined
     if (deduplicateClipboard) {
       const ownerKey = followReplacementsRef.current(sessionKey(targetSession))
       const now = Date.now()
@@ -12940,6 +12975,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             await processAttachedFiles(
               queuedFiles,
               targetSession,
+              capturedOwner,
               preflightErrors,
               releaseIntake,
               intakeSequence,
@@ -12957,7 +12993,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const releaseIntake = holdAttachmentIntake()
     const work = queueAttachmentWork(() =>
-      processAttachedFiles(files, targetSession, undefined, releaseIntake, intakeSequence),
+      processAttachedFiles(files, targetSession, capturedOwner, undefined, releaseIntake, intakeSequence),
     )
     void work.then(releaseIntake, releaseIntake)
     return work
@@ -16625,6 +16661,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}
         onNotificationScopeChange={(next) => saveSetting('notificationScope', next)}
+        transcriptionOwner={profile.transcriptionOwner}
+        onTranscriptionOwnerChange={(next) => saveSetting('transcriptionOwner', next)}
+        conversationOwner={profile.conversationOwner}
+        onConversationOwnerChange={(next) => saveSetting('conversationOwner', next)}
         schedulerAllowAllForOracle={profile.schedulerAllowAllForOracle === true}
         onSchedulerAllowAllForOracleChange={(next) => saveSetting('schedulerAllowAllForOracle', next)}
         onClose={() => setSettingsOpen(false)}

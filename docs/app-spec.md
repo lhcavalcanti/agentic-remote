@@ -431,6 +431,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   summaries update metadata only. A cached session that reopened after the
   roster snapshot MUST stay listed.
 - Restart recovery MUST retain queues without replaying uncertain admissions.
+  When an accepted terminal message has no recorded foreground message,
+  turn start, or explicit turn completion after one minute, the app MUST
+  report the unstarted handoff instead of showing Working, keep the prompt
+  text recoverable, and allow Restart without Close and Reopen. It MUST NOT
+  resend the prompt.
   Missing terminal owners and unrecoverable SDK turns MUST remain reviewable;
   expired user-input and elicitation callbacks MUST NOT become answerable by
   merely reopening a record. A recovered durable permission is the only SDK

@@ -9387,7 +9387,10 @@ describe('AgentService deletion', () => {
         id,
         'hello terminal',
         false,
-        { ...(working ? { allowDuringAgentExecution: true } : {}), confirm: expect.any(Function) },
+        {
+          ...(working ? { allowDuringAgentExecution: true, onSubmitted: expect.any(Function) } : {}),
+          confirm: expect.any(Function),
+        },
       )
       await service.stop()
     })
@@ -9506,7 +9509,7 @@ describe('AgentService deletion', () => {
         expect(terminal.send).toHaveBeenCalledOnce()
         expect(terminal.send).toHaveBeenCalledWith(
           client.session.sessionId, 'Steer when you can', false,
-          { allowDuringAgentExecution: true, confirm: expect.any(Function) },
+          { allowDuringAgentExecution: true, confirm: expect.any(Function), onSubmitted: expect.any(Function) },
         )
       }
       const expected = [
@@ -9762,7 +9765,7 @@ describe('AgentService deletion', () => {
           sessionId,
           'Recover this first',
           false,
-          { allowDuringAgentExecution: true, confirm: expect.any(Function) },
+          { allowDuringAgentExecution: true, confirm: expect.any(Function), onSubmitted: expect.any(Function) },
         )
         expect(sent.failedPrompt).toBeUndefined()
         expect(sent.queuedPrompts).toMatchObject([
@@ -12288,7 +12291,7 @@ describe('AgentService deletion', () => {
     ])('sends as it always has, with no evidence to clear by, beside %s', async (_case, initialPane, setup) => {
       const { terminal, sessionId } = await sendBesideShells(initialPane, setup)
 
-      expect(terminal.send.mock.calls).toEqual([[sessionId, prompt, false, replacing]])
+      expect(terminal.send.mock.calls).toEqual([[sessionId, prompt, false, { ...replacing, onSubmitted: expect.any(Function) }]])
     })
 
     // A command a loaded Copilot drew too late is left behind the same way.

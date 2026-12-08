@@ -487,6 +487,7 @@ export interface SessionSummary {
     content: string
     /** Opaque recovery decision token; older records use an ISO timestamp. */
     failedAt: string
+    reason?: 'terminal-start-timeout'
     /**
      * Set when the text may still be sitting in the terminal's prompt.
      *

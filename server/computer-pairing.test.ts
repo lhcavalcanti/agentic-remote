@@ -3,6 +3,7 @@ import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { audioOwnerBinding } from '../shared/audio-owners.js'
 import type { HubEvent, NodeInfo, SessionDetail, WorkspaceFile, WorkspaceListing } from '../shared/contracts.js'
 import type { LaunchReconciliation, PromptAcceptanceReceipt } from '../shared/launch-identity.js'
 import type { Schedule, ScheduleRun } from '../shared/schedules.js'
@@ -829,6 +830,31 @@ describe('computer pairing lifecycle', () => {
       socket.terminate()
       await runtime.app.close()
     }
+  })
+
+  it('remembers that a modern pairing requires verified events after Reconnect', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
+    directories.push(directory)
+    vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
+    const info = { id: 'peer', name: 'Peer', version: 'test' }
+    let advertised = true
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      new URL(String(input)).pathname === '/node-api/info'
+        ? Response.json({ ...info, ...(advertised ? { eventSocketIdentity: 1 } : {}) })
+        : Response.json({ sessions: [], transcript: 'Synthetic recording', durationSeconds: 1 }))
+    const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
+    const identity = { info: { id: 'hub', name: 'Hub', version: 'test' } } as NodeIdentityStore
+    const manager = new ComputerManager(service, identity, new ComputerRegistry(directory))
+    await manager.initialize()
+    try {
+      const original = await manager.addComputer({ baseUrl: 'http://fixture.invalid', token: 'fixture-only' })
+      advertised = false
+      await manager.reconnectComputer(original.id)
+      fetch.mockClear()
+      await expect(manager.transcribeAudio(audioOwnerBinding(original), 'fixture.wav', 'audio/wav', Buffer.from('synthetic-audio')))
+        .rejects.toMatchObject({ statusCode: 503 })
+      expect(fetch.mock.calls.some(([url]) => new URL(String(url)).pathname === '/node-api/transcriptions')).toBe(false)
+    } finally { manager.stop() }
   })
 
   it('keeps an unresolved Stop fence on stored-credential reconnect but not on Replace', async () => {

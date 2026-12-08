@@ -92,6 +92,7 @@ export const TRANSCRIPTION_TIMEOUT_MS = LONGEST_TRANSCRIPTION_MS + 10 * 60_000 +
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const MAX_PENDING_NODE_ALERTS = 128
 const MAX_PENDING_NODE_ALERT_BYTES = 256 * 1024
+const NODE_TRANSCRIPTION_PATH = '/node-api/transcriptions'
 
 const DEFINITE_DISPATCH_REFUSALS = new Set([
   400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429,
@@ -189,6 +190,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   get transcriptionViaHttp(): boolean | undefined {
     if (this.stopped) return false
     return this.eventIdentitySupport === undefined ? undefined : !this.eventIdentitySupport
+  }
+
+  get requiresEventSocketIdentity(): boolean {
+    return this.eventIdentitySupport === true
   }
 
   get providers(): NonNullable<NodeInfo['providers']> {
@@ -661,15 +666,13 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     signal?: AbortSignal,
     assertOwner?: () => void,
   ): Promise<AudioTranscription> {
-    const requestSignal = signal
-      ? AbortSignal.any([signal, this.resourceLifetime.signal])
-      : this.resourceLifetime.signal
     if (!this.online && this.transcriptionViaHttp !== false) {
-      const info = await this.getInfo(AbortSignal.any([requestSignal, AbortSignal.timeout(15_000)]))
+      const deadline = AbortSignal.timeout(15_000)
+      const info = await this.getInfo(signal ? AbortSignal.any([signal, deadline]) : deadline)
       if (info.id !== this.expectedNodeId) throw this.verificationRefusal(new Error('The saved binding is not verified'))
     }
     return this.request<AudioTranscription>(
-      '/node-api/transcriptions',
+      NODE_TRANSCRIPTION_PATH,
       {
         method: 'POST',
         headers: {
@@ -678,7 +681,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
           [AUDIO_TYPE_HEADER]: headerSafe(mimeType),
         },
         body: requestBytes(data),
-        signal: requestSignal,
+        signal,
       },
       TRANSCRIPTION_TIMEOUT_MS,
       true,
@@ -1287,13 +1290,18 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (init.body != null && !headers.has('content-type')) {
       headers.set('content-type', 'application/json')
     }
+    // A pairing change fences new dispatch but cannot recover a recording
+    // already handed to its verified node. Its caller and deadline still apply.
+    const finishRecording = path === NODE_TRANSCRIPTION_PATH && init.method === 'POST'
     // The node's HTTP budget belongs to the operation, not the identity read.
     const signal = AbortSignal.any([
-      this.resourceLifetime.signal,
+      ...(finishRecording ? [] : [this.resourceLifetime.signal]),
       ...(callerSignal ? [callerSignal] : []),
       ...(timeoutMs === 0 ? [] : [AbortSignal.timeout(timeoutMs)]),
     ])
     assertActive?.()
+    this.resourceLifetime.signal.throwIfAborted()
+    signal.throwIfAborted()
     let response: Response
     try {
       response = await fetch(`${this.computer.baseUrl}${path}`, {

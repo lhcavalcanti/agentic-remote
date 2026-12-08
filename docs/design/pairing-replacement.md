@@ -19,6 +19,9 @@ Only hubs that request the frame receive it, so older hubs still get their
 normal events. A node without socket identity support cannot appear online
 to a new hub until the node is updated. Only those legacy nodes can still
 receive a recorded transcription after a fresh HTTP identity check.
+Reconnect retains known socket support even if the new HTTP reply omits it.
+Retiring or reconnecting a pairing blocks undispatched recordings but does
+not cancel a recording already handed to its original node.
 
 Remove uses the same durable retirement rule. Adding the same node later
 allocates a different routing ID. This also keeps pre-pin scheduler state

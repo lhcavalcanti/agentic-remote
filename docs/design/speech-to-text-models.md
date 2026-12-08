@@ -39,12 +39,16 @@ SpeechModelCard ◀─ SPEECH_MODEL_BENCHMARKS (shared/transcription-models.ts),
 3. The card takes the published figures from the catalogue the page was built
    with, matched by model id and pinned build, so they do not depend on the
    transcribing computer's release. A build the figures were not checked
-   against shows "No published benchmark".
+   against shows "No published benchmark": the list names the build a
+   directory set by `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice's
+   configuration holds by that directory's name, which is the pinned build's
+   only where setup or voice-install put it.
 4. Each model in the list carries `measurable: false`, because hubs on
    releases 2.16 to 3.2 require that field. Drop it once no host runs them.
-   Their measurement fields are ignored when an older node sends them, and
-   their cache, `<data>/transcription/model-measurements.json`, is no longer
-   read; it is left in place, so a rollback still shows its figures.
+   An older node's measurement fields are ignored and its `measurable` read
+   as false, and the cache those releases kept,
+   `<data>/transcription/model-measurements.json`, is no longer read; it is
+   left in place, so a rollback still shows its figures.
 
 ## Choosing the figures
 
@@ -55,11 +59,14 @@ SpeechModelCard ◀─ SPEECH_MODEL_BENCHMARKS (shared/transcription-models.ts),
 - **Speed** is times real time: seconds of audio one device transcribes per
   second. A streaming model whose source publishes no such figure shows how
   many live streams one device keeps up with at once instead.
-- **Quality** is the word error rate: the source's own average over several
-  test sets when it publishes one, otherwise its hardest English test set, so
-  a model measured only on clean read speech does not look better than one
+- **Quality** is the error rate: the source's own average over several test
+  sets when it publishes one, otherwise its hardest English test set, so a
+  model measured only on clean read speech does not look better than one
   measured on meetings and calls. Its other figures (by language, or on an
-  easier set) follow.
+  easier set) follow. Nemotron's average counts characters for Japanese and
+  Korean, so it reads as word and character errors.
+- Each figure names its hardware, or says that its source does not, so no one
+  reads the Zipformer speed example's CPU into its quality figures.
 - No meter or score: the figures come from different test sets and hardware
   (a B200, an H100, one CPU thread), so one scale would rank them misleadingly.
   The 5-step meters #767 used would also have put every model on the same step.
@@ -69,8 +76,8 @@ SpeechModelCard ◀─ SPEECH_MODEL_BENCHMARKS (shared/transcription-models.ts),
 | Model | Speed | Quality: word error rate | Source |
 | --- | --- | --- | --- |
 | Parakeet Ultra | 9,743× real time, LibriSpeech test-clean, one NVIDIA B200 GPU, 128 requests at a time | 5.80%, average of the Open ASR Leaderboard's 7 English test sets; FLEURS English 3.55%, Portuguese 3.96% | [Moondream model card](https://huggingface.co/moondream/parakeet-ultra), 2026-09-22 |
-| Nemotron 3.5 streaming | 480 live streams at once, 160 ms chunks, one NVIDIA H100 GPU | 10.00%, FLEURS average of 19 locales, 160 ms chunks with the language given; English 8.88%, Portuguese 6.10%; 10.67% detecting the language | [NVIDIA model card](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b), 2026-06-04 |
-| Zipformer English | 26× real time (real-time factor 0.038), one LibriSpeech clip, one CPU thread, int8 | 9.79%, LibriSpeech test-other, greedy search; test-clean 3.94% | Speed: [sherpa-onnx documentation](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/online-transducer/zipformer-transducer-models.html#csukuangfj-sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-english); quality: [icefall model card](https://huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small), 2023-02-12 |
+| Nemotron 3.5 streaming | 480 live streams at once, 160 ms chunks, one NVIDIA H100 GPU; the audio is not named | 10.00% word and character errors (characters for Japanese and Korean), FLEURS average of 19 locales, 160 ms chunks with the language given, hardware not stated; English 8.88%, Portuguese 6.10%; 10.67% detecting the language | [NVIDIA model card](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b), 2026-06-04 |
+| Zipformer English | 26× real time (real-time factor 0.038), one LibriSpeech clip, one CPU thread, int8 | 9.79%, LibriSpeech test-other, greedy search, hardware not stated; test-clean 3.94% | Speed: [sherpa-onnx documentation](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/online-transducer/zipformer-transducer-models.html#csukuangfj-sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-english); quality: [icefall model card](https://huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small), 2023-02-12 |
 
 - Every figure is for the weights this app ships. Moondream's and NVIDIA's
   ran full-precision models on datacenter GPUs; this app runs int8

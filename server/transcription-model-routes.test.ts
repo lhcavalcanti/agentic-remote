@@ -9,9 +9,11 @@ import fastifyWebsocket from '@fastify/websocket'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
+import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
+import { ParakeetWorker, type ParakeetChildProcess } from './parakeet-worker.js'
 import type { SessionService } from './session-service.js'
 import type { TranscriptionModelsSource } from './speech-model-catalog.js'
-import { installedParakeetModelDirectory, PARAKEET_MODEL_FILES } from './transcription-engine-config.js'
+import { installedParakeetModelDirectory, PARAKEET_MODEL_FILES, type ParakeetConfig } from './transcription-engine-config.js'
 
 const trusted = { host: 'hub.test', origin: 'https://hub.test' }
 const roots: string[] = []
@@ -60,6 +62,7 @@ async function runtime(options: {
   role: 'hub' | 'node'
   models?: TranscriptionModelsSource
   root?: string
+  parakeetWorkerFactory?: (config: ParakeetConfig) => ParakeetWorker
 }): Promise<Runtime> {
   const root = options.root ?? await testRoot(`transcription-models-${options.role}`)
   const built = await buildApp({
@@ -69,6 +72,7 @@ async function runtime(options: {
     service: new TestSessionService() as unknown as SessionService,
     managerAgent: false,
     ...(options.models ? { transcriptionModels: options.models } : {}),
+    ...(options.parakeetWorkerFactory ? { parakeetWorkerFactory: options.parakeetWorkerFactory } : {}),
   })
   apps.push(built.app)
   await built.app.listen({ host: '127.0.0.1', port: 0 })
@@ -236,6 +240,33 @@ describe('speech model routes', () => {
   })
 })
 
+/** A worker child that loads at once, so the files below need not be a real model. */
+class FakeParakeetChild extends EventEmitter implements ParakeetChildProcess {
+  readonly pid = 4_242
+
+  constructor() {
+    super()
+    this.#post({ type: 'ready' })
+  }
+
+  send(message: ParakeetParentMessage, callback?: (error: Error | null) => void): boolean {
+    callback?.(null)
+    this.#post({ type: 'result', id: message.id, result: { text: 'hello', tokens: [], timestamps: [], durations: [] } })
+    return true
+  }
+
+  kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    setImmediate(() => this.emit('exit', null, signal))
+    return true
+  }
+
+  #post(message: ParakeetChildMessage): void {
+    setImmediate(() => this.emit('message', message))
+  }
+}
+
+const fakeParakeetWorker = (config: ParakeetConfig) => new ParakeetWorker(config, {}, { fork: () => new FakeParakeetChild() })
+
 /** Parakeet installed where setup puts it. */
 async function parakeetComputer(root: string): Promise<void> {
   const model = installedParakeetModelDirectory(root)
@@ -249,7 +280,8 @@ describe('speech models on this computer', () => {
   it('reports the Parakeet model setup installed as in use, and nothing to measure', async () => {
     const root = await testRoot('transcription-models-local')
     await parakeetComputer(root)
-    const hub = await runtime({ role: 'hub', root })
+    // A real worker would refuse these stand-in files, at a moment the request below could race.
+    const hub = await runtime({ role: 'hub', root, parakeetWorkerFactory: fakeParakeetWorker })
     const listed = (await models(hub)).body as TranscriptionModels
     expect(listed.computerName).toBe(hub.name)
     expect(listed.engine).toEqual({ name: 'parakeet', threads: 2 })

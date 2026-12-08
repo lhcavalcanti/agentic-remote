@@ -43,6 +43,7 @@ async function installModels(data: string): Promise<void> {
 
 function catalogue(data: string, engine: TranscriptionEngineConfig, options: {
   voiceSttProfile?: 'zipformer' | 'nemotron'
+  voiceSttDirectory?: string
   worker?: { readonly state: 'stopped' | 'starting' | 'ready' | 'failed' }
 } = {}) {
   return new LocalTranscriptionModels({
@@ -50,6 +51,7 @@ function catalogue(data: string, engine: TranscriptionEngineConfig, options: {
     engine,
     worker: options.worker,
     voiceSttProfile: options.voiceSttProfile,
+    voiceSttDirectory: options.voiceSttDirectory,
     paths: speechModelPaths(data, {}, engine),
   })
 }
@@ -144,6 +146,28 @@ describe('speech model catalogue', () => {
     expect(await state()).toBe('not-installed')
     for (const file of Object.values(ORACLE_VOICE_RECOGNIZER_FILES.zipformer)) await touch(path.join(zipformer, file))
     expect(await state()).toBe('installed')
+  })
+
+  it('reports the build a configured directory holds, so other weights get no published figures', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    const pinned = await catalogue(data, parakeetEngine(data), {
+      voiceSttProfile: 'nemotron',
+      voiceSttDirectory: path.join(data, 'models/oracle-voice/active/multilingual-quality/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11'),
+    }).snapshot()
+    expect(pinned.models.map((model) => model.version)).toEqual(SPEECH_MODELS.map((model) => model.version))
+
+    const custom = path.join(data, 'models/custom/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8')
+    for (const file of PARAKEET_MODEL_FILES) await touch(path.join(custom, file))
+    const configured = await catalogue(data, { engine: 'parakeet', parakeet: { modelDirectory: custom, threads: 4 } }, {
+      voiceSttProfile: 'zipformer',
+      voiceSttDirectory: path.join(data, 'voices/my-zipformer'),
+    }).snapshot()
+    expect(Object.fromEntries(configured.models.map((model) => [model.id, model.version]))).toEqual({
+      'parakeet-ultra': 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+      'nemotron-streaming': 'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11',
+      'zipformer-en': 'my-zipformer',
+    })
   })
 
   it('tells hubs on releases that measured models that none can be measured', async () => {

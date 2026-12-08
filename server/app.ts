@@ -476,6 +476,7 @@ export async function buildApp(
     engine: transcriptionEngine,
     worker: parakeetWorker,
     voiceSttProfile: localVoiceConfig?.stt.profile,
+    voiceSttDirectory: localVoiceConfig?.stt.modelDirectory,
     paths: speechModelPaths(dataDirectory, process.env, transcriptionEngine),
   })
   await registerNodeRoutes(

@@ -56,22 +56,29 @@ describe('published benchmarks', () => {
     })).toEqual({ value: '480 live streams at once', detail: '160 ms chunks, one NVIDIA H100 GPU' })
   })
 
-  it('writes word error rates with the precision the source published, naming the test set of the rest', () => {
+  it('writes error rates with the precision the source published, what they count, and where', () => {
     expect(describeQualityBenchmark({
       wordErrorRate: 10,
+      errors: 'words-and-characters',
       testSet: 'FLEURS, 19 locales',
+      hardware: 'hardware not stated',
       more: [{ label: 'English', wordErrorRate: 8.88 }, { label: 'Portuguese', wordErrorRate: 6.1 }],
       source,
-    })).toEqual({ value: '10.00% word errors', detail: 'FLEURS, 19 locales', more: 'English 8.88%, Portuguese 6.10%' })
+    })).toEqual({
+      value: '10.00% word and character errors',
+      detail: 'FLEURS, 19 locales, hardware not stated',
+      more: 'English 8.88%, Portuguese 6.10%',
+    })
     expect(describeQualityBenchmark({
       wordErrorRate: 5.8,
       testSet: 'Open ASR Leaderboard',
+      hardware: 'on an NVIDIA GPU',
       moreTestSet: 'FLEURS',
       more: [{ label: 'English', wordErrorRate: 3.55 }, { label: 'Portuguese', wordErrorRate: 3.96 }],
       source,
     }).more).toBe('FLEURS: English 3.55%, Portuguese 3.96%')
-    expect(describeQualityBenchmark({ wordErrorRate: 9.79, testSet: 'LibriSpeech test-other', more: [], source }))
-      .toEqual({ value: '9.79% word errors', detail: 'LibriSpeech test-other', more: undefined })
+    expect(describeQualityBenchmark({ wordErrorRate: 9.79, testSet: 'LibriSpeech test-other', hardware: 'hardware not stated', more: [], source }))
+      .toEqual({ value: '9.79% word errors', detail: 'LibriSpeech test-other, hardware not stated', more: undefined })
   })
 
   it('dates a source by month, in UTC', () => {
@@ -93,6 +100,8 @@ describe('schemas', () => {
       measuring: { modelId: 'parakeet-ultra', phase: 'measuring', completed: 1, total: 9, startedAt: '2026-12-05T18:00:00.000Z' },
     })
     expect(parsed.models[0]).not.toHaveProperty('measurement')
+    // Nothing measures any more, whatever an older computer says.
+    expect(parsed.models[0].measurable).toBe(false)
     expect(parsed).not.toHaveProperty('measuring')
   })
 

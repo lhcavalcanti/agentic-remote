@@ -25,9 +25,10 @@ export const speechModelSchema = z.object({
   state: speechModelStateSchema,
   /**
    * Always false: releases 2.16 to 3.2 measured models on the computer and
-   * read this from it. Sent until no hub runs those releases.
+   * read this from it. Sent until no hub runs those releases, and read as
+   * false from those releases' nodes, since nothing measures any more.
    */
-  measurable: z.boolean().optional(),
+  measurable: z.boolean().transform(() => false as const).optional(),
 })
 
 export type SpeechModel = z.output<typeof speechModelSchema>
@@ -133,11 +134,15 @@ export interface SpeedBenchmark {
   source: BenchmarkSource
 }
 
-/** Word error rates in percent, as their source published them. */
+/** Error rates in percent, as their source published them. */
 export interface QualityBenchmark {
   /** The source's own average when it gives one, else its hardest English test set. */
   wordErrorRate: number
+  /** Set when the average also counts characters, as for Japanese and Korean. */
+  errors?: 'words-and-characters'
   testSet: string
+  /** Where it ran, as the source says, or that it does not say. */
+  hardware: string
   /** The same source's figures by language, or on an easier test set. */
   more: Array<{ label: string; wordErrorRate: number }>
   /** The test set of all of `more`, when it is not the headline's. */
@@ -185,6 +190,7 @@ export const SPEECH_MODEL_BENCHMARKS: Readonly<Record<SpeechModelId, SpeechModel
     quality: {
       wordErrorRate: 5.8,
       testSet: 'Average of the Open ASR Leaderboard’s 7 English test sets',
+      hardware: 'on an NVIDIA GPU',
       more: [
         { label: 'English', wordErrorRate: 3.55 },
         { label: 'Portuguese', wordErrorRate: 3.96 },
@@ -199,13 +205,15 @@ export const SPEECH_MODEL_BENCHMARKS: Readonly<Record<SpeechModelId, SpeechModel
     speed: {
       measure: 'concurrent-streams',
       value: 480,
-      testSet: '160 ms chunks',
+      testSet: '160 ms chunks, audio not stated',
       hardware: 'one NVIDIA H100 GPU',
       source: NVIDIA_NEMOTRON_CARD,
     },
     quality: {
       wordErrorRate: 10,
-      testSet: 'FLEURS, average of 19 locales, 160 ms chunks with the language given',
+      errors: 'words-and-characters',
+      testSet: 'FLEURS, average of 19 locales (characters for Japanese and Korean), 160 ms chunks with the language given',
+      hardware: 'hardware not stated',
       more: [
         { label: 'English', wordErrorRate: 8.88 },
         { label: 'Portuguese', wordErrorRate: 6.1 },
@@ -231,6 +239,7 @@ export const SPEECH_MODEL_BENCHMARKS: Readonly<Record<SpeechModelId, SpeechModel
     quality: {
       wordErrorRate: 9.79,
       testSet: 'LibriSpeech test-other, greedy search',
+      hardware: 'hardware not stated',
       more: [{ label: 'LibriSpeech test-clean', wordErrorRate: 3.94 }],
       source: {
         name: 'icefall model card',
@@ -272,8 +281,8 @@ function percent(rate: number): string {
 
 export function describeQualityBenchmark(quality: QualityBenchmark): { value: string; detail: string; more?: string } {
   return {
-    value: `${percent(quality.wordErrorRate)} word errors`,
-    detail: quality.testSet,
+    value: `${percent(quality.wordErrorRate)} ${quality.errors === 'words-and-characters' ? 'word and character' : 'word'} errors`,
+    detail: `${quality.testSet}, ${quality.hardware}`,
     more: quality.more.length > 0
       ? `${quality.moreTestSet ? `${quality.moreTestSet}: ` : ''}${quality.more
         .map((figure) => `${figure.label} ${percent(figure.wordErrorRate)}`).join(', ')}`

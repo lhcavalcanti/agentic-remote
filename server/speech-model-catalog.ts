@@ -64,8 +64,9 @@ export interface LocalTranscriptionModelsOptions {
   engine: TranscriptionEngineConfig
   /** The worker recordings use; one that has failed leaves Parakeet unavailable here. */
   worker?: { readonly state: ParakeetWorkerState }
-  /** The recognizer Oracle voice runs here, when it runs here. */
+  /** The recognizer Oracle voice runs here, when it runs here, and the directory it loads it from. */
   voiceSttProfile?: OracleVoiceSttProfile
+  voiceSttDirectory?: string
   paths: SpeechModelPaths
 }
 
@@ -84,8 +85,25 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
     return {
       computerName: computerName(),
       ...(reported ? { engine: reported } : {}),
-      models: SPEECH_MODELS.map((facts) => ({ ...facts, state: this.#state(facts.id, installed), measurable: false })),
+      models: SPEECH_MODELS.map((facts) => ({
+        ...facts,
+        version: this.#version(facts.id, facts.version, installed),
+        state: this.#state(facts.id, installed),
+        measurable: false,
+      })),
     }
+  }
+
+  /**
+   * The build a configured directory holds, by its name, which is the pinned
+   * build's where setup or voice-install put it. Another build's card then
+   * shows no published figures, since they were measured on other weights.
+   */
+  #version(id: SpeechModelId, pinned: string, installed: Set<SpeechModelId>): string {
+    const { paths, voiceSttProfile, voiceSttDirectory } = this.#options
+    if (id === 'parakeet-ultra' && installed.has(id)) return buildName(paths.parakeetDirectory, pinned)
+    if (VOICE_PROFILES[id]?.recognizer === voiceSttProfile && voiceSttDirectory) return buildName(voiceSttDirectory, pinned)
+    return pinned
   }
 
   #state(id: SpeechModelId, installed: Set<SpeechModelId>): SpeechModelState {
@@ -109,6 +127,10 @@ function engineReport(engine: TranscriptionEngineConfig, transcribing: boolean):
   return engine.engine === 'parakeet' && transcribing
     ? { name: 'parakeet', threads: engine.parakeet.threads }
     : { name: 'parakeet', available: false }
+}
+
+function buildName(directory: string, pinned: string): string {
+  return path.basename(path.resolve(directory)) || pinned
 }
 
 /** The catalogue alone, for a transcribing computer that cannot say what it holds. */

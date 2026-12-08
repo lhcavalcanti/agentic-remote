@@ -7,6 +7,7 @@ import path from 'node:path'
 import Fastify from 'fastify'
 import fastifyWebsocket from '@fastify/websocket'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nodeEventIdentity } from '../shared/event-socket.js'
 import type { TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
 import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
@@ -140,7 +141,7 @@ async function olderNode(answer?: unknown): Promise<{ baseUrl: string; token: st
   app.get('/node-api/info', async () => ({ id: 'older-node', name: 'Old box', version: '2.15.0' }))
   app.get('/node-api/sessions', async () => ({ sessions: [] }))
   app.get('/node-api/history', async () => ({ sessions: [] }))
-  app.get('/node-api/events', { websocket: true }, () => undefined)
+  app.get('/node-api/events', { websocket: true }, (socket) => socket.send(nodeEventIdentity('older-node')))
   if (answer !== undefined) app.get('/node-api/transcription/models', async () => answer)
   apps.push(app)
   await app.listen({ host: '127.0.0.1', port: 0 })

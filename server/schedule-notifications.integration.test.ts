@@ -4,7 +4,6 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HubEvent, ManagedSession } from '../shared/contracts.js'
 import type { LaunchReconciliation, PromptAcceptanceReceipt } from '../shared/launch-identity.js'
-import type { ScheduleRun } from '../shared/schedules.js'
 import { buildApp } from './app.js'
 import { PushNotificationService } from './push-notification-service.js'
 import { ComputerManager } from './computer-manager.js'
@@ -16,9 +15,20 @@ import { ManagerStore } from './manager-store.js'
 import { NodeIdentityStore } from './node-identity.js'
 import { recordScheduleProvenance } from './schedule-launcher.js'
 import { classifyScheduleNotification } from './notification-classifier.js'
-import { occurrenceKey, SchedulerStore, SCHEDULE_RUN_LIMIT } from './scheduler-store.js'
+import { SchedulerStore, SCHEDULE_RUN_LIMIT } from './scheduler-store.js'
 
 const headers = { host: 'localhost', origin: 'http://localhost' }
+const offlineOwner = { id: 'offline-studio', name: 'Fictional Studio', isLocal: false, online: false, lifecycleGeneration: 'paired-offline' }
+const offlineTarget = {
+  computerId: offlineOwner.id, lifecycleGeneration: offlineOwner.lifecycleGeneration,
+  folder: '/fictional/repo', provider: 'copilot' as const,
+}
+function stubOfflineOwner() {
+  const listComputers = ComputerManager.prototype.listComputers
+  vi.spyOn(ComputerManager.prototype, 'listComputers').mockImplementation(function (this: ComputerManager) {
+    return [...listComputers.call(this), offlineOwner]
+  })
+}
 let directory: string
 let runtime: Awaited<ReturnType<typeof buildApp>>
 const sender = vi.fn(async () => ({ statusCode: 201, headers: {}, body: '' }))
@@ -55,9 +65,10 @@ async function hub(oracleEnabled = false) {
   await runtime.pushService!.subscribe({ endpoint: 'https://push.example.test/fictional', keys: { p256dh: 'public', auth: 'auth' } })
 }
 async function run(notify: 'never' | 'always') {
+  stubOfflineOwner()
   const schedule = await runtime.scheduler!.store.create({
     name: 'Fictional review', prompt: 'Review the fictional guide.',
-    target: { computerId: 'fictional-studio', folder: '/fictional/repo', provider: 'copilot' },
+    target: offlineTarget,
     recurrence: { type: 'daily', time: '09:00' }, timezone: 'UTC', notify,
   })
   const run = (await runtime.scheduler!.store.admit(schedule.id, new Date().toISOString(), 'manual'))!
@@ -107,28 +118,23 @@ describe('hub schedule notification integration', () => {
   })
 
   it.each([false, true])('preserves an unclaimed full-history outcome through startup admission, including failed replay=%s', async (failReplay) => {
+    stubOfflineOwner()
     const seedNow = Date.now() - 24 * 60 * 60_000
     const dueAt = new Date(Date.now() - 60_000).toISOString()
     const seed = new SchedulerStore(directory, { now: () => seedNow })
     await seed.initialize()
     const schedule = await seed.create({
       name: 'Fictional retained review', prompt: 'Review the fictional guide.',
-      target: { computerId: 'offline-studio', folder: '/fictional/repo', provider: 'copilot' },
+      target: offlineTarget,
       recurrence: { type: 'once', at: dueAt }, timezone: 'UTC', notify: 'always',
     })
-    const retained: ScheduleRun[] = Array.from({ length: SCHEDULE_RUN_LIMIT }, (_, index) => ({
-      id: `retained-${index}`, scheduleId: schedule.id, launchId: `retained-launch-${index}`,
-      computerId: schedule.target.computerId, occurrenceAt: new Date(seedNow + index).toISOString(),
-      trigger: 'manual', status: 'failed', endedAt: new Date(seedNow + index).toISOString(),
+    // Use real admission and the paired snapshot writer without fsyncing each fixture row separately.
+    const retained = await seed['commit']((state) => ({
+      result: Array.from({ length: SCHEDULE_RUN_LIMIT }, (_, index) =>
+        seed['admitRun'](state, schedule.id, new Date(seedNow + index).toISOString(), 'manual', 'failed').result!),
     }))
     const notifications = retained.map((run) => classifyScheduleNotification(schedule, run, dueAt)[0])
-    const state = JSON.parse(await readFile(seed.statePath, 'utf8'))
-    state.runs = retained
-    state.runSchedules = Object.fromEntries(retained.map((run) => [run.id, schedule]))
-    state.occurrences = Object.fromEntries(retained.map((run) =>
-      [occurrenceKey(run.scheduleId, run.occurrenceAt), run.id]))
-    state.notificationFences = notifications.slice(1).map((notification) => notification.id)
-    await writeFile(seed.statePath, JSON.stringify(state))
+    await seed.claimNotifications(notifications.slice(1).map((notification) => notification.id))
     const push = new PushNotificationService(directory, sender)
     await push.initialize()
     await push.subscribe({ endpoint: 'https://push.example.test/fictional', keys: { p256dh: 'public', auth: 'auth' } })
@@ -140,8 +146,10 @@ describe('hub schedule notification integration', () => {
     await runtime.notificationCenter!.flush()
     const runs = runtime.scheduler!.store.allRuns()
     expect(runs).toHaveLength(SCHEDULE_RUN_LIMIT)
-    expect(runs.some((run) => run.occurrenceAt === dueAt && run.trigger === 'schedule')).toBe(true)
-    expect(runs.some((run) => run.id === retained[0].id)).toBe(true)
+    expect(runs.find((run) => run.occurrenceAt === dueAt && run.trigger === 'schedule')).toMatchObject({
+      status: 'pending', lifecycleGeneration: offlineOwner.lifecycleGeneration,
+    })
+    expect(runs.find((run) => run.id === retained[0].id)?.lifecycleGeneration).toBe(offlineOwner.lifecycleGeneration)
     expect(runs.some((run) => run.id === retained[1].id)).toBe(false)
     expect((await runtime.notificationCenter!.store.list()).filter((record) => record.id === notifications[0].id))
       .toHaveLength(failReplay ? 0 : 1)
@@ -160,11 +168,12 @@ describe('hub schedule notification integration', () => {
   })
 
   it.each(['skip', 'replace'] as const)('delivers %s overlap outcomes from the real dispatcher exactly once', async (overlap) => {
+    stubOfflineOwner()
     await hub()
     const scheduler = runtime.scheduler!
     const schedule = await scheduler.store.create({
       name: 'Fictional overlap review', prompt: 'Review the fictional guide.',
-      target: { computerId: 'offline-studio', folder: '/fictional/repo', provider: 'copilot' },
+      target: offlineTarget,
       recurrence: { type: 'daily', time: '09:00' }, timezone: 'UTC', notify: 'always', overlap,
     })
     const first = await scheduler.runNow(schedule.id)
@@ -285,6 +294,7 @@ describe('hub schedule notification integration', () => {
     let earlyUnbound = false
     vi.spyOn(host, 'listComputers').mockReturnValue([{
       id: computerId, name: session.computerName, online: true, isLocal: true,
+      lifecycleGeneration: runtime.identity.lifecycleGeneration,
       providers: [{ id: 'copilot', name: 'Copilot', available: true, terminalBacked: true, supportsLaunchIdentity: true }],
     }])
     vi.spyOn(host, 'validateSessionDirectory').mockResolvedValue(session.cwd)
@@ -319,7 +329,8 @@ describe('hub schedule notification integration', () => {
     vi.spyOn(host, 'listBackgroundTasks').mockResolvedValue({ supported: true, runningCount: 0, tasks: [] })
     const proposed = await runtime.scheduler!.store.propose({ operation: 'create', payload: {
       name: 'Approved fictional review', prompt: 'Review the fictional guide.', notify, enabled: false,
-      target: { computerId, folder: session.cwd, provider: 'copilot' }, recurrence: { type: 'daily', time: '09:00' },
+      target: { computerId, folder: session.cwd, provider: 'copilot', lifecycleGeneration: runtime.identity.lifecycleGeneration },
+      recurrence: { type: 'daily', time: '09:00' },
     } })
     expect(create).not.toHaveBeenCalled()
     const created = await runtime.app.inject({ method: 'POST', url: `/api/schedules/proposals/${proposed.id}/approve`, headers })

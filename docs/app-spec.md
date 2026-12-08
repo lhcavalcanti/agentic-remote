@@ -281,6 +281,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - The hub MUST ping the browser event stream and paired-computer event streams
   every 25 seconds and terminate a socket that misses a pong. HTTP success
   MUST NOT mark a paired computer online without an open event socket.
+  Every new node event socket MUST report the stored node identity on that
+  authenticated connection before the hub reports it online or admits any
+  events. A separate HTTP identity response MUST NOT substitute for that
+  proof. Nodes that do not send it require an update to appear online.
+  A verified legacy node MAY still accept recorded transcription over
+  separately reverified HTTP; a node known to support socket identity
+  MUST NOT use that fallback when its event socket is offline.
   The hub MUST record unexpected node socket closes without pairing tokens.
   On visible pages, the browser MUST time out a stalled opening handshake
   after 60 seconds. Once the hub confirms keepalive support, it MUST also
@@ -289,6 +296,24 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   capped at 30 seconds; returning online or becoming visible MUST cancel
   backoff and reconnect immediately. Reconnect still refreshes authoritative
   state without sending work or discarding drafts.
+- **Reconnect** MUST verify the stored node identity with the stored endpoint
+  and credential. **Replace** MUST authenticate the candidate and allocate a
+  fresh hub routing ID, distinct from the node's reported ID. **Remove** MUST
+  retire its routing ID too; pairing that node again MUST allocate a fresh
+  route rather than reactivate the retired one. The hub MUST
+  never route a retired ID to the replacement or automatically transfer drafts,
+  Knowledge, categorization, order, hidden/unread state, schedules, or Oracle
+  ownership. A reused session ID MUST NOT change that rule. Before replaying
+  a transcript or task snapshot to a resync request, the hub MUST verify
+  that its pairing is still current. The version 2 registry and catalog MUST
+  remain safe to read after rollback, and startup MUST restore the catalog
+  if a crash interrupts retirement before registry publication. Startup MUST
+  also reserve unregistered IDs still recorded in Knowledge after an interrupted
+  Remove on an older hub. An Add or Replace reply MUST NOT install a route that
+  the browser has not seen; a fresh roster decides whether it is still paired.
+  Retry that roster once if the first read times out or the gateway returns
+  502, 503, or 504. Session reads do not decide whether to show the computer.
+  See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.

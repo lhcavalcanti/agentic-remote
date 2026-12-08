@@ -4,6 +4,7 @@ import type { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
 import { Readable } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
+import { NODE_EVENT_IDENTITY_HEADER, nodeEventIdentity } from '../shared/event-socket.js'
 import type WebSocket from 'ws'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
@@ -369,6 +370,7 @@ export async function registerNodeRoutes(
 
       node.get('/info', async () => ({
         ...identity.info,
+        eventSocketIdentity: 1,
         providers: service.providers(),
         ...(voice ? { voice: voice.capability() } : {}),
         hostTelemetry: { version: HOST_TELEMETRY_CAPABILITY_VERSION, enabled: hostTelemetry !== undefined },
@@ -1134,7 +1136,9 @@ export async function registerNodeRoutes(
         send: (payload: string) => void
         readyState: number
       }>()
-      node.get('/events', { websocket: true }, (socket) => {
+      node.get('/events', { websocket: true }, (socket, request) => {
+        // Only hubs that negotiated identity receive this transport frame.
+        if (request.headers[NODE_EVENT_IDENTITY_HEADER] === '1') socket.send(nodeEventIdentity(identity.info.id))
         sockets.add(socket)
         socket.on('close', () => sockets.delete(socket))
       })

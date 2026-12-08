@@ -31,6 +31,7 @@ import type {
   ActivityDetail,
   ActivityDetailText,
   AddComputerInput,
+  ReplaceComputerInput,
   AgentProvider,
   AudioTranscription,
   BackgroundTask,
@@ -594,9 +595,32 @@ export async function addComputer(
   return response.computer
 }
 
-export async function removeComputer(computerId: string): Promise<void> {
+export async function reconnectComputer(computerId: string): Promise<ComputerSummary> {
+  const response = await request<{ computer: ComputerSummary }>(
+    `/api/computers/${encodeURIComponent(computerId)}/reconnect`,
+    { method: 'POST', body: JSON.stringify({}) },
+  )
+  return response.computer
+}
+
+export async function replaceComputer(
+  computerId: string,
+  input: Omit<ReplaceComputerInput, 'confirm'>,
+): Promise<ComputerSummary> {
+  const response = await request<{ computer: ComputerSummary }>(
+    `/api/computers/${encodeURIComponent(computerId)}/replace`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ...input, confirm: true }),
+    },
+  )
+  return response.computer
+}
+
+export async function removeComputer(computerId: string, generation?: string): Promise<void> {
   await requestVoid(`/api/computers/${encodeURIComponent(computerId)}`, {
     method: 'DELETE',
+    headers: pairingGenerationHeader(generation),
   })
 }
 
@@ -610,6 +634,8 @@ export interface SessionListing {
    * for a computer named here.
    */
   answeredComputerIds: string[]
+  /** Durable pairing generations captured with this listing, when the hub supports them. */
+  pairingGenerations?: Record<string, string>
 }
 
 export async function listSessions(): Promise<ManagedSession[]> {
@@ -620,6 +646,7 @@ export async function listSessionListing(): Promise<SessionListing> {
   const response = await hubSnapshotRequest<{
     sessions: ManagedSession[]
     answeredComputerIds?: string[]
+    pairingGenerations?: Record<string, string>
   }>('/api/sessions')
   return {
     sessions: response.sessions,
@@ -631,6 +658,7 @@ export async function listSessionListing(): Promise<SessionListing> {
     // and a replacement is still settled by its own arrival or by an explicit
     // removal.
     answeredComputerIds: response.answeredComputerIds ?? [],
+    ...(response.pairingGenerations !== undefined ? { pairingGenerations: response.pairingGenerations } : {}),
   }
 }
 
@@ -873,15 +901,21 @@ export async function listCommands(
   return response.commands
 }
 
+function pairingGenerationHeader(generation?: string): HeadersInit | undefined {
+  return generation === undefined ? undefined : { 'x-agentic-remote-pairing-generation': generation }
+}
+
 export async function createSession(
   computerId: string,
   input: CreateSessionInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     sessionPath(computerId),
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
@@ -1149,12 +1183,14 @@ export async function sendMessage(
   computerId: string,
   sessionId: string,
   input: SendMessageInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/messages`,
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session
@@ -1212,12 +1248,14 @@ export async function executeCommand(
   computerId: string,
   sessionId: string,
   input: ExecuteCommandInput,
+  expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/commands`,
     {
       method: 'POST',
       body: JSON.stringify(input),
+      headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
   return response.session

@@ -240,15 +240,18 @@ describe('resource owner publication after clear cleanup failure', () => {
       expect(replacement.id).not.toBe(oldId)
       expect(store.get(oldId)).toBeUndefined()
       expect(replacement).toMatchObject({ replacedSessionIds: [oldId], messages: [], status: 'idle' })
+      const { lifecycleGeneration } = computer
+      expect(lifecycleGeneration).toEqual(expect.any(String))
       await vi.waitFor(() => expect(events).toContainEqual({
-        type: 'error', computerId: computer.id, sessionId: replacement.id, message: cleanupMessage,
+        type: 'error', computerId: computer.id, sessionId: replacement.id, message: cleanupMessage, lifecycleGeneration,
       }))
       const removal = events.findIndex((event) => event.type === 'session.removed' && event.sessionId === oldId)
       const arrival = events.findIndex((event) => event.type === 'session.upserted' && event.session.id === replacement.id)
       const warning = events.findIndex((event) => event.type === 'error' && event.sessionId === replacement.id && event.message === cleanupMessage)
       expect(removal).toBeGreaterThanOrEqual(0)
-      expect(events[removal]).toMatchObject({ computerId: computer.id, replacedBy: replacement.id })
+      expect(events[removal]).toMatchObject({ computerId: computer.id, replacedBy: replacement.id, lifecycleGeneration })
       expect(arrival).toBeGreaterThan(removal)
+      expect(events[arrival]).toMatchObject({ lifecycleGeneration })
       expect(warning).toBeGreaterThan(arrival)
       expect(events.filter((event) => event.type === 'session.removed' && event.sessionId === oldId)).toHaveLength(1)
       expect((await resources()).statusCode).toBe(404)

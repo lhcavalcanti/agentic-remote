@@ -8858,6 +8858,22 @@ button {
   gap: 2px;
 }
 
+.computer-row__actions {
+  flex-direction: row !important;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px !important;
+}
+
+.computer-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
 .computer-row strong,
 .computer-row small {
   overflow: hidden;
@@ -8877,6 +8893,24 @@ button {
 .computer-form {
   padding-top: 18px;
   border-top: 1px solid var(--border);
+}
+
+@media (max-width: 599px) {
+  .computer-list {
+    max-height: none;
+  }
+
+  .computer-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .computer-row__actions {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
 }
 
 .folder-picker {

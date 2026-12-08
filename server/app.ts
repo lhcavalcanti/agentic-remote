@@ -132,6 +132,8 @@ import { configuredScheduleWorktreeRoots, ScheduleWorktreeService } from './sche
 import { ScheduleNotificationService } from './schedule-notification-service.js'
 import { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
+import { initializeAudioOwners } from './audio-owners.js'
+import { isAudioOwnerBinding } from '../shared/audio-owners.js'
 
 export type ServerRole = 'hub' | 'node'
 
@@ -262,13 +264,35 @@ export async function buildApp(
   if (hubFlags) app.log.info({ hubFlags }, 'Hub feature flags')
   const dataDirectory = options.dataDirectory ?? resolveDataDirectory()
   const startupPhases = options.startupPhases ?? silentStartupPhases
+  const identity = options.identity ?? new NodeIdentityStore(dataDirectory)
+  await identity.initialize()
+  const settingsProfileStore = role === 'hub'
+    ? options.settingsProfileStore ?? new SettingsProfileStore(dataDirectory)
+    : undefined
+  await settingsProfileStore?.initialize()
   const voiceSelection = readOracleVoiceSelection()
+  const storedConversationOwner =
+    settingsProfileStore?.snapshot().values.conversationOwner
+  const conversationRunsHere = storedConversationOwner
+    ? isAudioOwnerBinding(storedConversationOwner)
+      && storedConversationOwner.computerId === identity.info.id
+      && storedConversationOwner.lifecycleGeneration === identity.lifecycleGeneration
+    : !voiceSelection.enabled || !voiceSelection.computerName
   let voiceConfig: OracleVoiceConfig = { enabled: false }
   let voiceConfigurationError: string | undefined
   try {
-    voiceConfig = await readOracleVoiceConfig(dataDirectory, process.env, {
-      requireLocal: role === 'node' || !voiceSelection.enabled || !voiceSelection.computerName,
-    })
+    voiceConfig =
+      role === 'hub' && voiceSelection.enabled && !conversationRunsHere
+        ? {
+            enabled: true,
+            computerName: storedConversationOwner
+              && isAudioOwnerBinding(storedConversationOwner)
+              ? storedConversationOwner.computerName
+              : voiceSelection.computerName ?? 'unavailable selection',
+          }
+        : await readOracleVoiceConfig(dataDirectory, process.env, {
+            requireLocal: role === 'node' || conversationRunsHere,
+          })
   } catch (error) {
     voiceConfigurationError = error instanceof Error ? error.message : String(error)
   }
@@ -322,11 +346,9 @@ export async function buildApp(
         new SessionStore(path.join(dataDirectory, 'claude')),
       ),
     )
-  const identity = options.identity ?? new NodeIdentityStore(dataDirectory)
   const skillSettings = options.skillSettings ?? new SkillSettingsService({
     folders: () => [...service.listSessions(), ...service.listHistory()].map((session) => session.cwd),
   })
-  await identity.initialize()
   const processContext: ProcessScanContext = {
     listSessionPaneRoots: () => service.listSessionPaneRoots?.() ?? Promise.resolve([]),
   }
@@ -405,7 +427,13 @@ export async function buildApp(
   // Only the computer that transcribes reads its engine, and an invalid one
   // fails its startup. A hub that sends recordings elsewhere loads none.
   const assignedComputer = role === 'hub' ? transcriptionComputerName() : undefined
-  const transcribesHere = !assignedComputer || namesComputer(assignedComputer, identity.info)
+  const storedTranscriptionOwner =
+    settingsProfileStore?.snapshot().values.transcriptionOwner
+  const transcribesHere = storedTranscriptionOwner
+    ? isAudioOwnerBinding(storedTranscriptionOwner)
+      && storedTranscriptionOwner.computerId === identity.info.id
+      && storedTranscriptionOwner.lifecycleGeneration === identity.lifecycleGeneration
+    : !assignedComputer || namesComputer(assignedComputer, identity.info)
   const transcriptionEngine: TranscriptionEngineConfig = transcribesHere
     ? readTranscriptionEngineConfig(process.env, dataDirectory)
     : { engine: 'delegated' }
@@ -569,7 +597,6 @@ export async function buildApp(
   let sessionKnowledgeStore: SessionKnowledgeStore | undefined
   let sessionOrderStore: SessionOrderStore | undefined
   let sessionCategoryStore: SessionCategoryStore | undefined
-  let settingsProfileStore: SettingsProfileStore | undefined
   let lastOpenedSessionStore: LastOpenedSessionStore | undefined
   let managerAgent: ManagerAgent | undefined
   let managerStore: ManagerStore | undefined
@@ -610,10 +637,29 @@ export async function buildApp(
       )
     await manager.initialize()
     knowledgeStore = options.knowledgeStore ?? new KnowledgeStore(dataDirectory)
+    knowledgeStore.setPairingPolicy((root) => manager!.knowledgePairingIsCurrent(root.computerId, root.lifecycleGeneration))
     await knowledgeStore.initialize()
+    await knowledgeStore.recoverPairingRetirement((id) => manager!.computerPairingGeneration(id))
     sessionKnowledgeStore = options.sessionKnowledgeStore ??
       new SessionKnowledgeStore(dataDirectory, knowledgeStore)
+    sessionKnowledgeStore.setPairingPolicy({
+      ownerGeneration(computerId) {
+        const owner = manager!.listComputers().find(({ id }) => id === computerId)
+        return owner?.isLocal ? undefined : owner?.lifecycleGeneration
+      },
+      isCurrent: (computerId, generation) => manager!.knowledgePairingIsCurrent(computerId, generation),
+    })
     await sessionKnowledgeStore.initialize()
+    // Older hubs could remove a route before cleaning up its Knowledge.
+    const storedKnowledgeOwners = [...knowledgeStore.storedComputerIds(), ...sessionKnowledgeStore.storedComputerIds()]
+    if (storedKnowledgeOwners.length > 0) {
+      const retired = await manager.retireUnregisteredKnowledgeRoutes(storedKnowledgeOwners)
+      // Keep the tombstone even after both stores have removed its evidence.
+      for (const id of retired) {
+        await knowledgeStore.removeRootsForComputer(id)
+        await sessionKnowledgeStore.removeComputer(id)
+      }
+    }
     await knowledgeStore.recoverProvisionalRoots(
       sessionKnowledgeStore.listBindings(),
     )
@@ -626,8 +672,22 @@ export async function buildApp(
     await sessionCategoryStore.initialize()
     const categoriesUnavailable = sessionCategoryStore.unavailableReason()
     if (categoriesUnavailable) app.log.warn(categoriesUnavailable)
-    settingsProfileStore = options.settingsProfileStore ?? new SettingsProfileStore(dataDirectory)
-    await settingsProfileStore.initialize()
+    await initializeAudioOwners(
+      settingsProfileStore!,
+      manager.listComputers().map((computer) =>
+        computer.isLocal && !computer.lifecycleGeneration
+          ? {
+              ...computer,
+              lifecycleGeneration:
+                identity.lifecycleGeneration || `local:${computer.id}`,
+            }
+          : computer),
+      {
+        transcription: assignedComputer,
+        conversation: voiceSelection.computerName,
+      },
+      (legacyValue) => manager!.legacyAudioOwnerNeedsSelection(legacyValue),
+    )
     // Its own file too: it changes on every open, and in session-order.json
     // each write would move the revision order changes are checked against.
     lastOpenedSessionStore = options.lastOpenedSessionStore ?? new LastOpenedSessionStore(dataDirectory)
@@ -652,6 +712,8 @@ export async function buildApp(
       scheduler = new SchedulerDispatcher(scheduleStore,
         options.scheduleLauncher ?? new SessionScheduleLauncher(manager, scheduleStore, managerStore), {
         targetOnline: (computerId) => manager!.listComputers().some((computer) => computer.id === computerId && computer.online),
+        targetGeneration: (computerId) => manager!.listComputers().find((computer) => computer.id === computerId)?.lifecycleGeneration,
+        tryWithTargetPairing: manager.tryWithComputerPairingExclusive.bind(manager),
         warn: (message) => app.log.warn(message),
       })
       await startupPhases.run('scheduler.initialize', () => scheduleStore.initialize())
@@ -682,7 +744,7 @@ export async function buildApp(
     if (notificationCenter) pushService.setRecorder(notificationCenter)
     else pushService.setRecorder?.(undefined)
     const presence = new ClientPresence()
-    const profile = settingsProfileStore
+    const profile = settingsProfileStore!
     pushService.setPolicy({
       scope: () => profile.snapshot().values.notificationScope,
       oracleWatched: () => presence.oracleWatched(),
@@ -759,6 +821,7 @@ export async function buildApp(
         ...(hubFlags?.scheduler ? {
           scheduler: () => scheduler?.store,
           schedulerAllowAllForOracle: () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+          schedulerBindTarget: (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget),
         } : {}),
         structuredMemory: managerStructuredMemory,
         recordProactiveOutcomes: (input) => {
@@ -997,9 +1060,8 @@ export async function buildApp(
         manager: managerAgent,
         managerEvents: managerAgent,
         localBackend: voiceService,
-        ...(voiceSelection.enabled && voiceSelection.computerName
-          ? { selectedComputerName: voiceSelection.computerName }
-          : {}),
+        enabled: voiceSelection.enabled || Boolean(options.voiceBackend),
+        owner: () => settingsProfileStore!.snapshot().values.conversationOwner!,
         unavailableReason: voiceCapability.available
           ? 'Oracle voice is unavailable.'
           : voiceCapability.reason,
@@ -1040,27 +1102,26 @@ export async function buildApp(
     }
     await registerNotificationRoutes(app, notificationCenter)
     if (scheduler) await registerSchedulerRoutes(app, scheduler,
-      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true)
-    const delegate = transcriptionComputerName()
-    transcriptionService = delegate
-      ? new DelegatedTranscriptionService({
-          manager,
-          computerName: delegate,
-          local: localTranscription,
-        })
-      : localTranscription
+      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+      (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget))
+    const delegatedTranscription = new DelegatedTranscriptionService({
+      manager,
+      owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
+      local: localTranscription,
+    })
+    transcriptionService = delegatedTranscription
     await app.register(fastifyMultipart, transcriptionMultipartOptions)
-    await registerTranscriptionRoutes(app, transcriptionService)
+    await registerTranscriptionRoutes(app, delegatedTranscription, () => delegatedTranscription.captureOwner())
     await registerDictationRoutes(app, {
       host: liveDictation,
       computers: manager,
-      computerName: delegate,
+      owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
       log: app.log,
     })
     registerTranscriptionModelRoutes(app, {
       local: transcriptionModels,
       computers: manager,
-      computerName: delegate,
+      owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
     })
     await registerFileUploadRoutes(app, manager)
     app.get('/api/version', async (_request, reply) => {

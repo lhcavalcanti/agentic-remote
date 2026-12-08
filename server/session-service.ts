@@ -56,6 +56,7 @@ export interface SessionService {
   readMessages?(id: string, query: TranscriptPageQuery): TranscriptPage
   activateSession(id: string): Promise<SessionDetail>
   configureRetention?(id: string, input: SessionRetentionPatch): Promise<SessionDetail>
+  /** An internal admission fence, checked by the owner after creation preparation. */
   createSession(
     cwd: string,
     terminalBacked?: boolean,
@@ -66,6 +67,7 @@ export interface SessionService {
     contextTier?: 'default' | 'long_context',
     mode?: AgentMode,
     launchId?: string,
+    assertActive?: () => void,
   ): Promise<SessionDetail>
   uploadFile(
     sessionId: string,

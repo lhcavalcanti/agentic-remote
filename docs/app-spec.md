@@ -281,6 +281,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - The hub MUST ping the browser event stream and paired-computer event streams
   every 25 seconds and terminate a socket that misses a pong. HTTP success
   MUST NOT mark a paired computer online without an open event socket.
+  Every new node event socket MUST report the stored node identity on that
+  authenticated connection before the hub reports it online or admits any
+  events. A separate HTTP identity response MUST NOT substitute for that
+  proof. Nodes that do not send it require an update to appear online.
+  A verified legacy node MAY still accept recorded transcription over
+  separately reverified HTTP; a node known to support socket identity
+  MUST NOT use that fallback when its event socket is offline.
   The hub MUST record unexpected node socket closes without pairing tokens.
   On visible pages, the browser MUST time out a stalled opening handshake
   after 60 seconds. Once the hub confirms keepalive support, it MUST also
@@ -289,6 +296,27 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   capped at 30 seconds; returning online or becoming visible MUST cancel
   backoff and reconnect immediately. Reconnect still refreshes authoritative
   state without sending work or discarding drafts.
+- **Reconnect** MUST verify the stored node identity with the stored endpoint
+  and credential. **Replace** MUST authenticate the candidate and allocate a
+  fresh hub routing ID, distinct from the node's reported ID. **Remove** MUST
+  retire its routing ID too; pairing that node again MUST allocate a fresh
+  route rather than reactivate the retired one. The hub MUST
+  never route a retired ID to the replacement or automatically transfer drafts,
+  Knowledge, categorization, order, hidden/unread state, schedules, or Oracle
+  ownership. A reused session ID MUST NOT change that rule. Before replaying
+  a transcript or task snapshot to a resync request, the hub MUST verify
+  that its pairing is still current. The version 2 registry and catalog MUST
+  remain safe to read after rollback, and startup MUST restore the catalog
+  if a crash interrupts retirement before registry publication. Startup MUST
+  also reserve unregistered IDs still recorded in Knowledge after an interrupted
+  Remove on an older hub. An Add or Replace reply MUST NOT install a route that
+  the browser has not seen; a fresh roster decides whether it is still paired.
+  Retry that roster once if the first read times out or the gateway returns
+  502, 503, or 504. Once the roster confirms the pairing, the browser MUST
+  refresh its existing sessions. Failure to read sessions MUST NOT hide a
+  confirmed computer. Retirement MUST discard that pairing's socket-held
+  transcript and task caches, whether first reported by HTTP or the socket.
+  See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
@@ -974,6 +1002,18 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   is available. There MUST be no automatic/default Conversation profile, and
   setup and startup MUST NOT download Conversation models or enable the
   feature.
+- App settings MUST keep Conversation's selected computer independently from
+  the transcription computer as the paired computer ID plus its durable
+  lifecycle generation. Renaming that pairing MUST preserve the selection.
+  Removing or replacing it MUST make Conversation unavailable until the user
+  selects a current pairing; it MUST NOT follow the old name to another
+  computer. A legacy name or ID MUST migrate only when it uniquely identifies
+  one current pairing without a fresh replacement route or known detach
+  history, even if Conversation is off. Otherwise it MUST remain unavailable
+  rather than resolve later. `agentic-remote doctor` MUST use the saved
+  Conversation choice when deciding whether the hub needs local voice assets.
+  The ticket MUST bind the selected pairing at issuance and reject reselection
+  before redemption. Queued audio MUST be checked again at actual delivery.
 - Conversation microphone PCM MUST travel only to the hub and, when selected,
   one authenticated paired node. The selected computer MUST perform STT and
   TTS locally. Conversation mode MUST NOT persist raw PCM, synthesized audio,
@@ -2229,6 +2269,26 @@ This does not change the app's upload limits on other access paths.
 
 ### 7.2 Audio transcription
 
+- App settings MUST keep one transcription computer for recorded and live
+  dictation as the paired computer ID plus its durable lifecycle generation,
+  independently of Conversation's computer. Renaming that pairing MUST
+  preserve the selection. Removing or replacing it MUST require reselection
+  and MUST NOT send recording bytes, open a live stream, or fall back by name.
+  A legacy name or ID MUST migrate only when it uniquely identifies one
+  current pairing without a fresh replacement route or known detach history.
+  Otherwise it MUST remain unavailable. Speech-to-text model availability
+  MUST use the same selected pairing as dictation; results from a pairing
+  that is no longer selected MUST NOT be shown.
+- The browser MUST pin the selected transcription pairing before recording
+  or when taking in an attached audio file, before it waits in an upload
+  queue. Pinned uploads and live ticket requests MUST use
+  `/api/transcriptions/pinned` and `/api/dictation/pinned-tickets`; a rolled-back
+  hub that does not recognize them MUST NOT cause the browser to retry the
+  pinned request through a legacy endpoint. The hub MUST refuse uploads
+  with a missing or stale pairing pin before consuming the audio. A pending
+  delegated upload MUST recheck the exact pairing and that it is online
+  immediately before sending bytes,
+  including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
 - Maximum audio size is 25 MiB and maximum duration is 15 minutes.
@@ -2293,10 +2353,17 @@ This does not change the app's upload limits on other access paths.
   past it, keep the newest words in view, also before text that follows them,
   unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
-  takes a single-use ticket bound to its Origin and address, under the hub's
-  Host and Origin policy. The hub MUST route the stream to the computer that
-  transcribes its audio, relaying to a paired computer over the authenticated
-  node API, and MUST NOT retain what it relays.
+  takes a single-use ticket bound to its Origin, address, and selected
+  transcription pairing, under the hub's Host and Origin policy. The browser
+  MUST capture that pairing before attempting live dictation. A change to
+  the pairing before issuance or redemption MUST refuse the ticket. The hub
+  MUST route the stream to the computer that transcribes its audio, relaying
+  to a paired computer over the authenticated node API, and MUST NOT retain
+  what it relays.
+- The hub MUST revalidate the transcription computer's ID and lifecycle
+  generation before capability lookup, while a paired connection is pending,
+  before recording upload, and before every relayed audio frame. A changed
+  pairing MUST close the stream without forwarding that frame.
 - Partial and final text MUST reach only the socket that sent the audio. Audio,
   partial text, and final text MUST NOT be written to disk, logs, or the
   browser's saved drafts before dictation ends; logs MAY carry stream IDs,
@@ -2335,17 +2402,18 @@ This does not change the app's upload limits on other access paths.
   interruption MUST end dictation visibly and keep the confirmed words. A
   failed engine or connection MUST also keep them and show the failure where
   the composer shows its errors.
-- Without the Parakeet engine, with the transcription computer unpaired,
-  offline, or on an older release, with another stream running, or without
+- Without the Parakeet engine, with the transcription computer offline or on
+  an older release, with another stream running, or without
   AudioWorklet, the microphone MUST fall back to recording and uploading
-  (§7.2), announcing why.
+  (§7.2), announcing why, only if the captured pairing is still the selected
+  one. Otherwise, it MUST ask the user to start again without opening the
+  fallback microphone.
 
 ### 7.4 Speech-to-text models
 
 Settings → Models → Speech to text lists the speech-to-text models this
-release runs, as they stand on the computer that transcribes for the hub (the
-hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
-[the design](design/speech-to-text-models.md).
+release runs, as they stand on the selected Dictation and transcription
+computer. See [the design](design/speech-to-text-models.md).
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
@@ -2384,8 +2452,8 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   one, otherwise its hardest English test set, with its other published
   figures (by language, or on an easier set) beside it.
 - The hub MUST serve `GET /api/transcription/models` under its Host and Origin
-  policy, routed to the transcribing computer as live dictation is, through its
-  pairing-authenticated `/node-api/transcription/models` route, which refuses
+  policy, routed to the selected Dictation computer by its exact pairing,
+  through its pairing-authenticated `/node-api/transcription/models` route, which refuses
   browser origins. The hub MUST validate what a node reports: a list naming no
   model it knows falls back to the catalogue, and what releases that measured
   models (2.16 to 3.2) add is ignored. Each listed model MUST carry
@@ -2440,12 +2508,14 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
     switch, or delete takes away the button keyboard focus was on, focus
     MUST stay on that card, unless the user has moved on: on what can be
     pressed next, else on the model's name.
-- The hub MUST serve `POST /api/transcription/models/:modelId/download`,
-  `DELETE /api/transcription/models/:modelId/download` (cancel),
-  `POST /api/transcription/models/:modelId/use`, and
-  `DELETE /api/transcription/models/:modelId`, answering the updated list, only
-  to a request that carries a non-empty allowed `Origin`, routed as the list
-  is. The
+- The hub MUST serve model actions under `/api/transcription/pinned-models/`:
+  `POST :modelId/download`, `DELETE :modelId/download` (cancel),
+  `POST :modelId/use`, and `DELETE :modelId`. The request MUST carry a
+  non-empty allowed `Origin` and the pairing pin from the displayed list.
+  The hub MUST refuse a pin that no longer matches the selected Dictation
+  pairing before dispatch. The browser MUST NOT retry a pinned action through
+  a legacy route, and the hub MUST NOT return stale model state for a pairing
+  that changed during the request. The
   paired computer's `/node-api/transcription/models/…` routes MUST require
   its pairing token and refuse browser origins. A computer without them MUST
   be asked to update.

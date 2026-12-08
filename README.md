@@ -173,6 +173,15 @@ agentic-remote pair-info
 Then open **Sessions → Manage computers** on the hub and enter the node URL and
 pairing token.
 
+Adding an already paired node is refused without changing its binding. Use
+**Reconnect** to use the saved URL and token, or **Replace** to authenticate a
+new endpoint and explicitly rotate the pairing generation. If the saved
+endpoint identifies as another computer, Reconnect disables its route without
+changing the saved binding. If another tab changes the pairing while Replace
+is open, reopen it to confirm the new pairing. Replace leaves started work on
+its old owner; saved schedules require an explicit retarget, and old Knowledge
+roots do not open on the new pairing.
+
 ```mermaid
 flowchart TB
     Hub["agent-hub<br/>192.168.1.10:4317<br/>serves UI"]
@@ -211,7 +220,7 @@ hub and paired computers.
 | --- | --- |
 | [Using Agentic Remote](docs/usage.md) | Sessions, the queue, Knowledge, shortcuts, providers, tmux |
 | [Oracle](docs/oracle.md) | Ask and Delegate, its settings and memory, Conversation mode |
-| [Voice](docs/voice.md) | Live dictation, the Parakeet engine, transcribing on another computer |
+| [Voice](docs/voice.md) | Live dictation, the Parakeet engine, choosing separate computers for dictation and Conversation |
 | [Running Agentic Remote](docs/operations.md) | Setup, service commands, feature flags, Dev Tunnels, troubleshooting |
 | [Security policy](SECURITY.md) | The trust boundary, allowed origins and folders, reporting a vulnerability |
 | [Deployment and promotion](docs/deployment-promotion.md) | Development and production runtimes, the merge gate, promotion, rollback |

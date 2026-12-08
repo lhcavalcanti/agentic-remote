@@ -14,8 +14,11 @@ import {
   type DictationServerMessage,
 } from '../shared/dictation.js'
 import { ORACLE_VOICE_SAMPLE_RATE } from '../shared/oracle-voice.js'
+import type { ComputerSummary } from '../shared/contracts.js'
+import { nodeEventIdentity } from '../shared/event-socket.js'
 import { buildApp } from './app.js'
-import type { LiveDictationEngine, LiveDictationEngineState } from './live-dictation-host.js'
+import { registerDictationRoutes } from './dictation-routes.js'
+import { LiveDictationHost, type LiveDictationEngine, type LiveDictationEngineState } from './live-dictation-host.js'
 import type { LiveDecodeOptions, LiveDecodeResult } from './live-dictation-session.js'
 import type { ManagerAgent } from './manager-agent.js'
 import { FakeVoiceEngine, FakeVoiceEngineFactory } from './oracle-voice-engine.js'
@@ -61,6 +64,39 @@ class FakeEngine implements LiveDictationEngine {
   async decode(samples: Float32Array, _options: LiveDecodeOptions): Promise<LiveDecodeResult> {
     this.windows.push(samples.length)
     return spoken('hello world again')
+  }
+}
+
+class BlockingStartEngine extends FakeEngine {
+  readonly started: Promise<void>
+  readonly #reportStarted: () => void
+  readonly #ready: Promise<void>
+  readonly #reportReady: () => void
+
+  constructor() {
+    super()
+    this.state = 'stopped'
+    let reportStarted: () => void = () => undefined
+    this.started = new Promise<void>((resolve) => {
+      reportStarted = resolve
+    })
+    this.#reportStarted = reportStarted
+    let reportReady: () => void = () => undefined
+    this.#ready = new Promise<void>((resolve) => {
+      reportReady = resolve
+    })
+    this.#reportReady = reportReady
+  }
+
+  async start(): Promise<void> {
+    this.state = 'starting'
+    this.#reportStarted()
+    await this.#ready
+    this.state = 'ready'
+  }
+
+  finishStart(): void {
+    this.#reportReady()
   }
 }
 
@@ -142,6 +178,7 @@ interface Runtime {
   root: string
   identity: Awaited<ReturnType<typeof buildApp>>['identity']
   transcriptionEngine: Awaited<ReturnType<typeof buildApp>>['transcriptionEngine']
+  settingsProfileStore: Awaited<ReturnType<typeof buildApp>>['settingsProfileStore']
   close(): Promise<unknown>
 }
 
@@ -186,6 +223,7 @@ async function runtime(options: {
     root,
     identity: built.identity,
     transcriptionEngine: built.transcriptionEngine,
+    settingsProfileStore: built.settingsProfileStore,
     close: () => built.app.close(),
   }
 }
@@ -287,6 +325,26 @@ async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name
     baseUrl: node.baseUrl, token: node.token, name,
   })
   expect(paired.statusCode).toBe(201)
+  const computer = (paired.body as { computer: {
+    id: string
+    name: string
+    lifecycleGeneration: string
+  } }).computer
+  const settings = await requestJson(hub.baseUrl, 'GET', '/api/settings', trusted)
+  const revision = (settings.body as { settings: { revision: number } }).settings.revision
+  const selected = await requestJson(hub.baseUrl, 'PATCH', '/api/settings', trusted, {
+    changes: {
+      transcriptionOwner: {
+        value: {
+          computerId: computer.id,
+          lifecycleGeneration: computer.lifecycleGeneration,
+          computerName: computer.name,
+        },
+        baseRevision: revision,
+      },
+    },
+  })
+  expect(selected.statusCode).toBe(200)
 }
 
 /** A paired computer released before live dictation: it has no dictation routes. */
@@ -300,7 +358,7 @@ async function outdatedNode(): Promise<{ baseUrl: string; token: string }> {
   app.get('/node-api/info', async () => ({ id: 'outdated-node', name: 'Old box', version: '2.0.0' }))
   app.get('/node-api/sessions', async () => ({ sessions: [] }))
   app.get('/node-api/history', async () => ({ sessions: [] }))
-  app.get('/node-api/events', { websocket: true }, () => undefined)
+  app.get('/node-api/events', { websocket: true }, (socket) => socket.send(nodeEventIdentity('outdated-node')))
   apps.push(app)
   await app.listen({ host: '127.0.0.1', port: 0 })
   const { port } = app.server.address() as AddressInfo
@@ -326,6 +384,32 @@ afterEach(async () => {
 })
 
 describe('live dictation routes', () => {
+  it('does not issue a ticket for a capture pinned to an earlier selection', async () => {
+    const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
+    const captured = {
+      computerId: hub.identity.info.id,
+      lifecycleGeneration: 'different-generation',
+    }
+    const result = await requestJson(hub.baseUrl, 'POST', '/api/dictation/pinned-tickets', {
+      ...trusted,
+      'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(captured)),
+    })
+    expect(result).toEqual({ statusCode: 409, body: { error: 'The transcription computer changed. Start dictation again.' } })
+  })
+
+  it('only issues a pinned ticket for the captured current pairing', async () => {
+    const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
+    expect((await requestJson(hub.baseUrl, 'POST', '/api/dictation/pinned-tickets')).statusCode).toBe(409)
+    const result = await requestJson(hub.baseUrl, 'POST', '/api/dictation/pinned-tickets', {
+      ...trusted,
+      'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify({
+        computerId: hub.identity.info.id,
+        lifecycleGeneration: hub.identity.lifecycleGeneration,
+      })),
+    })
+    expect(result).toMatchObject({ statusCode: 201, body: { ticket: expect.any(String) } })
+  })
+
   it('binds single-use tickets to the browser and refuses foreign origins and hosts', async () => {
     const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
     expect((await requestJson(hub.baseUrl, 'POST', '/api/dictation/tickets', {
@@ -351,6 +435,66 @@ describe('live dictation routes', () => {
     await expect(connect(`${hub.wsUrl}/api/dictation?ticket=${reused}`)).rejects.toMatchObject({ statusCode: 401 })
     first.socket.close()
   })
+
+  it.each(['reselection', 'replacement registration'] as const)(
+    'rejects a live dictation ticket after %s',
+    async (change) => {
+      const owner = {
+        computerId: 'hub', lifecycleGeneration: 'hub-generation', computerName: 'Hub',
+      }
+      let selectedOwner = owner
+      const hub: ComputerSummary = {
+        id: owner.computerId, name: owner.computerName,
+        lifecycleGeneration: owner.lifecycleGeneration, isLocal: true, online: true,
+      }
+      const node: ComputerSummary = {
+        id: 'node', name: 'Speech node', lifecycleGeneration: owner.lifecycleGeneration,
+        isLocal: false, online: true,
+      }
+      let registeredHub = hub
+      const app = Fastify({ logger: false })
+      apps.push(app)
+      await app.register(fastifyWebsocket)
+      const host = new LiveDictationHost({
+        computerName: () => 'Hub', engine: new FakeEngine(), log: app.log,
+      })
+      const attach = vi.spyOn(host, 'attach')
+      const connectDictation = vi.fn(async () => { throw new Error('Unexpected connection') })
+      await registerDictationRoutes(app, {
+        host,
+        computers: {
+          listComputers: () => [registeredHub, node],
+          connectDictation,
+          dictationCapabilities: async () => ({ live: true, computerName: node.name }),
+        },
+        owner: () => selectedOwner,
+        log: app.log,
+      })
+      const baseUrl = await app.listen({ host: '127.0.0.1', port: 0 })
+      const url = `${baseUrl.replace(/^http/, 'ws')}/api/dictation?ticket=${await ticket(baseUrl)}`
+      if (change === 'reselection') {
+        selectedOwner = {
+          computerId: 'node', lifecycleGeneration: owner.lifecycleGeneration, computerName: 'Speech node',
+        }
+      } else {
+        registeredHub = { ...hub, lifecycleGeneration: 'replacement-generation' }
+      }
+
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: change === 'reselection' ? 401 : 503 })
+      registeredHub = hub
+      selectedOwner = owner
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: 401 })
+      expect(attach).not.toHaveBeenCalled()
+      expect(connectDictation).not.toHaveBeenCalled()
+
+      const fresh = await connect(`${baseUrl.replace(/^http/, 'ws')}/api/dictation?ticket=${await ticket(baseUrl)}`)
+      start(fresh)
+      await expect(fresh.waitFor((message) => message.type === 'ready'))
+        .resolves.toMatchObject({ type: 'ready' })
+      control(fresh, 'cancel')
+      await fresh.closed
+    },
+  )
 
   it('reports what the local engine can do', async () => {
     const none = await runtime({ role: 'hub' })
@@ -414,6 +558,96 @@ describe('live dictation routes', () => {
     const written = logs.join('\n')
     expect(written).toContain('Live dictation stream ended')
     expect(written).not.toMatch(/hello/)
+  })
+
+  it.each(['start', 'audio'] as const)(
+    'revalidates the local transcription owner before %s',
+    async (boundary) => {
+      const engine = new FakeEngine()
+      const hub = await runtime({ role: 'hub', engine })
+      const browser = await open(hub)
+      if (boundary === 'audio') {
+        start(browser)
+        await browser.waitFor((message) => message.type === 'ready')
+      }
+      const settings = hub.settingsProfileStore!.snapshot()
+      await hub.settingsProfileStore!.update({
+        transcriptionOwner: {
+          value: {
+            computerId: 'replacement',
+            lifecycleGeneration: 'replacement-generation',
+            computerName: 'Replacement',
+          },
+          baseRevision: settings.revision,
+        },
+      })
+
+      if (boundary === 'start') start(browser)
+      else speak(browser)
+
+      expect(await browser.waitFor((message) => message.type === 'error')).toEqual({
+        protocol: 1,
+        type: 'error',
+        code: 'node_offline',
+        message: 'The transcription computer changed. Start dictation again.',
+        fatal: true,
+      })
+      expect(await browser.closed).toEqual({
+        code: 1011,
+        reason: 'The transcription computer changed. Start dictation again.',
+      })
+      expect(engine.windows).toEqual([])
+    },
+  )
+
+  it('revalidates the local transcription owner after engine warm-up', async () => {
+    const engine = new BlockingStartEngine()
+    const hub = await runtime({ role: 'hub', engine })
+    const browser = await open(hub)
+    start(browser)
+    await engine.started
+
+    const initial = hub.settingsProfileStore!.snapshot()
+    const originalOwner = initial.values.transcriptionOwner
+    expect(originalOwner).toBeDefined()
+    await hub.settingsProfileStore!.update({
+      transcriptionOwner: {
+        value: {
+          computerId: 'replacement',
+          lifecycleGeneration: 'replacement-generation',
+          computerName: 'Replacement',
+        },
+        baseRevision: initial.revision,
+      },
+    })
+    engine.finishStart()
+
+    expect(await browser.waitFor((message) => message.type === 'error')).toEqual({
+      protocol: 1,
+      type: 'error',
+      code: 'node_offline',
+      message: 'The transcription computer changed. Start dictation again.',
+      fatal: true,
+    })
+    expect(browser.types()).toEqual(['error'])
+    expect(await browser.closed).toEqual({
+      code: 1011,
+      reason: 'The transcription computer changed. Start dictation again.',
+    })
+    expect(engine.windows).toEqual([])
+
+    const changed = hub.settingsProfileStore!.snapshot()
+    await hub.settingsProfileStore!.update({
+      transcriptionOwner: {
+        value: originalOwner,
+        baseRevision: changed.revision,
+      },
+    })
+    const next = await open(hub)
+    start(next, 'next')
+    expect(await next.waitFor((message) => message.type === 'ready')).toMatchObject({ type: 'ready' })
+    control(next, 'cancel')
+    expect((await next.closed).code).toBe(1000)
   })
 
   it('relays a stream through the paired transcription computer', async () => {
@@ -495,12 +729,14 @@ describe('live dictation routes', () => {
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Speech node')
     const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
     expect((await requestJson(hub.baseUrl, 'GET', '/api/dictation/capabilities')).body).toEqual({
-      live: false, reason: 'Speech node is not paired', computerName: 'Speech node',
+      live: false,
+      reason: '"Speech node" did not identify one paired computer. Choose it again.',
+      computerName: 'Speech node',
     })
-    const unpaired = await open(hub)
-    start(unpaired)
-    expect(await unpaired.waitFor((message) => message.type === 'error'))
-      .toMatchObject({ code: 'node_offline', fatal: true })
+    expect(await requestJson(hub.baseUrl, 'POST', '/api/dictation/tickets')).toEqual({
+      statusCode: 503,
+      body: { error: '"Speech node" did not identify one paired computer. Choose it again.' },
+    })
 
     const node = await runtime({ role: 'node', engine: new FakeEngine() })
     await pair(hub, { baseUrl: node.baseUrl, token: node.identity.token })

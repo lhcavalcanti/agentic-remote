@@ -6,6 +6,7 @@ import type { ShortcutBinding, ShortcutDefinition, ShortcutId } from '../app-sho
 import type { SettingsProfileState } from '../settings-profile'
 import type { DefaultRuntimeSettings, DefaultSessionFolders } from '../session-setup/types'
 import type { accentThemes } from './options'
+import type { AudioOwnerSetting } from '../../shared/audio-owners'
 
 export type StatuslineSettings = {
   enabled: boolean
@@ -32,7 +33,9 @@ export type AppSettingsDialogProps = {
   open: boolean
   computers: ComputerSummary[]
   onComputerAdded?: (computer: ComputerSummary) => void
-  onComputerRemoved?: (computerId: string) => void
+  onComputerReconnected?: (computer: ComputerSummary) => void
+  onComputerReplaced?: (previousComputerId: string, computer: ComputerSummary) => void
+  onComputerRemoved?: (computerId: string, lifecycleGeneration?: string) => void
   onCheckComputerConnections?: () => Promise<ComputerSummary[]>
   onOpenHostMonitor?: () => void
   onClose: () => void
@@ -53,6 +56,10 @@ export type AppSettingsDialogProps = {
   onOracleResponseStyleChange: (style: OracleResponseStyle) => void
   notificationScope: NotificationScope
   onNotificationScopeChange: (scope: NotificationScope) => void
+  transcriptionOwner?: AudioOwnerSetting
+  onTranscriptionOwnerChange: (owner: AudioOwnerSetting) => void
+  conversationOwner?: AudioOwnerSetting
+  onConversationOwnerChange: (owner: AudioOwnerSetting) => void
   schedulerAllowAllForOracle?: boolean
   onSchedulerAllowAllForOracleChange?: (allowed: boolean) => void
   statusline: StatuslineSettings

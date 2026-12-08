@@ -3,6 +3,7 @@ import { createServer, type RequestListener, type Server } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import { RemoteNodeClient } from './remote-node-client.js'
+import { NODE_EVENT_IDENTITY_HEADER, nodeEventIdentity } from '../shared/event-socket.js'
 import { TERMINAL_REQUEST_TIMEOUT_MS, TERMINAL_STARTUP_TIMEOUT_MS } from '../shared/terminal-timing.js'
 
 const servers: Server[] = []
@@ -39,6 +40,214 @@ afterEach(async () => {
   }))
 })
 
+it.each(['succeeds', 'fails'] as const)('holds one-shot alerts until a proven socket’s metadata read %s', async (outcome) => {
+  const url = await listen((_request, response) => response.writeHead(500).end())
+  const sockets = new WebSocketServer({ server: servers.at(-1)! })
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  let release!: (response: Response) => void
+  const check = new Promise<Response>((resolve) => { release = resolve })
+  const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(check)
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: url, token: 'fixture-only',
+  }, vi.fn(), info)
+  const events = vi.fn()
+  owner.on('event', events)
+  try {
+    const connected = once(sockets, 'connection')
+    owner.connect()
+    const [peer, request] = await connected
+    expect(request.headers[NODE_EVENT_IDENTITY_HEADER]).toBe('1')
+    peer.send(nodeEventIdentity(info.id))
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    const pong = once(peer, 'pong')
+    const queued = [
+      { type: 'error', message: 'First alert during verification' },
+      { type: 'error', message: 'Second alert during verification' },
+    ]
+    for (const alert of queued) peer.send(JSON.stringify(alert))
+    peer.ping()
+    await pong
+    expect(events).not.toHaveBeenCalled()
+    expect(owner.online).toBe(false)
+    if (outcome === 'fails') {
+      const closed = once(peer, 'close')
+      release(Response.json({ error: 'Synthetic metadata failure' }, { status: 503 }))
+      await closed
+      expect(events).not.toHaveBeenCalled()
+      expect(owner.online).toBe(false)
+      return
+    }
+    const online = once(owner, 'status')
+    release(Response.json(info))
+    expect(await online).toEqual([true])
+    peer.send(JSON.stringify({ type: 'error', message: 'Verified event' }))
+    await vi.waitFor(() => expect(events.mock.calls).toEqual([
+      ...queued.map((alert) => [alert]), [{ type: 'error', message: 'Verified event' }],
+    ]))
+  } finally {
+    release(Response.json(info))
+    owner.stop()
+    for (const socket of sockets.clients) socket.terminate()
+    await new Promise<void>((resolve) => sockets.close(() => resolve()))
+  }
+})
+
+it.each(['different peer', 'no proof'] as const)('refuses an event socket with %s even when HTTP identifies the intended peer', async (identity) => {
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const url = await listen((_request, response) => {
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify(info))
+  })
+  const sockets = new WebSocketServer({ server: servers.at(-1)! })
+  const mismatch = vi.fn(() => owner.stop())
+  const warn = vi.fn()
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: url, token: 'fixture-only',
+  }, mismatch, info, undefined, { warn })
+  const events = vi.fn()
+  owner.on('event', events)
+  try {
+    const connected = once(sockets, 'connection')
+    owner.connect()
+    const [peer] = await connected
+    expect(await owner.getInfo()).toEqual(info)
+    if (identity === 'different peer') {
+      peer.send(nodeEventIdentity('other-fixture-peer'))
+    }
+    peer.send(JSON.stringify({ type: 'error', message: 'Synthetic event' }))
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 1008 }),
+      expect.stringContaining('event socket closed'),
+    ))
+    expect(events).not.toHaveBeenCalled()
+    expect(owner.online).toBe(false)
+    expect(mismatch).toHaveBeenCalledTimes(identity === 'different peer' ? 1 : 0)
+    if (identity === 'different peer') {
+      expect(warn.mock.invocationCallOrder[0]).toBeLessThan(mismatch.mock.invocationCallOrder[0])
+    }
+  } finally {
+    owner.stop()
+    for (const socket of sockets.clients) socket.terminate()
+    await new Promise<void>((resolve) => sockets.close(() => resolve()))
+  }
+})
+
+it.each([false, true])('uses verified HTTP-only recordings for legacy nodes only (socket identity: %s)', async (modern) => {
+  const legacyInfo = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const info = modern ? { ...legacyInfo, eventSocketIdentity: 1 as const } : legacyInfo
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+    new URL(String(input)).pathname === '/node-api/info'
+      ? Response.json(legacyInfo)
+      : Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn(), info)
+  try {
+    if (modern) {
+      // Missing metadata on a later read must not downgrade a known modern peer.
+      await owner.getInfo()
+      fetch.mockClear()
+      await expect(owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'))).rejects.toMatchObject({
+        statusCode: 503,
+      })
+      expect(fetch).not.toHaveBeenCalled()
+    } else {
+      await expect(owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio')))
+        .resolves.toMatchObject({ transcript: 'Synthetic recording' })
+      expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        '/node-api/info', '/node-api/transcriptions',
+      ])
+    }
+    expect(owner.online).toBe(false)
+  } finally { owner.stop() }
+})
+
+it.each([false, true])('retries a failed startup probe before recording (modern node: %s)', async (modern) => {
+  const info = {
+    id: 'real-peer', name: 'Fictional node', version: 'test',
+    ...(modern ? { eventSocketIdentity: 1 as const } : {}),
+  }
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Synthetic startup failure'))
+    .mockImplementation(async (input) => new URL(String(input)).pathname === '/node-api/info'
+      ? Response.json(info)
+      : Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn())
+  try {
+    await expect(owner.getInfo()).rejects.toThrow('Synthetic startup failure')
+    expect(owner.transcriptionViaHttp).toBeUndefined()
+    const recording = owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'))
+    if (modern) await expect(recording).rejects.toMatchObject({ statusCode: 503 })
+    else await expect(recording).resolves.toMatchObject({ transcript: 'Synthetic recording' })
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      '/node-api/info', '/node-api/info', ...(modern ? [] : ['/node-api/transcriptions']),
+    ])
+    expect(owner.online).toBe(false)
+  } finally { owner.stop() }
+})
+
+it.each(['finishes', 'browser cancels'] as const)('lets a dispatched recording continue after its client retires until it %s', async (outcome) => {
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn(), info)
+  let dispatch!: (signal: AbortSignal) => void
+  let finish!: (response: Response) => void
+  const dispatched = new Promise<AbortSignal>((resolve) => { dispatch = resolve })
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
+  const browser = new AbortController()
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (new URL(String(input)).pathname === '/node-api/info') return Response.json(info)
+    dispatch(init!.signal!)
+    return pending
+  })
+  const result = owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'), browser.signal)
+  const observed = result.catch((error: unknown) => error)
+  try {
+    const requestSignal = await dispatched
+    owner.stop()
+    expect(requestSignal.aborted).toBe(false)
+    if (outcome === 'browser cancels') {
+      browser.abort()
+      expect(requestSignal.aborted).toBe(true)
+    }
+    finish(Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+    if (outcome === 'browser cancels') await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    else await expect(result).resolves.toMatchObject({ transcript: 'Synthetic recording' })
+  } finally {
+    owner.stop()
+    finish(Response.json({ transcript: 'Synthetic recording', durationSeconds: 1 }))
+    await observed
+  }
+})
+
+it('does not dispatch a recording when the client retires during the identity read', async () => {
+  const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
+  const owner = new RemoteNodeClient({
+    id: 'hub-route', nodeId: info.id, name: info.name, baseUrl: 'http://fixture.invalid', token: 'fixture-only',
+  }, vi.fn(), info)
+  let finish!: (response: Response) => void
+  const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const recording = owner.transcribe('fixture.wav', 'audio/wav', Buffer.from('synthetic-audio'))
+  owner.stop()
+  finish(Response.json(info))
+  await expect(recording).rejects.toThrow()
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/node-api/info'])
+})
+
+it('rejects a node info response without a usable computer name', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    id: 'paired-node', name: null, version: 'test',
+  }))
+  const owner = client('http://fixture.invalid')
+  try {
+    await expect(owner.getInfo()).rejects.toMatchObject({ statusCode: 502 })
+  } finally {
+    owner.stop()
+  }
+})
+
 describe('host telemetry request safety', () => {
   const info = { id: 'paired-node', name: 'Fictional node', version: '1.0.0', hostTelemetry: { version: 1, enabled: true } }
 
@@ -54,6 +263,7 @@ describe('host telemetry request safety', () => {
   it.each(['snapshot', 'history', 'processes'] as const)('keeps session connectivity online when a slow %s read times out', async (read) => {
     const url = await listen((_request, response) => { response.writeHead(500).end() })
     const sockets = new WebSocketServer({ server: servers.at(-1)! })
+    sockets.on('connection', (socket) => socket.send(nodeEventIdentity(info.id)))
     const fetch = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json(info))
       .mockResolvedValueOnce(Response.json(info))

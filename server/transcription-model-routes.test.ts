@@ -10,6 +10,10 @@ import { promisify } from 'node:util'
 import Fastify from 'fastify'
 import fastifyWebsocket from '@fastify/websocket'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { audioOwnerBinding, audioOwnerPin } from '../shared/audio-owners.js'
+import type { ComputerSummary } from '../shared/contracts.js'
+import { nodeEventIdentity } from '../shared/event-socket.js'
+import type { SettingsProfileSnapshot } from '../shared/settings-profile.js'
 import type { SpeechModelId, TranscriptionModels } from '../shared/transcription-models.js'
 import { buildApp } from './app.js'
 import type { ParakeetChildMessage, ParakeetParentMessage } from './parakeet-worker-protocol.js'
@@ -143,9 +147,32 @@ function requestJson(
 const models = (runtime: Runtime, headers = trusted) =>
   requestJson(runtime.baseUrl, 'GET', '/api/transcription/models', headers)
 
-async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name = 'Speech node'): Promise<void> {
+async function manage(runtime: Runtime, method: string, route: string, headers: Record<string, string> = trusted) {
+  const { owner } = (await models(runtime)).body as TranscriptionModels
+  return requestJson(runtime.baseUrl, method, `/api/transcription/pinned-models/${route}`, {
+    ...headers,
+    ...(owner ? { 'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(owner)) } : {}),
+  })
+}
+
+async function pair(hub: Runtime, node: { baseUrl: string; token: string }, name = 'Speech node'): Promise<ComputerSummary> {
   const paired = await requestJson(hub.baseUrl, 'POST', '/api/computers', trusted, { baseUrl: node.baseUrl, token: node.token, name })
   expect(paired.statusCode).toBe(201)
+  return (paired.body as { computer: ComputerSummary }).computer
+}
+
+async function selectTranscriptionOwner(hub: Runtime, computer: ComputerSummary): Promise<void> {
+  const profile = await requestJson(hub.baseUrl, 'GET', '/api/settings')
+  const { settings } = profile.body as { settings: SettingsProfileSnapshot }
+  const updated = await requestJson(hub.baseUrl, 'PATCH', '/api/settings', trusted, {
+    changes: {
+      transcriptionOwner: {
+        value: audioOwnerBinding(computer),
+        baseRevision: settings.revision,
+      },
+    },
+  })
+  expect(updated.statusCode).toBe(200)
 }
 
 /** A paired computer released before speech model lists, or one that answers nonsense. */
@@ -159,7 +186,7 @@ async function olderNode(answer?: unknown): Promise<{ baseUrl: string; token: st
   app.get('/node-api/info', async () => ({ id: 'older-node', name: 'Old box', version: '2.15.0' }))
   app.get('/node-api/sessions', async () => ({ sessions: [] }))
   app.get('/node-api/history', async () => ({ sessions: [] }))
-  app.get('/node-api/events', { websocket: true }, () => undefined)
+  app.get('/node-api/events', { websocket: true }, (socket) => socket.send(nodeEventIdentity('older-node')))
   if (answer !== undefined) app.get('/node-api/transcription/models', async () => answer)
   apps.push(app)
   await app.listen({ host: '127.0.0.1', port: 0 })
@@ -184,7 +211,10 @@ describe('speech model routes', () => {
     const local = new FakeModels('Studio')
     const hub = await runtime({ role: 'hub', models: local })
 
-    expect(await models(hub)).toEqual({ statusCode: 200, body: await local.snapshot() })
+    expect(await models(hub)).toEqual({ statusCode: 200, body: {
+      ...await local.snapshot(),
+      owner: { computerId: expect.any(String), lifecycleGeneration: expect.any(String) },
+    } })
     for (const headers of [{ host: trusted.host, origin: 'https://evil.test' }, { host: 'evil.test', origin: trusted.origin }]) {
       expect((await models(hub, headers)).statusCode).toBe(403)
     }
@@ -193,12 +223,15 @@ describe('speech model routes', () => {
   it('asks the paired computer that transcribes for this hub, which answers only its hub', async () => {
     const remote = new FakeModels('Speech node')
     const node = await runtime({ role: 'node', models: remote })
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Speech node')
     const hub = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(hub, node)
+    const computer = await pair(hub, node)
+    await selectTranscriptionOwner(hub, computer)
 
     await vi.waitFor(async () => {
-      expect(await models(hub)).toEqual({ statusCode: 200, body: { ...await remote.snapshot(), computerName: 'Speech node' } })
+      expect(await models(hub)).toEqual({
+        statusCode: 200,
+        body: { ...await remote.snapshot(), computerName: 'Speech node', owner: audioOwnerPin(audioOwnerBinding(computer)) },
+      })
     })
     const authorized = { authorization: `Bearer ${node.token}` }
     expect((await requestJson(node.baseUrl, 'GET', '/node-api/transcription/models', {})).statusCode).toBe(401)
@@ -206,12 +239,74 @@ describe('speech model routes', () => {
     expect((await requestJson(node.baseUrl, 'GET', '/node-api/transcription/models', authorized)).statusCode).toBe(200)
   })
 
+  it('does not read models on a same-name replacement until its new pairing is selected', async () => {
+    const retired = await runtime({ role: 'node' })
+    const replacementModels = new FakeModels('Replacement')
+    const readReplacement = vi.spyOn(replacementModels, 'snapshot')
+    const replacement = await runtime({ role: 'node', models: replacementModels })
+    const hub = await runtime({ role: 'hub' })
+    const original = await pair(hub, retired)
+    await selectTranscriptionOwner(hub, original)
+    const replaced = await requestJson(hub.baseUrl, 'POST', `/api/computers/${original.id}/replace`, trusted, {
+      baseUrl: replacement.baseUrl,
+      token: replacement.token,
+      name: original.name,
+      expectedLifecycleGeneration: original.lifecycleGeneration,
+      confirm: true,
+    })
+    expect(replaced.statusCode).toBe(200)
+    const current = (replaced.body as { computer: ComputerSummary }).computer
+    expect(current).toMatchObject({ name: original.name, requiresExplicitAudioSelection: true })
+    expect(current.id).not.toBe(original.id)
+    expect((await models(hub)).body).toMatchObject({
+      computerName: original.name, unavailable: `${original.name} is no longer paired. Choose a computer again.`,
+    })
+    expect(readReplacement).not.toHaveBeenCalled()
+
+    await selectTranscriptionOwner(hub, current)
+    await vi.waitFor(async () => {
+      const listed = (await models(hub)).body as TranscriptionModels
+      expect(listed.computerName).toBe(current.name)
+      expect(listed.unavailable).toBeUndefined()
+    })
+    expect(readReplacement).toHaveBeenCalled()
+  })
+
+  it('discards model availability when the Dictation owner changes during the read', async () => {
+    const firstModels = new FakeModels('First node')
+    const hub = await runtime({ role: 'hub' })
+    const first = await pair(hub, await runtime({ role: 'node', models: firstModels }), 'First node')
+    const second = await pair(hub, await runtime({ role: 'node', models: new FakeModels('Second node') }), 'Second node')
+    await selectTranscriptionOwner(hub, first)
+    await vi.waitFor(async () => expect((await models(hub)).body).not.toHaveProperty('unavailable'))
+
+    let started!: () => void
+    let release!: () => void
+    const reading = new Promise<void>((resolve) => { started = resolve })
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const snapshot = await firstModels.snapshot()
+    vi.spyOn(firstModels, 'snapshot').mockImplementationOnce(async () => {
+      started()
+      await blocked
+      return snapshot
+    })
+    const pending = models(hub)
+    try {
+      await reading
+      await selectTranscriptionOwner(hub, second)
+    } finally {
+      release()
+    }
+
+    expect(await pending).toMatchObject({ statusCode: 409, body: { error: expect.stringMatching(/computer changed/i) } })
+    expect((await models(hub)).body).toMatchObject({ computerName: second.name })
+  })
+
   it('lists the catalogue and says why when the transcribing computer cannot answer', async () => {
     const older = await olderNode()
     const confused = await olderNode({ computerName: 7, models: 'none' })
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Old box')
     const hub = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(hub, older, 'Old box')
+    await selectTranscriptionOwner(hub, await pair(hub, older, 'Old box'))
 
     await vi.waitFor(async () => {
       const listed = (await models(hub)).body as TranscriptionModels
@@ -221,9 +316,8 @@ describe('speech model routes', () => {
     expect(listed.computerName).toBe('Old box')
     expect(listed.models.map((model) => model.state)).toEqual(['unknown', 'unknown', 'unknown'])
 
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Confused box')
     const second = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(second, confused, 'Confused box')
+    await selectTranscriptionOwner(second, await pair(second, confused, 'Confused box'))
     await vi.waitFor(async () => {
       expect(((await models(second)).body as TranscriptionModels).unavailable)
         .toBe('Confused box sent a list of speech-to-text models this hub cannot read')
@@ -231,7 +325,7 @@ describe('speech model routes', () => {
 
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Nowhere')
     const third = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    expect(((await models(third)).body as TranscriptionModels).unavailable).toBe('Nowhere is not paired')
+    expect(((await models(third)).body as TranscriptionModels).unavailable).toBe('"Nowhere" did not identify one paired computer. Choose it again.')
   })
 
   it('reads the list a computer on a release that measured models sends', async () => {
@@ -245,9 +339,8 @@ describe('speech model routes', () => {
       }],
       measuring: { modelId: 'parakeet-ultra', phase: 'waiting', completed: 0, total: 9, startedAt: '2026-12-05T18:00:00.000Z' },
     })
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Measuring box')
     const hub = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(hub, measuring, 'Measuring box')
+    await selectTranscriptionOwner(hub, await pair(hub, measuring, 'Measuring box'))
 
     await vi.waitFor(async () => {
       const listed = (await models(hub)).body as TranscriptionModels
@@ -260,14 +353,35 @@ describe('speech model routes', () => {
 })
 
 describe('managing speech models', () => {
-  const manage = (runtime: Runtime, method: string, path: string, headers: Record<string, string> = trusted) =>
-    requestJson(runtime.baseUrl, method, `/api/transcription/models/${path}`, headers)
+  it('refuses an older card pin after Dictation is switched to another computer', async () => {
+    const firstModels = new FakeModels('First node')
+    const secondModels = new FakeModels('Second node')
+    const hub = await runtime({ role: 'hub' })
+    const first = await pair(hub, await runtime({ role: 'node', models: firstModels }), 'First node')
+    const second = await pair(hub, await runtime({ role: 'node', models: secondModels }), 'Second node')
+    await selectTranscriptionOwner(hub, first)
+    const pin = audioOwnerPin(audioOwnerBinding(first))
+    await vi.waitFor(async () => expect((await models(hub)).body).not.toHaveProperty('unavailable'))
+    expect((await models(hub)).body).toMatchObject({ owner: pin })
+
+    await selectTranscriptionOwner(hub, second)
+    const refused = await requestJson(hub.baseUrl, 'DELETE', '/api/transcription/pinned-models/zipformer-en', {
+      ...trusted,
+      'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(pin)),
+    })
+    expect(refused).toMatchObject({ statusCode: 409, body: { error: expect.stringMatching(/computer changed/i) } })
+    expect(firstModels.done).toEqual([])
+    expect(secondModels.done).toEqual([])
+  })
 
   it('downloads, cancels, deletes, and switches the hub’s own models, only from its own page', async () => {
     const local = new FakeModels('Studio')
     const hub = await runtime({ role: 'hub', models: local })
 
-    expect(await manage(hub, 'POST', 'zipformer-en/download')).toEqual({ statusCode: 202, body: await local.snapshot() })
+    expect(await manage(hub, 'POST', 'zipformer-en/download')).toEqual({ statusCode: 202, body: {
+      ...await local.snapshot(),
+      owner: { computerId: expect.any(String), lifecycleGeneration: expect.any(String) },
+    } })
     expect((await manage(hub, 'DELETE', 'zipformer-en/download')).statusCode).toBe(200)
     expect((await manage(hub, 'POST', 'zipformer-en/use')).statusCode).toBe(202)
     expect((await manage(hub, 'DELETE', 'nemotron-streaming')).statusCode).toBe(200)
@@ -277,6 +391,7 @@ describe('managing speech models', () => {
     for (const headers of [{ host: trusted.host, origin: 'https://evil.test' }, { host: trusted.host, origin: '' }, { host: trusted.host }] as Array<Record<string, string>>) {
       expect((await manage(hub, 'POST', 'zipformer-en/download', headers)).statusCode).toBe(403)
     }
+    expect((await requestJson(hub.baseUrl, 'POST', '/api/transcription/pinned-models/zipformer-en/download')).statusCode).toBe(409)
     expect(await manage(hub, 'POST', 'whisper-small/download')).toMatchObject({ statusCode: 400 })
     local.refusal = new ModelManagementRefusal('Not enough free space on Studio for Zipformer English: it needs 364 MB and 50 MB is free', 507)
     expect(await manage(hub, 'POST', 'zipformer-en/download')).toEqual({
@@ -288,14 +403,15 @@ describe('managing speech models', () => {
   it('manages the paired computer that transcribes through its node API, which answers only its hub', async () => {
     const remote = new FakeModels('Speech node')
     const node = await runtime({ role: 'node', models: remote })
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Speech node')
     const local = new FakeModels('Studio')
     const hub = await runtime({ role: 'hub', models: local })
-    await pair(hub, node)
-    await vi.waitFor(async () => expect(((await models(hub)).body as TranscriptionModels).computerName).toBe('Speech node'))
+    const computer = await pair(hub, node)
+    await selectTranscriptionOwner(hub, computer)
+    await vi.waitFor(async () => expect((await models(hub)).body).not.toHaveProperty('unavailable'))
 
     expect(await manage(hub, 'POST', 'zipformer-en/use')).toEqual({
-      statusCode: 202, body: { ...await remote.snapshot(), computerName: 'Speech node' },
+      statusCode: 202,
+      body: { ...await remote.snapshot(), computerName: 'Speech node', owner: audioOwnerPin(audioOwnerBinding(computer)) },
     })
     expect(remote.done).toEqual([['use', 'zipformer-en']])
     expect(local.done).toEqual([])
@@ -314,9 +430,8 @@ describe('managing speech models', () => {
 
   it('asks to update a computer without the routes, and names one that cannot be reached', async () => {
     const older = await olderNode(await new FakeModels('Old box').snapshot())
-    vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Old box')
     const hub = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    await pair(hub, older, 'Old box')
+    await selectTranscriptionOwner(hub, await pair(hub, older, 'Old box'))
     await vi.waitFor(async () => expect(((await models(hub)).body as TranscriptionModels).unavailable).toBeUndefined())
     expect(await manage(hub, 'POST', 'zipformer-en/download')).toEqual({
       statusCode: 409, body: { error: 'Update Old box to manage its speech-to-text models' },
@@ -324,7 +439,9 @@ describe('managing speech models', () => {
 
     vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', 'Nowhere')
     const unpaired = await runtime({ role: 'hub', models: new FakeModels('Studio') })
-    expect(await manage(unpaired, 'POST', 'zipformer-en/use')).toEqual({ statusCode: 503, body: { error: 'Nowhere is not paired' } })
+    expect(await manage(unpaired, 'POST', 'zipformer-en/use')).toEqual({
+      statusCode: 503, body: { error: '"Nowhere" did not identify one paired computer. Choose it again.' },
+    })
   })
 })
 
@@ -419,21 +536,20 @@ describe('speech models on this computer', () => {
     }
     const options = { role: 'hub' as const, root, parakeetWorkerFactory: factory, speechModelDownloads: { assets, allowHttp: true, freeBytes: async () => 10 ** 12 } }
     const hub = await runtime(options)
-    const manage = (method: string, url: string) => requestJson(hub.baseUrl, method, `/api/transcription/models/${url}`)
     const listed = async () => (await models(hub)).body as TranscriptionModels
     const zipformer = (list: TranscriptionModels) => list.models.find((model) => model.id === 'zipformer-en')!
 
-    expect((await manage('POST', 'zipformer-en/download')).statusCode).toBe(202)
+    expect((await manage(hub, 'POST', 'zipformer-en/download')).statusCode).toBe(202)
     await vi.waitFor(async () => expect(zipformer(await listed())).toMatchObject({ state: 'installed', installedBy: 'settings', removable: true }), { timeout: 15_000, interval: 50 })
 
-    expect((await manage('POST', 'zipformer-en/use')).statusCode).toBe(202)
+    expect((await manage(hub, 'POST', 'zipformer-en/use')).statusCode).toBe(202)
     await vi.waitFor(async () => {
       const list = await listed()
       expect([list.engine?.model, list.switching]).toEqual(['zipformer-en', undefined])
     }, { timeout: 15_000, interval: 50 })
     expect(loaded.at(-1)).toEqual({ modelDirectory: path.join(root, 'models/speech', asset.directory), threads: 2, recognizer: 'zipformer' })
     expect(readSpeechModelChoice(root)?.modelId).toBe('zipformer-en')
-    expect(await manage('DELETE', 'zipformer-en')).toMatchObject({ statusCode: 409 })
+    expect(await manage(hub, 'DELETE', 'zipformer-en')).toMatchObject({ statusCode: 409 })
 
     // The choice survives a restart, without the environment changing.
     await hub.close()
@@ -442,12 +558,11 @@ describe('speech models on this computer', () => {
     expect(after.engine?.model).toBe('zipformer-en')
     expect(loaded.at(-1)?.recognizer).toBe('zipformer')
 
-    const manageAfter = (method: string, url: string) => requestJson(restarted.baseUrl, method, `/api/transcription/models/${url}`)
-    expect((await manageAfter('POST', 'parakeet-ultra/use')).statusCode).toBe(202)
+    expect((await manage(restarted, 'POST', 'parakeet-ultra/use')).statusCode).toBe(202)
     await vi.waitFor(async () => {
       expect(((await requestJson(restarted.baseUrl, 'GET', '/api/transcription/models')).body as TranscriptionModels).engine?.model).toBe('parakeet-ultra')
     }, { timeout: 15_000, interval: 50 })
-    expect((await manageAfter('DELETE', 'zipformer-en')).statusCode).toBe(200)
+    expect((await manage(restarted, 'DELETE', 'zipformer-en')).statusCode).toBe(200)
     expect(zipformer((await requestJson(restarted.baseUrl, 'GET', '/api/transcription/models')).body as TranscriptionModels).state).toBe('not-installed')
     expect(await readdir(path.join(root, 'models/speech'))).toEqual([])
   })

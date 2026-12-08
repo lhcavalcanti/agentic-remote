@@ -109,6 +109,7 @@ export class TranscriptionError extends Error {
 }
 
 export interface AudioUpload {
+  expectedOwner?: import('../shared/audio-owners.js').AudioOwnerPin
   filename: string
   mimeType: string
   stream: Readable

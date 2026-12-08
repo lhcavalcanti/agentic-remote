@@ -11,6 +11,7 @@ import type {
 interface Base {
   version: number
   messages: ChatMessage[]
+  lifecycleGeneration?: string
   /** For a windowed session: where `messages` starts, and the rows it carries from before. */
   start?: number
   carried?: ChatMessage[]
@@ -19,6 +20,7 @@ interface Base {
 interface TaskBase {
   version: number
   tasks: BackgroundTask[]
+  lifecycleGeneration?: string
 }
 
 /**
@@ -51,14 +53,25 @@ function applyTaskPatch(tasks: readonly BackgroundTask[], patch: BackgroundTasks
  */
 export class SessionPatchReceiver {
   private readonly bases = new Map<string, Base>()
-  private readonly awaiting = new Set<string>()
+  private readonly awaiting = new Map<string, { lifecycleGeneration?: string }>()
   private readonly taskBases = new Map<string, TaskBase>()
-  private readonly awaitingTasks = new Set<string>()
+  private readonly awaitingTasks = new Map<string, { lifecycleGeneration?: string }>()
 
   private readonly requestResync: (request: HubResyncRequest | HubTasksResyncRequest) => void
 
   constructor(requestResync: (request: HubResyncRequest | HubTasksResyncRequest) => void) {
     this.requestResync = requestResync
+  }
+
+  forgetComputer(computerId: string, lifecycleGeneration?: string): void {
+    const prefix = `${computerId}:`
+    for (const held of [this.bases, this.awaiting, this.taskBases, this.awaitingTasks]) {
+      for (const [key, base] of held) {
+        if (key.startsWith(prefix) && (lifecycleGeneration === undefined || base.lifecycleGeneration === lifecycleGeneration)) {
+          held.delete(key)
+        }
+      }
+    }
   }
 
   /** The event to handle, or `undefined` when there is nothing to handle yet. */
@@ -70,9 +83,9 @@ export class SessionPatchReceiver {
         this.bases.delete(key)
       } else {
         const { messages, messagesStart, carriedMessages } = event.session
+        const base = { version: patchVersion, messages, lifecycleGeneration: event.lifecycleGeneration }
         this.bases.set(key, messagesStart === undefined
-          ? { version: patchVersion, messages }
-          : { version: patchVersion, messages, start: messagesStart, carried: carriedMessages ?? [] })
+          ? base : { ...base, start: messagesStart, carried: carriedMessages ?? [] })
         this.awaiting.delete(key)
       }
       return upserted
@@ -84,12 +97,14 @@ export class SessionPatchReceiver {
       const { from, to, keep, count, messages } = event.patch
       const start = base?.start ?? 0
       if (
-        !base || base.version !== from || keep < start || keep > start + base.messages.length ||
+        !base || base.lifecycleGeneration !== event.lifecycleGeneration ||
+        base.version !== from || keep < start || keep > start + base.messages.length ||
         keep + messages.length !== count
       ) {
         this.bases.delete(key)
-        if (!this.awaiting.has(key)) {
-          this.awaiting.add(key)
+        const awaiting = this.awaiting.get(key)
+        if (!awaiting || awaiting.lifecycleGeneration !== event.lifecycleGeneration) {
+          this.awaiting.set(key, { lifecycleGeneration: event.lifecycleGeneration })
           this.requestResync({ type: 'session.resync', computerId, sessionId })
         }
         return undefined
@@ -102,6 +117,7 @@ export class SessionPatchReceiver {
       this.bases.set(key, { ...base, version: to, messages: next })
       return {
         type: 'session.upserted',
+        ...(event.lifecycleGeneration === undefined ? {} : { lifecycleGeneration: event.lifecycleGeneration }),
         session: base.start === undefined
           ? { ...event.session, messages: next }
           : {
@@ -119,27 +135,30 @@ export class SessionPatchReceiver {
       if (patchVersion === undefined) {
         this.taskBases.delete(key)
       } else {
-        this.taskBases.set(key, { version: patchVersion, tasks: event.tasks })
+        this.taskBases.set(key, { version: patchVersion, tasks: event.tasks, lifecycleGeneration: event.lifecycleGeneration })
         this.awaitingTasks.delete(key)
       }
       return updated
     }
     if (event.type === 'session.tasks.patched') {
-      const { computerId, sessionId, runningCount, supported, hasRunningBackgroundAgent, patch } = event
+      const { computerId, sessionId, runningCount, supported, hasRunningBackgroundAgent, patch, lifecycleGeneration } = event
       const key = `${computerId}:${sessionId}`
       const base = this.taskBases.get(key)
-      const tasks = base?.version === patch.from ? applyTaskPatch(base.tasks, patch) : undefined
+      const tasks = base?.version === patch.from && base.lifecycleGeneration === lifecycleGeneration
+        ? applyTaskPatch(base.tasks, patch) : undefined
       if (!tasks || tasks.length !== patch.count) {
         this.taskBases.delete(key)
-        if (!this.awaitingTasks.has(key)) {
-          this.awaitingTasks.add(key)
+        const awaiting = this.awaitingTasks.get(key)
+        if (!awaiting || awaiting.lifecycleGeneration !== lifecycleGeneration) {
+          this.awaitingTasks.set(key, { lifecycleGeneration })
           this.requestResync({ type: 'session.tasks.resync', computerId, sessionId })
         }
         return undefined
       }
-      this.taskBases.set(key, { version: patch.to, tasks })
+      this.taskBases.set(key, { version: patch.to, tasks, lifecycleGeneration })
       return {
         type: 'session.tasks.updated', computerId, sessionId, tasks, runningCount, supported, summary: true,
+        ...(lifecycleGeneration === undefined ? {} : { lifecycleGeneration }),
         ...(hasRunningBackgroundAgent === undefined ? {} : { hasRunningBackgroundAgent }),
       }
     }
@@ -147,11 +166,7 @@ export class SessionPatchReceiver {
       const key = `${event.computerId}:${event.sessionId}`
       for (const held of [this.bases, this.awaiting, this.taskBases, this.awaitingTasks]) held.delete(key)
     } else if (event.type === 'computer.removed') {
-      for (const held of [this.bases, this.awaiting, this.taskBases, this.awaitingTasks]) {
-        for (const key of [...held.keys()]) {
-          if (key.startsWith(`${event.computerId}:`)) held.delete(key)
-        }
-      }
+      this.forgetComputer(event.computerId, event.lifecycleGeneration)
     }
     return event
   }

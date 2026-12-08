@@ -21494,6 +21494,37 @@ describe('App', () => {
     }
   })
 
+  it('refreshes sessions after a same-ID Add when only Remove reached the socket', async () => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, lifecycleGeneration: 'added-pairing' }
+    const oldChat = { ...secondSession, computerId: remote.id, title: 'Old paired chat' }
+    const freshChat = { ...oldChat, title: 'New paired chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, oldChat])
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
+    render(<App />)
+    await screen.findByRole('button', { name: /^Old paired chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+    fireEvent.change(dialog.getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
+    await act(async () => {
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+    })
+    vi.mocked(listComputers).mockResolvedValue([computer, fresh])
+    vi.mocked(listSessions).mockResolvedValue([session, freshChat])
+    await act(async () => { finishAdd(fresh) })
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()
+  })
+
   it('accepts a same-ID Add reply after an unseen removal without inheriting browser ownership', async () => {
     const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
     const fresh = { ...remote, name: 'Added node', lifecycleGeneration: 'added-pairing' }

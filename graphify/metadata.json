@@ -1596,8 +1596,8 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "7aa739ca430a2989ac9ef3e73a0f54ab9be4502c41c012da10b0d4b6d3ac8b60",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "1ac63c06a279017617f24442463947d098a492f9efd37fabb9b93bce10d6878b",
-    "src/App.tsx": "22118e6b9da61f01081517eb24b33e708e5e4a4f386ba4d5e636654e5557a3e3",
+    "src/App.test.tsx": "556c77dc9596e35d43c21c037afd16cf9fa15eda7ee9bde184e8f75a01db4710",
+    "src/App.tsx": "dc8b1d1c75905624eccb894d0ddc63f1179ce63d6677eb1b6d5e68a86d75980a",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2189,24 +2189,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5f7741d03b2cb5b3776d56c912067e346ff89b7ed5192166c0973e5e84037bba",
+    "GRAPH_REPORT.md": "1398b19b05b247e16eab95dd5bd358c0038276abfc8ff2fd6ea8eed658b429f3",
     "communities.json": "4d01fb819a5a744faf014b539d15c30a008b8adda7c8ee77694764c28474e3b4",
-    "graph.html": "e325963f3b49fdbd66449cd4be00e7ca6c3305a0e3e95094001908c7a6bbe798",
-    "graph.json": "9cbc1fec0e7ec6a5d480701d3d02044703daf19b72c8049db0017fa3e37f0179"
+    "graph.html": "05e15b30201abf87d6f0cb87656b2e963b75575b22a956f5af4cf4b752ed1e09",
+    "graph.json": "c195310f624389cd613ecbb1ab879eb8d3ed0eef718d1a4b2c00d9417c87a5c5"
   },
   "schema_version": 1,
-  "source_commit": "a10c2dd2caf35582cdf2636ae445ee00d70826f4",
-  "source_fingerprint": "785f5188c887b35426509e80c7567f4a6bc613665e14045791c895dcd4037a92",
+  "source_commit": "481e19f80c89e09d48248b79121ca912102bc138",
+  "source_fingerprint": "b07ed59d263e646413467a7741bcada5270401dbc7093cc16a48967b9a7e9855",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/pairing-replacement.md",
-    "server/app.ts",
-    "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/computer-registry.ts",
-    "server/knowledge-store.ts",
-    "server/session-knowledge-routes.test.ts",
-    "server/session-knowledge-store.ts",
     "src/App.test.tsx",
     "src/App.tsx"
   ]

@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleCreate, ScheduleRun } from '../shared/schedules.js'
+import { ComputerManager } from './computer-manager.js'
+import { ComputerRegistry } from './computer-registry.js'
+import type { NodeIdentityStore } from './node-identity.js'
 import { classifyScheduleNotification } from './notification-classifier.js'
 import { ScheduleNotificationService } from './schedule-notification-service.js'
 import {
@@ -10,6 +13,7 @@ import {
   SCHEDULER_LATE_MS, type ScheduleLauncher, type ScheduleReconciliation, type ScheduleStopAcknowledgement,
 } from './scheduler-dispatcher.js'
 import { holdsSlot, occurrenceKey, SchedulerStore, SCHEDULE_RUN_LIMIT } from './scheduler-store.js'
+import type { SessionService } from './session-service.js'
 
 const INITIAL = '2026-11-14T08:00:00.000Z'
 const directories: string[] = []
@@ -30,6 +34,7 @@ async function root(): Promise<string> {
 class FakeLauncher implements ScheduleLauncher {
   states = new Map<string, ScheduleReconciliation>()
   calls: string[] = []
+  tryLaunch?: ScheduleLauncher['tryLaunch']
   launch = vi.fn(async (run: ScheduleRun) => {
     this.calls.push(`launch:${run.id}`)
     this.states.set(run.launchId, { state: 'running', sessionId: `session-${run.id}`, rootPromptReceipt: `root-${run.id}` })
@@ -45,15 +50,50 @@ class FakeLauncher implements ScheduleLauncher {
   })
 }
 
-async function fixture(options: Parameters<typeof createInput>[0] = {}, online: (computerId: string) => boolean = () => true) {
+async function fixture(
+  options: Parameters<typeof createInput>[0] = {},
+  online: (computerId: string) => boolean = () => true,
+  generation?: (computerId: string) => string | undefined,
+  tryWithTargetPairing?: ComputerManager['tryWithComputerPairingExclusive'],
+) {
   const directory = await root()
   const store = new SchedulerStore(directory)
   await store.initialize()
   const schedule = await store.create(createInput(options))
   const launcher = new FakeLauncher()
-  const dispatcher = new SchedulerDispatcher(store, launcher, { targetOnline: online })
+  const dispatcher = new SchedulerDispatcher(store, launcher, {
+    targetOnline: online, targetGeneration: generation, tryWithTargetPairing,
+  })
   dispatchers.push(dispatcher)
   return { directory, store, schedule, launcher, dispatcher }
+}
+
+async function retargetedReplacement() {
+  const registry = new ComputerRegistry(await root())
+  await registry.initialize()
+  await registry.upsert({
+    id: 'worker', name: 'Fictional worker', baseUrl: 'https://worker.invalid',
+    token: 'test-token', lifecycleGeneration: 'pair-b',
+  })
+  const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+  const manager = new ComputerManager({} as SessionService, {
+    info: { id: target.computerId }, lifecycleGeneration: target.lifecycleGeneration,
+  } as NodeIdentityStore, registry)
+  const context = await fixture({ target, overlap: 'replace', enabled: false }, undefined,
+    manager.computerPairingGeneration.bind(manager), manager.tryWithComputerPairingExclusive.bind(manager))
+  const { dispatcher, launcher, schedule, store } = context
+  launcher.tryLaunch = (run, _schedule, beginLaunch) => manager.tryWithComputerPairingExclusive(run.computerId, async () => {
+    const launching = await beginLaunch()
+    if (launching) return { completion: launcher.launch(launching) }
+  })
+  await dispatcher.start()
+  const previous = await dispatcher.runNow(schedule.id)
+  await settle(dispatcher)
+  await store.update(schedule.id, {
+    revision: schedule.revision,
+    target: { ...target, computerId: 'worker', lifecycleGeneration: 'pair-b' },
+  })
+  return { ...context, manager, registry, previous }
 }
 
 async function retainedHistory(notify: ScheduleCreate['notify'], status: 'failed' | 'succeeded') {
@@ -92,6 +132,325 @@ afterEach(async () => {
 })
 
 describe('scheduler durable store', () => {
+  it('keeps pairing pins outside v1 history and restores them only for the exact saved snapshot', async () => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    const { directory, store, schedule } = await fixture({ target, enabled: false })
+    const run = (await store.admit(schedule.id, INITIAL, 'manual'))!
+    const create = await store.propose({ operation: 'create', payload: createInput({ name: 'Proposed', target }) })
+    const update = await store.propose({
+      operation: 'update', scheduleId: schedule.id, baseRevision: schedule.revision,
+      payload: { target: { ...target, lifecycleGeneration: 'pair-b' } },
+    })
+    const saved = await readFile(store.statePath, 'utf8')
+    const v1 = JSON.parse(saved)
+    expect(v1.version).toBe(1)
+    expect(saved).not.toContain('"lifecycleGeneration"')
+
+    // The metadata for the next commit may already be durable while state.json
+    // still names the previous commit.
+    const writer = store as unknown as { replaceFile(path: string, text: string): Promise<void> }
+    const replace = writer.replaceFile.bind(store)
+    let staged = false
+    const failStateWrite = vi.spyOn(writer, 'replaceFile').mockImplementation(async (destination, text) => {
+      if (destination === store.statePath) {
+        expect(staged).toBe(true)
+        throw new Error('Interrupted before state replacement')
+      }
+      await replace(destination, text)
+      staged = true
+    })
+    const retarget = { revision: schedule.revision, target: { ...target, lifecycleGeneration: 'pair-b' } }
+    await expect(store.update(schedule.id, retarget)).rejects.toThrow('Interrupted before state replacement')
+    failStateWrite.mockRestore()
+    expect(await readFile(store.statePath, 'utf8')).toBe(saved)
+    const restarted = new SchedulerStore(directory)
+    await restarted.initialize()
+    expect(restarted.get(schedule.id).target.lifecycleGeneration).toBe('pair-a')
+    expect(restarted.scheduleForRun(run.id).target.lifecycleGeneration).toBe('pair-a')
+    expect(restarted.getRun(run.id).lifecycleGeneration).toBe('pair-a')
+    expect(restarted.proposal(create.id).payload).toMatchObject({ target: { lifecycleGeneration: 'pair-a' } })
+    expect(restarted.proposal(update.id).payload).toMatchObject({ target: { lifecycleGeneration: 'pair-b' } })
+
+    await restarted.update(schedule.id, retarget)
+    const newest = new SchedulerStore(directory)
+    await newest.initialize()
+    expect(newest.get(schedule.id).target.lifecycleGeneration).toBe('pair-b')
+    expect(newest.getRun(run.id).lifecycleGeneration).toBe('pair-a')
+
+    v1.schedules[0].name = 'Older writer edited this schedule'
+    await writeFile(store.statePath, JSON.stringify(v1))
+    const edited = new SchedulerStore(directory)
+    await edited.initialize()
+    expect(edited.get(schedule.id)).toMatchObject({ name: v1.schedules[0].name, revision: schedule.revision })
+    expect(edited.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+    expect(edited.scheduleForRun(run.id).target.lifecycleGeneration).toBeUndefined()
+    expect(edited.getRun(run.id)).toMatchObject({ launchId: run.launchId, status: 'pending' })
+    expect(edited.getRun(run.id).lifecycleGeneration).toBeUndefined()
+    expect(edited.proposal(create.id).payload).toMatchObject({ target: { computerId: target.computerId } })
+    expect(JSON.stringify(edited.proposals())).not.toContain('"lifecycleGeneration"')
+  })
+
+  it('does not reattach discarded pins after normalizing a rewritten v1 snapshot', async () => {
+    const { directory, store, schedule } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'old-pairing' },
+    })
+    const v1 = JSON.parse(await readFile(store.statePath, 'utf8'))
+    await writeFile(store.statePath, JSON.stringify(v1, null, 2))
+    for (let restart = 0; restart < 2; restart++) {
+      const restored = new SchedulerStore(directory)
+      await restored.initialize()
+      expect(restored.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+    }
+  })
+
+  it.each(['directory', 'rename failure'] as const)(
+    'exposes unpinned v1 history without rewriting it when the pairing reset hits a %s', async (failure) => {
+      const { directory, store, schedule, launcher } = await fixture({
+        target: { ...createInput().target, lifecycleGeneration: 'old-pairing' },
+      })
+      const run = (await store.admit(schedule.id, INITIAL, 'manual'))!
+      const raw = JSON.stringify(JSON.parse(await readFile(store.statePath, 'utf8')), null, 2)
+      await writeFile(store.statePath, raw)
+      const sidecar = path.join(store.directory, 'pairings.json')
+      const restored = new SchedulerStore(directory, { warn: () => {} })
+      if (failure === 'directory') {
+        await rename(sidecar, `${sidecar}.saved`)
+        await mkdir(sidecar)
+      } else {
+        const writer = restored as unknown as { replaceFile(path: string, text: string): Promise<void> }
+        const replace = writer.replaceFile.bind(restored)
+        vi.spyOn(writer, 'replaceFile').mockImplementation((destination, text) => destination === sidecar
+          ? Promise.reject(Object.assign(new Error('Cannot replace pairing metadata'), { code: 'EACCES' }))
+          : replace(destination, text))
+      }
+
+      const dispatcher = new SchedulerDispatcher(restored, launcher, { targetGeneration: () => 'old-pairing' })
+      dispatchers.push(dispatcher)
+      await dispatcher.start()
+      expect(restored.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+      expect(restored.getRun(run.id)).toMatchObject({ launchId: run.launchId, status: 'pending' })
+      expect(restored.getRun(run.id).lifecycleGeneration).toBeUndefined()
+      await expect(restored.update(schedule.id, { revision: schedule.revision, name: 'Change' }))
+        .rejects.toMatchObject({ statusCode: 503 })
+      expect(await readFile(store.statePath, 'utf8')).toBe(raw)
+      expect(launcher.calls).toEqual([])
+
+      if (failure === 'directory') {
+        await rm(sidecar, { recursive: true })
+        await rename(`${sidecar}.saved`, sidecar)
+      }
+      const afterRepair = new SchedulerStore(directory)
+      await afterRepair.initialize()
+      expect(afterRepair.get(schedule.id).target.lifecycleGeneration).toBeUndefined()
+      expect(afterRepair.getRun(run.id).launchId).toBe(run.launchId)
+    },
+  )
+
+  it('pins runs to a pairing generation and lets only explicitly retargeted work proceed', async () => {
+    const { store, schedule, launcher, dispatcher } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'pair-a' },
+    }, () => true, () => 'pair-b')
+    await dispatcher.start()
+    const fenced = await dispatcher.runNow(schedule.id)
+    expect(store.getRun(fenced.id)).toMatchObject({
+      status: 'missed',
+      lifecycleGeneration: 'pair-a',
+      error: 'Target pairing changed; retarget the schedule before delivery',
+    })
+    expect(launcher.launch).not.toHaveBeenCalled()
+
+    await store.update(schedule.id, {
+      revision: schedule.revision,
+      target: { ...schedule.target, lifecycleGeneration: 'pair-b' },
+    })
+    const retargeted = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(retargeted.lifecycleGeneration).toBe('pair-b')
+    expect(launcher.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: retargeted.id, lifecycleGeneration: 'pair-b' }),
+      expect.objectContaining({ target: expect.objectContaining({ lifecycleGeneration: 'pair-b' }) }),
+    )
+    expect(launcher.launch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: fenced.id }),
+      expect.anything(),
+    )
+  })
+
+  it('fences ownerless runs instead of backfilling their ownership', async () => {
+    const { store, schedule, launcher, dispatcher } = await fixture({
+      target: { ...createInput().target, lifecycleGeneration: 'pair-a' },
+    }, () => true, () => undefined)
+    await dispatcher.start()
+    const run = await dispatcher.runNow(schedule.id)
+    expect(store.getRun(run.id)).toMatchObject({
+      status: 'missed',
+      error: 'Target pairing changed; retarget the schedule before delivery',
+    })
+    expect(launcher.launch).not.toHaveBeenCalled()
+  })
+
+  it.each(['ready', 'deferred', 'intent only'] as const)(
+    'settles a refused run on a retired pairing and retains its %s worktree evidence', async (evidence) => {
+      const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+      const { directory, store, schedule, launcher, dispatcher } = await fixture(
+        { target, workspace: 'worktree', enabled: false }, () => true, (id) => id === target.computerId ? 'pair-a' : undefined,
+      )
+      launcher.launch.mockImplementationOnce(async (run) => {
+        await store.changeRun(run.id, {
+          worktreeIntent: { launchId: run.launchId, folder: target.folder, root: '/fictional/worktrees' },
+          ...(evidence === 'intent only' ? {} : { worktree: {
+            launchId: run.launchId, root: '/fictional/worktrees', repository: target.folder,
+            path: '/fictional/worktrees/run-one', createdAt: INITIAL, state: evidence,
+            ...(evidence === 'deferred' ? { reason: 'Existing manual cleanup reason' } : {}),
+          } }),
+        })
+        throw new ScheduleTargetUnavailableError('The owner refused session creation before delivery')
+      })
+      await dispatcher.start()
+      const run = await dispatcher.runNow(schedule.id)
+      await vi.waitFor(() => expect(store.getRun(run.id)).toMatchObject({ status: 'pending', retryUntil: expect.any(String) }))
+      const pending = store.getRun(run.id)
+      expect(pending.outcomeUnknown).toBeUndefined()
+      await dispatcher.stop()
+
+      vi.setSystemTime(new Date(Date.parse(pending.retryUntil!) + 1))
+      const reopened = new SchedulerStore(directory)
+      const recovered = new SchedulerDispatcher(reopened, launcher, {
+        targetGeneration: (id) => id === 'replacement-studio' ? 'pair-b' : undefined,
+      })
+      dispatchers.push(recovered)
+      await recovered.start()
+      const settled = reopened.getRun(run.id)
+      expect(settled).toMatchObject({
+        status: 'missed', endedAt: expect.any(String), computerId: target.computerId, lifecycleGeneration: 'pair-a',
+        worktreeIntent: { launchId: run.launchId, folder: target.folder, root: '/fictional/worktrees' },
+      })
+      expect(settled.retryUntil).toBeUndefined()
+      expect(settled.outcomeUnknown).toBeUndefined()
+      if (evidence === 'intent only') expect(settled.worktree).toBeUndefined()
+      else expect(settled.worktree).toEqual({
+        ...pending.worktree, state: 'deferred',
+        reason: evidence === 'deferred' ? 'Existing manual cleanup reason' : expect.stringContaining('manual review'),
+      })
+      expect(launcher.calls).toEqual([])
+      expect(launcher.launch).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('does not settle uncertain pending worktree claims on a retired pairing', async () => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    const { store, schedule, launcher, dispatcher } = await fixture(
+      { target, workspace: 'worktree', enabled: false }, () => true, () => undefined,
+    )
+    const run = (await store.admit(schedule.id, INITIAL, 'manual'))!
+    const worktreeIntent = { launchId: run.launchId, folder: target.folder, root: '/fictional/worktrees' }
+    await store.changeRun(run.id, { worktreeIntent, outcomeUnknown: true, retryUntil: INITIAL })
+    vi.setSystemTime(new Date(Date.parse(INITIAL) + 1))
+
+    await dispatcher.start()
+    expect(store.getRun(run.id)).toMatchObject({ status: 'pending', outcomeUnknown: true, worktreeIntent })
+    expect(launcher.launch).not.toHaveBeenCalled()
+    expect(launcher.calls).toEqual([])
+  })
+
+  it('does not backfill a legacy run with the current pairing generation', async () => {
+    const { store, schedule, launcher, dispatcher } = await fixture({}, () => true, () => 'pair-a')
+    await dispatcher.start()
+    const run = await dispatcher.runNow(schedule.id)
+    expect(store.getRun(run.id)).toMatchObject({
+      status: 'missed',
+      error: 'Target pairing changed; retarget the schedule before delivery',
+    })
+    expect(launcher.launch).not.toHaveBeenCalled()
+  })
+
+  it.each(['skip', 'replace'] as const)('applies %s after retargeting when the preceding pairing is still current', async (overlap) => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    const { store, schedule, launcher, dispatcher } = await fixture({ target, overlap }, () => true,
+      (id) => id === target.computerId ? 'pair-a' : 'pair-b')
+    await dispatcher.start()
+    const previous = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    await store.update(schedule.id, {
+      revision: schedule.revision,
+      target: { ...target, computerId: 'other-studio', lifecycleGeneration: 'pair-b' },
+    })
+    const next = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(store.getRun(next.id).status).toBe(overlap === 'skip' ? 'missed' : 'running')
+    expect(store.getRun(previous.id).status).toBe(overlap === 'skip' ? 'running' : 'stopped')
+    if (overlap === 'replace') expect(launcher.stop).toHaveBeenCalledWith(expect.objectContaining({ id: previous.id }))
+    else expect(launcher.stop).not.toHaveBeenCalled()
+  })
+
+  it.each(['skip', 'replace'] as const)('honors %s after retargeting without stopping a retired predecessor', async (overlap) => {
+    const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+    let retired = false
+    const { store, schedule, launcher, dispatcher } = await fixture({ target, overlap, enabled: false }, () => true,
+      (id) => id === target.computerId ? (retired ? undefined : 'pair-a') : 'pair-b')
+    await dispatcher.start()
+    const previous = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    retired = true
+    await store.update(schedule.id, {
+      revision: schedule.revision,
+      target: { ...target, computerId: 'other-studio', lifecycleGeneration: 'pair-b' },
+    })
+
+    const next = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(store.getRun(next.id).status).toBe(overlap === 'skip' ? 'missed' : 'pending')
+    if (overlap === 'skip') expect(store.getRun(next.id).error).toMatch(/skipped because another run is in flight/i)
+    expect(store.getRun(previous.id)).toMatchObject({ status: 'running', outcomeUnknown: true })
+    expect(launcher.stop).not.toHaveBeenCalled()
+    expect(launcher.launch).toHaveBeenCalledOnce()
+  })
+
+  it('does not rewrite state or pairing metadata while polling a retired stopping run', async () => {
+    let generation: string | undefined = 'pair-a'
+    const { store, schedule, launcher, dispatcher } = await fixture({
+      enabled: false, target: { ...createInput().target, lifecycleGeneration: generation },
+    }, () => true, () => generation)
+    await dispatcher.start()
+    const run = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    launcher.reconcile.mockClear()
+    generation = undefined
+    expect(await dispatcher.stopRun(run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    const files = [store.statePath, path.join(store.directory, 'pairings.json')]
+    const stamped = await Promise.all(files.map((file) => readFile(file, 'utf8')))
+
+    await settle(dispatcher)
+
+    expect(await Promise.all(files.map((file) => readFile(file, 'utf8')))).toEqual(stamped)
+    expect(store.getRun(run.id)).toMatchObject({ status: 'stopping', outcomeUnknown: true })
+    expect(launcher.stop).not.toHaveBeenCalled()
+    expect(launcher.reconcile).not.toHaveBeenCalled()
+  })
+
+  it('frees capacity for retargeting after a queue fills with unlaunched unpinned legacy runs', async () => {
+    const { store, schedule, directory, launcher } = await retainedHistory('never', 'failed')
+    const target = { ...schedule.target, lifecycleGeneration: 'pair-b' }
+    const state = JSON.parse(await readFile(store.statePath, 'utf8'))
+    for (const run of state.runs) {
+      run.status = 'pending'
+      delete run.endedAt
+    }
+    await writeFile(store.statePath, JSON.stringify(state))
+    const restored = new SchedulerStore(directory)
+    await restored.initialize()
+    await restored.update(schedule.id, { revision: schedule.revision, target })
+    const dispatcher = new SchedulerDispatcher(restored, launcher, { targetGeneration: () => 'pair-b' })
+    dispatchers.push(dispatcher)
+    await dispatcher.start()
+    expect(restored.allRuns()).toHaveLength(SCHEDULE_RUN_LIMIT)
+    expect(restored.allRuns().every((run) => run.status === 'missed')).toBe(true)
+    const next = await dispatcher.runNow(schedule.id)
+    await settle(dispatcher)
+    expect(restored.getRun(next.id)).toMatchObject({ lifecycleGeneration: 'pair-b', status: 'running' })
+    expect(launcher.launch).toHaveBeenCalledTimes(1)
+  })
+
   it('bounds public manual-trigger identities by retained history even while its due cursor is stationary', async () => {
     const { store: seed, schedule, directory } = await retainedHistory('never', 'failed')
     const saved = JSON.parse(await readFile(seed.statePath, 'utf8'))
@@ -726,6 +1085,136 @@ describe('hub schedule dispatcher', () => {
     await dispatcher.tick()
     expect(store.getRun(previous.id).status).toBe('stopping')
     launcher.stop.mockResolvedValue({ outcome: 'stopped' })
+    await settle(dispatcher)
+    expect(store.getRun(previous.id).status).toBe('stopped')
+    expect(store.getRun(replacement.id).status).toBe('running')
+  })
+
+  it('publishes the replacement overlap write before retirement queued during persistence', async () => {
+    const { dispatcher, store, schedule, launcher, manager, registry, previous } = await retargetedReplacement()
+    let statusAtRetirement: ScheduleRun['status'] | undefined
+    const remove = registry.remove.bind(registry)
+    vi.spyOn(registry, 'remove').mockImplementationOnce(async (...args) => {
+      statusAtRetirement = store.getRun(previous.id).status
+      await remove(...args)
+    })
+    const writer = store as unknown as { persist(state: { runs: ScheduleRun[] }): Promise<void> }
+    const persist = writer.persist.bind(store)
+    let retirement: Promise<void> | undefined
+    vi.spyOn(writer, 'persist').mockImplementation(async (state) => {
+      if (!retirement && state.runs.some((run) => run.id === previous.id && run.status === 'stopping')) {
+        retirement = manager.removeComputer('worker', 'pair-b')
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      }
+      await persist(state)
+    })
+    const replacement = await dispatcher.runNow(schedule.id)
+    await retirement
+    await settle(dispatcher)
+
+    expect(statusAtRetirement).toBe('stopping')
+    expect(store.getRun(replacement.id).status).toBe('missed')
+    expect(launcher.stop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      id: previous.id, computerId: previous.computerId, lifecycleGeneration: 'pair-a',
+    }))
+  })
+
+  it.each(['retires', 'stays current'] as const)(
+    'defers cross-computer overlap while a busy target %s', async (outcome) => {
+      const { dispatcher, store, schedule, launcher, manager, previous } = await retargetedReplacement()
+      let release!: () => void
+      const inFlight = new Promise<void>((resolve) => { release = resolve })
+      const busy = manager.withComputerPairingExclusive('worker', () => inFlight)
+      const retirement = outcome === 'retires' ? manager.removeComputer('worker', 'pair-b') : undefined
+      let replacement: ScheduleRun | undefined
+      let targetUnlockedDuringStop: boolean | undefined
+      const stop = launcher.stop.getMockImplementation()!
+      launcher.stop.mockImplementationOnce(async (run) => {
+        targetUnlockedDuringStop = await manager.tryWithComputerPairingExclusive('worker', async () => true)
+        return stop(run)
+      })
+      const dispatch = dispatcher.runNow(schedule.id).then((run) => { replacement = run })
+      try {
+        await vi.waitFor(() => expect(replacement?.status).toBe('pending'))
+        expect(store.getRun(previous.id).status).toBe('running')
+        expect(launcher.stop).not.toHaveBeenCalled()
+      } finally {
+        release()
+        await Promise.all([busy, retirement, dispatch])
+      }
+
+      await settle(dispatcher)
+      if (outcome === 'retires') {
+        expect(store.getRun(previous.id).status).toBe('running')
+        expect(store.getRun(replacement!.id).status).toBe('missed')
+        expect(launcher.stop).not.toHaveBeenCalled()
+      } else {
+        expect(store.getRun(previous.id).status).toBe('stopped')
+        expect(store.getRun(replacement!.id).status).toBe('running')
+        expect(targetUnlockedDuringStop).toBe(true)
+      }
+    },
+  )
+
+  it('applies all deferred replacements before admitting the newest run', async () => {
+    const { dispatcher, store, schedule, launcher, manager, previous } = await retargetedReplacement()
+    let release!: () => void
+    const inFlight = new Promise<void>((resolve) => { release = resolve })
+    const busy = manager.withComputerPairingExclusive('worker', () => inFlight)
+    const queued: ScheduleRun[] = []
+    try {
+      queued.push(await dispatcher.runNow(schedule.id))
+      queued.push(await dispatcher.runNow(schedule.id))
+      expect(queued.map((run) => run.status)).toEqual(['pending', 'pending'])
+    } finally {
+      release()
+      await busy
+    }
+
+    await settle(dispatcher)
+    const [older, newer] = queued
+    expect(launcher.calls.filter((call) => call.startsWith('launch:'))).toEqual([
+      `launch:${previous.id}`, `launch:${newer.id}`,
+    ])
+    expect(store.getRun(older.id).status).toBe('stopped')
+    expect(store.getRun(newer.id).status).toBe('running')
+  })
+
+  it('fills the other slot while a deferred replacement waits for a single predecessor Stop', async () => {
+    const { dispatcher, store, schedule, launcher, manager, previous } = await retargetedReplacement()
+    const otherSchedule = await store.create(createInput({
+      name: 'Unrelated', enabled: false, target: store.get(schedule.id).target,
+    }))
+    const other = (await store.admit(otherSchedule.id, INITIAL, 'manual'))!
+    let unlock!: () => void
+    const busy = manager.withComputerPairingExclusive('worker', () => new Promise<void>((resolve) => { unlock = resolve }))
+    const replacement = await dispatcher.runNow(schedule.id)
+    expect(replacement.status).toBe('pending')
+    unlock()
+    await busy
+
+    let acknowledge!: () => void
+    const stop = launcher.stop.getMockImplementation()!
+    launcher.stop.mockImplementationOnce(async (run) => {
+      await new Promise<void>((resolve) => { acknowledge = resolve })
+      return stop(run)
+    })
+    const cycles = settle(dispatcher)
+    try {
+      await vi.waitFor(() => {
+        expect(launcher.stop).toHaveBeenCalledOnce()
+        expect(launcher.launch).toHaveBeenCalledWith(expect.objectContaining({ id: other.id }))
+      })
+      await cycles
+      expect(store.getRun(previous.id).status).toBe('stopping')
+      expect(store.getRun(replacement.id).status).toBe('pending')
+      expect(launcher.stop).toHaveBeenCalledOnce()
+      const saved = JSON.parse(await readFile(store.statePath, 'utf8'))
+      expect(saved.runs).toContainEqual(expect.objectContaining({ id: previous.id, status: 'stopping' }))
+    } finally {
+      acknowledge?.()
+      await cycles
+    }
     await settle(dispatcher)
     expect(store.getRun(previous.id).status).toBe('stopped')
     expect(store.getRun(replacement.id).status).toBe('running')

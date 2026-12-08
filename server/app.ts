@@ -566,10 +566,29 @@ export async function buildApp(
       )
     await manager.initialize()
     knowledgeStore = options.knowledgeStore ?? new KnowledgeStore(dataDirectory)
+    knowledgeStore.setPairingPolicy((root) => manager!.knowledgePairingIsCurrent(root.computerId, root.lifecycleGeneration))
     await knowledgeStore.initialize()
+    await knowledgeStore.recoverPairingRetirement((id) => manager!.computerPairingGeneration(id))
     sessionKnowledgeStore = options.sessionKnowledgeStore ??
       new SessionKnowledgeStore(dataDirectory, knowledgeStore)
+    sessionKnowledgeStore.setPairingPolicy({
+      ownerGeneration(computerId) {
+        const owner = manager!.listComputers().find(({ id }) => id === computerId)
+        return owner?.isLocal ? undefined : owner?.lifecycleGeneration
+      },
+      isCurrent: (computerId, generation) => manager!.knowledgePairingIsCurrent(computerId, generation),
+    })
     await sessionKnowledgeStore.initialize()
+    // Older hubs could remove a route before cleaning up its Knowledge.
+    const storedKnowledgeOwners = [...knowledgeStore.storedComputerIds(), ...sessionKnowledgeStore.storedComputerIds()]
+    if (storedKnowledgeOwners.length > 0) {
+      const retired = await manager.retireUnregisteredKnowledgeRoutes(storedKnowledgeOwners)
+      // Keep the tombstone even after both stores have removed its evidence.
+      for (const id of retired) {
+        await knowledgeStore.removeRootsForComputer(id)
+        await sessionKnowledgeStore.removeComputer(id)
+      }
+    }
     await knowledgeStore.recoverProvisionalRoots(
       sessionKnowledgeStore.listBindings(),
     )
@@ -608,6 +627,8 @@ export async function buildApp(
       scheduler = new SchedulerDispatcher(scheduleStore,
         options.scheduleLauncher ?? new SessionScheduleLauncher(manager, scheduleStore, managerStore), {
         targetOnline: (computerId) => manager!.listComputers().some((computer) => computer.id === computerId && computer.online),
+        targetGeneration: (computerId) => manager!.listComputers().find((computer) => computer.id === computerId)?.lifecycleGeneration,
+        tryWithTargetPairing: manager.tryWithComputerPairingExclusive.bind(manager),
         warn: (message) => app.log.warn(message),
       })
       await startupPhases.run('scheduler.initialize', () => scheduleStore.initialize())
@@ -715,6 +736,7 @@ export async function buildApp(
         ...(hubFlags?.scheduler ? {
           scheduler: () => scheduler?.store,
           schedulerAllowAllForOracle: () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+          schedulerBindTarget: (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget),
         } : {}),
         structuredMemory: managerStructuredMemory,
         recordProactiveOutcomes: (input) => {
@@ -996,7 +1018,8 @@ export async function buildApp(
     }
     await registerNotificationRoutes(app, notificationCenter)
     if (scheduler) await registerSchedulerRoutes(app, scheduler,
-      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true)
+      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+      (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget))
     const delegate = transcriptionComputerName()
     transcriptionService = delegate
       ? new DelegatedTranscriptionService({

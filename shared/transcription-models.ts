@@ -174,7 +174,12 @@ export const transcriptionModelsSchema = z.object({
   /** Why the transcribing computer could not report its own models. */
   unavailable: z.string().min(1).max(300).optional(),
 })
-export type TranscriptionModels = z.infer<typeof transcriptionModelsSchema>
+export const PINNED_TRANSCRIPTION_MODELS_PATH = '/api/transcription/pinned-models'
+
+export const hubTranscriptionModelsSchema = transcriptionModelsSchema.extend({
+  owner: z.object({ computerId: z.string().min(1).max(200), lifecycleGeneration: z.string().min(1).max(200) }).optional(),
+})
+export type TranscriptionModels = z.infer<typeof hubTranscriptionModelsSchema>
 
 /** Where a published figure comes from. */
 export interface BenchmarkSource {

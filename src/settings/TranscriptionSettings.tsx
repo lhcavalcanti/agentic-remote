@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { sameAudioOwnerPin, type AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
 import {
   speechModelFacts,
@@ -14,7 +15,7 @@ type MicrophonePermission = PermissionState | 'unknown'
 
 export interface TranscriptionSettingsProps {
   fetchModels?: (signal?: AbortSignal) => Promise<TranscriptionModels>
-  manageModel?: (action: TranscriptionModelAction, modelId: SpeechModelId) => Promise<TranscriptionModels>
+  manageModel?: (action: TranscriptionModelAction, modelId: SpeechModelId, owner?: AudioOwnerPin) => Promise<TranscriptionModels>
   fetchCapabilities?: () => Promise<DictationCapabilities>
   queryMicrophonePermission?: () => Promise<PermissionState>
   /** How often a download or switch in progress is read. */
@@ -62,7 +63,7 @@ export function TranscriptionSettings({
   const [microphone, setMicrophone] = useState<MicrophonePermission>()
   const [pending, setPending] = useState<{ modelId: SpeechModelId; action: TranscriptionModelAction }>()
   const [errors, setErrors] = useState<Partial<Record<SpeechModelId, string>>>({})
-  const [confirming, setConfirming] = useState<SpeechModelId>()
+  const [confirming, setConfirming] = useState<{ modelId: SpeechModelId; owner?: AudioOwnerPin }>()
   const [announcement, setAnnouncement] = useState('')
   const [focusRequest, setFocusRequest] = useState<{ modelId: SpeechModelId; control: SpeechModelControl }>()
   const controls = useRef(new Map<string, HTMLElement>())
@@ -183,12 +184,12 @@ export function TranscriptionSettings({
     else controls.current.delete(`${modelId}:${control}`)
   }, [])
 
-  const act = useCallback(async (action: TranscriptionModelAction, modelId: SpeechModelId) => {
+  const act = useCallback(async (action: TranscriptionModelAction, modelId: SpeechModelId, owner?: AudioOwnerPin) => {
     setPending({ modelId, action })
     setErrors((current) => ({ ...current, [modelId]: undefined }))
     setAnnouncement('')
     try {
-      const listed = await manageModel(action, modelId)
+      const listed = await (owner ? manageModel(action, modelId, owner) : manageModel(action, modelId))
       if (!mounted.current) return
       setModels(listed)
       const name = speechModelFacts(modelId).name
@@ -299,16 +300,20 @@ export function TranscriptionSettings({
             <SpeechModelCard
               active={models.engine?.model === model.id}
               computerName={models.computerName}
-              confirmingDelete={confirming === model.id}
+              confirmingDelete={confirming?.modelId === model.id && sameAudioOwnerPin(confirming.owner, models.owner)}
               download={models.download?.modelId === model.id ? models.download : undefined}
               error={errors[model.id]}
               failure={models.lastFailure?.modelId === model.id ? models.lastFailure : undefined}
               key={model.id}
               manageable={models.manageable === true}
               model={model}
-              onAction={(action) => { void act(action, model.id) }}
+              onAction={(action) => {
+                if (action === 'delete' &&
+                  (confirming?.modelId !== model.id || !sameAudioOwnerPin(confirming.owner, models.owner))) return
+                void act(action, model.id, action === 'delete' ? confirming?.owner : models.owner)
+              }}
               onConfirmDelete={(open) => {
-                setConfirming(open ? model.id : undefined)
+                setConfirming(open ? { modelId: model.id, owner: models.owner } : undefined)
                 if (!open) setFocusRequest({ modelId: model.id, control: 'delete' })
               }}
               otherDownload={Boolean(models.download && models.download.modelId !== model.id)}

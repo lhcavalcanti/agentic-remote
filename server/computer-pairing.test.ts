@@ -3,6 +3,7 @@ import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { audioOwnerBinding } from '../shared/audio-owners.js'
 import type { HubEvent, NodeInfo, SessionDetail, WorkspaceFile, WorkspaceListing } from '../shared/contracts.js'
 import type { LaunchReconciliation, PromptAcceptanceReceipt } from '../shared/launch-identity.js'
 import type { Schedule, ScheduleRun } from '../shared/schedules.js'
@@ -856,7 +857,7 @@ describe('computer pairing lifecycle', () => {
       }
       await manager.reconnectComputer(original.id)
       fetch.mockClear()
-      await expect(manager.transcribeAudio(original.id, 'fixture.wav', 'audio/wav', Buffer.from('synthetic-audio')))
+      await expect(manager.transcribeAudio(audioOwnerBinding(original), 'fixture.wav', 'audio/wav', Buffer.from('synthetic-audio')))
         .rejects.toMatchObject({ statusCode: 503 })
       expect(fetch.mock.calls.some(([url]) => new URL(String(url)).pathname === '/node-api/transcriptions')).toBe(false)
     } finally { manager.stop() }

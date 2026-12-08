@@ -32,6 +32,7 @@ interface RegistryState {
   version: 2
   computers: DurableRegisteredComputer[]
   retiredComputerIds?: string[]
+  detachedComputerLabels?: string[]
 }
 
 export type RegistryPublication = (publish: () => Promise<void>) => Promise<unknown>
@@ -76,6 +77,9 @@ export class ComputerRegistry {
     } else {
       const retired = parsed.retiredComputerIds ?? []
       if (!Array.isArray(retired) || retired.some((id) => typeof id !== 'string' || !id.trim()) ||
+          (parsed.detachedComputerLabels !== undefined &&
+            (!Array.isArray(parsed.detachedComputerLabels) ||
+              parsed.detachedComputerLabels.some((label) => typeof label !== 'string' || !label.trim()))) ||
           parsed.computers.some(({ id, nodeId, lifecycleGeneration }) =>
             !lifecycleGeneration?.trim() || retired.includes(id) ||
             (nodeId !== undefined && (typeof nodeId !== 'string' || !nodeId.trim())))) {
@@ -99,6 +103,12 @@ export class ComputerRegistry {
     return (ignoreCase
       ? retired?.some((entry) => entry.toLowerCase() === id.toLowerCase())
       : retired?.includes(id)) ?? false
+  }
+
+  wasDetached(label: string): boolean {
+    const normalized = label.trim().toLowerCase()
+    return this.isRetired(normalized, { ignoreCase: true }) ||
+      (this.state.detachedComputerLabels?.includes(normalized) ?? false)
   }
 
   async upsert(computer: RegisteredComputer): Promise<void> {
@@ -158,6 +168,15 @@ export class ComputerRegistry {
   ): Promise<void> {
     return this.enqueue(async () => {
       const next = { ...this.state, computers: change(this.state.computers) }
+      const currentIds = new Set(next.computers.map(({ id }) => id))
+      const detached = this.state.computers.filter(({ id }) => !currentIds.has(id))
+      if (detached.length) {
+        next.detachedComputerLabels = [...new Set([
+          ...(next.detachedComputerLabels ?? []),
+          ...detached.flatMap(({ id, nodeId, name }) => [id, nodeId ?? id, name]
+            .flatMap((label) => typeof label === 'string' ? [label.trim().toLowerCase()] : []).filter(Boolean)),
+        ])]
+      }
       if (retire !== undefined && this.state.computers.some(({ id }) => id === retire)) {
         next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]
       }

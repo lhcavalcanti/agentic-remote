@@ -11,6 +11,7 @@ import {
  * submitted to Oracle or spoken, and nothing is stored.
  */
 export const DICTATION_PROTOCOL = 1 as const
+export const DICTATION_OWNER_CHANGED_MESSAGE = 'The transcription computer changed. Start dictation again.'
 
 export const DICTATION_LIMITS = {
   sampleRate: 16_000,

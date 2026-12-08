@@ -96,7 +96,7 @@ SpeechModelCard ◀─ SPEECH_MODEL_BENCHMARKS (shared/transcription-models.ts),
 ## Managing models
 
 ```
-browser          hub /api/transcription/models/:id/{download,use}, DELETE …/:id[/download]
+browser          hub /api/transcription/pinned-models/:id/{download,use}, DELETE …/:id[/download]
                   └─ local, or the paired computer's /node-api/transcription/models/… (pairing token, no browser Origin)
 transcribing computer
   SpeechModelDownloads   pinned asset → <data>/models/speech/.staging-*/ → checked → unpacked → renamed into <data>/models/speech/<build>

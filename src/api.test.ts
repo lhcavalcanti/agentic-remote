@@ -20,6 +20,7 @@ import {
   readSessionMessages,
   sessionReadInFlight,
   getRuntimeOptions,
+  getTranscriptionOwner,
   HUB_SNAPSHOT_TIMEOUT_MS,
   listBackgroundTasks,
   readBackgroundTask,
@@ -29,6 +30,7 @@ import {
   listSessionListing,
   listSessionMcpServers,
   listSessionSkills,
+  manageTranscriptionModel,
   removeComputer,
   removeQueuedPrompt,
   fetchSessionCategories,
@@ -758,6 +760,53 @@ describe('API request headers', () => {
       durationSeconds: 3,
     })
     expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it.each([undefined, { computerId: 'hub-route', lifecycleGeneration: 'paired-generation' }])(
+    'uploads audio with the fetched owner, omitting it only on an older hub (%j)',
+    async (owner) => {
+      const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+        if (path === '/api/transcriptions/owner') {
+          return owner ? Response.json({ owner }) : Response.json({ error: 'Not found' }, { status: 404 })
+        }
+        expect(path).toBe(owner ? '/api/transcriptions/pinned' : '/api/transcriptions')
+        expect(init?.method).toBe('POST')
+        const header = new Headers(init?.headers).get('x-agentic-remote-transcription-owner')
+        expect(header === null ? undefined : JSON.parse(decodeURIComponent(header))).toEqual(owner)
+        return Response.json({ transcript: 'An idea', durationSeconds: 3 })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const file = new File(['audio'], 'idea.m4a', { type: 'audio/x-m4a' })
+
+      expect(await transcribeAudio(file, await getTranscriptionOwner())).toEqual({
+        transcript: 'An idea', durationSeconds: 3,
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it('does not send a pinned upload through the legacy route after hub rollback', async () => {
+    const fetchMock = vi.fn(async (path: string) => path === '/api/transcriptions'
+      ? Response.json({ transcript: 'Wrong legacy owner', durationSeconds: 3 })
+      : Response.json({ error: 'Route not found' }, { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File(['audio'], 'idea.m4a', { type: 'audio/x-m4a' })
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+
+    await expect(transcribeAudio(file, owner)).rejects.toThrow(/reload/i)
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/transcriptions/pinned'])
+  })
+
+  it('does not send a pinned model action through the legacy route after rollback', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ error: 'Route not found' }, { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+
+    await expect(manageTranscriptionModel('delete', 'zipformer-en', owner)).rejects.toThrow(/reload/i)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/transcription/pinned-models/zipformer-en',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 
   it('uploads session files as browser multipart data', async () => {

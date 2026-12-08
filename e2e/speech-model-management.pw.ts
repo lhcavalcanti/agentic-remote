@@ -15,6 +15,7 @@ import { SPEECH_MODEL_ASSETS } from '../server/speech-model-assets'
 import { readSpeechModelChoice } from '../server/speech-model-choice'
 import { registerStaticFiles } from '../server/static-files'
 import { installedParakeetModelDirectory, PARAKEET_MODEL_FILES, type ParakeetConfig } from '../server/transcription-engine-config'
+import { audioOwnerBinding } from '../shared/audio-owners'
 import { fixtureFrontendDist } from './fixture-frontend'
 import { BrowserTestSessionService } from './fixtures/fake-voice'
 
@@ -124,7 +125,6 @@ test('manages the models of the paired computer that transcribes, from download 
     closers.push(() => node.app.close())
     const nodeUrl = await node.app.listen({ host: '127.0.0.1', port: 0 })
 
-    process.env.AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER = 'Studio'
     const hub = await buildApp({
       role: 'hub',
       dataDirectory: path.join(directory, 'hub'),
@@ -135,7 +135,13 @@ test('manages the models of the paired computer that transcribes, from download 
     })
     closers.push(() => hub.app.close())
     await registerStaticFiles(hub.app, path.resolve(fixtureFrontendDist))
-    await hub.manager!.registerComputer({ baseUrl: nodeUrl, token: node.identity.token, name: 'Studio' })
+    const studio = await hub.manager!.registerComputer({ baseUrl: nodeUrl, token: node.identity.token, name: 'Studio' })
+    const profile = hub.settingsProfileStore!
+    const selected = await profile.update({
+      transcriptionOwner: { value: audioOwnerBinding(studio), baseRevision: profile.snapshot().revision },
+    })
+    expect(selected.conflicts).toEqual([])
+    await expect.poll(() => hub.manager!.listComputers().some(({ id, online }) => id === studio.id && online)).toBe(true)
     const hubUrl = await hub.app.listen({ host: '127.0.0.1', port: 0 })
 
     await page.goto(hubUrl)

@@ -324,10 +324,11 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     }
   }
 
-  connectVoice(
+  async connectVoice(
     streamId: string,
     options: Omit<RemoteVoiceClientOptions, 'registrationSignal'> = {},
   ): Promise<RemoteVoiceClient> {
+    await this.verifyIdentity(options.signal)
     return RemoteVoiceClient.connect(this.computer, streamId, {
       ...options,
       registrationSignal: this.resourceLifetime.signal,
@@ -363,16 +364,17 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   /** Downloads, deletes, or switches one of the node's models; answers its models after. */
-  manageTranscriptionModel(action: TranscriptionModelAction, modelId: SpeechModelId, signal?: AbortSignal): Promise<unknown> {
+  manageTranscriptionModel(action: TranscriptionModelAction, modelId: SpeechModelId, signal: AbortSignal, assertOwner: () => void): Promise<unknown> {
     const route = TRANSCRIPTION_MODEL_ACTIONS.find((entry) => entry.action === action)!
     return this.request<unknown>(
       `/node-api/transcription/models/${encodeURIComponent(modelId)}${route.suffix}`,
       {
         method: route.method,
-        signal: signal ? AbortSignal.any([signal, this.resourceLifetime.signal]) : this.resourceLifetime.signal,
+        signal: AbortSignal.any([signal, this.resourceLifetime.signal]),
       },
       15_000,
       false,
+      assertOwner,
     )
   }
 

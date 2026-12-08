@@ -104,7 +104,7 @@ export class LiveDictationHost {
     return unavailable ? { live: false, reason: unavailable, computerName } : { live: true, computerName }
   }
 
-  attach(socket: WebSocket): void {
+  attach(socket: WebSocket, validateOwner?: () => string | undefined): void {
     const connection = new DictationConnection(socket, {
       limits: this.#limits,
       session: this.#options.session,
@@ -112,6 +112,7 @@ export class LiveDictationHost {
       computerName: this.#options.computerName,
       engine: () => this.#options.engine,
       unavailableReason: () => this.#unavailableReason(),
+      validateOwner,
       claim: (claimant) => {
         if (this.#active && this.#active !== claimant) return false
         this.#active = claimant
@@ -146,6 +147,7 @@ interface ConnectionContext {
   computerName: () => string
   engine: () => LiveDictationEngine | undefined
   unavailableReason: () => string | undefined
+  validateOwner?: () => string | undefined
   claim: (connection: DictationConnection) => boolean
   release: (connection: DictationConnection) => void
 }
@@ -184,6 +186,11 @@ class DictationConnection {
 
   #receive(data: WebSocket.RawData, isBinary: boolean): void {
     if (this.#phase === 'ended') return
+    const ownerFailure = this.#context.validateOwner?.()
+    if (ownerFailure) {
+      this.#fatal('node_offline', ownerFailure)
+      return
+    }
     this.#armStall()
     if (isBinary) {
       this.#audio(data)
@@ -231,6 +238,11 @@ class DictationConnection {
     }
     this.#phase = 'warming'
     if (!await this.#engineReady(engine) || this.#phase !== 'warming') return
+    const ownerFailure = this.#context.validateOwner?.()
+    if (ownerFailure) {
+      this.#fatal('node_offline', ownerFailure)
+      return
+    }
     const session = new LiveDictationSession(
       engine,
       (update) => {

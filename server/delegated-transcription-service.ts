@@ -57,7 +57,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     if (computer.isLocal) {
       return this.local.transcribe(upload, signal)
     }
-    if (!computer.online) {
+    if (!computer.online && computer.transcriptionViaHttp === false) {
       throw new TranscriptionError(
         `${computer.name} transcribes audio for this hub and is offline`,
         503,

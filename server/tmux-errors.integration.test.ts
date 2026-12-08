@@ -23,6 +23,7 @@ import { eventually } from './tmux-test-helpers.js'
 
 const execFileAsync = promisify(execFile)
 const computerId = 'owned-tmux-hub'
+const lifecycleGeneration = 'owned-tmux-pairing'
 const headers = { host: 'localhost' }
 
 afterEach(() => vi.unstubAllEnvs())
@@ -187,6 +188,7 @@ it.skipIf(process.platform !== 'linux')(
       expect(empty.json()).toEqual({
         sessions: [],
         answeredComputerIds: [computerId],
+        pairingGenerations: { [computerId]: lifecycleGeneration },
       })
       await expect(findActiveCopilotProcesses()).resolves.toEqual([])
       await seedSession(hub.store, directory, sessionId)
@@ -262,7 +264,7 @@ async function createHub(
   >
   const manager = new ComputerManager(
     localService as SessionService,
-    { info: { id: computerId, name: 'Owned tmux fixture', version: 'test' } } as NodeIdentityStore,
+    { info: { id: computerId, name: 'Owned tmux fixture', version: 'test' }, lifecycleGeneration } as NodeIdentityStore,
     new ComputerRegistry(directory),
   )
   const app = Fastify()

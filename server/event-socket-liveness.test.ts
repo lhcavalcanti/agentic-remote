@@ -8,6 +8,7 @@ import WebSocket, { WebSocketServer, type VerifyClientCallbackAsync } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from './app.js'
 import { RemoteNodeClient } from './remote-node-client.js'
+import { nodeEventIdentity } from '../shared/event-socket.js'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -33,6 +34,7 @@ async function pairedNode(stallFirstUpgrade = false) {
     done(true)
   }
   const stream = new WebSocketServer({ server, autoPong: false, verifyClient })
+  stream.on('connection', (socket) => socket.send(nodeEventIdentity('node-test')))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const token = 'synthetic-pairing-secret'
@@ -41,7 +43,7 @@ async function pairedNode(stallFirstUpgrade = false) {
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   }
   const warn = vi.fn()
-  const client = new RemoteNodeClient(computer, { warn })
+  const client = new RemoteNodeClient(computer, vi.fn(), undefined, undefined, { warn })
   return {
     client, stalled, token, warn,
     async connect() {

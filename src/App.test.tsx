@@ -21374,7 +21374,9 @@ describe('App', () => {
     fireEvent.change(within(dialog).getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add computer' }))
 
-    if (update !== 'not announced') {
+    if (update === 'not announced') {
+      vi.mocked(listComputers).mockResolvedValue([computer, reply])
+    } else {
       act(() => {
         const socket = MockWebSocket.instances[0]
         socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: announced }) } as MessageEvent)
@@ -21401,11 +21403,13 @@ describe('App', () => {
   })
 
   it.each([
-    ['Add', 'still absent'],
-    ['Add', 'confirmed'],
-    ['Replace', 'still absent'],
-    ['Replace', 'confirmed'],
-  ] as const)('rechecks an unseen destination omitted after %s submission (%s)', async (action, outcome) => {
+    ['Add', 'still absent', 'without Check connection'],
+    ['Add', 'confirmed', 'without Check connection'],
+    ['Replace', 'still absent', 'without Check connection'],
+    ['Replace', 'confirmed', 'without Check connection'],
+    ['Add', 'still absent', 'after Check connection'],
+    ['Replace', 'still absent', 'after Check connection'],
+  ] as const)('rechecks an unseen destination from a delayed %s reply (%s, %s)', async (action, outcome, checkTiming) => {
     const source = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-pairing' }
     const reply = { ...source, id: 'unseen-route', name: 'Delayed reply name', lifecycleGeneration: 'fresh-pairing' }
     const confirmed = { ...reply, name: 'Verified pairing' }
@@ -21430,17 +21434,17 @@ describe('App', () => {
       fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
     }
 
-    // Neither the mutation's destination nor any event for it reached the tab.
-    vi.mocked(listComputers).mockResolvedValue([computer])
-    const check = dialog.getByRole('button', { name: 'Check connection' })
-    fireEvent.click(check)
-    await dialog.findByText(`${computer.name}: Online`)
-    expect(dialog.queryByRole('button', { name: 'Remove Previous pairing' })).not.toBeInTheDocument()
+    if (checkTiming === 'after Check connection') {
+      vi.mocked(listComputers).mockResolvedValue([computer])
+      fireEvent.click(dialog.getByRole('button', { name: 'Check connection' }))
+      await dialog.findByText(`${computer.name}: Online`)
+    }
 
     let finishVerification!: (value: ComputerSummary[]) => void
     vi.mocked(listComputers).mockReturnValue(new Promise((resolve) => { finishVerification = resolve }))
     const reads = vi.mocked(listComputers).mock.calls.length
     await act(async () => { finishPairing(reply) })
+    expect(dialog.queryByRole('button', { name: 'Remove Previous pairing' })).not.toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
     expect(listComputers).toHaveBeenCalledTimes(reads + 1)
 

@@ -606,6 +606,16 @@ export async function buildApp(
       isCurrent: (computerId, generation) => manager!.knowledgePairingIsCurrent(computerId, generation),
     })
     await sessionKnowledgeStore.initialize()
+    // Older hubs could remove a route before cleaning up its Knowledge.
+    const storedKnowledgeOwners = [...knowledgeStore.storedComputerIds(), ...sessionKnowledgeStore.storedComputerIds()]
+    if (storedKnowledgeOwners.length > 0) {
+      const retired = await manager.retireUnregisteredKnowledgeRoutes(storedKnowledgeOwners)
+      // Keep the tombstone even after both stores have removed its evidence.
+      for (const id of retired) {
+        await knowledgeStore.removeRootsForComputer(id)
+        await sessionKnowledgeStore.removeComputer(id)
+      }
+    }
     await knowledgeStore.recoverProvisionalRoots(
       sessionKnowledgeStore.listBindings(),
     )

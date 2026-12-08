@@ -334,6 +334,10 @@ export class KnowledgeStore {
     return structuredClone(this.state.roots.filter(this.pairingIsCurrent))
   }
 
+  storedComputerIds(): string[] {
+    return this.state.roots.map(({ computerId }) => computerId)
+  }
+
   getRoot(id: string): KnowledgeRoot | undefined {
     const root = this.state.roots.find((entry) => entry.id === id && this.pairingIsCurrent(entry))
     return root ? structuredClone(root) : undefined

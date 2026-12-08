@@ -1596,7 +1596,7 @@
     "src/ActivityFold.tsx": "23e1f6b60a147df0d4807c2df857af18628574eb7ffdcd5e8e5e3938586cfc0f",
     "src/ActivityRow.test.tsx": "7aa739ca430a2989ac9ef3e73a0f54ab9be4502c41c012da10b0d4b6d3ac8b60",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
-    "src/App.test.tsx": "c9d7fd5a4b7e33913154702bdced81d68756eace4d9279950e9485573d958410",
+    "src/App.test.tsx": "3845b4ca7ecbbfc0bcd5ccc41d6cd375d4be2319324abc20a66874fa1819d383",
     "src/App.tsx": "1c677f1cd705fb2e71b4fe2352273d6c269ba87f6ef75049ba7ca7a8050ac5d8",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2189,16 +2189,15 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6849c7c1dcdff39b9fb2c321b2455fa3aec292e5de56ff7610dfaa934eb934bf",
+    "GRAPH_REPORT.md": "dcc30c51cf21ce50ea13b9c22a74c044cd00db01e563f39c8842c1257e5114db",
     "communities.json": "a598cd9d486f29c63a889ae63065e213b1abbfe2885b38806e4cc4af583ba32f",
-    "graph.html": "10a9d1e191cf82b01ed9d15bf4ed6c247cc3f9313f38a984b9ef9fd9887ccdca",
-    "graph.json": "8d43f5d89528c4174283a90af0fc7a918b108cd494a25f07b3e6719d4386b622"
+    "graph.html": "336535a2cd5d387184db26bb86eec51467fa44f5d7cf71bd1dd25c238ffa385a",
+    "graph.json": "db67d6e8ed304f19f66d584dcb207e9c55a1b9729ca2ed32454a4834c864fe8b"
   },
   "schema_version": 1,
-  "source_commit": "a0c668dfe72102b3ed34a13ada54b63e634526c5",
-  "source_fingerprint": "a979df12bca96b9978a38c2257cdadae588637597afd2fcf6834e9e1afdb37c9",
+  "source_commit": "a9b679e29740e5da9be71b93214d595e45e1b879",
+  "source_fingerprint": "6c2fe2d14e290d927628765eac60dc41d98fe2c0562308578df3e67cac19a6b4",
   "working_tree_changes": [
-    "server/launch-identity.test.ts",
-    "server/session-resource-routes.test.ts"
+    "src/App.test.tsx"
   ]
 }

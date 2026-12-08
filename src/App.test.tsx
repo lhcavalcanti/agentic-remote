@@ -11182,7 +11182,9 @@ describe('App', () => {
         expect(getTranscriptionOwner).toHaveBeenCalledTimes(2)
         expect(getUserMedia).toHaveBeenCalledTimes(outcome === 'same owner' || outcome === 'unmount during permission' ? 1 : 0)
         expect(start).toHaveBeenCalledTimes(outcome === 'same owner' ? 1 : 0)
-        if (outcome === 'reselected owner') expect(screen.getByText(/transcription computer changed/i)).toBeVisible()
+        if (outcome === 'reselected owner') {
+          expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
+        }
       },
     )
 

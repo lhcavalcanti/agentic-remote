@@ -593,7 +593,9 @@ export async function registerHubRoutes(
       const computer = await manager.replaceComputer(
         request.params.computerId, input,
         // The previous release lists the catalog without a generation filter.
-        (publish) => knowledge.removeRootsForComputer(request.params.computerId, false, publish),
+        (publish) => knowledge.removeRootsForComputer(request.params.computerId, false, {
+          generation: input.expectedLifecycleGeneration, publish,
+        }),
       )
       const finishKnowledgeRemoval = sessionKnowledgeLifecycle?.removedComputerCleanup(request.params.computerId)
       try {
@@ -1488,7 +1490,12 @@ export async function registerHubRoutes(
     },
   )
 
-  const publications = new SessionPublications()
+  const generationOf = (computerId: string) => manager.computerPairingGeneration
+    ? manager.computerPairingGeneration(computerId)
+    : manager.listComputers?.().find(({ id }) => id === computerId)?.lifecycleGeneration
+  const publications = new SessionPublications((computerId, generation) =>
+    generationOf(computerId) === generation &&
+    (generation !== undefined || manager.listComputers?.().some(({ id }) => id === computerId) === true))
   app.get('/api/events', { websocket: true }, (socket, request) => {
     const query = request.query as Record<string, unknown> | undefined
     const target: PatchSocket = socket
@@ -1533,9 +1540,6 @@ export async function registerHubRoutes(
     })
   })
   const broadcasts = new Map<string, { computerId?: string; promise: Promise<void> }>()
-  const generationOf = (computerId: string) => manager.computerPairingGeneration
-    ? manager.computerPairingGeneration(computerId)
-    : manager.listComputers?.().find(({ id }) => id === computerId)?.lifecycleGeneration
   const broadcast = (event: HubEvent) => {
     const scoped = event.type === 'session.upserted' || event.type === 'session.removed' ||
       event.type === 'session.tasks.updated' || event.type === 'error' ? event : undefined

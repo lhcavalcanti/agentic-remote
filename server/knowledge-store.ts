@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { KnowledgeRoot } from '../shared/contracts.js'
 
@@ -19,6 +19,12 @@ interface KnowledgeState {
     path: string
     claims: KnowledgeConfinementClaim[]
   }>
+}
+
+interface PairingRetirement {
+  computerId: string
+  generation: string
+  before: KnowledgeState
 }
 
 /**
@@ -184,6 +190,7 @@ async function readOptional(file: string): Promise<string | undefined> {
 export class KnowledgeStore {
   private readonly statePath: string
   private readonly confinedStatePath: string
+  private readonly retirementPath: string
   private state: KnowledgeState = {
     roots: [],
     provisionalRootIds: [],
@@ -192,6 +199,8 @@ export class KnowledgeStore {
   }
   private readonly rootReservations = new Map<string, Set<string>>()
   private writeQueue: Promise<void> = Promise.resolve()
+  private retirementRecoveryRequired = false
+  private retirementCleanupRequired = false
   private pairingIsCurrent: (root: KnowledgeRoot) => boolean = () => true
   /** The text each file last held, so an unchanged file is not rewritten. */
   private persistedText: { catalog?: string; confined?: string } = {}
@@ -199,6 +208,7 @@ export class KnowledgeStore {
   constructor(private readonly directory: string) {
     this.statePath = path.join(directory, 'knowledge.json')
     this.confinedStatePath = path.join(directory, CONFINED_STATE_FILE)
+    this.retirementPath = path.join(directory, 'knowledge-retirement.json')
   }
 
   async initialize(): Promise<void> {
@@ -266,6 +276,49 @@ export class KnowledgeStore {
 
   setPairingPolicy(isCurrent: (root: KnowledgeRoot) => boolean): void {
     this.pairingIsCurrent = isCurrent
+  }
+
+  async recoverPairingRetirement(generationOf: (computerId: string) => string | undefined): Promise<void> {
+    const text = await readOptional(this.retirementPath)
+    if (text === undefined) return
+    const { computerId, generation, before } = JSON.parse(text) as PairingRetirement
+    const active = typeof generation === 'string' && generation.length > 0 && generationOf(computerId) === generation
+    if (active) {
+      // The registry did not publish. Restore just this owner's roots and
+      // their confinement metadata; a rollback may have edited other roots.
+      const restored = before.roots.filter((root) => root.computerId === computerId)
+      const ids = new Set(restored.map(({ id }) => id))
+      const roots = this.state.roots.filter(({ id }) => !ids.has(id))
+      before.roots.forEach((root, index) => {
+        if (ids.has(root.id)) roots.splice(index, 0, root)
+      })
+      const restore = <T>(current: Record<string, T>, original: Record<string, T>) => ({
+        ...Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))),
+        ...Object.fromEntries(Object.entries(original).filter(([id]) => ids.has(id))),
+      })
+      const next = {
+        roots,
+        provisionalRootIds: [
+          ...this.state.provisionalRootIds.filter((id) => !ids.has(id)),
+          ...before.provisionalRootIds.filter((id) => ids.has(id)),
+        ],
+        rootConfinements: restore(this.state.rootConfinements, before.rootConfinements),
+        provisionalRootConfinements: restore(this.state.provisionalRootConfinements, before.provisionalRootConfinements),
+      }
+      await this.write(next)
+      this.state = next
+    }
+    await this.clearPairingRetirement(active)
+  }
+
+  private async clearPairingRetirement(restored = false): Promise<void> {
+    this.retirementCleanupRequired = false
+    try { await unlink(this.retirementPath) }
+    catch (error) {
+      // Do not let a leftover recovery file undo a later edit to roots
+      // restored for a pairing that still exists.
+      this.retirementCleanupRequired = restored && (error as NodeJS.ErrnoException).code !== 'ENOENT'
+    }
   }
 
   listRoots(): KnowledgeRoot[] {
@@ -592,7 +645,11 @@ export class KnowledgeStore {
    * gone the root can never answer anything but "not found" -- and it stays
    * in the list offering to try.
    */
-  removeRootsForComputer(computerId: string, staleOnly = false, publish?: () => Promise<void>): Promise<number> {
+  removeRootsForComputer(
+    computerId: string,
+    staleOnly = false,
+    pairing?: { generation: string; publish: () => Promise<void> },
+  ): Promise<number> {
     return this.enqueue(async () => {
       const removedIds = this.state.roots
         .filter((entry) => entry.computerId === computerId && (!staleOnly || !this.pairingIsCurrent(entry)))
@@ -603,7 +660,7 @@ export class KnowledgeStore {
       )
       const removed = this.state.roots.length - remaining.length
       if (removed === 0) {
-        await publish?.()
+        await pairing?.publish()
         return 0
       }
       const next = {
@@ -622,22 +679,31 @@ export class KnowledgeStore {
           ),
         ),
       }
+      if (pairing) {
+        const retirement: PairingRetirement = { computerId, generation: pairing.generation, before: this.state }
+        const temporary = `${this.retirementPath}.tmp`
+        await writeFile(temporary, JSON.stringify(retirement), { mode: 0o600 })
+        await rename(temporary, this.retirementPath)
+      }
       try {
         await this.write(next)
         // The previous release reads this catalog as-is. Keep the queue held
         // until the registry is published, or restore the original catalog.
-        await publish?.()
+        await pairing?.publish()
       } catch (error) {
-        if (publish) {
+        if (pairing) {
           try { await this.write(this.state) }
           catch (restoreError) {
+            this.retirementRecoveryRequired = true
             throw new AggregateError([error, restoreError], 'Pairing was not replaced and the Knowledge catalog could not be restored')
           }
+          await this.clearPairingRetirement(true)
         }
         throw error
       }
       this.state = next
       for (const id of removedIds) this.rootReservations.delete(id)
+      if (pairing) await this.clearPairingRetirement()
       return removed
     })
   }
@@ -823,7 +889,14 @@ export class KnowledgeStore {
   private enqueue<TResult>(
     operation: () => Promise<TResult>,
   ): Promise<TResult> {
-    const task = this.writeQueue.then(operation)
+    const task = this.writeQueue.then(async () => {
+      if (this.retirementRecoveryRequired) throw new Error('Restart this hub to finish Knowledge recovery before changing roots')
+      if (this.retirementCleanupRequired) {
+        await this.clearPairingRetirement(true)
+        if (this.retirementCleanupRequired) throw new Error('Could not clear the Knowledge retirement recovery file')
+      }
+      return operation()
+    })
     this.writeQueue = task.then(() => undefined, () => undefined)
     return task
   }

@@ -164,19 +164,26 @@ export class ComputerRegistry {
         ])]
       }
       if (retire !== undefined) next.retiredComputerIds = [...(next.retiredComputerIds ?? []), retire]
-      await this.write(next, publishWith)
-      this.state = next
-      // No await between publishing the durable generation and swapping routes.
-      publishClient?.()
+      let callbackFailure: { error: unknown } | undefined
+      await this.write(next, publishWith, () => {
+        this.state = next
+        // No await between publishing the durable generation and swapping routes.
+        try { publishClient?.() }
+        catch (error) { callbackFailure = { error } }
+      })
+      if (callbackFailure) throw callbackFailure.error
     })
     this.writeQueue = task.catch(() => undefined)
     return task
   }
 
-  private async write(next: RegistryState, publishWith?: RegistryPublication): Promise<void> {
+  private async write(next: RegistryState, publishWith?: RegistryPublication, published?: () => void): Promise<void> {
     const temporaryPath = `${this.filePath}.tmp`
     await writeFile(temporaryPath, JSON.stringify(next, null, 2), { mode: 0o600 })
-    const publish = () => rename(temporaryPath, this.filePath)
+    const publish = async () => {
+      await rename(temporaryPath, this.filePath)
+      published?.()
+    }
     if (publishWith) await publishWith(publish)
     else await publish()
   }

@@ -288,8 +288,8 @@ describe('computer pairing lifecycle', () => {
       .mockResolvedValue({ path: '.', entries: [] })
     const read = vi.spyOn(RemoteNodeClient.prototype, 'readKnowledgeFile')
       .mockRejectedValue(new Error('Synthetic stale route was contacted'))
-    const boot = (knowledgeStore: KnowledgeStore) => buildApp({
-      dataDirectory: directory, knowledgeStore, logger: false, managerAgent: false,
+    const boot = (knowledgeStore: KnowledgeStore, dataDirectory = directory) => buildApp({
+      dataDirectory, knowledgeStore, logger: false, managerAgent: false,
       transcriptionService: { initialize: async () => {}, stop: async () => {}, transcribe: vi.fn() },
     })
     const catalog = new KnowledgeStore(directory)
@@ -341,9 +341,33 @@ describe('computer pairing lifecycle', () => {
       const persistedCatalog = new KnowledgeStore(directory)
       await persistedCatalog.initialize()
       expect(persistedCatalog.getRoot(root.id)?.id).toBe(root.id)
-      vi.mocked(rename).mockImplementation(disk.rename)
+      const beforePublish = await mkdtemp(path.join(tmpdir(), 'knowledge-before-publish-'))
+      const afterPublish = await mkdtemp(path.join(tmpdir(), 'knowledge-after-publish-'))
+      directories.push(beforePublish, afterPublish)
+      const captureDisk = async (target: string) => {
+        for (const file of ['computers.json', 'knowledge.json', 'knowledge-confined.json', 'knowledge-retirement.json']) {
+          await disk.copyFile(path.join(directory, file), path.join(target, file)).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') throw error
+          })
+        }
+      }
+      vi.mocked(rename).mockImplementation(async (source, destination) => {
+        if (destination === registryFile) await captureDisk(beforePublish)
+        await disk.rename(source, destination)
+        if (destination === registryFile) await captureDisk(afterPublish)
+      })
       const replacement = await replace()
       expect(replacement.statusCode).toBe(200)
+      vi.mocked(rename).mockImplementation(disk.rename)
+      for (const [image, expectedRoots] of [[beforePublish, [root.id]], [afterPublish, []]] as const) {
+        const crashStore = new KnowledgeStore(image)
+        const restarted = await boot(crashStore, image)
+        try {
+          expect(crashStore.listRoots().map(({ id }) => id)).toEqual(expectedRoots)
+        } finally {
+          await restarted.app.close()
+        }
+      }
       const { computer } = replacement.json<{ computer: { id: string } }>()
       expect(computer.id).not.toBe(peer.id)
       expect((await runtime.app.inject({ url: `${url}/entries`, headers })).statusCode).toBe(404)

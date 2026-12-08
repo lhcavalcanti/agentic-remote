@@ -1906,7 +1906,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private computerSummary(computer: RegisteredComputer): ComputerSummary {
     return {
       id: computer.id,
-      name: computer.name,
+      name: typeof computer.name === 'string' && computer.name.trim() ? computer.name : computer.id,
       isLocal: false,
       online: this.clients.get(computer.id)?.online ?? false,
       version: this.clients.get(computer.id)?.version,

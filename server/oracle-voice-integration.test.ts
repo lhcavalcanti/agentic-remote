@@ -1634,7 +1634,8 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'remote-21',
       text: transcriptSentinel,
     })
-    await vi.waitFor(() => expect(manager.send).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(manager.submitted).toHaveLength(1), { timeout: 5_000 })
+    expect(manager.send).toHaveBeenCalledOnce()
     expect(manager.send).toHaveBeenCalledWith(
       transcriptSentinel,
       pairedDefaults,
@@ -1721,7 +1722,7 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'remote-22',
       text: 'Paired cancellation target.',
     })
-    await vi.waitFor(() => expect(manager.send).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(manager.submitted).toHaveLength(2), { timeout: 5_000 })
     const cancelTarget = manager.submitted[1]
     sendControl(browser, hello.streamId, 'speech_confirmed', 23, {
       utteranceId: 'remote-23',

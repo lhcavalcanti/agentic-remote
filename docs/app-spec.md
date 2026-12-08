@@ -280,7 +280,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   error handling.
 - The hub MUST ping the browser event stream and paired-computer event streams
   every 25 seconds and terminate a socket that misses a pong. HTTP success
-  MUST NOT mark a paired computer online without an open event socket.
+  MUST NOT mark a paired computer online without an open event socket. The
+  hub MUST verify the stored node identity anew for each socket before
+  reporting it online or admitting its events.
   The hub MUST record unexpected node socket closes without pairing tokens.
   On visible pages, the browser MUST time out a stalled opening handshake
   after 60 seconds. Once the hub confirms keepalive support, it MUST also
@@ -294,8 +296,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   fresh hub routing ID, distinct from the node's reported ID. The hub MUST
   never route a retired ID to the replacement or automatically transfer drafts,
   Knowledge, categorization, order, hidden/unread state, schedules, or Oracle
-  ownership. A reused session ID MUST NOT change that rule. The version 2
-  registry and catalog MUST remain safe to read after rollback. See
+  ownership. A reused session ID MUST NOT change that rule. Before replaying
+  a transcript or task snapshot to a resync request, the hub MUST verify
+  that its pairing is still current. The version 2 registry and catalog MUST
+  remain safe to read after rollback, and startup MUST restore the catalog
+  if a crash interrupts Replace before registry publication. See
   [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none

@@ -3,6 +3,9 @@ import { chmod, lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from '
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleCreate, ScheduleRun } from '../shared/schedules.js'
+import { ComputerManager } from './computer-manager.js'
+import { ComputerRegistry } from './computer-registry.js'
+import type { NodeIdentityStore } from './node-identity.js'
 import { classifyScheduleNotification } from './notification-classifier.js'
 import { ScheduleNotificationService } from './schedule-notification-service.js'
 import {
@@ -10,6 +13,7 @@ import {
   SCHEDULER_LATE_MS, type ScheduleLauncher, type ScheduleReconciliation, type ScheduleStopAcknowledgement,
 } from './scheduler-dispatcher.js'
 import { holdsSlot, occurrenceKey, SchedulerStore, SCHEDULE_RUN_LIMIT } from './scheduler-store.js'
+import type { SessionService } from './session-service.js'
 
 const INITIAL = '2026-11-14T08:00:00.000Z'
 const directories: string[] = []
@@ -30,6 +34,7 @@ async function root(): Promise<string> {
 class FakeLauncher implements ScheduleLauncher {
   states = new Map<string, ScheduleReconciliation>()
   calls: string[] = []
+  tryLaunch?: ScheduleLauncher['tryLaunch']
   launch = vi.fn(async (run: ScheduleRun) => {
     this.calls.push(`launch:${run.id}`)
     this.states.set(run.launchId, { state: 'running', sessionId: `session-${run.id}`, rootPromptReceipt: `root-${run.id}` })
@@ -49,15 +54,46 @@ async function fixture(
   options: Parameters<typeof createInput>[0] = {},
   online: (computerId: string) => boolean = () => true,
   generation?: (computerId: string) => string | undefined,
+  tryWithTargetPairing?: ComputerManager['tryWithComputerPairingExclusive'],
 ) {
   const directory = await root()
   const store = new SchedulerStore(directory)
   await store.initialize()
   const schedule = await store.create(createInput(options))
   const launcher = new FakeLauncher()
-  const dispatcher = new SchedulerDispatcher(store, launcher, { targetOnline: online, targetGeneration: generation })
+  const dispatcher = new SchedulerDispatcher(store, launcher, {
+    targetOnline: online, targetGeneration: generation, tryWithTargetPairing,
+  })
   dispatchers.push(dispatcher)
   return { directory, store, schedule, launcher, dispatcher }
+}
+
+async function retargetedReplacement() {
+  const registry = new ComputerRegistry(await root())
+  await registry.initialize()
+  await registry.upsert({
+    id: 'worker', name: 'Fictional worker', baseUrl: 'https://worker.invalid',
+    token: 'test-token', lifecycleGeneration: 'pair-b',
+  })
+  const target = { ...createInput().target, lifecycleGeneration: 'pair-a' }
+  const manager = new ComputerManager({} as SessionService, {
+    info: { id: target.computerId }, lifecycleGeneration: target.lifecycleGeneration,
+  } as NodeIdentityStore, registry)
+  const context = await fixture({ target, overlap: 'replace', enabled: false }, undefined,
+    manager.computerPairingGeneration.bind(manager), manager.tryWithComputerPairingExclusive.bind(manager))
+  const { dispatcher, launcher, schedule, store } = context
+  launcher.tryLaunch = (run, _schedule, beginLaunch) => manager.tryWithComputerPairingExclusive(run.computerId, async () => {
+    const launching = await beginLaunch()
+    if (launching) return { completion: launcher.launch(launching) }
+  })
+  await dispatcher.start()
+  const previous = await dispatcher.runNow(schedule.id)
+  await settle(dispatcher)
+  await store.update(schedule.id, {
+    revision: schedule.revision,
+    target: { ...target, computerId: 'worker', lifecycleGeneration: 'pair-b' },
+  })
+  return { ...context, manager, registry, previous }
 }
 
 async function retainedHistory(notify: ScheduleCreate['notify'], status: 'failed' | 'succeeded') {
@@ -895,6 +931,72 @@ describe('hub schedule dispatcher', () => {
     expect(store.getRun(previous.id).status).toBe('stopped')
     expect(store.getRun(replacement.id).status).toBe('running')
   })
+
+  it('publishes the replacement overlap write before retirement queued during persistence', async () => {
+    const { dispatcher, store, schedule, launcher, manager, registry, previous } = await retargetedReplacement()
+    let statusAtRetirement: ScheduleRun['status'] | undefined
+    const remove = registry.remove.bind(registry)
+    vi.spyOn(registry, 'remove').mockImplementationOnce(async (...args) => {
+      statusAtRetirement = store.getRun(previous.id).status
+      await remove(...args)
+    })
+    const writer = store as unknown as { persist(state: { runs: ScheduleRun[] }): Promise<void> }
+    const persist = writer.persist.bind(store)
+    let retirement: Promise<void> | undefined
+    vi.spyOn(writer, 'persist').mockImplementation(async (state) => {
+      if (!retirement && state.runs.some((run) => run.id === previous.id && run.status === 'stopping')) {
+        retirement = manager.removeComputer('worker', 'pair-b')
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      }
+      await persist(state)
+    })
+    const replacement = await dispatcher.runNow(schedule.id)
+    await retirement
+    await settle(dispatcher)
+
+    expect(statusAtRetirement).toBe('stopping')
+    expect(store.getRun(replacement.id).status).toBe('missed')
+    expect(launcher.stop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      id: previous.id, computerId: previous.computerId, lifecycleGeneration: 'pair-a',
+    }))
+  })
+
+  it.each(['retires', 'stays current'] as const)(
+    'defers cross-computer overlap while a busy target %s', async (outcome) => {
+      const { dispatcher, store, schedule, launcher, manager, previous } = await retargetedReplacement()
+      let release!: () => void
+      const inFlight = new Promise<void>((resolve) => { release = resolve })
+      const busy = manager.withComputerPairingExclusive('worker', () => inFlight)
+      const retirement = outcome === 'retires' ? manager.removeComputer('worker', 'pair-b') : undefined
+      let replacement: ScheduleRun | undefined
+      let targetUnlockedDuringStop: boolean | undefined
+      const stop = launcher.stop.getMockImplementation()!
+      launcher.stop.mockImplementationOnce(async (run) => {
+        targetUnlockedDuringStop = await manager.tryWithComputerPairingExclusive('worker', async () => true)
+        return stop(run)
+      })
+      const dispatch = dispatcher.runNow(schedule.id).then((run) => { replacement = run })
+      try {
+        await vi.waitFor(() => expect(replacement?.status).toBe('pending'))
+        expect(store.getRun(previous.id).status).toBe('running')
+        expect(launcher.stop).not.toHaveBeenCalled()
+      } finally {
+        release()
+        await Promise.all([busy, retirement, dispatch])
+      }
+
+      await settle(dispatcher)
+      if (outcome === 'retires') {
+        expect(store.getRun(previous.id).status).toBe('running')
+        expect(store.getRun(replacement!.id).status).toBe('missed')
+        expect(launcher.stop).not.toHaveBeenCalled()
+      } else {
+        expect(store.getRun(previous.id).status).toBe('stopped')
+        expect(store.getRun(replacement!.id).status).toBe('running')
+        expect(targetUnlockedDuringStop).toBe(true)
+      }
+    },
+  )
 
   it.each(['archived'] as const)('leaves live work untouched when %s commits after replacement admission before overlap', async (state) => {
     const { dispatcher, store, launcher, schedule } = await fixture({ overlap: 'replace' })

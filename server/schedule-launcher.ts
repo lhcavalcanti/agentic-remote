@@ -228,13 +228,22 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
 
   async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
     if (this.host.tryWithComputerPairingExclusive) {
-      return await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.reconcileExclusive(run))
-        ?? { state: 'deferred' }
+      const result = await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.reconcilePinned(run))
+      if (result) return result
+      // Another launch can hold the lock at this run's deadline. Observe the
+      // pinned session without recovering delivery or cleaning its worktree.
+      if (run.sessionId || run.rootPromptAcceptance) {
+        try {
+          const observed = await this.reconcilePinned(run, 'observe')
+          if (observed.state === 'terminated' && this.currentPairing(run)) return observed
+        } catch { /* An incomplete observation is not termination evidence. */ }
+      }
+      return { state: 'deferred' }
     }
-    return this.withComputerPairingExclusive(run.computerId, () => this.reconcileExclusive(run))
+    return this.withComputerPairingExclusive(run.computerId, () => this.reconcilePinned(run))
   }
 
-  private async reconcileExclusive(run: ScheduleRun): Promise<ScheduleReconciliation> {
+  private async reconcilePinned(run: ScheduleRun, mode: 'recover' | 'observe' = 'recover'): Promise<ScheduleReconciliation> {
     if (!this.currentPairing(run)) {
       return { state: 'unknown', error: 'Target pairing changed; recovery requires the pinned pairing' }
     }
@@ -270,10 +279,14 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       return { state: 'unknown', error: 'Mismatched session evidence' }
     }
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
+    const stopped = (details: Partial<ScheduleReconciliation>) => this.terminal(
+      run, { ...details, state: 'terminated', outcome: 'stopped' }, mode === 'recover',
+      mode === 'observe' ? 'Pairing is busy; worktree cleanup requires manual review' : undefined,
+    )
     if (launch.deleted) {
       // Deleting the session record does not prove its provider work stopped.
       if (launch.termination?.outcome === 'stopped' && launch.termination.sessionId === launch.sessionId) {
-        return this.terminal(run, { state: 'terminated', outcome: 'stopped', sessionId: launch.sessionId })
+        return stopped({ sessionId: launch.sessionId })
       }
       return { state: 'unknown', sessionId: launch.sessionId, error: SCHEDULE_DELETED_SESSION_REASON }
     }
@@ -289,19 +302,20 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       ...(receipt ? { rootPromptReceipt: receipt.promptId, rootPromptAcceptance: receipt } : {}),
     }
     if (launch.termination?.outcome === 'stopped' && launch.termination.sessionId === launch.sessionId) {
-      return this.terminal(run, { ...details, state: 'terminated', outcome: 'stopped' })
+      return stopped(details)
     }
     if (providerReason) return { ...details, state: 'unknown', error: providerReason }
+    if (mode === 'observe' && (!receipt?.outcome || receipt.outcome === 'unknown')) return { state: 'deferred' }
     let session = await this.sessions.observeSession({ computerId: run.computerId, id: launch.sessionId })
     this.assertNotAbandoned(run)
     if (session.id !== launch.sessionId || session.computerId !== run.computerId) {
       return { ...details, state: 'unknown', error: 'Mismatched session evidence' }
     }
-    await recordScheduleProvenance(this.registry, session, provenance(run, schedule))
+    if (mode === 'recover') await recordScheduleProvenance(this.registry, session, provenance(run, schedule))
     const ownerStopping = launch.stopping
     const stopping = () => run.status === 'stopping' || ownerStopping || this.store.getRun(run.id).status === 'stopping'
     if (stopping()) return { ...details, state: 'stopping' }
-    if (schedule.target.folderTrust === 'auto-approve' && session.pendingPermission && !session.pendingPermission.stale &&
+    if (mode === 'recover' && schedule.target.folderTrust === 'auto-approve' && session.pendingPermission && !session.pendingPermission.stale &&
         await this.sessions.trustFolder({
           session, folderTrust: 'auto-approve', assertActive: () => this.assertDeliveryActive(run, session, expectedSession),
         })) {
@@ -313,6 +327,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
     }
     if (this.needsInput(session)) return { ...details, state: 'needs-input' }
     if (!receipt) {
+      if (mode === 'observe') return { state: 'deferred' }
       // A positive owner binding permits idempotent root acceptance after a
       // crash between creation and delivery, never a second session launch.
       receipt = await this.deliver(run, schedule, session, expectedSession)

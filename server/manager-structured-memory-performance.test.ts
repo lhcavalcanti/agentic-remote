@@ -90,12 +90,14 @@ describe('structured memory performance', () => {
       }))
     }
     return Array.from({ length: iterations }, () => {
-      const startedAt = performance.now()
+      // Measure synchronous work in this Vitest fork, not time off the CPU.
+      const startedAt = process.cpuUsage()
       formatStructuredMemoryContext(store.search({
         query: 'workflow preference 9999 concise',
         scopes: [{ type: 'user' }],
       }))
-      return performance.now() - startedAt
+      const { user, system } = process.cpuUsage(startedAt)
+      return (user + system) / 1_000
     })
   }
 

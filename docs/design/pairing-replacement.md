@@ -15,8 +15,11 @@ updated version 2 registry. Before publishing it, the hub removes the old
 computer's catalog roots. Root reservations serialize with the swap so a stale
 validation cannot re-create a retired root. The registry then publishes the
 new route and permanently retires the previous routing ID in the same write.
-If registry publication fails, the hub restores the old catalog while still
-holding the catalog's mutation queue.
+The hub stages a private recovery record before retirement. If registry
+publication fails, it restores the old catalog while holding the mutation
+queue. After a crash, startup restores those roots only if the registry still
+contains the exact old generation. If publication succeeded, recovery
+discards the record and does not restore the retired roots.
 The old client stops routing but does not stop work already running on its node.
 
 There is no alias from an old ID to a new one. Old URLs, cached replies and
@@ -28,7 +31,7 @@ computer's admission lock; Stop checks the pinned owner before owner calls.
 ## Rollback
 
 The version 2 registry adds optional `nodeId` and `retiredComputerIds` fields.
-The 3.2.1 reader can open the same registry and sees only the new route.
+The 3.2.2 reader can open the same registry and sees only the new route.
 Retirement metadata survives an unrelated registry write on that release.
 Its generation-blind Knowledge catalog does not retain the old roots, even
 if post-swap session-link cleanup did not finish. An older reader does not

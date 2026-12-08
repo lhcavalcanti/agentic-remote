@@ -165,6 +165,10 @@ export class SessionPublications {
   private readonly taskPublications = new Map<string, TaskPublication>()
   private readonly sockets = new Set<PatchSocket>()
 
+  constructor(
+    private readonly isCurrentPairing: (computerId: string, generation?: string) => boolean = () => true,
+  ) {}
+
   add(socket: PatchSocket): void {
     this.sockets.add(socket)
   }
@@ -205,7 +209,7 @@ export class SessionPublications {
     if (!socket.patchVersions || socket.readyState !== 1) return
     const key = sessionKey(computerId, sessionId)
     const current = this.publications.get(key)
-    if (!current) {
+    if (!current || !this.isCurrentPairing(computerId, current.lifecycleGeneration)) {
       socket.patchVersions.delete(key)
       socket.windowStarts?.delete(key)
       return
@@ -232,7 +236,7 @@ export class SessionPublications {
     if (!socket.taskVersions || socket.readyState !== 1) return
     const key = sessionKey(computerId, sessionId)
     const current = this.taskPublications.get(key)
-    if (!current) {
+    if (!current || !this.isCurrentPairing(computerId, current.lifecycleGeneration)) {
       socket.taskVersions.delete(key)
       return
     }

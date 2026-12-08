@@ -181,6 +181,28 @@ describe('session publications', () => {
     })
   })
 
+  it('refuses cached transcript and task resync before the removal frame reaches the socket', () => {
+    let active: string | undefined = 'old'
+    const publications = new SessionPublications((_id: string, generation?: string) =>
+      generation !== undefined && generation === active)
+    const browser = new Browser(true, 3, true)
+    publications.add(browser.socket)
+    publications.broadcast({
+      type: 'session.upserted', lifecycleGeneration: 'old',
+      session: session('a', [{ id: 'm1', role: 'user', content: 'Retired content', createdAt: at }]),
+    })
+    publications.broadcast({
+      type: 'session.tasks.updated', computerId: 'local', sessionId: 'a',
+      tasks: [], runningCount: 0, supported: true, lifecycleGeneration: 'old',
+    })
+    expect(browser.sent).toHaveLength(2)
+
+    active = undefined
+    publications.resync(browser.socket, 'local', 'a')
+    publications.resyncTasks(browser.socket, 'local', 'a')
+    expect(browser.sent).toHaveLength(2)
+  })
+
   it('serializes each payload once however many sockets receive it', () => {
     const publications = new SessionPublications()
     const browsers = [new Browser(true), new Browser(true), new Browser(false)]

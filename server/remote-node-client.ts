@@ -152,6 +152,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private readonly resourceReads = new ResourceReads()
   private readonly resourceLifetime = new AbortController()
   private socket?: WebSocket
+  private verifiedEventSocket?: WebSocket
   private stopHeartbeat?: () => void
   private reconnectTimer?: NodeJS.Timeout
   private reconnectDelay = 1_000
@@ -213,6 +214,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     })
     if (typeof info?.id !== 'string' || !info.id || info.id !== info.id.trim()) {
       this.rejectInvalidIdentity()
+    }
+    if (typeof info.name !== 'string' || !info.name.trim()) {
+      this.rejectInvalidIdentity('an invalid computer name')
     }
     if (info.providers !== undefined && (!Array.isArray(info.providers) ||
       info.providers.some((provider) => !provider || typeof provider.id !== 'string'))) {
@@ -1072,6 +1076,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       },
     })
     this.socket = socket
+    const lifetime = new AbortController()
     let closeReason: string | undefined
     let socketError: string | undefined
     socket.on('open', () => {
@@ -1079,14 +1084,21 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       this.stopHeartbeat = keepEventSocketAlive(socket, {
         onMissedPong: () => { closeReason = 'Missed pong' },
       })
-      this.reconnectDelay = 1_000
-      void this.getInfo().catch(() => {
+      // Prior HTTP verification cannot admit events from this new socket.
+      void this.getInfo(AbortSignal.any([lifetime.signal, AbortSignal.timeout(15_000)])).then(() => {
+        if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
+        this.verifiedEventSocket = socket
+        this.reconnectDelay = 1_000
+        this.setOnline(true)
+      }, () => {
+        if (this.socket !== socket || lifetime.signal.aborted) return
         closeReason = 'Node info request failed'
         socket.close()
       })
     })
     socket.on('message', (data) => {
-      if (this.socket !== socket || (this.onIdentityMismatch && !this.identityVerified)) return
+      if (this.socket !== socket ||
+        (this.onIdentityMismatch && (this.verifiedEventSocket !== socket || !this.identityVerified))) return
       try {
         this.emit('event', JSON.parse(data.toString()) as ServerEvent)
       } catch {
@@ -1098,8 +1110,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       socket.close()
     })
     socket.once('close', (code, reason) => {
+      lifetime.abort()
       if (this.socket !== socket) return
       this.identityVerified = false
+      this.verifiedEventSocket = undefined
       this.stopHeartbeat?.()
       this.stopHeartbeat = undefined
       this.socket = undefined
@@ -1136,6 +1150,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     this.stopHeartbeat = undefined
     this.socket?.close()
     this.socket = undefined
+    this.verifiedEventSocket = undefined
     this.setOnline(false)
   }
 
@@ -1275,7 +1290,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   private setOnline(online: boolean): void {
-    if (online && this.socket?.readyState !== WebSocket.OPEN) return
+    if (online && (this.socket?.readyState !== WebSocket.OPEN ||
+      (this.onIdentityMismatch && this.verifiedEventSocket !== this.socket))) return
     if (this._online === online) {
       return
     }

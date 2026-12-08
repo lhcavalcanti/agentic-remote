@@ -9,7 +9,9 @@ test('requires explicit reselection of a replacement without changing Conversati
     id: 'replacement-route',
     lifecycleGeneration: 'replacement-pairing',
     requiresExplicitAudioSelection: true,
+    providers: [],
   }
+  const sameName = { ...replacement, id: 'another-route', lifecycleGeneration: 'another-pairing' }
   const state = createWorkspaceFixtureState()
   state.settings.values.transcriptionOwner = {
     computerId: fixtureComputers[1].id,
@@ -20,7 +22,7 @@ test('requires explicit reselection of a replacement without changing Conversati
   state.settings.values.conversationOwner = conversationOwner
   const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state })
   await page.route('**/api/computers', (route) =>
-    route.fulfill({ json: { computers: [hub, replacement] } }))
+    route.fulfill({ json: { computers: [hub, replacement, sameName] } }))
   await page.goto(fixture.url)
   await page.getByRole('button', { name: 'App settings', exact: true }).click()
   const settings = page.getByRole('dialog', { name: 'App settings', exact: true })
@@ -29,7 +31,10 @@ test('requires explicit reselection of a replacement without changing Conversati
   const dictation = settings.getByRole('combobox', { name: 'Dictation and transcription' })
   await expect(dictation.locator('option:checked')).toHaveText('Build node (reselection required)')
   await expect(settings.getByText('Build node is no longer paired. Choose a computer again.')).toBeVisible()
-  await dictation.selectOption({ label: 'Build node' })
+  await expect(dictation.locator('option')).toHaveText([
+    'Build node (reselection required)', 'Studio', 'Build node (ID: replacement-route)', 'Build node (ID: another-route)',
+  ])
+  await dictation.selectOption({ label: 'Build node (ID: replacement-route)' })
   await expect.poll(() => state.settings.values.transcriptionOwner).toEqual({
     computerId: 'replacement-route',
     computerName: 'Build node',

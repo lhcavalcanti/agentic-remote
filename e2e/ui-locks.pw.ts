@@ -237,11 +237,17 @@ for (const viewport of uiViewports) {
             expect(await page.locator('.sidebar').evaluate((sidebar) =>
               (window.innerWidth >= 1024 ? sidebar.firstElementChild : sidebar.lastElementChild)?.matches('.shell-rail'))).toBe(true)
           }
-          if (viewport.name === 'desktop' && (name === 'session-origin-tasks' || name === 'session-origin-tasks-short')) {
+          if (viewport.name === 'desktop' && (
+            name === 'session-origin-tasks' || name === 'session-origin-tasks-short' || name === 'session-subagents'
+          )) {
             // Separate layers keep Chromium's edge antialiasing stable on these two SVGs.
             await page.addStyleTag({
               content: '.session-search > svg, .session-categories__new > svg { transform: translateZ(0) }',
             })
+          }
+          if (viewport.name === 'foldable' && name === 'settings-health') {
+            // Keep the rounded border stable as Chromium layers the dialog's contents.
+            await page.addStyleTag({ content: '.app-settings-dialog { will-change: transform }' })
           }
           await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
         } finally {

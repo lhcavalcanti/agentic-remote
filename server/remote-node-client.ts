@@ -184,8 +184,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return this._online
   }
 
-  get transcriptionViaHttp(): boolean {
-    return !this.stopped && this.eventIdentitySupport === false
+  get transcriptionViaHttp(): boolean | undefined {
+    if (this.stopped) return false
+    return this.eventIdentitySupport === undefined ? undefined : !this.eventIdentitySupport
   }
 
   get providers(): NonNullable<NodeInfo['providers']> {
@@ -658,7 +659,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     const requestSignal = signal
       ? AbortSignal.any([signal, this.resourceLifetime.signal])
       : this.resourceLifetime.signal
-    if (!this.online && this.transcriptionViaHttp) {
+    if (!this.online && this.transcriptionViaHttp !== false) {
       const info = await this.getInfo(AbortSignal.any([requestSignal, AbortSignal.timeout(15_000)]))
       if (info.id !== this.expectedNodeId) throw this.verificationRefusal(new Error('The saved binding is not verified'))
     }

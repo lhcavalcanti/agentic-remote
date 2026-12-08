@@ -139,7 +139,7 @@ describe('delegated transcription service', () => {
 
   it('reports an assigned computer that is offline', async () => {
     const service = new DelegatedTranscriptionService({
-      manager: manager([hubComputer, { ...workstation, online: false }]),
+      manager: manager([hubComputer, { ...workstation, online: false, transcriptionViaHttp: false }]),
       computerName: 'workstation',
       local: localService(),
     })
@@ -150,8 +150,8 @@ describe('delegated transcription service', () => {
     })
   })
 
-  it('can send a recording to a legacy HTTP-only computer without reporting it online', async () => {
-    const computer = { ...workstation, online: false, transcriptionViaHttp: true as const }
+  it.each([true, undefined])('lets the transport verify recordings when legacy support is %s', async (transcriptionViaHttp) => {
+    const computer = { ...workstation, online: false, transcriptionViaHttp }
     const hub = manager([hubComputer, computer])
     const service = new DelegatedTranscriptionService({ manager: hub, computerName: computer.name, local: localService() })
     await expect(service.transcribe(audio())).resolves.toMatchObject({ transcript: 'Remote transcript' })

@@ -2268,13 +2268,18 @@ This does not change the app's upload limits on other access paths.
   and MUST NOT send recording bytes, open a live stream, or fall back by name.
   A legacy name or ID MUST migrate only when it uniquely identifies one
   current pairing without a fresh replacement route or known detach history.
-  Otherwise it MUST remain unavailable. Speech-to-text model reads and
-  measurements MUST use the same selected pairing as dictation.
+  Otherwise it MUST remain unavailable. Speech-to-text model availability
+  MUST use the same selected pairing as dictation; results from a pairing
+  that is no longer selected MUST NOT be shown.
 - The browser MUST pin the selected transcription pairing before recording
   or when taking in an attached audio file, before it waits in an upload
-  queue. The hub MUST refuse uploads with a missing or stale pairing pin
-  before consuming the audio. A pending delegated upload MUST recheck the
-  exact pairing and that it is online immediately before sending bytes,
+  queue. Pinned uploads and live ticket requests MUST use
+  `/api/transcriptions/pinned` and `/api/dictation/pinned-tickets`; a rolled-back
+  hub that does not recognize them MUST NOT cause the browser to retry the
+  pinned request through a legacy endpoint. The hub MUST refuse uploads
+  with a missing or stale pairing pin before consuming the audio. A pending
+  delegated upload MUST recheck the exact pairing and that it is online
+  immediately before sending bytes,
   including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { validateAudioOwner, type AudioOwnerBinding, type AudioOwnerSetting } from '../shared/audio-owners.js'
+import { sameAudioOwnerPin, validateAudioOwner, type AudioOwnerBinding, type AudioOwnerSetting } from '../shared/audio-owners.js'
 import type { ComputerSummary } from '../shared/contracts.js'
 import { transcriptionModelsSchema } from '../shared/transcription-models.js'
 import { unreachableTranscriptionModels, type TranscriptionModelsSource } from './speech-model-catalog.js'
@@ -19,7 +19,7 @@ export interface TranscriptionModelRouteOptions {
 }
 
 type Target =
-  | { kind: 'local' }
+  | { kind: 'local'; binding: AudioOwnerBinding }
   | { kind: 'remote'; computer: ComputerSummary; binding: AudioOwnerBinding }
   | { kind: 'unavailable'; computerName: string; reason: string }
 
@@ -32,18 +32,30 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
   app.get('/api/transcription/models', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     const target = transcriptionTarget(options)
-    if (target.kind === 'local') return options.local.snapshot()
     if (target.kind === 'unavailable') return unreachableTranscriptionModels(target.computerName, target.reason)
-    const name = target.computer.name
-    let reported: unknown
+    let result: { ok: true; value: unknown } | { ok: false; error: unknown }
     try {
-      reported = await options.computers.transcriptionModels(target.binding, AbortSignal.timeout(LIST_TIMEOUT_MS))
+      const value = target.kind === 'local' ? await options.local.snapshot()
+        : await options.computers.transcriptionModels(target.binding, AbortSignal.timeout(LIST_TIMEOUT_MS))
+      result = { ok: true, value }
     } catch (error) {
-      return unreachableTranscriptionModels(name, statusCodeOf(error) === 404
+      result = { ok: false, error }
+    }
+    const current = validateAudioOwner(options.owner(), options.computers.listComputers())
+    if (!current.valid || !sameAudioOwnerPin(target.binding, current.binding)) {
+      return reply.code(409).send({ error: 'The Dictation computer changed. Try again.' })
+    }
+    if (target.kind === 'local') {
+      if (!result.ok) throw result.error
+      return result.value
+    }
+    const name = target.computer.name
+    if (!result.ok) {
+      return unreachableTranscriptionModels(name, statusCodeOf(result.error) === 404
         ? `Update ${name} to see its speech-to-text models`
         : `${name} is offline`)
     }
-    const parsed = transcriptionModelsSchema.safeParse(reported)
+    const parsed = transcriptionModelsSchema.safeParse(result.value)
     if (!parsed.success) {
       return unreachableTranscriptionModels(name, `${name} sent a list of speech-to-text models this hub cannot read`)
     }
@@ -70,7 +82,7 @@ function transcriptionTarget(options: TranscriptionModelRouteOptions): Target {
     return { kind: 'unavailable', computerName: validation.computerName, reason: validation.message }
   }
   const { computer, binding } = validation
-  if (computer.isLocal) return { kind: 'local' }
+  if (computer.isLocal) return { kind: 'local', binding }
   if (!computer.online) {
     return { kind: 'unavailable', computerName: computer.name, reason: `${computer.name} is offline` }
   }

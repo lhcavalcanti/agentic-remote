@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { sameAudioOwnerPin, TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
+import { PINNED_TRANSCRIPTION_PATH, sameAudioOwnerPin, TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import {
   MAX_AUDIO_BYTES,
   TranscriptionError,
@@ -9,6 +9,7 @@ import {
 export const transcriptionMultipartOptions = {
   throwFileSizeLimit: false,
 } as const
+const PIN_REQUIRED = 'Reload this page before starting a new recording or attaching audio again.'
 
 export async function registerTranscriptionRoutes(
   app: FastifyInstance,
@@ -19,10 +20,13 @@ export async function registerTranscriptionRoutes(
     reply.header('cache-control', 'no-store')
     return { owner: captureOwner() }
   })
-  app.post('/api/transcriptions', async (request, reply) => {
+  app.post('/api/transcriptions', async () => {
+    throw new TranscriptionError(PIN_REQUIRED, 409)
+  })
+  app.post(PINNED_TRANSCRIPTION_PATH, async (request, reply) => {
     const expectedOwner = parseTranscriptionOwnerHeader(request.headers[TRANSCRIPTION_OWNER_HEADER])
     if (!expectedOwner) {
-      throw new TranscriptionError('Reload this page before starting a new recording or attaching audio again.', 409)
+      throw new TranscriptionError(PIN_REQUIRED, 409)
     }
     if (!sameAudioOwnerPin(expectedOwner, captureOwner())) {
       throw new TranscriptionError('The transcription computer changed. Start a new recording or attach the audio again.', 409)

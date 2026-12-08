@@ -294,7 +294,7 @@ describe('Oracle voice app construction', () => {
       .toMatchObject({ statusCode: 200 })
     expect((await runtime.app.inject({
       method: 'POST',
-      url: '/api/transcriptions',
+      url: '/api/transcriptions/pinned',
       headers,
     })).statusCode)
       .not.toBe(404)

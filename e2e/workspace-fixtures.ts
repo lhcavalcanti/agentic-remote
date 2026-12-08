@@ -1792,7 +1792,7 @@ export async function setupWorkspaceFixture(
       await respond({ owner: { computerId: fixtureComputers[0].id, lifecycleGeneration: 'studio-pairing' } })
       return
     }
-    if (method === 'POST' && path === '/api/transcriptions') {
+    if (method === 'POST' && (path === '/api/transcriptions' || path === '/api/transcriptions/pinned')) {
       const file = await multipartFile(route, 'audio')
       if (!file || !file.type.startsWith('audio/')) {
         await reject(route, 'Unexpected fixture transcription')

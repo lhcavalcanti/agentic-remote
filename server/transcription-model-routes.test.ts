@@ -238,6 +238,36 @@ describe('speech model routes', () => {
     expect(readReplacement).toHaveBeenCalled()
   })
 
+  it('discards model availability when the Dictation owner changes during the read', async () => {
+    const firstModels = new FakeModels('First node')
+    const hub = await runtime({ role: 'hub' })
+    const first = await pair(hub, await runtime({ role: 'node', models: firstModels }), 'First node')
+    const second = await pair(hub, await runtime({ role: 'node', models: new FakeModels('Second node') }), 'Second node')
+    await selectTranscriptionOwner(hub, first)
+    await vi.waitFor(async () => expect((await models(hub)).body).not.toHaveProperty('unavailable'))
+
+    let started!: () => void
+    let release!: () => void
+    const reading = new Promise<void>((resolve) => { started = resolve })
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const snapshot = await firstModels.snapshot()
+    vi.spyOn(firstModels, 'snapshot').mockImplementationOnce(async () => {
+      started()
+      await blocked
+      return snapshot
+    })
+    const pending = models(hub)
+    try {
+      await reading
+      await selectTranscriptionOwner(hub, second)
+    } finally {
+      release()
+    }
+
+    expect(await pending).toMatchObject({ statusCode: 409, body: { error: expect.stringMatching(/computer changed/i) } })
+    expect((await models(hub)).body).toMatchObject({ computerName: second.name })
+  })
+
   it('lists the catalogue and says why when the transcribing computer cannot answer', async () => {
     const older = await olderNode()
     const confused = await olderNode({ computerName: 7, models: 'none' })

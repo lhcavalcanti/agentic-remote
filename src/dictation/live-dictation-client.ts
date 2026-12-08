@@ -9,7 +9,7 @@ import {
   type DictationClientMessage,
   type DictationServerMessage,
 } from '../../shared/dictation'
-import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../../shared/audio-owners'
+import { PINNED_DICTATION_TICKETS_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../../shared/audio-owners'
 import { hubFetch } from '../hub-sign-in'
 import { createPcmCapture, PcmCaptureError, type PcmCapture } from './capture'
 
@@ -196,7 +196,7 @@ export class LiveDictationClient {
   async #ticket(owner?: AudioOwnerPin): Promise<string> {
     let response: Response
     try {
-      response = await this.#deps.fetch('/api/dictation/tickets', {
+      response = await this.#deps.fetch(owner ? PINNED_DICTATION_TICKETS_PATH : '/api/dictation/tickets', {
         method: 'POST',
         cache: 'no-store',
         headers: {
@@ -206,6 +206,9 @@ export class LiveDictationClient {
       })
     } catch (error) {
       throw new LiveDictationStartError('unavailable', errorMessage(error, 'The hub could not be reached'), true)
+    }
+    if (owner && response.status === 404) {
+      throw new LiveDictationStartError('owner_changed', TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, false)
     }
     const payload = await response.json().catch(() => undefined) as { ticket?: unknown; error?: unknown } | undefined
     if (!response.ok || typeof payload?.ticket !== 'string') {

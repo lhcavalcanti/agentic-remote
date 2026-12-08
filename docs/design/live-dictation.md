@@ -26,11 +26,13 @@ draft span at the caret ◀────── text / final ◀──────
 ```
 
 1. The microphone control asks `GET /api/dictation/capabilities`. When the
-   transcription computer can stream, it takes a ticket
-   (`POST /api/dictation/tickets`) and opens the `/api/dictation` WebSocket.
-2. The hub sends the stream to the computer that transcribes its audio:
-   `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`, else itself. A paired computer is
-   reached over its authenticated node API; the hub only relays.
+   transcription computer can stream, it takes a ticket for its captured
+   pairing (`POST /api/dictation/pinned-tickets`) and opens the `/api/dictation`
+   WebSocket. A hub without the pinned ticket route cannot start that capture;
+   the browser does not retry through the legacy ticket route.
+2. The hub sends the stream to the exact pairing selected for Dictation, or
+   to itself if selected. A paired computer is reached over its authenticated
+   node API; the hub only relays.
 3. That computer runs one `LiveDictationSession` per stream. About every
    750 ms it decodes the audio from a second before the last confirmed word
    to the end, plus a second of silence, with the worker's idle-only

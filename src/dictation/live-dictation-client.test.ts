@@ -200,12 +200,22 @@ describe('live dictation client', () => {
     const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
     harness.fetch.mockResolvedValueOnce(json({ error: 'Select dictation again' }, 409))
     await expect(harness.client.start(owner)).rejects.toMatchObject({ code: 'owner_changed', fallback: false })
-    expect(harness.fetch).toHaveBeenCalledWith('/api/dictation/tickets', expect.objectContaining({
+    expect(harness.fetch).toHaveBeenCalledWith('/api/dictation/pinned-tickets', expect.objectContaining({
       headers: expect.objectContaining({
         'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(owner)),
       }),
     }))
     expect(harness.sockets).toEqual([])
+  })
+
+  it('refuses a pinned ticket on a rolled-back hub without starting fallback or opening the microphone', async () => {
+    const createSocket = vi.fn(() => { throw new Error('A rolled-back hub must not open a dictation socket') })
+    const harness = setup({ createSocket })
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    await expect(harness.client.start(owner)).rejects.toMatchObject({ code: 'owner_changed', fallback: false })
+    expect(harness.fetch.mock.calls.map(([path]) => path)).toEqual(['/api/dictation/pinned-tickets'])
+    expect(createSocket).not.toHaveBeenCalled()
+    expect(harness.capture.started).toBe(false)
   })
 
   it('falls back at once when the stream cannot be opened', async () => {

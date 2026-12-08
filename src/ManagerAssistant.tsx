@@ -937,7 +937,7 @@ export function ManagerAssistant({
   // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
   const dictationKeyboard = useDictationKeyboard(dictation.status, inputRef, phoneEnterCreatesNewline())
-  const { recording: voiceRecording, stop: stopVoice } = voice
+  const { stop: stopVoice } = voice
   const conversationAvailable = conversation.capability?.available === true
   const conversationActive = conversation.state !== 'off'
   const conversationOwnsMicrophone = conversation.ownsResources
@@ -960,15 +960,15 @@ export function ManagerAssistant({
     setDraftStorageError(error)
   }, [draft, editing, attachments.uploaded])
 
-  // A closed panel never keeps the microphone on. Dictation keeps what it
-  // heard, and a send waiting for its final words is dropped with the panel.
+  // Closing also cancels a recording that's still starting. Dictation keeps
+  // what it heard, but a send waiting for its final words is dropped.
   const { status: dictationStatus, stop: stopDictation } = dictation
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) return
     dictationSendRef.current = undefined
-    if (voiceRecording) stopVoice(true)
+    stopVoice(true)
     if (dictationStatus === 'connecting' || dictationStatus === 'listening') stopDictation()
-  }, [open, voiceRecording, stopVoice, dictationStatus, stopDictation])
+  }, [open, stopVoice, dictationStatus, stopDictation])
 
   const editingId = editing?.id
   useEffect(() => {

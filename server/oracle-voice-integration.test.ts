@@ -2326,7 +2326,8 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'rapid-8',
       text: 'First generation.',
     })
-    await vi.waitFor(() => expect(rapid.manager.send).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(rapid.manager.submitted).toHaveLength(1))
+    expect(rapid.manager.send).toHaveBeenCalledOnce()
     const first = rapid.manager.submitted[0]
 
     sendControl(rapid.browser, rapid.streamId, 'speech_confirmed', 9, {
@@ -2361,7 +2362,8 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'rapid-9',
       text: 'Current generation.',
     })
-    await vi.waitFor(() => expect(rapid.manager.send).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(rapid.manager.submitted).toHaveLength(2))
+    expect(rapid.manager.send).toHaveBeenCalledTimes(2)
     const second = rapid.manager.submitted[1]
     expect([first.content, second.content]).toEqual([
       'First generation.',

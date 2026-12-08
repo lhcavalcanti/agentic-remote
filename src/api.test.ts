@@ -768,7 +768,7 @@ describe('API request headers', () => {
         if (path === '/api/transcriptions/owner') {
           return owner ? Response.json({ owner }) : Response.json({ error: 'Not found' }, { status: 404 })
         }
-        expect(path).toBe('/api/transcriptions')
+        expect(path).toBe(owner ? '/api/transcriptions/pinned' : '/api/transcriptions')
         expect(init?.method).toBe('POST')
         const header = new Headers(init?.headers).get('x-agentic-remote-transcription-owner')
         expect(header === null ? undefined : JSON.parse(decodeURIComponent(header))).toEqual(owner)
@@ -783,6 +783,18 @@ describe('API request headers', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
     },
   )
+
+  it('does not send a pinned upload through the legacy route after hub rollback', async () => {
+    const fetchMock = vi.fn(async (path: string) => path === '/api/transcriptions'
+      ? Response.json({ transcript: 'Wrong legacy owner', durationSeconds: 3 })
+      : Response.json({ error: 'Route not found' }, { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const file = new File(['audio'], 'idea.m4a', { type: 'audio/x-m4a' })
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+
+    await expect(transcribeAudio(file, owner)).rejects.toThrow(/reload/i)
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/transcriptions/pinned'])
+  })
 
   it('uploads session files as browser multipart data', async () => {
     const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {

@@ -62,7 +62,7 @@ describe('transcription routes', () => {
     const pin = (await app.inject('/api/transcriptions/owner')).json().owner
     const response = await app.inject({
       method: 'POST',
-      url: '/api/transcriptions',
+      url: '/api/transcriptions/pinned',
       headers: {
         'content-type': `multipart/form-data; boundary=${boundary}`,
         [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(pin)),
@@ -92,7 +92,7 @@ describe('transcription routes', () => {
 
       const response = await app.inject({
         method: 'POST',
-        url: '/api/transcriptions',
+        url: '/api/transcriptions/pinned',
         // There is no multipart body: refusing the pin must take priority.
         headers: kind === 'stale'
           ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(captured)) }

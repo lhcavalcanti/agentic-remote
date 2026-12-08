@@ -2,6 +2,10 @@ import type { ComputerSummary } from './contracts.js'
 
 export const MAX_AUDIO_OWNER_LABEL_LENGTH = 200
 export const TRANSCRIPTION_OWNER_HEADER = 'x-agentic-remote-transcription-owner'
+export const PINNED_TRANSCRIPTION_PATH = '/api/transcriptions/pinned'
+export const PINNED_DICTATION_TICKETS_PATH = '/api/dictation/pinned-tickets'
+export const TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE =
+  'The hub no longer supports this transcription pairing. Reload the page before trying again.'
 
 export interface AudioOwnerPin {
   computerId: string

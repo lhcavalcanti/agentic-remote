@@ -1,5 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
-import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners'
+import { PINNED_TRANSCRIPTION_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
 import type {
@@ -1219,11 +1219,18 @@ export async function getTranscriptionOwner(): Promise<AudioOwnerPin | undefined
 }
 
 export async function transcribeAudio(file: File, owner?: AudioOwnerPin): Promise<AudioTranscription> {
-  return request<AudioTranscription>('/api/transcriptions', {
-    method: 'POST',
-    body: fileUploadBody('audio', file),
-    headers: owner ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)) } : undefined,
-  })
+  try {
+    return await request<AudioTranscription>(owner ? PINNED_TRANSCRIPTION_PATH : '/api/transcriptions', {
+      method: 'POST',
+      body: fileUploadBody('audio', file),
+      headers: owner ? { [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)) } : undefined,
+    })
+  } catch (error) {
+    if (owner && error instanceof SubmissionError && error.statusCode === 404) {
+      throw new SubmissionError(TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, 404)
+    }
+    throw error
+  }
 }
 
 export interface OracleVoiceTicket {

@@ -404,7 +404,7 @@ runtime makes after Stop has drained it belongs to the next turn.
   Send/Save. Accepted delivery clears the durable record before retiring the
   visible text, and a recovered edit whose queue item has gone moves into the
   message field with an explanation.
-- **Dictate to Oracle** records and transcribes through `/api/transcriptions`
+- **Dictate to Oracle** records and transcribes through `/api/transcriptions/pinned`
   (`src/voice-recorder.ts`), adding the words to the message.
 - **Conversation** is a separate, explicit mode beside dictation. It streams
   microphone PCM to the configured local or paired-computer speech backend,

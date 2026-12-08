@@ -390,11 +390,24 @@ describe('live dictation routes', () => {
       computerId: hub.identity.info.id,
       lifecycleGeneration: 'different-generation',
     }
-    const result = await requestJson(hub.baseUrl, 'POST', '/api/dictation/tickets', {
+    const result = await requestJson(hub.baseUrl, 'POST', '/api/dictation/pinned-tickets', {
       ...trusted,
       'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify(captured)),
     })
     expect(result).toEqual({ statusCode: 409, body: { error: 'The transcription computer changed. Start dictation again.' } })
+  })
+
+  it('only issues a pinned ticket for the captured current pairing', async () => {
+    const hub = await runtime({ role: 'hub', engine: new FakeEngine() })
+    expect((await requestJson(hub.baseUrl, 'POST', '/api/dictation/pinned-tickets')).statusCode).toBe(409)
+    const result = await requestJson(hub.baseUrl, 'POST', '/api/dictation/pinned-tickets', {
+      ...trusted,
+      'x-agentic-remote-transcription-owner': encodeURIComponent(JSON.stringify({
+        computerId: hub.identity.info.id,
+        lifecycleGeneration: hub.identity.lifecycleGeneration,
+      })),
+    })
+    expect(result).toMatchObject({ statusCode: 201, body: { ticket: expect.any(String) } })
   })
 
   it('binds single-use tickets to the browser and refuses foreign origins and hosts', async () => {

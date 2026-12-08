@@ -2209,7 +2209,7 @@ test.describe('browser interaction contracts', () => {
     await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
     await expect(page.locator('.recording-panel')).toContainText('Recording 0:00')
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeHidden()
-    const transcript = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/transcriptions')
+    const transcript = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/transcriptions/pinned')
     await page.getByRole('button', { name: 'Stop & transcribe', exact: true }).click()
     expect((await transcript).postDataBuffer()!.toString()).toContain('filename="recording.webm"')
     await expect(message(page)).toHaveValue('Keep this draft.\n\nTranscribed fixture note')
@@ -2226,7 +2226,7 @@ test.describe('browser interaction contracts', () => {
         await mockMicrophone(page)
         let release = () => {}
         const held = new Promise<void>((resolve) => { release = resolve })
-        await page.route('**/api/transcriptions', async (route) => {
+        await page.route('**/api/transcriptions/pinned', async (route) => {
           await held
           await route.fallback()
         })

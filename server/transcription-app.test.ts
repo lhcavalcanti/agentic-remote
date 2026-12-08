@@ -352,7 +352,7 @@ describe('transcription engine wiring', () => {
 
       const recorded = await runtime.app.inject({
         method: 'POST',
-        url: '/api/transcriptions',
+        url: '/api/transcriptions/pinned',
         ...recording({ computerId: runtime.identity.info.id, lifecycleGeneration: runtime.identity.lifecycleGeneration }),
       })
       expect(recorded.statusCode, recorded.body).toBe(503)
@@ -468,7 +468,7 @@ describe('transcription engine wiring', () => {
       expect(health.statusCode).toBe(200)
       const response = await runtime.app.inject({
         method: 'POST',
-        url: '/api/transcriptions',
+        url: '/api/transcriptions/pinned',
         ...recording({ computerId: runtime.identity.info.id, lifecycleGeneration: runtime.identity.lifecycleGeneration }),
       })
 

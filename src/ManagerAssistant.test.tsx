@@ -1867,6 +1867,21 @@ describe('ManagerAssistant', () => {
       expect(transcribeAudio).not.toHaveBeenCalled()
     })
 
+    it('does not open the microphone after Oracle closes during the fallback owner lookup', async () => {
+      const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+      const pendingOwner = deferred<typeof owner>()
+      vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockReturnValueOnce(pendingOwner.promise)
+      setup()
+      await openPanel()
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Dictate to Oracle' })).toBeDisabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Close Oracle' }))
+      expect(screen.queryByRole('dialog', { name: 'Oracle' })).not.toBeInTheDocument()
+
+      await act(async () => pendingOwner.resolve(owner))
+      expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+    })
+
     it('says so when the browser cannot record or the microphone is refused', async () => {
       vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
       setup()

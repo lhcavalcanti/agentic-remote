@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyRequest, RouteHandlerMethod } from 'fastify'
 import type WebSocket from 'ws'
 import type { ComputerSummary } from '../shared/contracts.js'
 import {
@@ -23,6 +23,7 @@ import { isWebSocketUpgrade, ticketClient } from './oracle-voice-routes.js'
 import { VoiceTicketStore } from './oracle-voice-tickets.js'
 import { parseTranscriptionOwnerHeader } from './transcription-routes.js'
 import {
+  PINNED_DICTATION_TICKETS_PATH,
   validateAudioOwner,
   sameAudioOwner,
   sameAudioOwnerPin,
@@ -103,12 +104,13 @@ export async function registerDictationRoutes(
     }
   })
 
-  app.post('/api/dictation/tickets', async (request, reply) => {
+  const issueTicket = (requiresPin: boolean): RouteHandlerMethod => async (request, reply) => {
     reply.header('cache-control', 'no-store')
     const client = ticketClient(request.headers.origin, request.ip, 'Live dictation')
     const expectedOwner = parseTranscriptionOwnerHeader(request.headers[TRANSCRIPTION_OWNER_HEADER])
     const owner = validateAudioOwner(options.owner(), options.computers.listComputers())
-    if (expectedOwner && (!owner.valid || !sameAudioOwnerPin(expectedOwner, owner.binding))) {
+    if ((!expectedOwner && requiresPin) ||
+      (expectedOwner && (!owner.valid || !sameAudioOwnerPin(expectedOwner, owner.binding)))) {
       return reply.code(409).send({ error: DICTATION_OWNER_CHANGED_MESSAGE })
     }
     if (!owner.valid) {
@@ -119,7 +121,9 @@ export async function registerDictationRoutes(
       ticket: issued.ticket,
       expiresAt: new Date(issued.expiresAt).toISOString(),
     })
-  })
+  }
+  app.post('/api/dictation/tickets', issueTicket(false))
+  app.post(PINNED_DICTATION_TICKETS_PATH, issueTicket(true))
 
   app.get<{ Querystring: { ticket?: string } }>(
     '/api/dictation',

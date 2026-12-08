@@ -3552,7 +3552,7 @@ describe('multi-node hub', () => {
       expect(capture.json().owner).toEqual({ computerId, lifecycleGeneration: owner.lifecycleGeneration })
       const response = await hub.app.inject({
         method: 'POST',
-        url: '/api/transcriptions',
+        url: '/api/transcriptions/pinned',
         ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
       })
 
@@ -3624,7 +3624,7 @@ describe('multi-node hub', () => {
       expect(capture.statusCode).toBe(200)
       const response = await hub.app.inject({
         method: 'POST',
-        url: '/api/transcriptions',
+        url: '/api/transcriptions/pinned',
         ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
       })
 

@@ -83,8 +83,8 @@ export function registerTranscriptionModelRoutes(app: FastifyInstance, options: 
       url: `/api/transcription/models/:modelId${route.suffix}`,
       handler: async (request, reply) => {
         reply.header('cache-control', 'no-store')
-        // The Host and Origin policy refuses other origins; a request with none came from no page at all.
-        if (request.headers.origin === undefined) {
+        // The Host and Origin policy refuses other origins; a request with an empty or no Origin came from no page at all.
+        if (!request.headers.origin) {
           return reply.code(403).send({ error: 'Manage speech-to-text models from this hub’s page' })
         }
         const id = modelIdOf(request)

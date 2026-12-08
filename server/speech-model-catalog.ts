@@ -16,6 +16,7 @@ import {
 import type { OracleVoiceSttProfile } from './oracle-voice-config.js'
 import type { ParakeetWorkerState } from './parakeet-worker.js'
 import { RECOGNIZER_FILES, SPEECH_MODEL_ASSETS } from './speech-model-assets.js'
+import { failedSinceActivation, parakeetSetupFailureRecord } from './transcription-engine-config.js'
 
 /** Where this computer keeps, or would keep, each model. */
 export interface SpeechModelPaths {
@@ -25,6 +26,8 @@ export interface SpeechModelPaths {
   voiceProfiles: string
   /** Where Settings installs the models it downloads, one directory per pinned build. */
   downloads: string
+  /** Where setup records that it could not install or verify Parakeet. */
+  parakeetSetupFailure: string
 }
 
 export type SpeechModelInstallation = NonNullable<SpeechModel['installedBy']>
@@ -40,13 +43,16 @@ export function speechModelPaths(dataDirectory: string, env: NodeJS.ProcessEnv):
     ...(configured ? { configuredParakeet: path.resolve(dataDirectory, configured) } : {}),
     voiceProfiles: path.join(dataDirectory, 'models', 'oracle-voice', 'active'),
     downloads: path.join(dataDirectory, 'models', 'speech'),
+    parakeetSetupFailure: parakeetSetupFailureRecord(dataDirectory),
   }
 }
 
 /**
  * Where each installed model is, by the files its recognizer loads: the
  * configured Parakeet directory instead of setup's when one is set, a voice
- * profile's speech-to-text directory, then what Settings downloaded.
+ * profile's speech-to-text directory, then what Settings downloaded. Setup's
+ * Parakeet does not count once setup has failed to verify it, as for the
+ * default engine.
  */
 export function speechModelLocations(paths: SpeechModelPaths): Partial<Record<SpeechModelId, SpeechModelLocation>> {
   const locations: Partial<Record<SpeechModelId, SpeechModelLocation>> = {}
@@ -58,7 +64,12 @@ export function speechModelLocations(paths: SpeechModelPaths): Partial<Record<Sp
     const installedByProfile: SpeechModelLocation = id === 'parakeet-ultra' && paths.configuredParakeet
       ? { directory: paths.configuredParakeet, installedBy: sameDirectory(paths.configuredParakeet, install) ? 'setup' : 'configured' }
       : { directory: install, installedBy }
-    const candidates = [installedByProfile, { directory: path.join(paths.downloads, asset.directory), installedBy: 'settings' as const }]
+    const rejected = id === 'parakeet-ultra' && !paths.configuredParakeet
+      && failedSinceActivation(paths.parakeetSetupFailure, path.dirname(install))
+    const candidates = [
+      ...(rejected ? [] : [installedByProfile]),
+      { directory: path.join(paths.downloads, asset.directory), installedBy: 'settings' as const },
+    ]
     const found = candidates.find((candidate) => RECOGNIZER_FILES[asset.recognizer]
       .every((file) => isFile(path.join(candidate.directory, file))))
     if (found) locations[id] = found
@@ -137,8 +148,9 @@ export class LocalTranscriptionModels implements TranscriptionModelsSource {
             ? {
                 installedBy: location.installedBy,
                 usedBytes: directoryBytes(location.directory),
+                // As the delete guard has it: not while the worker holds it, even after a failure, nor while switching to it.
                 removable: Boolean(management) && location.installedBy === 'settings' && state === 'installed'
-                  && switching?.modelId !== facts.id,
+                  && this.#options.worker?.model !== facts.id && switching?.modelId !== facts.id,
               }
             : {}),
           ...(oracleVoice ? { oracleVoice: true } : {}),

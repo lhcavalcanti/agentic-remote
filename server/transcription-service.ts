@@ -19,6 +19,7 @@ import type { AudioTranscription } from '../shared/contracts.js'
 import {
   PARAKEET_TRANSCRIPTION_TIMEOUT_MS,
   ParakeetSpeechEngine,
+  STREAMING_TRANSCRIPTION_FACTOR,
   type ParakeetDecoder,
 } from './parakeet-transcription.js'
 
@@ -29,12 +30,13 @@ const PROBE_TIMEOUT_MS = 30_000
 const CONVERSION_TIMEOUT_MS = 90_000
 /**
  * The longest one recording can take on the computer that transcribes it:
- * probing, conversion, and a Parakeet attempt that reaches its deadline.
+ * probing, conversion, and the slowest model's attempt on the longest
+ * recording, which reaches its deadline.
  */
 export const LONGEST_TRANSCRIPTION_MS =
   PROBE_TIMEOUT_MS
   + CONVERSION_TIMEOUT_MS
-  + PARAKEET_TRANSCRIPTION_TIMEOUT_MS
+  + Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, MAX_AUDIO_DURATION_SECONDS * STREAMING_TRANSCRIPTION_FACTOR * 1_000)
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)

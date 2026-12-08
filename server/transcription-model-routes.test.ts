@@ -273,8 +273,8 @@ describe('managing speech models', () => {
     expect((await manage(hub, 'DELETE', 'nemotron-streaming')).statusCode).toBe(200)
     expect(local.done).toEqual([['download', 'zipformer-en'], ['cancel', 'zipformer-en'], ['use', 'zipformer-en'], ['delete', 'nemotron-streaming']])
 
-    // Another origin, no origin at all, an unknown model, or a refusal changes nothing.
-    for (const headers of [{ host: trusted.host, origin: 'https://evil.test' }, { host: trusted.host }] as Array<Record<string, string>>) {
+    // Another origin, an empty or missing one, an unknown model, or a refusal changes nothing.
+    for (const headers of [{ host: trusted.host, origin: 'https://evil.test' }, { host: trusted.host, origin: '' }, { host: trusted.host }] as Array<Record<string, string>>) {
       expect((await manage(hub, 'POST', 'zipformer-en/download', headers)).statusCode).toBe(403)
     }
     expect(await manage(hub, 'POST', 'whisper-small/download')).toMatchObject({ statusCode: 400 })

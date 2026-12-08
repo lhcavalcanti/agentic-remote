@@ -114,10 +114,15 @@ function isFile(file: string): boolean {
 
 /** Whether setup failed to install or verify the model after it was last activated. */
 function setupFailedSinceActivation(dataDirectory: string): boolean {
-  const failed = metadata(parakeetSetupFailureRecord(dataDirectory), statSync)
+  return failedSinceActivation(parakeetSetupFailureRecord(dataDirectory), path.dirname(installedParakeetModelDirectory(dataDirectory)))
+}
+
+/** Whether a setup failure record is newer than the profile activation it concerns. */
+export function failedSinceActivation(failureRecord: string, activation: string): boolean {
+  const failed = metadata(failureRecord, statSync)
   if (!failed) return false
   // voice-install replaces this link each time it activates the profile.
-  const activated = metadata(path.dirname(installedParakeetModelDirectory(dataDirectory)), lstatSync)
+  const activated = metadata(activation, lstatSync)
   return !activated || activated.mtimeMs <= failed.mtimeMs
 }
 

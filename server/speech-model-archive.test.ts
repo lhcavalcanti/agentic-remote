@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { extractVoiceArchive, VOICE_ARCHIVE_EXTRACTOR } from './speech-model-archive.js'
 
 const exec = promisify(execFile)
@@ -68,6 +68,43 @@ describe('voice archive extraction', () => {
     await expect(extractVoiceArchive({
       archive: plain.file, type: 'tar.bz2', destination: path.join(other, 'large'), expectedBytes: plain.bytes - 1, expectedEntries: plain.entries,
     })).rejects.toThrow(`archive expanded bytes exceed pinned ${plain.bytes - 1}`)
+  })
+
+  it('ends with the server that started it, so nothing unpacks after a crash', async () => {
+    const base = await root()
+    // An archive that never arrives keeps Python waiting.
+    const fifo = path.join(base, 'model.tar.bz2')
+    await exec('mkfifo', [fifo])
+    const destination = path.join(base, 'tree')
+    const module = new URL('./speech-model-archive.ts', import.meta.url).href
+    const server = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      import { extractVoiceArchive } from ${JSON.stringify(module)}
+      extractVoiceArchive({ archive: ${JSON.stringify(fifo)}, type: 'tar.bz2', destination: ${JSON.stringify(destination)}, expectedBytes: 1, expectedEntries: 1 }).catch(() => undefined)
+      setInterval(() => undefined, 1_000)
+    `], { stdio: 'ignore' })
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    let python = 0
+    try {
+      // The server's children are Python and, while tsx compiles, esbuild.
+      python = await vi.waitFor(async () => {
+        const { stdout } = await exec('pgrep', ['-P', String(server.pid), 'python']).catch(() => ({ stdout: '' }))
+        const pid = Number(stdout.trim())
+        expect(pid).toBeGreaterThan(0)
+        return pid
+      }, { timeout: 15_000, interval: 100 })
+      server.kill('SIGKILL')
+      await vi.waitFor(() => expect(alive(python)).toBe(false), { timeout: 5_000, interval: 100 })
+    } finally {
+      server.kill('SIGKILL')
+      if (python && alive(python)) process.kill(python, 'SIGKILL')
+    }
   })
 
   it('stops unpacking when cancelled', async () => {

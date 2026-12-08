@@ -1,15 +1,28 @@
 import { readFile } from 'node:fs/promises'
+import type { SpeechModelId } from '../shared/transcription-models.js'
 import {
   ParakeetTimeoutError,
   type ParakeetWorker,
 } from './parakeet-worker.js'
 import { PARAKEET_SAMPLE_RATE } from './parakeet-worker-protocol.js'
 
-/** The part of the worker an engine needs, so tests can stand in for it. */
-export type ParakeetDecoder = Pick<ParakeetWorker, 'decode'>
+/** The part of the worker an engine needs, and the model it runs, so tests can stand in for it. */
+export type ParakeetDecoder = Pick<ParakeetWorker, 'decode'> & { readonly model?: SpeechModelId }
 
-/** A whole recording, however many windows it takes, gets this long. */
+/** A whole recording, however many windows it takes, gets this long with Parakeet. */
 export const PARAKEET_TRANSCRIPTION_TIMEOUT_MS = 600_000
+
+/**
+ * Nemotron and Zipformer decode as streams, and Nemotron ran at about real
+ * time on development's CPU, so a recording gets twice its length with them.
+ */
+export const STREAMING_TRANSCRIPTION_FACTOR = 2
+
+/** How long a whole recording of this length may take with a model: never less than Parakeet's ten minutes. */
+export function transcriptionDeadlineMs(model: SpeechModelId | undefined, audioSeconds: number): number {
+  if (!model || model === 'parakeet-ultra') return PARAKEET_TRANSCRIPTION_TIMEOUT_MS
+  return Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, Math.ceil(audioSeconds * STREAMING_TRANSCRIPTION_FACTOR * 1_000))
+}
 
 const FRAME_SECONDS = 0.1
 
@@ -100,28 +113,32 @@ export function joinChunkTexts(texts: readonly string[]): string {
 
 export class ParakeetSpeechEngine {
   readonly #worker: ParakeetDecoder
-  readonly #timeoutMs: number
+  readonly #timeoutMs: number | undefined
   readonly #now: () => number
 
+  /** Without `timeoutMs`, a recording gets as long as the worker's model needs for its length. */
   constructor(
     worker: ParakeetDecoder,
     options: { timeoutMs?: number; now?: () => number } = {},
   ) {
     this.#worker = worker
-    this.#timeoutMs = options.timeoutMs ?? PARAKEET_TRANSCRIPTION_TIMEOUT_MS
+    this.#timeoutMs = options.timeoutMs
     this.#now = options.now ?? Date.now
   }
 
   /** Decodes a converted recording window by window, within one deadline. */
   async transcribe(wavPath: string, signal: AbortSignal): Promise<string> {
-    const deadline = this.#now() + this.#timeoutMs
+    const started = this.#now()
     const samples = pcm16WavToFloat32(await readFile(wavPath))
+    // The model is read once: a switch in Settings waits for this recording.
+    const timeoutMs = this.#timeoutMs ?? transcriptionDeadlineMs(this.#worker.model, samples.length / PARAKEET_SAMPLE_RATE)
+    const deadline = started + timeoutMs
     const texts: string[] = []
     for (const chunk of splitForDecode(samples)) {
       const remaining = deadline - this.#now()
       if (remaining <= 0) {
         throw new ParakeetTimeoutError(
-          `transcription took longer than ${Math.round(this.#timeoutMs / 60_000)} min`,
+          `transcription took longer than ${Math.round(timeoutMs / 60_000)} min`,
         )
       }
       const result = await this.#worker.decode(chunk, { timeoutMs: remaining, signal })

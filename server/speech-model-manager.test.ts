@@ -83,7 +83,8 @@ async function harness(options: { busy?: () => boolean; idleBudgetMs?: number; v
   let busy = false
   const downloads = {
     start: vi.fn(async (id: SpeechModelId) => ({ modelId: id, phase: 'downloading' as const, receivedBytes: 0, totalBytes: 10, startedAt: '2026-12-08T04:00:00.000Z' })),
-    cancel: vi.fn(() => true),
+    cancel: vi.fn((): 'cancelled' | 'not-downloading' | 'installing' => 'cancelled'),
+    settled: vi.fn(async () => undefined),
     progress: vi.fn(() => undefined),
     lastFailure: vi.fn(() => undefined),
   }
@@ -180,6 +181,24 @@ describe('switching the transcription model', () => {
     expect(manager.switching()).toBeUndefined()
   })
 
+  it('keeps the current model when the chosen one stops while it waits for a quiet moment', async () => {
+    const { data, worker, current, created, manager, setBusy } = await harness()
+    setBusy(true)
+    await manager.use('zipformer-en')
+    created[0].finishLoading()
+    await vi.waitFor(() => expect(manager.switching()?.phase).toBe('waiting'))
+    // Its child process exits meanwhile.
+    created[0].state = 'stopped'
+    setBusy(false)
+    await vi.waitFor(() => expect(manager.switching()).toBeUndefined())
+    expect(worker.model).toBe('parakeet-ultra')
+    expect(await decodeWith(worker)).toBe('parakeet')
+    expect(current.stopped).toBe(false)
+    expect(created[0].stopped).toBe(true)
+    expect(readSpeechModelChoice(data)).toBeUndefined()
+    expect(manager.lastFailure()?.message).toBe('Zipformer English stopped on development before it could take over; choose it again')
+  })
+
   it('reloads the model in use when its worker has failed', async () => {
     const { worker, current, created, manager } = await harness()
     current.state = 'failed'
@@ -211,6 +230,16 @@ describe('deleting and downloading models', () => {
     expect(await readdir(path.join(data, 'models/speech'))).toEqual([])
   })
 
+  it('does not switch to a model while it is being deleted', async () => {
+    const { data, manager, created } = await harness()
+    const removing = manager.remove('zipformer-en')
+    await expect(manager.use('zipformer-en')).rejects.toMatchObject({ statusCode: 409, message: 'Zipformer English is being deleted from development' })
+    await expect(manager.remove('zipformer-en')).rejects.toMatchObject({ statusCode: 409, message: 'Zipformer English is being deleted from development' })
+    await removing
+    expect(created).toEqual([])
+    expect(await readdir(path.join(data, 'models/speech'))).toEqual([])
+  })
+
   it('keeps a downloaded model Oracle voice loads', async () => {
     const { data, manager } = await harness({ voiceSttDirectory: (data) => path.join(data, 'models/speech', SPEECH_MODEL_ASSETS['zipformer-en'].directory) })
     await expect(manager.remove('zipformer-en')).rejects.toMatchObject({
@@ -226,6 +255,28 @@ describe('deleting and downloading models', () => {
     expect(downloads.start).toHaveBeenCalledWith('nemotron-streaming')
     await expect(manager.cancelDownload('zipformer-en')).resolves.toBeUndefined()
     expect(downloads.cancel).toHaveBeenCalledWith('zipformer-en')
+  })
+
+  it('answers a cancel once the download has stopped, and refuses one that comes too late', async () => {
+    const { manager, downloads } = await harness()
+    let stop = () => undefined as void
+    downloads.settled.mockImplementationOnce(() => new Promise<undefined>((resolve) => { stop = () => resolve(undefined) }))
+    let answered = false
+    const cancelling = manager.cancelDownload('nemotron-streaming').then(() => { answered = true })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(answered).toBe(false)
+    stop()
+    await cancelling
+    expect(answered).toBe(true)
+
+    downloads.cancel.mockReturnValueOnce('installing')
+    await expect(manager.cancelDownload('nemotron-streaming')).rejects.toMatchObject({
+      statusCode: 409, message: 'Nemotron 3.5 streaming is already being installed on development',
+    })
+    downloads.cancel.mockReturnValueOnce('not-downloading')
+    await expect(manager.cancelDownload('nemotron-streaming')).rejects.toMatchObject({
+      statusCode: 409, message: 'development is not downloading Nemotron 3.5 streaming',
+    })
   })
 })
 

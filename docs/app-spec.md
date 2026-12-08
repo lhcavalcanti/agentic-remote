@@ -2400,40 +2400,55 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
     the checks `voice-install` applies (the same extractor), and only then
     rename it into `<data directory>/models/speech/<build>`. A failed,
     cancelled, or interrupted download MUST leave nothing behind, including
-    across a restart. Progress MUST show while it runs, it MUST be cancellable,
-    and its end MUST be announced.
+    across a restart; the unpacking MUST end with the server that started it.
+    Progress MUST show while it runs, it MUST be cancellable until the checked
+    model is being put in place (`409` after), a cancel MUST answer once the
+    download has stopped, and its end MUST be announced.
   - **Use** an installed model for recordings and live dictation without a
     restart. The computer MUST load it beside the current model, wait until no
     recording or live dictation is being transcribed (giving up after 10
     minutes), put it in place, and only then record the choice in
     `<data directory>/transcription/active-model.json`. A model that fails to
-    load MUST leave the current one in place and say why. Live dictation that
+    load, or stops before it takes over, MUST leave the current one in place
+    and say why. Only a copy found where setup, `voice-install`, or Settings
+    put it can be used; setup's Parakeet does not count once setup has failed
+    to verify it, as for the default engine, and a model Oracle voice runs
+    from elsewhere is offered for download instead. Live dictation that
     starts after the switch uses the new model. Without that file, or while
     the model it names is not installed, the environment's default applies
     (`auto` finds Parakeet Ultra); releases before 3.4 ignore the file, so a
     rollback returns to that default.
   - **Delete** a model only when Settings downloaded it there and nothing uses
     it: not the model in use, not one being switched to, not one Oracle voice
-    loads, and never one setup, `voice-install`, or
-    `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` put there, which the card names
-    instead. Deleting MUST ask first, starting on **Keep**, and
-    then remove the model at once.
+    loads, not one the worker holds after it failed, and never one setup,
+    `voice-install`, or `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` put there, which
+    the card names instead. Nothing MUST start using a model while it is
+    being deleted. Deleting MUST ask first, starting on **Keep**, and then
+    remove the model at once.
   - Each installed model MUST show the space its files take and what installed
-    it. Errors MUST show on the card they concern. When a download, switch, or
-    delete takes away the button keyboard focus was on, focus MUST stay on
-    that card: on what can be pressed next, else on the model's name.
+    it. Errors MUST show on the card they concern. One change runs at a time
+    from the page. A download or switch MUST stay shown, and followed,
+    through a moment the transcribing computer is out of reach. The engine
+    readout MUST name the model in use, and live dictation's availability
+    MUST be asked again once another model takes over. When a download,
+    switch, or delete takes away the button keyboard focus was on, focus
+    MUST stay on that card, unless the user has moved on: on what can be
+    pressed next, else on the model's name.
 - The hub MUST serve `POST /api/transcription/models/:modelId/download`,
   `DELETE /api/transcription/models/:modelId/download` (cancel),
   `POST /api/transcription/models/:modelId/use`, and
   `DELETE /api/transcription/models/:modelId`, answering the updated list, only
-  to a request that carries an allowed `Origin`, routed as the list is. The
+  to a request that carries a non-empty allowed `Origin`, routed as the list
+  is. The
   paired computer's `/node-api/transcription/models/…` routes MUST require
   its pairing token and refuse browser origins. A computer without them MUST
   be asked to update.
 - Every catalogue model can transcribe. Zipformer and Nemotron decode each
   window as a finished stream; Zipformer is primed with a second of silence,
   which it needs to hear a window's first words, and its capitals are written
-  in lower case, keeping "I". Nemotron detects the language itself.
+  in lower case, keeping "I". Nemotron detects the language itself. A
+  recording gets twice its length with either of them, never less than
+  Parakeet's ten minutes, and the hub waits for that.
 
 ## 8. Session files and Knowledge
 

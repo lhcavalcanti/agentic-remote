@@ -116,7 +116,7 @@ export interface SpeechModelManagerOptions {
   busy: () => boolean
   /** The directory Oracle voice loads its recognizer from, when it runs here. */
   voiceSttDirectory?: string
-  downloads: Pick<SpeechModelDownloads, 'start' | 'cancel' | 'progress' | 'lastFailure'>
+  downloads: Pick<SpeechModelDownloads, 'start' | 'cancel' | 'settled' | 'progress' | 'lastFailure'>
   /** How often a switch looks for a quiet moment. Default 250 ms. */
   idlePollMs?: number
   /** How long a switch waits for one before giving up. Default 10 minutes. */
@@ -143,6 +143,8 @@ export class SpeechModelManager implements SpeechModelManagement {
   /** The chosen model's worker while it loads. */
   #pending: SpeechWorker | undefined
   #switched: Promise<void> = Promise.resolve()
+  /** A model being deleted, which nothing may start using meanwhile. */
+  #deleting: SpeechModelId | undefined
 
   constructor(options: SpeechModelManagerOptions) {
     this.#options = options
@@ -173,10 +175,14 @@ export class SpeechModelManager implements SpeechModelManagement {
     return this.#options.downloads.start(id)
   }
 
+  /** Stops the model's download and answers once it has stopped, so the list then shows how it ended. */
   async cancelDownload(id: SpeechModelId): Promise<void> {
-    if (!this.#options.downloads.cancel(id)) {
-      throw new ModelManagementRefusal(`${this.#options.computerName()} is not downloading ${speechModelFacts(id).name}`, 409)
-    }
+    const computer = this.#options.computerName()
+    const name = speechModelFacts(id).name
+    const outcome = this.#options.downloads.cancel(id)
+    if (outcome === 'installing') throw new ModelManagementRefusal(`${name} is already being installed on ${computer}`, 409)
+    if (outcome === 'not-downloading') throw new ModelManagementRefusal(`${computer} is not downloading ${name}`, 409)
+    await this.#options.downloads.settled()
   }
 
   /** Starts switching recordings and dictation to an installed model. */
@@ -186,6 +192,7 @@ export class SpeechModelManager implements SpeechModelManagement {
     if (this.#switching) {
       throw new ModelManagementRefusal(`${computer} is already switching to ${speechModelFacts(this.#switching.modelId).name}`, 409)
     }
+    if (this.#deleting === id) throw new ModelManagementRefusal(`${name} is being deleted from ${computer}`, 409)
     const location = this.#locations()[id]
     if (!location) throw new ModelManagementRefusal(`${name} is not installed on ${computer}`, 409)
     const { worker } = this.#options
@@ -201,6 +208,7 @@ export class SpeechModelManager implements SpeechModelManagement {
   async remove(id: SpeechModelId): Promise<void> {
     const computer = this.#options.computerName()
     const name = speechModelFacts(id).name
+    if (this.#deleting === id) throw new ModelManagementRefusal(`${name} is being deleted from ${computer}`, 409)
     const location = this.#locations()[id]
     if (!location) throw new ModelManagementRefusal(`${name} is not installed on ${computer}`, 409)
     if (location.installedBy !== 'settings') throw new ModelManagementRefusal(keptReason(name, location), 409)
@@ -215,11 +223,14 @@ export class SpeechModelManager implements SpeechModelManagement {
     }
     // Moved aside first, so the model is gone at once even if removing its files is interrupted.
     const trash = path.join(this.#options.paths.downloads, `.trash-${id}-${randomBytes(6).toString('hex')}`)
+    this.#deleting = id
     try {
       await rename(location.directory, trash)
     } catch (error) {
       this.#fail(id, 'delete', `${name} could not be deleted from ${computer}: ${messageOf(error)}`)
       throw new ModelManagementRefusal(this.#failure!.message, 409)
+    } finally {
+      this.#deleting = undefined
     }
     await rm(trash, { recursive: true, force: true }).catch(() => undefined)
     this.#options.log?.info({ modelId: id }, 'Speech-to-text model deleted')
@@ -269,6 +280,11 @@ export class SpeechModelManager implements SpeechModelManagement {
         await new Promise((resolve) => setTimeout(resolve, this.#options.idlePollMs ?? 250))
       }
       if (this.#closed) {
+        await next.stop().catch(() => undefined)
+        return
+      }
+      if (next.state !== 'ready') {
+        this.#fail(id, 'use', `${name} stopped on ${computer} before it could take over; choose it again`)
         await next.stop().catch(() => undefined)
         return
       }

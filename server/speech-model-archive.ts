@@ -147,6 +147,21 @@ except (tarfile.TarError, OSError) as error:
     )
 `
 
+/**
+ * Runs before the extractor and ends Python as soon as the server that
+ * started it is gone, so an unpacking a crash cut short cannot write into a
+ * directory the next start has already cleaned up.
+ */
+const EXIT_WITH_SERVER = String.raw`import os, threading, time
+
+def _exit_with_server(server=int(os.environ["AGENTIC_REMOTE_EXTRACTOR_PARENT"])):
+    while os.getppid() == server:
+        time.sleep(0.2)
+    os._exit(1)
+
+threading.Thread(target=_exit_with_server, daemon=True).start()
+`
+
 export interface VoiceArchiveExtraction {
   archive: string
   type: 'tar.bz2' | 'tar.gz'
@@ -170,7 +185,10 @@ export function extractVoiceArchive(input: VoiceArchiveExtraction): Promise<void
       input.destination,
       String(input.expectedBytes),
       String(input.expectedEntries),
-    ], { env: minimalWorkerEnvironment(process.env), stdio: ['pipe', 'ignore', 'pipe'] })
+    ], {
+      env: { ...minimalWorkerEnvironment(process.env), AGENTIC_REMOTE_EXTRACTOR_PARENT: String(process.pid) },
+      stdio: ['pipe', 'ignore', 'pipe'],
+    })
     let errors = ''
     let aborted = false
     const onAbort = () => {
@@ -193,7 +211,7 @@ export function extractVoiceArchive(input: VoiceArchiveExtraction): Promise<void
       else if (code === 0) resolve()
       else reject(new Error(extractorReason(errors) ?? `unpacking failed with exit code ${code}`))
     })
-    child.stdin.end(VOICE_ARCHIVE_EXTRACTOR)
+    child.stdin.end(`${EXIT_WITH_SERVER}\n${VOICE_ARCHIVE_EXTRACTOR}`)
   })
 }
 

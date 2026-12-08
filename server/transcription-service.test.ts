@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ParakeetDecoder } from './parakeet-transcription.js'
+import { transcriptionDeadlineMs, type ParakeetDecoder } from './parakeet-transcription.js'
 import {
   ParakeetTimeoutError,
   ParakeetUnavailableError,
@@ -332,6 +332,10 @@ describe('LocalTranscriptionService engines', () => {
 
   it('still outwaits a recording from an older paired computer running its fallback', () => {
     expect(TRANSCRIPTION_TIMEOUT_MS).toBeGreaterThan(LONGEST_TRANSCRIPTION_MS + 600_000)
+  })
+
+  it('waits as long as the slowest model may take on the longest recording', () => {
+    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThan(transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS))
   })
 })
 

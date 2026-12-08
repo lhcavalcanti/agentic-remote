@@ -42,20 +42,34 @@ const downloading = (receivedBytes: number) => listing({ state: 'not-installed' 
 })
 const installed = listing({ state: 'installed', installedBy: 'settings', usedBytes: 136_398_588, removable: true })
 
-function setup(listings: TranscriptionModels[], manage: (action: TranscriptionModelAction, id: SpeechModel['id']) => Promise<TranscriptionModels>) {
+function setup(
+  listings: Array<TranscriptionModels | (() => Promise<TranscriptionModels>)>,
+  manage: (action: TranscriptionModelAction, id: SpeechModel['id']) => Promise<TranscriptionModels>,
+  fetchCapabilities = vi.fn(async () => ({ live: true, computerName: 'development' })),
+) {
   const queue = [...listings]
-  const fetchModels = vi.fn(async () => (queue.length > 1 ? queue.shift()! : queue[0]))
+  const fetchModels = vi.fn(async () => {
+    const next = queue.length > 1 ? queue.shift()! : queue[0]
+    return typeof next === 'function' ? next() : next
+  })
   const manageModel = vi.fn(manage)
   render(
     <TranscriptionSettings
-      fetchCapabilities={async () => ({ live: true, computerName: 'development' })}
+      fetchCapabilities={fetchCapabilities}
       fetchModels={fetchModels}
       manageModel={manageModel}
       pollMs={60_000}
       queryMicrophonePermission={async () => 'granted'}
     />,
   )
-  return { fetchModels, manageModel }
+  return { fetchModels, manageModel, fetchCapabilities }
+}
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => { resolve = settle })
+  return { promise, resolve }
 }
 
 const card = (name: string) => screen.getByRole('listitem', { name })
@@ -201,6 +215,84 @@ describe('managing speech-to-text models', () => {
     await poll()
     expect(within(zipformer).getByRole('button', { name: 'Use for dictation, Zipformer English' })).toBeVisible()
     expect(document.body).toHaveFocus()
+  })
+
+  it('keeps following a download through a moment the transcribing computer is offline', async () => {
+    const offline: TranscriptionModels = {
+      computerName: 'development',
+      models: installed.models.map((entry) => ({ ...speechModelFacts(entry.id), state: 'unknown' })),
+      unavailable: 'development is offline',
+    }
+    vi.useFakeTimers()
+    setup([downloading(10_000_000), offline, installed], async () => installed)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const zipformer = card('Zipformer English')
+    await poll()
+    expect(screen.getByText('development is offline')).toBeVisible()
+    expect(within(zipformer).getByRole('progressbar', { name: 'Downloading Zipformer English' })).toBeVisible()
+    await poll()
+    expect(screen.getByText('Downloaded Zipformer English on development')).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('development is offline')).toBeNull()
+  })
+
+  it('lets one change run at a time', async () => {
+    const answer = deferred<TranscriptionModels>()
+    setup([installed], async () => answer.promise)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    const nemotron = () => within(card('Nemotron 3.5 streaming')).getByRole('button', { name: 'Download 475 MB, Nemotron 3.5 streaming' })
+    expect(nemotron()).toBeEnabled()
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' }))
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete' }))
+    expect(nemotron()).toBeDisabled()
+    await act(async () => { answer.resolve(notInstalled) })
+    expect(nemotron()).toBeEnabled()
+  })
+
+  it('offers to download a model Oracle voice runs from a directory Settings cannot switch to', async () => {
+    const voiceOnly = listing({ state: 'not-installed' }, {
+      models: installed.models.map((entry) => entry.id === 'nemotron-streaming' ? { ...entry, state: 'in-use', oracleVoice: true } : entry),
+    })
+    setup([voiceOnly], async () => voiceOnly)
+    const nemotron = await screen.findByRole('listitem', { name: 'Nemotron 3.5 streaming' })
+    expect(within(nemotron).getByText('Oracle voice')).toBeVisible()
+    expect(within(nemotron).getByRole('button', { name: 'Download 475 MB, Nemotron 3.5 streaming' })).toBeEnabled()
+    expect(within(nemotron).queryByRole('button', { name: /^Use for dictation/ })).toBeNull()
+  })
+
+  it('leaves focus where the user moved it while a delete was on its way', async () => {
+    const answer = deferred<TranscriptionModels>()
+    setup([installed], async () => answer.promise)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' }))
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete' }))
+    const elsewhere = screen.getByRole('group', { name: 'Microphone in this browser' }).ownerDocument.createElement('button')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    await act(async () => { answer.resolve(notInstalled) })
+    expect(await screen.findByText('Deleted Zipformer English from development')).toBeInTheDocument()
+    expect(elsewhere).toHaveFocus()
+    elsewhere.remove()
+  })
+
+  it('names the model in use as the engine, and asks again whether live dictation works after a switch', async () => {
+    const switched: TranscriptionModels = {
+      ...installed,
+      engine: { name: 'parakeet', threads: 4, model: 'zipformer-en' },
+      models: installed.models.map((entry) => entry.id === 'parakeet-ultra'
+        ? { ...entry, state: 'installed' }
+        : entry.id === 'zipformer-en' ? { ...entry, state: 'in-use', removable: false } : entry),
+    }
+    const fetchCapabilities = vi.fn()
+      .mockResolvedValueOnce({ live: false, reason: 'Parakeet is unavailable on development', computerName: 'development' })
+      .mockResolvedValue({ live: true, computerName: 'development' })
+    setup([installed], async () => switched, fetchCapabilities)
+    const facts = await screen.findByRole('group', { name: 'Transcribing computer' })
+    await vi.waitFor(() => expect(facts).toHaveTextContent('EngineParakeet Ultra, 4 threads'))
+    expect(facts).toHaveTextContent('Live dictationParakeet is unavailable on development')
+    fireEvent.click(within(card('Zipformer English')).getByRole('button', { name: 'Use for dictation, Zipformer English' }))
+    await vi.waitFor(() => expect(facts).toHaveTextContent('EngineZipformer English, 4 threads'))
+    await vi.waitFor(() => expect(facts).toHaveTextContent('Live dictationAvailable'))
+    expect(fetchCapabilities).toHaveBeenCalledTimes(2)
   })
 
   it('says why a model cannot be deleted', async () => {

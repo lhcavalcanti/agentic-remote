@@ -56,6 +56,8 @@ export interface SpeechModelCardProps {
   error?: string
   /** A request about this model on its way. */
   pending?: TranscriptionModelAction
+  /** A request about any model on its way: one change runs at a time. */
+  busy: boolean
   confirmingDelete: boolean
   register: (control: SpeechModelControl, element: HTMLElement | null) => void
   onAction: (action: TranscriptionModelAction) => void
@@ -64,7 +66,7 @@ export interface SpeechModelCardProps {
 
 /** One model: what it is, the speed and quality its publishers measured, its state there, and what can be done with it. */
 export function SpeechModelCard({
-  model, computerName, active, manageable, download, switching, otherDownload, otherSwitch, failure, error, pending,
+  model, computerName, active, manageable, download, switching, otherDownload, otherSwitch, failure, error, pending, busy,
   confirmingDelete, register, onAction, onConfirmDelete,
 }: SpeechModelCardProps) {
   const nameId = useId()
@@ -73,7 +75,8 @@ export function SpeechModelCard({
     : active || (model.state === 'in-use' && !model.oracleVoice)
       ? 'in-use'
       : model.oracleVoice ? 'oracle-voice' : model.state
-  const installed = model.state === 'installed' || model.state === 'in-use'
+  // Only a copy this computer found where setup, voice-install, or Settings put it can be switched to.
+  const selectable = model.installedBy !== undefined
   return (
     <li aria-labelledby={nameId} className="speech-model" data-speech-model={model.id}>
       <div className="speech-model__header">
@@ -86,7 +89,7 @@ export function SpeechModelCard({
       <p className="speech-model__description">{model.description}</p>
       <PublishedBenchmarks benchmarks={publishedBenchmarks(model)} name={model.name} />
       <dl className="speech-model__facts">
-        <div><dt>Size</dt><dd>{installed && model.usedBytes !== undefined ? installedSize(model) : sizeText(model)}</dd></div>
+        <div><dt>Size</dt><dd>{selectable && model.usedBytes !== undefined ? installedSize(model) : sizeText(model)}</dd></div>
         <div><dt>Languages</dt><dd>{model.languages}</dd></div>
         <div>
           <dt>Licence</dt>
@@ -106,6 +109,7 @@ export function SpeechModelCard({
             model={model}
             onCancel={() => onConfirmDelete(false)}
             onDelete={() => onAction('delete')}
+            busy={busy}
             pending={pending === 'delete'}
             register={register}
           />
@@ -115,18 +119,18 @@ export function SpeechModelCard({
               <button
                 aria-label={`Cancel downloading ${model.name}`}
                 className="secondary-button"
-                disabled={pending !== undefined}
+                disabled={busy}
                 onClick={() => onAction('cancel-download')}
                 ref={(element) => register('cancel', element)}
                 type="button"
               >
                 Cancel
               </button>
-            ) : !installed ? (
+            ) : !selectable ? (
               <button
                 aria-label={`Download ${megabytes(model.downloadBytes ?? 0)}, ${model.name}`}
                 className="secondary-button"
-                disabled={otherDownload || pending !== undefined}
+                disabled={otherDownload || busy}
                 onClick={() => onAction('download')}
                 ref={(element) => register('download', element)}
                 type="button"
@@ -139,7 +143,7 @@ export function SpeechModelCard({
                   <button
                     aria-label={`Use for dictation, ${model.name}`}
                     className="secondary-button"
-                    disabled={otherSwitch || pending !== undefined}
+                    disabled={otherSwitch || busy}
                     onClick={() => onAction('use')}
                     ref={(element) => register('use', element)}
                     type="button"
@@ -151,7 +155,7 @@ export function SpeechModelCard({
                   <button
                     aria-label={`Delete ${model.name}`}
                     className="secondary-button"
-                    disabled={pending !== undefined}
+                    disabled={busy}
                     onClick={() => onConfirmDelete(true)}
                     ref={(element) => register('delete', element)}
                     type="button"
@@ -168,10 +172,11 @@ export function SpeechModelCard({
   )
 }
 
-function DeleteConfirmation({ model, computerName, pending, register, onCancel, onDelete }: {
+function DeleteConfirmation({ model, computerName, pending, busy, register, onCancel, onDelete }: {
   model: SpeechModel
   computerName: string
   pending: boolean
+  busy: boolean
   register: SpeechModelCardProps['register']
   onCancel: () => void
   onDelete: () => void
@@ -198,7 +203,7 @@ function DeleteConfirmation({ model, computerName, pending, register, onCancel, 
         >
           Keep
         </button>
-        <button className="danger-button" disabled={pending} onClick={onDelete} type="button">
+        <button className="danger-button" disabled={busy} onClick={onDelete} type="button">
           {pending ? 'Deleting…' : 'Delete'}
         </button>
       </div>

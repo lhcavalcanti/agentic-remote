@@ -55,7 +55,12 @@ interface Running {
   progress: DownloadProgress
   controller: AbortController
   cancelled: boolean
+  /** Unpacked and checked: it is being put in place, and can no longer be cancelled. */
+  committing: boolean
 }
+
+/** What a cancel did: stopped the download, found none, or came after it could stop. */
+export type DownloadCancellation = 'cancelled' | 'not-downloading' | 'installing'
 
 /** A failure worth reporting as it stands, rather than wrapped in a generic one. */
 class DownloadError extends Error {}
@@ -111,12 +116,13 @@ export class SpeechModelDownloads {
       },
       controller: new AbortController(),
       cancelled: false,
+      committing: false,
     }
     // Claimed before the first await, so two requests cannot both start.
     this.#running = running
     try {
-      await mkdir(this.#options.directory, { recursive: true, mode: 0o700 })
-      const free = await (this.#options.freeBytes ?? availableBytes)(this.#options.directory)
+      // Asked where the directory will be, before creating anything on a disk that may be full.
+      const free = await (this.#options.freeBytes ?? availableBytes)(await nearestExisting(this.#options.directory))
       const needed = asset.bytes + asset.expandedBytes + DISK_RESERVE_BYTES
       if (free < needed) {
         throw new ModelManagementRefusal(
@@ -124,6 +130,7 @@ export class SpeechModelDownloads {
           507,
         )
       }
+      await mkdir(this.#options.directory, { recursive: true, mode: 0o700 })
     } catch (error) {
       this.#running = undefined
       throw error
@@ -134,13 +141,19 @@ export class SpeechModelDownloads {
     return this.progress()!
   }
 
-  /** Stops the model's download, if it is the one running; nothing of it is kept. */
-  cancel(id: SpeechModelId): boolean {
+  /** Stops the model's download, if it is the one running and not yet being put in place; nothing of it is kept. */
+  cancel(id: SpeechModelId): DownloadCancellation {
     const running = this.#running
-    if (!running || running.id !== id) return false
+    if (!running || running.id !== id) return 'not-downloading'
+    if (running.committing) return 'installing'
     running.cancelled = true
     running.controller.abort()
-    return true
+    return 'cancelled'
+  }
+
+  /** Resolves once the download running now, if any, has ended and left nothing behind. */
+  settled(): Promise<void> {
+    return this.#done
   }
 
   /** Removes the staging and trash directories an interrupted download or delete left. */
@@ -181,6 +194,9 @@ export class SpeechModelDownloads {
         if (running.cancelled) throw error
         throw new DownloadError(`${name} could not be unpacked: ${messageOf(error)}`)
       })
+      // From here the model is checked and put in place; a cancel now is refused rather than half-honoured.
+      if (running.cancelled) return
+      running.committing = true
       const unpacked = path.join(tree, asset.directory)
       const layout = await readdir(tree)
       if (layout.length !== 1 || layout[0] !== asset.directory) {
@@ -191,7 +207,6 @@ export class SpeechModelDownloads {
           throw new DownloadError(`${name} unpacked without ${file}`)
         }
       }
-      if (running.cancelled) return
       const destination = path.join(this.#options.directory, asset.directory)
       if (await stat(destination).catch(() => undefined)) throw new DownloadError(`${name} is already installed`)
       await rename(unpacked, destination)
@@ -288,6 +303,17 @@ export class SpeechModelDownloads {
       return `The disk on ${this.#options.computerName()} filled up while downloading ${name}`
     }
     return `The download of ${name} stopped: ${messageOf(error)}`
+  }
+}
+
+/** The directory itself if it exists, else its closest existing parent. */
+async function nearestExisting(directory: string): Promise<string> {
+  let current = path.resolve(directory)
+  for (;;) {
+    if (await stat(current).then((metadata) => metadata.isDirectory(), () => false)) return current
+    const parent = path.dirname(current)
+    if (parent === current) return current
+    current = parent
   }
 }
 

@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SpeechModelId } from '../shared/transcription-models.js'
 import { SPEECH_MODEL_ASSETS, type SpeechModelAsset } from './speech-model-assets.js'
+import { extractVoiceArchive } from './speech-model-archive.js'
 import { fileWriter, SpeechModelDownloads, type SpeechModelDownloadsOptions } from './speech-model-downloads.js'
 
 const exec = promisify(execFile)
@@ -185,6 +186,19 @@ describe('speech model downloads', () => {
     expect(asset.bytes).toBeGreaterThan(0)
   })
 
+  it('asks about free space where the models directory will be, before creating it', async () => {
+    const asked: string[] = []
+    const { downloads, data, directory } = await fixture((archive) => serve(archive), {
+      freeBytes: async (where: string) => {
+        asked.push(where)
+        return 1_000
+      },
+    })
+    await expect(downloads.start('zipformer-en')).rejects.toMatchObject({ statusCode: 507 })
+    expect(asked).toEqual([data])
+    await expect(readdir(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('reports a disk that fills up while writing, and keeps nothing of it', async () => {
     const { downloads, directory } = await fixture((archive) => serve(archive, { chunks: 4 }), {
       openFile: async () => ({
@@ -202,11 +216,28 @@ describe('speech model downloads', () => {
     const { downloads, directory } = await fixture((archive) => serve(archive, { chunks: 20, delayMs: 50 }))
     await downloads.start('zipformer-en')
     await vi.waitFor(() => expect(downloads.progress()?.receivedBytes).toBeGreaterThan(0), { interval: 5 })
-    expect(downloads.cancel('zipformer-en')).toBe(true)
-    await settledDownload(downloads)
+    expect(downloads.cancel('zipformer-en')).toBe('cancelled')
+    await downloads.settled()
+    expect(downloads.progress()).toBeUndefined()
     expect(downloads.lastFailure()).toBeUndefined()
     expect(await readdir(directory)).toEqual([])
-    expect(downloads.cancel('zipformer-en')).toBe(false)
+    expect(downloads.cancel('zipformer-en')).toBe('not-downloading')
+  })
+
+  it('refuses a cancel once the unpacked model is being put in place, and installs it', async () => {
+    let lateCancel: string | undefined
+    const { downloads, directory, asset } = await fixture((archive) => serve(archive), {
+      extract: async (input) => {
+        await extractVoiceArchive(input)
+        // Arrives just after unpacking ends, while the model is being put in place.
+        setImmediate(() => { lateCancel = downloads.cancel('zipformer-en') })
+      },
+    })
+    await downloads.start('zipformer-en')
+    await downloads.settled()
+    expect(lateCancel).toBe('installing')
+    expect(downloads.lastFailure()).toBeUndefined()
+    expect(await readdir(directory)).toEqual([asset.directory])
   })
 
   it('runs one download at a time, and refuses a model that is installed already', async () => {
@@ -221,7 +252,7 @@ describe('speech model downloads', () => {
       statusCode: 409, message: 'Parakeet Ultra is already installed on development',
     })
     downloads.cancel('zipformer-en')
-    await settledDownload(downloads)
+    await downloads.settled()
   })
 
   it('fetches only over HTTPS, redirects included', async () => {

@@ -95,7 +95,13 @@ export function TranscriptionSettings({
     const request = new AbortController()
     const timer = setTimeout(() => {
       fetchModels(request.signal).then(
-        (listed) => { if (!request.signal.aborted) setModels(listed) },
+        (listed) => {
+          if (request.signal.aborted) return
+          // A computer out of reach for a moment has not ended what it was doing: keep showing it, and keep asking.
+          setModels((last) => (listed.unavailable && last && (last.download || last.switching)
+            ? { ...last, unavailable: listed.unavailable }
+            : listed))
+        },
         // A missed reading is retried at the next interval.
         () => { if (!request.signal.aborted) setModels((last) => (last ? { ...last } : last)) },
       )
@@ -134,7 +140,10 @@ export function TranscriptionSettings({
 
   useEffect(() => {
     if (!focusRequest) return
-    controls.current.get(`${focusRequest.modelId}:${focusRequest.control}`)?.focus()
+    // Only while focus is still on that card: a user who moved on keeps their place.
+    if (focusedCard.current === focusRequest.modelId) {
+      controls.current.get(`${focusRequest.modelId}:${focusRequest.control}`)?.focus()
+    }
     setFocusRequest(undefined)
   }, [focusRequest, models, confirming])
 
@@ -211,12 +220,32 @@ export function TranscriptionSettings({
       (reported) => { if (current) setCapabilities(reported) },
       () => { if (current) setCapabilities('failed') },
     )
+    return () => { current = false }
+  }, [fetchCapabilities])
+
+  // Live dictation follows the model in use, so ask again once another one takes over or comes up.
+  const engineKey = models && !models.unavailable
+    ? `${models.engine?.model ?? ''}:${models.engine?.available === false ? 'unavailable' : 'available'}`
+    : undefined
+  const lastEngineKey = useRef<string>(undefined)
+  useEffect(() => {
+    if (engineKey === undefined) return
+    const before = lastEngineKey.current
+    lastEngineKey.current = engineKey
+    if (before === undefined || before === engineKey) return
+    let current = true
+    fetchCapabilities().then((reported) => { if (current) setCapabilities(reported) }, () => undefined)
+    return () => { current = false }
+  }, [engineKey, fetchCapabilities])
+
+  useEffect(() => {
+    let current = true
     Promise.resolve().then(queryMicrophonePermission).then(
       (state) => { if (current) setMicrophone(state) },
       () => { if (current) setMicrophone('unknown') },
     )
     return () => { current = false }
-  }, [fetchCapabilities, queryMicrophonePermission])
+  }, [queryMicrophonePermission])
 
   const reported = typeof capabilities === 'object' ? capabilities : undefined
   const computerName = models?.computerName ?? reported?.computerName
@@ -238,7 +267,7 @@ export function TranscriptionSettings({
           <dd>{computerName ?? (loadError ? 'Unknown' : 'Asking the hub…')}</dd>
           <dt>Engine</dt>
           <dd>{engine
-            ? `${engineNames[engine.name]}${engine.available === false
+            ? `${engine.model ? speechModelFacts(engine.model).name : engineNames[engine.name]}${engine.available === false
               ? ', unavailable'
               : engine.threads ? `, ${engine.threads} ${engine.threads === 1 ? 'thread' : 'threads'}` : ''}`
             : models ? `Not reported by ${models.computerName}` : '…'}</dd>
@@ -282,6 +311,7 @@ export function TranscriptionSettings({
               otherDownload={Boolean(models.download && models.download.modelId !== model.id)}
               otherSwitch={Boolean(models.switching && models.switching.modelId !== model.id)}
               pending={pending?.modelId === model.id ? pending.action : undefined}
+              busy={pending !== undefined}
               register={(control, element) => register(model.id, control, element)}
               switching={models.switching?.modelId === model.id ? models.switching : undefined}
             />

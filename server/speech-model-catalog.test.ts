@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,7 @@ import { RECOGNIZER_FILES, SPEECH_MODEL_ASSETS } from './speech-model-assets.js'
 import {
   installedParakeetModelDirectory,
   PARAKEET_MODEL_FILES,
+  parakeetSetupFailureRecord,
   type TranscriptionEngineConfig,
 } from './transcription-engine-config.js'
 
@@ -231,6 +232,19 @@ describe('speech model catalogue', () => {
     expect(zipformerCard).toMatchObject({ installedBy: 'settings', usedBytes: 20, removable: true })
   })
 
+  it('passes over setup’s Parakeet once setup has failed to verify it, as the default engine does', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    const failure = parakeetSetupFailureRecord(data)
+    await touch(failure)
+    const later = new Date(Date.now() + 60_000)
+    await utimes(failure, later, later)
+    expect(speechModelLocations(speechModelPaths(data, {}))['parakeet-ultra']).toBeUndefined()
+    // A copy Settings downloaded still counts.
+    const downloaded = await download(data, 'parakeet-ultra')
+    expect(speechModelLocations(speechModelPaths(data, {}))['parakeet-ultra']).toEqual({ directory: downloaded, installedBy: 'settings' })
+  })
+
   it('reports the model the worker runs as in use, and lets Settings delete only what it downloaded and nothing uses', async () => {
     const data = await dataDirectory()
     await installModels(data)
@@ -252,6 +266,9 @@ describe('speech model catalogue', () => {
     const unmanaged = await catalogue(data, parakeetEngine(data), { worker: { state: 'ready', model: 'parakeet-ultra' } }).snapshot()
     expect(unmanaged.manageable).toBeUndefined()
     expect(unmanaged.models.find((model) => model.id === 'zipformer-en')).toMatchObject({ state: 'installed', removable: false })
+    // A worker that failed still holds its model, which Settings may not delete until another is chosen.
+    const failed = await catalogue(data, parakeetEngine(data), { worker: { state: 'failed', model: 'zipformer-en' }, management: noManagement }).snapshot()
+    expect(failed.models.find((model) => model.id === 'zipformer-en')).toMatchObject({ state: 'installed', removable: false })
   })
 
   it('reports what Settings is doing with the models', async () => {

@@ -7,13 +7,7 @@ import type {
   SessionCategoryChange,
 } from '../shared/session-categories'
 import { skillSettingsSchema, type SkillSettingsSnapshot, type SkillToggle } from '../shared/skill-settings'
-import {
-  measurementProgressSchema,
-  transcriptionModelsSchema,
-  type MeasurementProgress,
-  type SpeechModelId,
-  type TranscriptionModels,
-} from '../shared/transcription-models'
+import { transcriptionModelsSchema, type TranscriptionModels } from '../shared/transcription-models'
 
 export async function listComputerSkills(computerId: string, signal?: AbortSignal): Promise<SkillSettingsSnapshot> {
   return skillSettingsSchema.parse(await request(`/api/computers/${encodeURIComponent(computerId)}/skills`, { signal, cache: 'no-store' }))
@@ -32,17 +26,6 @@ export async function getHubHealth(signal?: AbortSignal): Promise<HubHealth> {
 /** The speech-to-text models of the computer that transcribes for this hub. */
 export async function fetchTranscriptionModels(signal?: AbortSignal): Promise<TranscriptionModels> {
   return transcriptionModelsSchema.parse(await request('/api/transcription/models', { signal, cache: 'no-store' }))
-}
-
-/** Starts measuring a model there; the result arrives in the model list. */
-export async function measureTranscriptionModel(modelId: SpeechModelId): Promise<MeasurementProgress> {
-  const started = await request<{ measuring?: unknown } | null>('/api/transcription/models/measure', {
-    method: 'POST',
-    body: JSON.stringify({ modelId }),
-  })
-  const measuring = measurementProgressSchema.safeParse(started?.measuring)
-  if (!measuring.success) throw new Error('The hub did not confirm the measurement')
-  return measuring.data
 }
 import type {
   ActivityDetail,

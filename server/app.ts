@@ -108,8 +108,6 @@ import {
   speechModelPaths,
   type TranscriptionModelsSource,
 } from './speech-model-catalog.js'
-import { measurableSpeechModels } from './speech-model-engines.js'
-import { SpeechModelMeasurements } from './speech-model-measurement.js'
 import { registerTranscriptionModelRoutes } from './transcription-model-routes.js'
 import { LiveDictationHost, type LiveDictationEngine } from './live-dictation-host.js'
 import type { LiveDictationOptions } from './live-dictation-session.js'
@@ -473,34 +471,13 @@ export async function buildApp(
     log: app.log,
     session: options.liveDictationSession,
   })
-  const speechPaths = speechModelPaths(dataDirectory, process.env, transcriptionEngine)
-  const measurableModels = measurableSpeechModels({
-    dataDirectory,
-    env: process.env,
-    engine: transcriptionEngine,
-    paths: speechPaths,
-    parakeetWorker,
-    createParakeetWorker,
-  })
-  const speechMeasurements = new SpeechModelMeasurements({
-    dataDirectory,
-    computerName: () => identity.info.name,
-    model: measurableModels,
-    // Measurements wait for recordings and live dictation, never the reverse.
-    activity: () => ({
-      busy: liveDictation.busy || localTranscription.busy === true,
-      started: liveDictation.started + (localTranscription.started ?? 0),
-    }),
-    log: app.log,
-  })
   const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({
     computerName: () => identity.info.name,
     engine: transcriptionEngine,
     worker: parakeetWorker,
     voiceSttProfile: localVoiceConfig?.stt.profile,
-    paths: speechPaths,
-    measurable: measurableModels,
-    measurements: speechMeasurements,
+    voiceSttDirectory: localVoiceConfig?.stt.modelDirectory,
+    paths: speechModelPaths(dataDirectory, process.env, transcriptionEngine),
   })
   await registerNodeRoutes(
     app,
@@ -1109,7 +1086,6 @@ export async function buildApp(
     if (forwardManagerToDreamer) managerAgent?.off('event', forwardManagerToDreamer)
     await voiceService?.stop()
     await liveDictation.close()
-    await speechMeasurements.close()
     await proactiveCoordinator?.stop()
     await dreamerService?.stop()
     await managerAgent?.stop()

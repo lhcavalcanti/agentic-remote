@@ -1,46 +1,17 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DictationCapabilities } from '../../shared/dictation'
-import type {
-  ClipMeasurement,
-  MeasurementProgress,
-  SpeechModel,
-  SpeechModelMeasurement,
-  TranscriptionModels,
-} from '../../shared/transcription-models'
+import { speechModelFacts, type SpeechModel, type TranscriptionModels } from '../../shared/transcription-models'
 import { TranscriptionSettings, type TranscriptionSettingsProps } from './TranscriptionSettings'
 
 afterEach(() => {
   cleanup()
-  vi.useRealTimers()
 })
 
-const measuredAt = '2026-12-05T18:00:00.000Z'
-const day = new Date(measuredAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-
-const clip = (fixture: string, language: string, audioSeconds: number, elapsedMs: number, referenceWords: number, edits: number, tags = ['clean']): ClipMeasurement =>
-  ({ fixture, language, audioSeconds, elapsedMs, referenceWords, edits, outcome: 'transcribed', tags })
-
-function measurement(modelId: SpeechModel['id'], fixtures: ClipMeasurement[], at = measuredAt): SpeechModelMeasurement {
-  return { schemaVersion: 1, modelId, modelVersion: `${modelId}-v1`, engine: 'parakeet', threads: 4, measuredAt: at, computerName: 'development', fixtures }
-}
-
-const parakeetMeasured = measurement('parakeet-ultra', [
-  clip('en-a.wav', 'en', 10, 700, 20, 1),
-  clip('pt-a.wav', 'pt-BR', 10, 700, 20, 0),
-  clip('en-noisy.wav', 'en', 5, 350, 10, 5, ['noisy']),
-])
-const remeasured = measurement('parakeet-ultra', [clip('en-a.wav', 'en', 10, 5_000, 20, 0)], '2026-12-05T19:00:00.000Z')
-
 function model(id: SpeechModel['id'], state: SpeechModel['state'], extra: Partial<SpeechModel> = {}): SpeechModel {
-  const facts = {
-    'parakeet-ultra': { name: 'Parakeet Ultra', use: 'transcription', downloadBytes: 487_134_290, diskBytes: 671_342_366, languages: '25 European languages', licence: 'CC-BY-4.0', licenceUrl: 'https://huggingface.co/moondream/parakeet-ultra' },
-    'nemotron-streaming': { name: 'Nemotron 3.5 streaming', use: 'conversation', downloadBytes: 475_273_363, diskBytes: 684_574_987, languages: '40 language-locales', licence: 'OpenMDW-1.1' },
-    'zipformer-en': { name: 'Zipformer English', use: 'conversation', languages: 'English', licence: 'Apache-2.0' },
-  } as const
-  return { id, description: `${facts[id].name} description.`, version: `${id}-v1`, state, measurable: state === 'in-use' || state === 'installed', ...facts[id], ...extra }
+  return { ...speechModelFacts(id), state, ...extra }
 }
 
 function listing(change: Partial<TranscriptionModels> = {}): TranscriptionModels {
@@ -48,64 +19,84 @@ function listing(change: Partial<TranscriptionModels> = {}): TranscriptionModels
     computerName: 'development',
     engine: { name: 'parakeet', threads: 4 },
     models: [
-      model('parakeet-ultra', 'in-use', { measurement: parakeetMeasured }),
+      model('parakeet-ultra', 'in-use'),
       model('nemotron-streaming', 'not-installed'),
-      model('zipformer-en', 'not-installed'),
+      model('zipformer-en', 'installed'),
     ],
     ...change,
   }
 }
 
-function setup(props: Partial<TranscriptionSettingsProps> & { models?: TranscriptionModels[] } = {}) {
-  const queue = [...(props.models ?? [listing()])]
-  const fetchModels = props.fetchModels ?? vi.fn(async () => (queue.length > 1 ? queue.shift()! : queue[0]))
-  const startMeasurement = props.startMeasurement ?? vi.fn(async (modelId: SpeechModel['id']): Promise<MeasurementProgress> =>
-    ({ modelId, phase: 'preparing', completed: 0, total: 9, startedAt: measuredAt }))
+function setup(props: Partial<TranscriptionSettingsProps> & { models?: TranscriptionModels } = {}) {
+  const fetchModels = props.fetchModels ?? vi.fn(async () => props.models ?? listing())
   render(
     <TranscriptionSettings
       fetchCapabilities={props.fetchCapabilities ?? (async (): Promise<DictationCapabilities> => ({ live: true, computerName: 'development' }))}
       fetchModels={fetchModels}
-      now={() => new Date(measuredAt)}
-      pollMs={props.pollMs ?? 5}
       queryMicrophonePermission={props.queryMicrophonePermission ?? (async () => 'granted')}
-      startMeasurement={startMeasurement}
     />,
   )
-  return { fetchModels, startMeasurement }
+  return { fetchModels }
 }
 
 const card = (name: string) => screen.getByRole('listitem', { name })
+const benchmarks = (name: string) => within(card(name)).getByRole('group', { name: `Published benchmarks for ${name}` })
 
 describe('Speech to text models', () => {
-  it('shows speed and quality as steps with the number and where it was measured', async () => {
+  it('shows the speed and quality each model’s publisher measured, with the test set, hardware and source', async () => {
     setup()
     const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
-    expect(within(parakeet).getByRole('img', {
-      name: `Speed 5 of 5: 0.07× real time, 10 s of speech in 0.7 s, measured on development, ${day}`,
-    })).toBeVisible()
-    expect(within(parakeet).getByRole('img', {
-      name: `Quality 5 of 5: 2.5% word errors on clean speech, English 5%, Portuguese 0%, 50% on noisy and interrupted clips, measured on development, ${day}`,
-    })).toBeVisible()
-    expect(parakeet).toHaveTextContent('0.07× real time')
-    expect(parakeet).toHaveTextContent('10 s of speech in 0.7 s')
-    expect(parakeet).toHaveTextContent('English 5%, Portuguese 0%')
-    expect(parakeet).toHaveTextContent('50% on noisy and interrupted clips')
-    expect(parakeet).toHaveTextContent(`Measured on development, ${day}, with 4 threads over 3 clips (25 s of speech)`)
+    const figures = benchmarks('Parakeet Ultra')
+    expect(figures).toHaveTextContent('Speed9,743× real timeLibriSpeech test-clean, one NVIDIA B200 GPU with 128 requests at a time')
+    expect(figures).toHaveTextContent('Quality5.80% word errorsAverage of the Open ASR Leaderboard’s 7 English test sets, on an NVIDIA GPU')
+    expect(figures).toHaveTextContent('FLEURS: English 3.55%, Portuguese 3.96%')
+    expect(within(figures).getByRole('link', { name: 'Moondream model card' })).toHaveAttribute('href', 'https://huggingface.co/moondream/parakeet-ultra')
+    expect(figures).toHaveTextContent('Benchmarks from the Moondream model card, Sep 2026.')
+    expect(figures).toHaveTextContent('This app runs its int8 sherpa-onnx build on the CPU')
     expect(within(parakeet).getByText('In use')).toBeVisible()
     expect(parakeet).toHaveTextContent('487 MB download, 671 MB on disk')
     expect(parakeet).toHaveTextContent('25 European languages')
     expect(within(parakeet).getByRole('link', { name: 'CC-BY-4.0' })).toHaveAttribute('href', 'https://huggingface.co/moondream/parakeet-ultra')
+    // Nothing on the page measures anything.
+    expect(screen.queryByRole('button', { name: /Measure/ })).toBeNull()
+    expect(screen.queryByRole('img')).toBeNull()
   })
 
-  it('says a model that is not installed is not measured, without numbers or a way to measure it', async () => {
+  it('names both sources when speed and quality come from different publications', async () => {
+    setup()
+    await screen.findByRole('listitem', { name: 'Zipformer English' })
+    const figures = benchmarks('Zipformer English')
+    expect(figures).toHaveTextContent('26× real timeOne LibriSpeech clip, one CPU thread (real-time factor 0.038)')
+    expect(figures).toHaveTextContent('9.79% word errorsLibriSpeech test-other, greedy search, hardware not stated')
+    expect(figures).toHaveTextContent('LibriSpeech test-clean 3.94%')
+    expect(figures).toHaveTextContent('Benchmarks from the sherpa-onnx documentation (speed, read Dec 2026) and the icefall model card (quality, Feb 2023).')
+    expect(within(figures).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      'https://k2-fsa.github.io/sherpa/onnx/pretrained_models/online-transducer/zipformer-transducer-models.html#csukuangfj-sherpa-onnx-streaming-zipformer-en-20m-2023-02-17-english',
+      'https://huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small',
+    ])
+  })
+
+  it('gives a streaming model’s published capacity where its source gives no real-time factor, installed or not', async () => {
     setup()
     const nemotron = await screen.findByRole('listitem', { name: 'Nemotron 3.5 streaming' })
     expect(within(nemotron).getByText('Not installed')).toBeVisible()
-    expect(within(nemotron).getByRole('img', { name: 'Speed: not measured on development' })).toBeVisible()
-    expect(within(nemotron).getByRole('img', { name: 'Quality: not measured on development' })).toBeVisible()
+    const figures = benchmarks('Nemotron 3.5 streaming')
+    expect(figures).toHaveTextContent('480 live streams at once160 ms chunks, audio not stated, one NVIDIA H100 GPU')
+    expect(figures).toHaveTextContent('10.00% word and character errors')
+    expect(figures).toHaveTextContent('English 8.88%, Portuguese 6.10%')
+    expect(figures).toHaveTextContent('it averages 10.67% when it detects the language itself')
     expect(nemotron).toHaveTextContent('Oracle voice')
-    expect(nemotron).not.toHaveTextContent(/\d+(\.\d+)?\s*%|×/)
     expect(within(nemotron).queryByRole('button')).toBeNull()
+  })
+
+  it('says there is no published benchmark for a build the figures were not checked against', async () => {
+    setup({ models: listing({ models: [model('parakeet-ultra', 'in-use', { version: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8-2027' })] }) })
+    await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
+    const figures = benchmarks('Parakeet Ultra')
+    expect(figures).toHaveTextContent('SpeedNo published benchmark')
+    expect(figures).toHaveTextContent('QualityNo published benchmark')
+    expect(figures).not.toHaveTextContent(/\d+(\.\d+)?\s*%|×/)
+    expect(within(figures).queryByRole('link')).toBeNull()
   })
 
   it('names the computer that transcribes, its engine, and live dictation', async () => {
@@ -118,10 +109,10 @@ describe('Speech to text models', () => {
 
   it('says when Parakeet has no working model on the transcribing computer', async () => {
     setup({
-      models: [listing({
+      models: listing({
         engine: { name: 'parakeet', available: false },
-        models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, state: 'not-installed', measurable: false, measurement: undefined } : entry),
-      })],
+        models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, state: 'not-installed' } : entry),
+      }),
       fetchCapabilities: async () => ({ live: false, reason: 'Live dictation needs the Parakeet engine on development', computerName: 'development' }),
     })
     const facts = await screen.findByRole('group', { name: 'Transcribing computer' })
@@ -130,94 +121,18 @@ describe('Speech to text models', () => {
     expect(within(card('Parakeet Ultra')).getByText('Not installed')).toBeVisible()
   })
 
-  it('measures a model on the transcribing computer, shows its progress, and announces the result', async () => {
-    const owner = { computerId: 'card-computer', lifecycleGeneration: 'card-generation' }
-    const waiting: MeasurementProgress = { modelId: 'parakeet-ultra', phase: 'waiting', completed: 0, total: 9, startedAt: measuredAt }
-    // A computer on a later release may measure another model too; only one is measured at a time.
-    const twoMeasurable = (change: Partial<TranscriptionModels> = {}) => {
-      const listed = listing(change)
-      return { ...listed, owner, models: listed.models.map((entry) => entry.id === 'zipformer-en' ? model('zipformer-en', 'installed') : entry) }
-    }
-    const startMeasurement = vi.fn(async () => waiting)
-    const { fetchModels } = setup({
-      startMeasurement,
-      models: [
-        twoMeasurable(),
-        twoMeasurable({ measuring: waiting }),
-        twoMeasurable({ measuring: { ...waiting, phase: 'measuring', completed: 3 } }),
-        { ...listing({ owner }), models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, measurement: remeasured } : entry) },
-      ],
-      pollMs: 60_000,
-    })
-    const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
-    const button = within(parakeet).getByRole('button', { name: 'Measure on development' })
-    vi.useFakeTimers()
-    button.focus()
-    fireEvent.click(button)
-    await act(async () => { await Promise.resolve() })
-    expect(startMeasurement).toHaveBeenCalledWith('parakeet-ultra', owner)
-    // Still focusable, so the keyboard does not lose its place.
-    expect(button).toHaveFocus()
-    expect(button).not.toBeDisabled()
-    expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(parakeet).toHaveTextContent('Waiting for development to finish transcribing')
-    expect(within(card('Zipformer English')).getByRole('button', { name: 'Measure on development' })).toBeDisabled()
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(within(parakeet).getByRole('progressbar', { name: 'Measuring Parakeet Ultra' })).toHaveAttribute('value', '3')
-    expect(parakeet).toHaveTextContent('Measuring clip 4 of 9 on development')
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    expect(screen.getByText('Measured Parakeet Ultra on development')).toHaveAttribute('role', 'status')
-    expect(within(parakeet).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
-    expect(button).not.toHaveAttribute('aria-disabled')
-    const calls = vi.mocked(fetchModels).mock.calls.length
-    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
-    expect(vi.mocked(fetchModels).mock.calls.length).toBe(calls)
-  })
-
-  it('follows a measurement that was already running when Settings opened, and announces its result', async () => {
-    const running: MeasurementProgress = { modelId: 'parakeet-ultra', phase: 'measuring', completed: 5, total: 9, startedAt: measuredAt }
+  it('still shows the published figures when the transcribing computer cannot say what it holds', async () => {
     setup({
-      models: [
-        listing({ measuring: running }),
-        listing({ models: listing().models.map((entry) => entry.id === 'parakeet-ultra' ? { ...entry, measurement: remeasured } : entry) }),
-      ],
+      models: listing({
+        computerName: 'Old box',
+        engine: undefined,
+        unavailable: 'Update Old box to see its speech-to-text models',
+        models: listing().models.map((entry) => ({ ...entry, state: 'unknown' })),
+      }),
     })
-    const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
-    expect(parakeet).toHaveTextContent('Measuring clip 6 of 9 on development')
-    expect(await screen.findByText('Measured Parakeet Ultra on development')).toHaveAttribute('role', 'status')
-    expect(within(parakeet).getByRole('img', { name: /^Speed 2 of 5: 0\.50× real time/ })).toBeVisible()
-  })
-
-  it('says why a measurement could not start or stopped', async () => {
-    const startMeasurement = vi.fn(async () => { throw new Error('Update development to measure its speech-to-text models') })
-    setup({
-      startMeasurement,
-      models: [listing({ lastFailure: { modelId: 'parakeet-ultra', message: 'development kept transcribing; measure again when it is idle', at: measuredAt } })],
-    })
-    const parakeet = await screen.findByRole('listitem', { name: 'Parakeet Ultra' })
-    expect(within(parakeet).getByRole('alert')).toHaveTextContent('The last measurement stopped: development kept transcribing; measure again when it is idle')
-
-    fireEvent.click(within(parakeet).getByRole('button', { name: 'Measure on development' }))
-    expect(await within(parakeet).findByText('Update development to measure its speech-to-text models')).toHaveAttribute('role', 'alert')
-    expect(within(parakeet).getByRole('button', { name: 'Measure on development' })).toBeEnabled()
-  })
-
-  it('lists the models without states or measuring when the transcribing computer cannot say', async () => {
-    const unknown = listing({
-      computerName: 'Old box',
-      engine: undefined,
-      unavailable: 'Update Old box to see its speech-to-text models',
-      models: listing().models.map((entry) => ({ ...entry, state: 'unknown', measurable: false, measurement: undefined })),
-    })
-    setup({ models: [unknown] })
     expect(await screen.findByText('Update Old box to see its speech-to-text models')).toBeVisible()
-    const parakeet = card('Parakeet Ultra')
-    expect(within(parakeet).getByText('State unknown')).toBeVisible()
-    expect(within(parakeet).getByRole('img', { name: 'Speed: not measured on Old box' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /Measure/ })).toBeNull()
+    expect(within(card('Parakeet Ultra')).getByText('State unknown')).toBeVisible()
+    expect(benchmarks('Parakeet Ultra')).toHaveTextContent('9,743× real time')
   })
 
   it('says when the hub cannot list them, and tries again', async () => {

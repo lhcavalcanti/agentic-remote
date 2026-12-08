@@ -2412,54 +2412,41 @@ computer. See [the design](design/speech-to-text-models.md).
   says why. The engine MUST read as unavailable, and no model as **In use**
   for transcription, on a computer with no Parakeet model to load (missing, or
   rejected by its last setup) or whose Parakeet worker has failed.
-- Each card MUST show **Speed** and **Quality** as five-step meters with the
-  number and where and when it was measured beside them, never a bare score,
-  and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
-  s of speech in 0.7 s, measured on development, Dec 5"), not by colour alone.
-  A model without a measurement on that computer, or no longer installed
-  there, MUST say "Not measured on <computer>" rather than show a number. A
-  figure not measured there, if one is ever shown, MUST cite its source and be
-  labelled as published.
-- Speed is the real-time factor: processing time over audio time, pooled over
-  every clip, also stated as how long 10 s of speech takes. Its steps are 5 up
-  to 0.10, 4 up to 0.20, 3 up to 0.35, 2 up to 0.60, and 1 above.
-- Quality is the word error rate on the committed clean FLEURS clips
-  (`fixtures/voice/manifest.json`), for English and Portuguese together and
-  each apart. Its steps are 5 up to 5%, 4 up to 10%, 3 up to 15%, 2 up to 25%,
-  and 1 above. Clips with noise, a second voice, a false start, or silence MUST
-  be scored apart from it and shown beside it. Steps change only with evidence.
-- **Measure on <computer>** MUST run every committed clip through the path a
-  recording takes there (upload, probe, conversion, then the model), after an
-  untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet now), one measurement at a time per transcribing computer,
-  and MUST NOT run while a recording or live dictation is being transcribed
-  there: it waits for them, measures a clip again when one started during it,
-  however briefly, and gives up once waiting and repeated clips have cost it
-  10 minutes. A measurement that ends early MUST keep the previous result and
-  say why.
-  Progress MUST show while it runs, including one already running when
-  Settings opens, and the result MUST be announced.
-- The result MUST stay on the computer that measured it, in
-  `<data directory>/transcription/model-measurements.json`: a small versioned
-  file with the model's id and version, engine, threads, time, and each clip's
-  timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version or for a model this release no
-  longer runs (such as Whisper small before 3.0.0), an entry this release
-  cannot read, or a file of another format MUST be ignored, not fatal.
-- The hub MUST serve `GET /api/transcription/models` and
-  `POST /api/transcription/models/measure` under its Host and Origin policy.
-  The list carries the hub routing ID and lifecycle generation behind the
-  model cards. A measurement POST MUST include that pairing as `owner`
-  alongside `modelId`; a stale pairing MUST be refused both at admission
-  and immediately before dispatch. The hub routes measurements to the
-  transcribing computer as it does live dictation, through its
-  pairing-authenticated `/node-api/transcription/models` routes, which accept
-  only `modelId` in the POST and refuse browser origins. The hub MUST validate
-  what a node reports: a measurement attached to another
-  model or version is dropped, a list naming no model it knows falls back to
-  the catalogue, and a start the node did not confirm fails with `502`. A
-  computer without those routes MUST be asked to update, and an unpaired or
-  offline one named, without failing the page.
+- Each card MUST show **Speed** and **Quality** as published benchmarks:
+  figures the model's maker, or the project that packages it, published,
+  never figures measured on the computer. Each figure MUST name its test set
+  and hardware, or say that its source does not, and the card MUST link every
+  source it cites, with its date (the publication date, or when an undated
+  page was read), and say how what was measured differs from what this app
+  runs (for example, full precision on a GPU against an int8 build on the
+  CPU). The figures MUST be read as text, not shown as a meter or score,
+  because they come from different test sets and hardware.
+- Every figure MUST come from its source unchanged, apart from stating a
+  published real-time factor as times real time. A figure for the model a
+  build was made from MUST say so, and an average that mixes word and
+  character error rates MUST say that too. A model without a published
+  figure, or installed as a build the figures were not checked against, MUST
+  say "No published benchmark" rather than show a number. A directory
+  `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice names counts as the
+  pinned build only when it is where setup or voice-install put it (followed
+  through links); the list MUST report any other as the `custom` build. The figures live with the catalogue (`SPEECH_MODEL_BENCHMARKS` in
+  `shared/transcription-models.ts`), keyed to the pinned build; a new pin
+  needs them checked again.
+- Speed MUST be seconds of audio one device transcribes per second (times real
+  time), or, for a streaming model whose source publishes no such figure, how
+  many live streams one device keeps up with at once. Quality MUST be the
+  error rate: the source's average over several test sets when it publishes
+  one, otherwise its hardest English test set, with its other published
+  figures (by language, or on an easier set) beside it.
+- The hub MUST serve `GET /api/transcription/models` under its Host and Origin
+  policy, routed to the selected Dictation computer by its exact pairing,
+  through its pairing-authenticated `/node-api/transcription/models` route, which refuses
+  browser origins. The hub MUST validate what a node reports: a list naming no
+  model it knows falls back to the catalogue, and what releases that measured
+  models (2.16 to 3.2) add is ignored. Each listed model MUST carry
+  `measurable: false`, which hubs on those releases require. A computer
+  without the route MUST be asked to update, and an unpaired or offline one
+  named, without failing the page.
 - Downloading, deleting, and switching models are not part of this section
   (#737).
 
@@ -2779,7 +2766,7 @@ computer. See [the design](design/speech-to-text-models.md).
 - App settings MUST group settings by what they are about, in this order:
   - **Models**: new sessions' defaults per provider, then **Speech to text**
     (§7.4): the computer that transcribes, its engine, live dictation
-    availability, each speech-to-text model with its measured speed and
+    availability, each speech-to-text model with its published speed and
     quality, and this browser's microphone permission.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
@@ -3152,7 +3139,7 @@ Every material release SHOULD preserve:
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation | `server/live-dictation-session.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `src/dictation/` |
-| Speech-to-text models and their measurements | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
+| Speech-to-text models and their published benchmarks | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | PWA update logic | `src/pwa.ts`, `public/sw.js` |
 

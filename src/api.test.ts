@@ -30,11 +30,9 @@ import {
   listSessionListing,
   listSessionMcpServers,
   listSessionSkills,
-  measureTranscriptionModel,
   removeComputer,
   removeQueuedPrompt,
   fetchSessionCategories,
-  fetchTranscriptionModels,
   saveSessionCategoryChange,
   removeManagerFile,
   readKnowledgeFile,
@@ -782,35 +780,6 @@ describe('API request headers', () => {
       expect(await transcribeAudio(file, await getTranscriptionOwner())).toEqual({
         transcript: 'An idea', durationSeconds: 3,
       })
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-    },
-  )
-
-  it.each([undefined, { computerId: 'card-route', lifecycleGeneration: 'card-generation' }])(
-    'sends the model card pairing when supported by the hub (%j)',
-    async (owner) => {
-      const measuring = { modelId: 'parakeet-ultra', phase: 'waiting', completed: 0, total: 9, startedAt: '2026-12-05T18:00:00.000Z' }
-      const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
-        if (path === '/api/transcription/models') {
-          return Response.json({
-            computerName: 'Studio', owner,
-            models: [{
-              id: 'parakeet-ultra', name: 'Parakeet Ultra', description: 'Dictation', version: 'v1', use: 'transcription',
-              languages: '25 European languages', licence: 'CC-BY-4.0', state: 'in-use', measurable: true,
-            }],
-          })
-        }
-        expect(path).toBe('/api/transcription/models/measure')
-        expect(init?.method).toBe('POST')
-        expect(JSON.parse(String(init?.body))).toEqual({
-          modelId: 'parakeet-ultra', ...(owner ? { owner } : {}),
-        })
-        return Response.json({ measuring }, { status: 202 })
-      })
-      vi.stubGlobal('fetch', fetchMock)
-
-      const { owner: displayedOwner } = await fetchTranscriptionModels()
-      await expect(measureTranscriptionModel('parakeet-ultra', displayedOwner)).resolves.toEqual(measuring)
       expect(fetchMock).toHaveBeenCalledTimes(2)
     },
   )

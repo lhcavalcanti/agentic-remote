@@ -74,7 +74,7 @@ export const uiSceneNames = [
   'settings-remote-machines',
   'settings-health',
   'settings-speech-models',
-  'settings-speech-models-measuring',
+  'settings-speech-models-list',
   'settings-skills',
   'settings-skill-confirmation',
   'settings-invalid-skill',
@@ -597,15 +597,10 @@ export function createUIScenes(
         const dialog = page.getByRole('dialog', { name: 'App settings', exact: true })
         if (page.viewportSize()!.width < 600) await dialog.getByRole('button', { name: /^Models/ }).click()
         const speech = dialog.getByRole('region', { name: 'Speech to text', exact: true })
-        const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
-        await expect(parakeet.getByRole('img', { name: /^Speed 5 of 5: 0\.07× real time/ })).toBeVisible()
+        await expect(speech.getByRole('group', { name: 'Published benchmarks for Parakeet Ultra', exact: true }))
+          .toContainText('9,743× real time')
         await expect(speech.getByRole('group', { name: 'Transcribing computer' })).toContainText('Available')
-        let shown = speech
-        if (name === 'settings-speech-models-measuring') {
-          await parakeet.getByRole('button', { name: 'Measure on Studio', exact: true }).click()
-          await expect(parakeet).toContainText('Measuring clip 4 of 9 on Studio')
-          shown = parakeet
-        }
+        const shown = name === 'settings-speech-models-list' ? speech.locator('.speech-model-list') : speech
         // Scrolls only the settings pane, so the dialog stays where it opened.
         await shown.evaluate((element, margin) => {
           let pane = element.parentElement

@@ -58,7 +58,6 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
-import type { MeasureRequest } from '../shared/transcription-models.js'
 import type { SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -1093,14 +1092,6 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw new Error('Local speech-to-text models do not use a remote connection')
     }
     return this.requireClient(computer.id).transcriptionModels(signal)
-  }
-
-  measureTranscriptionModel(owner: AudioOwnerBinding, input: MeasureRequest, signal: AbortSignal, assertOwner: () => void) {
-    const computer = this.requireAudioOwner(owner)
-    if (computer.isLocal) {
-      throw new Error('Local speech-to-text models do not use a remote connection')
-    }
-    return this.requireClient(computer.id).measureTranscriptionModel(input, signal, assertOwner)
   }
 
   async transcribeAudio(

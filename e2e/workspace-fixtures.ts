@@ -57,13 +57,7 @@ import {
 import { closedSessionContext } from '../shared/closed-sessions'
 import { pageWholeSession, windowSession } from '../shared/transcript-window'
 import type { DictationCapabilities } from '../shared/dictation'
-import {
-  SPEECH_MODELS,
-  measureRequestSchema,
-  type ClipMeasurement,
-  type SpeechModelMeasurement,
-  type TranscriptionModels,
-} from '../shared/transcription-models'
+import { SPEECH_MODELS, type TranscriptionModels } from '../shared/transcription-models'
 
 export const FIXTURE_NOW = '2026-09-04T16:20:00.000Z'
 export const SELECTED_SESSION_ID = 'fixture-plan-workspace'
@@ -866,7 +860,6 @@ export const fixtureEndpoints = [
   'GET /api/diagnostics/health',
   'GET /api/dictation/capabilities',
   'GET /api/transcription/models',
-  'POST /api/transcription/models/measure',
   'GET /api/computers/:computerId/skills',
   'PATCH /api/computers/:computerId/skills',
   'GET /api/knowledge/roots',
@@ -918,57 +911,15 @@ export interface WorkspaceFixtureOptions {
   realClock?: boolean
 }
 
-/** One fictional measurement on the fixture hub, shaped like a real one over the committed clips. */
-function fixtureSpeechMeasurement(
-  modelId: 'parakeet-ultra',
-  milliseconds: readonly number[],
-  edits: readonly number[],
-): SpeechModelMeasurement {
-  const clips: Array<Omit<ClipMeasurement, 'elapsedMs' | 'edits'>> = [
-    { fixture: 'en-short-female-clean.wav', language: 'en', audioSeconds: 4.14, referenceWords: 10, outcome: 'transcribed', tags: ['clean', 'short', 'female'] },
-    { fixture: 'en-long-male-clean.wav', language: 'en', audioSeconds: 11.46, referenceWords: 24, outcome: 'transcribed', tags: ['clean', 'long', 'male'] },
-    { fixture: 'pt-BR-short-male-clean.wav', language: 'pt-BR', audioSeconds: 5.52, referenceWords: 11, outcome: 'transcribed', tags: ['clean', 'short', 'male'] },
-    { fixture: 'pt-BR-long-male-clean.wav', language: 'pt-BR', audioSeconds: 12.9, referenceWords: 32, outcome: 'transcribed', tags: ['clean', 'long', 'male'] },
-    { fixture: 'en-short-female-noisy.wav', language: 'en', audioSeconds: 4.14, referenceWords: 10, outcome: 'transcribed', tags: ['noisy', 'short', 'female'] },
-    { fixture: 'pt-BR-short-male-noisy.wav', language: 'pt-BR', audioSeconds: 5.52, referenceWords: 11, outcome: 'transcribed', tags: ['noisy', 'short', 'male'] },
-    { fixture: 'en-short-background-speech.wav', language: 'en', audioSeconds: 4.14, referenceWords: 10, outcome: 'transcribed', tags: ['background-speech', 'short'] },
-    { fixture: 'en-false-start.wav', language: 'en', audioSeconds: 5.49, referenceWords: 13, outcome: 'transcribed', tags: ['false-start', 'restart'] },
-    { fixture: 'silence-2s.wav', language: 'und', audioSeconds: 2, referenceWords: 0, outcome: 'no-speech', tags: ['silence'] },
-  ]
-  const facts = SPEECH_MODELS.find((model) => model.id === modelId)!
-  return {
-    schemaVersion: 1,
-    modelId,
-    modelVersion: facts.version,
-    engine: 'parakeet',
-    threads: 4,
-    measuredAt: '2026-09-04T15:40:00.000Z',
-    computerName: 'Studio',
-    fixtures: clips.map((clip, index) => ({ ...clip, elapsedMs: milliseconds[index], edits: edits[index] })),
-  }
-}
-
-/** The fixture hub's speech-to-text models: Parakeet in use and measured. */
+/** The fixture hub's speech-to-text models: Parakeet in use, Zipformer installed beside it. */
 export function fixtureSpeechModels(): TranscriptionModels {
-  const measurements: Partial<Record<string, SpeechModelMeasurement>> = {
-    'parakeet-ultra': fixtureSpeechMeasurement('parakeet-ultra',
-      [330, 730, 410, 1_030, 280, 420, 360, 390, 180], [2, 1, 1, 0, 10, 0, 2, 8, 0]),
-  }
   const states: Record<string, TranscriptionModels['models'][number]['state']> = {
-    'parakeet-ultra': 'in-use', 'nemotron-streaming': 'not-installed', 'zipformer-en': 'not-installed',
+    'parakeet-ultra': 'in-use', 'nemotron-streaming': 'not-installed', 'zipformer-en': 'installed',
   }
   return {
     computerName: 'Studio',
     engine: { name: 'parakeet', threads: 4 },
-    models: SPEECH_MODELS.map((facts) => {
-      const measurement = measurements[facts.id]
-      return {
-        ...facts,
-        state: states[facts.id],
-        measurable: facts.use === 'transcription',
-        ...(measurement ? { measurement } : {}),
-      }
-    }),
+    models: SPEECH_MODELS.map((facts) => ({ ...facts, state: states[facts.id] })),
   }
 }
 
@@ -1835,19 +1786,6 @@ export async function setupWorkspaceFixture(
     }
     if (method === 'GET' && path === '/api/transcription/models') {
       await respond(state.speechModels)
-      return
-    }
-    if (method === 'POST' && path === '/api/transcription/models/measure') {
-      const parsed = measureRequestSchema.safeParse(request.postDataJSON())
-      const model = parsed.success ? state.speechModels.models.find((entry) => entry.id === parsed.data.modelId) : undefined
-      if (!model?.measurable || state.speechModels.measuring) {
-        await reject(route, 'Unexpected fixture measurement')
-        return
-      }
-      // Partway through, so a scene shows its progress.
-      const measuring = { modelId: model.id, phase: 'measuring' as const, completed: 3, total: 9, startedAt: FIXTURE_NOW }
-      state.speechModels = { ...state.speechModels, measuring }
-      await respond({ measuring }, 202)
       return
     }
     if (method === 'GET' && path === '/api/transcriptions/owner') {

@@ -140,8 +140,6 @@ const slowTests = [
   'server/session-store.test.ts',
   'server/settings-profile-routes.test.ts',
   'server/settings-profile-store.test.ts',
-  'server/speech-model-engines.test.ts',
-  'server/speech-model-measurement.test.ts',
   'server/startup-phases.test.ts',
   'server/static-files.test.ts',
   'server/submission-error-http.test.ts',

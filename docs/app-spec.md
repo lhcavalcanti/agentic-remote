@@ -311,6 +311,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   also reserve unregistered IDs still recorded in Knowledge after an interrupted
   Remove on an older hub. An Add or Replace reply MUST NOT install a route that
   the browser has not seen; a fresh roster decides whether it is still paired.
+  Retry that roster once if the first read times out or the gateway returns
+  502, 503, or 504. Session reads do not decide whether to show the computer.
   See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none

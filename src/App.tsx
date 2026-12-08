@@ -14874,17 +14874,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The mutation succeeded, but its destination may already have retired
     // without this tab seeing it. Only a fresh roster can install it.
     const recoverSessions = computerEventSequenceRef.current.has(computerId)
-    void checkComputerConnections().then((roster) => {
-      // Remove discarded a legacy same-ID pairing's sessions. Recover them
-      // separately so a failed session read cannot hide a confirmed pairing.
-      if (recoverSessions && roster.some(({ id }) => id === computerId)) {
-        return authoritativeRefreshRef.current()
-      }
-    }, (error: unknown) => {
-      if (recoverSessions && (isHubReadTimeout(error) || isHubReadUnavailable(error))) {
-        return authoritativeRefreshRef.current()
-      }
-    }).catch(() => undefined)
+    void checkComputerConnections()
+      .catch((error: unknown) => {
+        if (isHubReadTimeout(error) || isHubReadUnavailable(error)) return checkComputerConnections()
+        throw error
+      })
+      .then((roster) => {
+        // A legacy same-ID re-pairing needs its removed sessions restored,
+        // but a failed session read must not hide a confirmed pairing.
+        if (recoverSessions && roster.some(({ id }) => id === computerId)) return authoritativeRefreshRef.current()
+      })
+      .catch(() => undefined)
   }
 
   function applyComputerAddReply(computer: ComputerSummary) {

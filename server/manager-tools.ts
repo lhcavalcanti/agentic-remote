@@ -70,6 +70,7 @@ export interface ManagerToolHost {
   /** Present only on scheduler-enabled hubs. No direct scheduler mutation tools. */
   scheduler?: () => SchedulerStore | undefined
   schedulerAllowAllForOracle?: () => boolean
+  schedulerBindTarget?: Parameters<SchedulerStore['propose']>[2]
   computers(): ComputerSummary[]
   findComputer(nameOrId: string): ComputerSummary | undefined
   /** Undefined targets explicitly report disabled monitoring without reading the host. */
@@ -694,7 +695,9 @@ export function createManagerTools(
       return store
     }
     const propose = async (input: ScheduleProposalInput) => {
-      const proposal = await scheduleStore().propose(input, host.schedulerAllowAllForOracle?.() === true)
+      const bindTarget = host.schedulerBindTarget
+      if (input.operation === 'create' && !bindTarget) throw new ToolFailure('Schedule target binding is unavailable on this hub.')
+      const proposal = await scheduleStore().propose(input, host.schedulerAllowAllForOracle?.() === true, bindTarget)
       const summary = scheduleProposalSummary(proposal)
       onActivity({ tool: `schedule.${input.operation}`, content: `Approval required · ${summary} · proposal ${proposal.id}` })
       return JSON.stringify({ proposalId: proposal.id, status: proposal.status, summary, approvalRequired: true })
@@ -740,7 +743,7 @@ export function createManagerTools(
       define('create_schedule', 'Propose a new schedule. Nothing applies until the user approves the exact proposal.',
         scheduleCreateSchema,
         async (payload) => propose({ operation: 'create', payload }), { actsOnSessions: true }),
-      define('update_schedule', 'Propose exact schedule changes at a revision. User approval is always required.',
+      define('update_schedule', 'Propose exact schedule changes at a revision. When retargeting, include the current lifecycleGeneration from list_computers. User approval is always required.',
         z.object({ ...scheduleIdentity, changes: scheduleUpdateSchema.omit({ revision: true }) }).strict(),
         async ({ scheduleId, revision, changes }) => propose({ operation: 'update', scheduleId, baseRevision: revision, payload: changes }),
         { actsOnSessions: true }),
@@ -1288,14 +1291,15 @@ export function createManagerTools(
     ...scheduleTools(),
     define(
       'list_computers',
-      'List the computers sessions can run on, whether each is online, and which providers it offers.',
+      'List the computers sessions can run on, their availability and providers, and the current lifecycleGeneration for explicit schedule retargeting.',
       z.object({}),
       async () => host.computers().map((computer) => {
         const providers = (computer.providers ?? [])
           .filter((provider) => provider.available)
           .map((provider) => provider.id)
           .join(', ') || 'none'
-        return `- ${computer.name} (${computer.id}) · ${computer.online ? 'online' : 'offline'}${computer.isLocal ? ' · this hub' : ''} · providers: ${providers}`
+        const pairing = computer.lifecycleGeneration ? ` · lifecycleGeneration: ${computer.lifecycleGeneration}` : ''
+        return `- ${computer.name} (${computer.id}) · ${computer.online ? 'online' : 'offline'}${computer.isLocal ? ' · this hub' : ''} · providers: ${providers}${pairing}`
       }).join('\n'),
     ),
     define(

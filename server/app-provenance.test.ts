@@ -63,6 +63,7 @@ async function fixture(origin?: SessionOrigin, scheduler = false, evidence = tru
     stop: () => undefined, readSession, listCachedSessions,
     listComputers: () => [{ id: 'studio', name: 'Studio', online: true, isLocal: true }],
     captureComputerRegistration: () => () => true,
+    tryWithComputerPairingExclusive: <T>(_computerId: string, operation: () => Promise<T>) => operation(),
     createSession: async () => current.get('next')!,
   }) as unknown as ComputerManager
   manager.on('event', (event) => managerEvents.push(event))

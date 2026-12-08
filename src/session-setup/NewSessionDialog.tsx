@@ -43,6 +43,12 @@ import type {
   DefaultSessionFolders,
 } from './types'
 
+export type SessionStartRequest = (options: {
+  launchId?: string
+  expectedLifecycleGeneration?: string
+  assertPairingCurrent(): void
+}) => Promise<ManagedSession>
+
 export function NewSessionDialog({
   open,
   computers,
@@ -65,8 +71,8 @@ export function NewSessionDialog({
   onClose: () => void
   /** Starts it: the app opens it at once and sends `request` for it, under one launch identity if it has one. */
   onCreating: (
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'>,
-    request: (launchId: string | undefined) => Promise<ManagedSession>,
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
+    request: SessionStartRequest,
   ) => void
   /** A previous session opened again. */
   onCreated: (session: ManagedSession) => void
@@ -285,8 +291,9 @@ export function NewSessionDialog({
     setSubmitting(true)
     setError(undefined)
     try {
+      const computer = available.find((entry) => entry.id === computerId)
       if (
-        !available.some((computer) => computer.id === computerId) ||
+        !computer ||
         (mode === 'new' && (
           directoryComputerId !== computerId || !cwd.trim()
         ))
@@ -295,9 +302,7 @@ export function NewSessionDialog({
       }
       if (mode === 'new') {
         const createInTmux =
-          computerProviders(
-            available.find((computer) => computer.id === computerId),
-          ).find((entry) => entry.id === provider)?.terminalBacked === true
+          computerProviders(computer).find((entry) => entry.id === provider)?.terminalBacked === true
             ? terminalBacked
             : false
         const input = {
@@ -309,8 +314,11 @@ export function NewSessionDialog({
         }
         // The app sends it, and sends it again as it was on Try again.
         onCreating(
-          { computerId, cwd, executionMode: createInTmux ? 'tmux' : 'sdk', provider },
-          (launchId) => createSession(computerId, launchId ? { ...input, launchId } : input),
+          { computerId, cwd, executionMode: createInTmux ? 'tmux' : 'sdk', provider, lifecycleGeneration: computer.lifecycleGeneration },
+          ({ launchId, expectedLifecycleGeneration }) => {
+            const pairingArgument: [generation?: string] = expectedLifecycleGeneration === undefined ? [] : [expectedLifecycleGeneration]
+            return createSession(computerId, launchId ? { ...input, launchId } : input, ...pairingArgument)
+          },
         )
       } else {
         const previous = history.find(

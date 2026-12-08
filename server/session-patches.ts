@@ -40,6 +40,7 @@ interface TaskPublication {
   version: number
   computerId: string
   sessionId: string
+  lifecycleGeneration?: string
   /** By id, in list order. */
   tasks: Map<string, PublishedTask>
   runningCount: number
@@ -54,6 +55,7 @@ type SessionTasksUpdated = Extract<HubEvent, { type: 'session.tasks.updated' }>
 interface Publication {
   version: number
   session: ManagedSession
+  lifecycleGeneration?: string
   /** Roster summaries only, so its transcript was never read. */
   unread?: true
 }
@@ -163,6 +165,10 @@ export class SessionPublications {
   private readonly taskPublications = new Map<string, TaskPublication>()
   private readonly sockets = new Set<PatchSocket>()
 
+  constructor(
+    private readonly isCurrentPairing: (computerId: string, generation?: string) => boolean = () => true,
+  ) {}
+
   add(socket: PatchSocket): void {
     this.sockets.add(socket)
   }
@@ -183,9 +189,14 @@ export class SessionPublications {
       return
     }
     if (event.type === 'session.removed') {
-      this.forget((key) => key === sessionKey(event.computerId, event.sessionId))
+      const key = sessionKey(event.computerId, event.sessionId)
+      if (this.holdsOtherPairing(key, event.lifecycleGeneration)) return
+      this.forget((candidate) => candidate === key)
     } else if (event.type === 'computer.removed') {
-      this.forget((key) => key.startsWith(`${event.computerId}:`))
+      this.forget((key) => {
+        if (!key.startsWith(`${event.computerId}:`)) return false
+        return !this.holdsOtherPairing(key, event.lifecycleGeneration)
+      })
     }
     this.sendAll(JSON.stringify(event))
   }
@@ -198,7 +209,7 @@ export class SessionPublications {
     if (!socket.patchVersions || socket.readyState !== 1) return
     const key = sessionKey(computerId, sessionId)
     const current = this.publications.get(key)
-    if (!current) {
+    if (!current || !this.isCurrentPairing(computerId, current.lifecycleGeneration)) {
       socket.patchVersions.delete(key)
       socket.windowStarts?.delete(key)
       return
@@ -213,6 +224,7 @@ export class SessionPublications {
     }
     socket.send(JSON.stringify({
       type: 'session.upserted', session: current.session, patchVersion: current.version,
+      lifecycleGeneration: current.lifecycleGeneration,
     }))
   }
 
@@ -224,7 +236,7 @@ export class SessionPublications {
     if (!socket.taskVersions || socket.readyState !== 1) return
     const key = sessionKey(computerId, sessionId)
     const current = this.taskPublications.get(key)
-    if (!current) {
+    if (!current || !this.isCurrentPairing(computerId, current.lifecycleGeneration)) {
       socket.taskVersions.delete(key)
       return
     }
@@ -236,6 +248,11 @@ export class SessionPublications {
     for (const socket of this.sockets) {
       if (socket.readyState === 1) socket.send(payload)
     }
+  }
+
+  private holdsOtherPairing(key: string, generation?: string): boolean {
+    return generation !== undefined && [this.publications.get(key), this.taskPublications.get(key)]
+      .some((entry) => entry?.lifecycleGeneration !== undefined && entry.lifecycleGeneration !== generation)
   }
 
   private forget(matches: (key: string) => boolean): void {
@@ -277,7 +294,8 @@ export class SessionPublications {
         socket.send(whole)
         continue
       }
-      const holds = previous !== undefined && socket.taskVersions.get(key) === previous.version
+      const holds = previous !== undefined && previous.lifecycleGeneration === event.lifecycleGeneration &&
+        socket.taskVersions.get(key) === previous.version
       if (holds && current === previous) continue
       socket.taskVersions.set(key, current!.version)
       if (holds) patch ??= this.taskPatch(previous!, current!)
@@ -288,7 +306,8 @@ export class SessionPublications {
   /** The publication `event` makes, or `previous` when nothing in it changed. */
   private taskPublication(event: SessionTasksUpdated, previous: TaskPublication | undefined): TaskPublication {
     const tasks = new Map<string, PublishedTask>()
-    let changed = !previous || previous.runningCount !== event.runningCount ||
+    let changed = !previous || previous.lifecycleGeneration !== event.lifecycleGeneration ||
+      previous.runningCount !== event.runningCount ||
       previous.supported !== event.supported ||
       previous.hasRunningBackgroundAgent !== event.hasRunningBackgroundAgent
     for (const task of event.tasks) {
@@ -306,6 +325,7 @@ export class SessionPublications {
       version: (previous?.version ?? 0) + 1,
       computerId: event.computerId,
       sessionId: event.sessionId,
+      lifecycleGeneration: event.lifecycleGeneration,
       tasks,
       runningCount: event.runningCount,
       supported: event.supported,
@@ -340,6 +360,7 @@ export class SessionPublications {
       type: 'session.tasks.patched',
       computerId: current.computerId,
       sessionId: current.sessionId,
+      lifecycleGeneration: current.lifecycleGeneration,
       runningCount: current.runningCount,
       supported: current.supported,
       hasRunningBackgroundAgent: current.hasRunningBackgroundAgent,
@@ -352,6 +373,7 @@ export class SessionPublications {
       type: 'session.tasks.updated',
       computerId: publication.computerId,
       sessionId: publication.sessionId,
+      lifecycleGeneration: publication.lifecycleGeneration,
       tasks: [...publication.tasks.values()].map((entry) => entry.summary),
       runningCount: publication.runningCount,
       supported: publication.supported,
@@ -365,18 +387,21 @@ export class SessionPublications {
   private upsert(received: SessionUpserted): void {
     const key = sessionKey(received.session.computerId, received.session.id)
     const patching = [...this.sockets].some((socket) => socket.patchVersions && socket.readyState === 1)
-    const previous = this.publications.get(key)
+    const cached = this.publications.get(key)
+    const { lifecycleGeneration } = received
+    const previous = cached?.lifecycleGeneration === lifecycleGeneration ? cached : undefined
     // A roster summary never read the transcript. Publishing its empty list
     // would clear what every browser shows, so the published one is kept.
     const event: SessionUpserted = received.summary && previous
-      ? { type: 'session.upserted', session: { ...received.session, messages: previous.session.messages } }
+      ? { type: 'session.upserted', session: { ...received.session, messages: previous.session.messages }, lifecycleGeneration }
       : received
-    const version = (previous?.version ?? 0) + 1
+    const version = (cached?.version ?? 0) + 1
     // Detached from the event, which other listeners also hold, so a later
     // change to it cannot alter what this socket is known to have.
     const publication: Publication | undefined = patching
       ? {
           version,
+          lifecycleGeneration,
           session: { ...event.session, messages: event.session.messages.map((message) => ({ ...message })) },
           ...(received.summary && !received.session.messages.length && (!previous || previous.unread)
             ? { unread: true as const }
@@ -450,7 +475,7 @@ export class SessionPublications {
       count: messages.length,
       messages: tail,
     }
-    return JSON.stringify({ type: 'session.patched', session: summary, patch })
+    return JSON.stringify({ type: 'session.patched', session: summary, patch, lifecycleGeneration: event.lifecycleGeneration })
   }
 
   /**
@@ -463,12 +488,12 @@ export class SessionPublications {
     size: number,
     changed?: { previous: Publication; keep: number },
   ): { payload: string; start: number } {
-    const { session, version } = publication
+    const { session, version, lifecycleGeneration } = publication
     if (publication.unread) {
       // Its transcript was never read: saying it is empty would blank the
       // browser's copy, so it goes as the summary it is.
       return {
-        payload: JSON.stringify({ type: 'session.upserted', session, summary: true, patchVersion: version }),
+        payload: JSON.stringify({ type: 'session.upserted', session, summary: true, patchVersion: version, lifecycleGeneration }),
         start: 0,
       }
     }
@@ -488,6 +513,7 @@ export class SessionPublications {
         type: 'session.upserted',
         session: { ...session, ...window, carriedMessages: carried },
         patchVersion: version,
+        lifecycleGeneration,
       }),
       start: window.messagesStart,
     }

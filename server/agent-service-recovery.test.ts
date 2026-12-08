@@ -7,6 +7,7 @@ import type { ServerEvent, SessionDetail } from '../shared/contracts.js'
 import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
 import type { TerminalSessionController } from './terminal-session.js'
+import { readyComposer } from './terminal-test-fixtures.js'
 
 const fixtures: { directory: string; service: AgentService }[] = []
 const releases: (() => void)[] = []
@@ -1310,29 +1311,37 @@ describe('Terminal handoff start deadline', () => {
 
   afterEach(() => { vi.useRealTimers() })
 
-  async function deliver(enqueue = false, onSend?: () => void) {
+  async function prepare(log: 'idle' | 'missing' | 'old-turn' = 'idle') {
     const f = await fixture()
     f.ownership.aggregateError = undefined
     f.ownership.owners.add('pending')
     const restart = vi.fn(async () => true)
     Object.assign(f.terminal, { restart })
-    const idle: SessionEvent = {
+    const previous: SessionEvent[] = log === 'missing' ? [] : log === 'old-turn' ? [{
+      id: 'old-start', parentId: null, timestamp, type: 'assistant.turn_start', data: { turnId: 'old' },
+    }] : [{
       id: 'previous-idle', parentId: null, timestamp, type: 'session.idle', data: {}, ephemeral: true,
-    }
-    f.readEvents.mockResolvedValue([idle])
-    f.eventVersion.mockResolvedValue('idle-version')
+    }]
+    if (log === 'old-turn') f.terminal.capture.mockResolvedValue(readyComposer())
+    f.readEvents.mockResolvedValue(previous)
+    f.eventVersion.mockResolvedValue(log === 'missing' ? undefined : 'initial-version')
     await f.service.start()
-    if (onSend) f.terminal.send.mockImplementationOnce(async () => { onSend(); return true })
-    const delivered = await f.service.sendMessage('pending', content, enqueue)
-    expect(delivered).toMatchObject({ status: 'running', foregroundTurnActive: true })
-    expect(f.terminal.send).toHaveBeenCalledOnce()
-    const dispatchedAt = f.store.queueDispatchAt('pending')!
-    const advance = (ms: number) => vi.setSystemTime(Date.parse(dispatchedAt) + ms)
     function append(event: SessionEvent) {
-      f.readEvents.mockResolvedValue([idle, event])
+      f.readEvents.mockResolvedValue([...previous, event])
       f.eventVersion.mockResolvedValue(`with-${event.id}`)
     }
-    return { ...f, restart, advance, append, dispatchedAt }
+    return { ...f, restart, append }
+  }
+
+  async function deliver(enqueue = false, onSend?: () => void, log?: Parameters<typeof prepare>[0]) {
+    const f = await prepare(log)
+    if (onSend) f.terminal.send.mockImplementationOnce(async () => { onSend(); return true })
+    const sentAt = Date.now()
+    const delivered = await f.service.sendMessage('pending', content, enqueue)
+    if (log !== 'missing') expect(delivered).toMatchObject({ status: 'running', foregroundTurnActive: true })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+    const dispatchedAt = f.store.queueDispatchAt('pending') ?? new Date(sentAt).toISOString()
+    return { ...f, advance: (ms: number) => vi.setSystemTime(sentAt + ms), dispatchedAt }
   }
 
   it.each(['direct', 'queued and stopped'] as const)(
@@ -1390,6 +1399,98 @@ describe('Terminal handoff start deadline', () => {
     expect(f.service.getSession('pending')?.failedPrompt).toMatchObject({ content, uncertain: true })
   })
 
+  it('recovers confirmed text even if there is no event log yet', async () => {
+    const f = await deliver(false, undefined, 'missing')
+    f.advance(61_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({
+      status: 'error', failedPrompt: { content, uncertain: true },
+    })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
+  it('keeps already delivered text when Restart is requested before an event log exists', async () => {
+    const f = await deliver(false, undefined, 'missing')
+    await expect(f.service.restartSession('pending')).resolves.toMatchObject({
+      status: 'idle', failedPrompt: { content, uncertain: true },
+    })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
+  it.each([false, true])('preserves both unstarted messages even if the second pane looks busy (%s)', async (busy) => {
+    const f = await deliver()
+    f.advance(1_000)
+    if (busy) f.terminal.capture.mockResolvedValue(readyComposer('', true))
+    await f.service.sendMessage('pending', 'Another immediate message')
+    f.advance(62_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({
+      status: 'error',
+      failedPrompt: { content: 'Another immediate message', uncertain: true },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: 'notice', content: expect.stringContaining(content) }),
+      ]),
+    })
+    expect(f.terminal.send).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a genuinely active earlier turn running if a later busy-pane handoff never logs', async () => {
+    const f = await deliver()
+    f.advance(1_000)
+    f.append({
+      id: 'first-actual-turn', parentId: null, timestamp: new Date().toISOString(),
+      type: 'assistant.turn_start', data: { turnId: 'foreground' },
+    })
+    f.advance(2_000)
+    f.terminal.capture.mockResolvedValue(readyComposer('', true))
+    await f.service.sendMessage('pending', 'A busy-pane follow-up')
+    f.advance(63_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({
+      status: 'running', failedPrompt: { content: 'A busy-pane follow-up', uncertain: true },
+    })
+    await expect(f.service.restartSession('pending')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+  })
+
+  it('allows Restart when the idle pane took a message but only an older turn is in the log', async () => {
+    const f = await deliver(false, undefined, 'old-turn')
+    f.advance(61_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toMatchObject({ content, uncertain: true })
+    await expect(f.service.restartSession('pending')).resolves.toMatchObject({ status: 'idle' })
+    expect(f.restart).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a legacy completion marker without a tracked message alone', async () => {
+    const f = await prepare()
+    const at = new Date().toISOString()
+    await f.store.markTerminalPromptDispatched('pending', at, 'Sent command')
+    vi.setSystemTime(Date.now() + 61_000)
+    await f.service.refreshTranscripts()
+    expect(f.store.queueDispatchAt('pending')).toBe(at)
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    expect(f.service.getSession('pending')?.messages.some(({ role }) => role === 'notice')).toBe(false)
+  })
+
+  it('keeps the timeout notice when Restart falls back to the SDK and the session is opened', async () => {
+    const f = await deliver()
+    f.advance(61_000)
+    await f.service.refreshTranscripts()
+    f.restart.mockImplementationOnce(async () => {
+      f.ownership.owners.delete('pending')
+      return false
+    })
+    Object.assign(f.terminal, { ownerStopped: async () => true })
+    f.client.resumeSession = vi.fn(async () => sdkSession('pending'))
+    await f.service.restartSession('pending')
+    expect(await f.service.openSession('pending')).toMatchObject({
+      failedPrompt: { content, uncertain: true },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: 'notice', content: expect.stringMatching(/delivered.*did not start/i) }),
+      ]),
+    })
+  })
+
   it('restores the accepted handoff text after the service restarts before timeout', async () => {
     const f = await deliver(true)
     await f.service.stop()
@@ -1421,9 +1522,12 @@ describe('Terminal handoff start deadline', () => {
       timestamp: new Date(Date.now()).toISOString(), type, data,
     } as SessionEvent)
     await f.service.refreshTranscripts()
+    f.service['eventProjections'].delete('pending')
+    const reads = f.readEvents.mock.calls.length
     f.advance(61_000)
     await f.service.refreshTranscripts()
 
+    expect(f.readEvents).toHaveBeenCalledTimes(reads)
     expect(f.service.getSession('pending')).toMatchObject({ status: 'running', foregroundTurnActive: true })
     expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
     expect(f.store.queueDispatchAt('pending')).toBe(f.dispatchedAt)

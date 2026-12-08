@@ -2704,7 +2704,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   >()
   private readonly terminalImmediateOperations = new Map<string, Promise<unknown>>()
   private readonly terminalAdmissionDispatched = new Set<string>()
-  private readonly pendingTerminalPromptDispatches = new Map<string, TerminalHandoff & { dispatchedAt: string }>()
+  private readonly pendingTerminalPromptDispatches = new Map<string, { dispatchedAt: string; handoff?: TerminalHandoff }>()
   private readonly deletingSessions = new Set<string>()
   private readonly deletedSessionIds = new Set<string>()
   /** Being closed to reopen later: nothing may attach or wake its runtime. */
@@ -4585,6 +4585,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       throw lifecycleRefusal('Session can only restart while idle', 'restart.not-idle')
     }
+    const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
     if (this.externalSessionIds.has(id)) {
       let restartError: unknown
@@ -4650,6 +4651,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (stored.failedPrompt && stored.failedPrompt.reason !== 'terminal-start-timeout') {
       await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt)
+    }
+    if (pendingHandoff) {
+      await this.store.expireTerminalHandoff(id, pendingHandoff.id, this.store.observeTranscript(id), { afterRestart: true })
     }
     const restarted = await this.store.update(id, (session) => {
       session.status = 'idle'
@@ -6075,11 +6079,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       // Receipt persistence may fail and release the recovery's FIFO. Install
       // its independent post-send barrier first, retaining failures for retry.
-      const handoff = { dispatchedAt, content, handedAt: new Date().toISOString() }
-      this.pendingTerminalPromptDispatches.set(sessionId, handoff)
+      const preceding = steer && !besideBackgroundShells ? this.store.terminalHandoff(sessionId) : undefined
+      const handoff = !answerDelivery && (!steer || besideBackgroundShells || preceding)
+        ? {
+            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(),
+            precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
+          }
+        : undefined
+      const dispatch = { dispatchedAt, handoff }
+      this.pendingTerminalPromptDispatches.set(sessionId, dispatch)
       const accepted = this.store.get(sessionId)
       if (accepted) this.publish(accepted)
-      const delivered = await this.persistTerminalPromptDispatch(sessionId, handoff)
+      const delivered = await this.persistTerminalPromptDispatch(sessionId, dispatch)
       await this.recordDelivery(sessionId, answers, delivery)
       this.publish(delivered)
       if (await this.waitForTerminalEventLog(sessionId)) {
@@ -6775,12 +6786,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async persistTerminalPromptDispatch(
     sessionId: string,
-    handoff: TerminalHandoff & { dispatchedAt: string },
+    dispatch: { dispatchedAt: string; handoff?: TerminalHandoff },
   ): Promise<SessionDetail> {
     const delivered = await this.store.markTerminalPromptDispatched(
-      sessionId, handoff.dispatchedAt, 'Sent to terminal', handoff,
+      sessionId, dispatch.dispatchedAt, 'Sent to terminal', dispatch.handoff,
     )
-    if (this.pendingTerminalPromptDispatches.get(sessionId) === handoff) {
+    if (this.pendingTerminalPromptDispatches.get(sessionId) === dispatch) {
       this.pendingTerminalPromptDispatches.delete(sessionId)
     }
     return delivered
@@ -10300,13 +10311,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const version = await this.sessionEventVersion(sessionId)
     if (!version || this.eventLogVersions.get(sessionId) === version) {
-      const dispatchedAt = this.store.queueDispatchAt(sessionId)
-      if (dispatchedAt && this.externalSessionIds.has(sessionId) &&
-          (version || this.store.hasTrackedTerminalHandoff(sessionId, dispatchedAt)) &&
-          this.terminalHandoffStartExpired(sessionId, dispatchedAt)) {
-        const cached = version ? this.eventProjections.get(sessionId) : undefined
-        const projection = cached ?? this.eventProjection(sessionId, await this.sessionEventReader(sessionId))
-        if (await this.expireUnstartedTerminalHandoff(sessionId, observed, dispatchedAt, projection)) return
+      const handoff = this.store.terminalHandoff(sessionId)
+      if (handoff && this.terminalHandoffStartExpired(handoff)) {
+        const projection = this.eventProjection(sessionId, await this.sessionEventReader(sessionId))
+        if (await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)) return
       }
       await this.recoverHiddenUserInput(sessionId)
       return
@@ -10354,9 +10362,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     const queueDispatchAt = this.store.queueDispatchAt(sessionId)
-    if (projection && queueDispatchAt &&
-        this.terminalHandoffStartExpired(sessionId, queueDispatchAt) &&
-        await this.expireUnstartedTerminalHandoff(sessionId, observed, queueDispatchAt, projection)) return
+    const handoff = projection && this.store.terminalHandoff(sessionId)
+    const expired = projection && handoff
+      ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
       await this.recoverHiddenUserInput(sessionId, events)
@@ -10378,8 +10386,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
-    let status = projection ? projection.status() : statusFromEvents(events)
-    let foregroundTurnActive = foregroundTurnOpen(events)
+    let status = expired?.status ?? (projection ? projection.status() : statusFromEvents(events))
+    let foregroundTurnActive = expired?.foregroundTurnActive ?? foregroundTurnOpen(events)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
     const runtimeFromLog = projection?.runtime()
@@ -10387,7 +10395,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const contextCwd = projection
       ? projection.contextChanged()
       : contextChangedInEvents(events)
-    if (queueDispatchAt) {
+    if (queueDispatchAt && !expired) {
       const dispatchTime = Date.parse(queueDispatchAt)
       const completion = projection
         ? projection.foregroundCompletedSince(dispatchTime)
@@ -10478,27 +10486,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private terminalHandoffStartExpired(sessionId: string, dispatchedAt: string): boolean {
-    return Date.now() >= Date.parse(this.store.terminalHandoffAt(sessionId, dispatchedAt)) +
-      TERMINAL_HANDOFF_START_TIMEOUT_MS
+  private terminalHandoffStartExpired(handoff: TerminalHandoff): boolean {
+    return Date.now() >= Date.parse(handoff.handedAt) + TERMINAL_HANDOFF_START_TIMEOUT_MS
   }
 
-  private async expireUnstartedTerminalHandoff(
+  private async reconcileTerminalHandoff(
     sessionId: string,
     observed: TranscriptObservation,
-    dispatchedAt: string,
+    handoff: TerminalHandoff,
     projection: SessionEventProjection,
-  ): Promise<boolean> {
-    const time = Date.parse(dispatchedAt)
-    const status = projection.status()
-    if (projection.foregroundTurnRecordedSince(time) || status === 'running' || status === 'waiting' ||
-        (!this.store.hasTrackedTerminalHandoff(sessionId, dispatchedAt) && projection.foregroundCompletedSince(time))) {
-      return false
+  ): Promise<SessionDetail | undefined> {
+    if (projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))) {
+      await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
+      return
     }
-    const expired = await this.store.expireTerminalHandoff(sessionId, dispatchedAt, observed)
-    if (!expired) return false
-    this.publish(expired)
-    return true
+    if (!this.terminalHandoffStartExpired(handoff)) return
+    // A busy-pane handoff may have joined an earlier real turn. Only
+    // post-handoff evidence, not an old running log, can keep it active.
+    const keepForeground = handoff.precedingDispatchAt !== undefined && projection.status() === 'running' &&
+      projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt))
+    const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground })
+    if (expired) this.publish(expired)
+    return expired
   }
 
   /**
@@ -12873,7 +12882,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!feedback.startedTurn) return
     }
     this.publish(await this.store.markTerminalPromptDispatched(
-      sessionId, dispatchedAt, undefined, prompt.command ? undefined : { content: prompt.content, handedAt },
+      sessionId, dispatchedAt, undefined, prompt.command ? undefined : {
+        id: randomUUID(), dispatchedAt, content: prompt.content, handedAt,
+      },
     ))
   }
 

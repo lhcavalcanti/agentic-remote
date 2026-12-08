@@ -768,9 +768,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 283,
+  "communities": 307,
   "community_algorithm": "louvain-seed-42",
-  "edges": 30535,
+  "edges": 30540,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1149,10 +1149,10 @@
     "server/activity-details.ts": "3f11a14d5880c4131478abc431211b5f5f3e75447d800a941bbd174327833bf8",
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
-    "server/agent-service-recovery.test.ts": "2b284c6ec9ae839b691ded68f3f3a196a13bdf1738272d74d340a7cb939e7ec1",
+    "server/agent-service-recovery.test.ts": "aad046d1e8b38555b400490a5785bc25bf9bbd26026cfafd1ecc851901f8c97e",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
     "server/agent-service.test.ts": "dea5e493f7433e29c111cf6467feb6939976cf214d7ed7efbf217a33b28b53f6",
-    "server/agent-service.ts": "0c705922ad0a4b753b540da67cdd9990d3c5e2b45c9cb13c83fba82fe75c7e08",
+    "server/agent-service.ts": "41ef81aa4c07b2637419c823eac8d6b09a7b99c9bdad74e37b5b067ed77e76b6",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "14034031e02bcdfebcf7a40efe8831abd015a95682d2820dcbe5f7a6775f2d34",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1430,7 +1430,7 @@
     "server/session-store-providers.test.ts": "c0c0f9e5db0618b35e53b9080580b8f3712c880dac675c9c17844638505c5470",
     "server/session-store-serialization.test.ts": "71282d420e93f3c58082becfd38e0f5b7698f303412db76eb9c65a2b5853016c",
     "server/session-store.test.ts": "c17f5696e65d84580900b7a75f7a18c469683d6e75c2aca96858c45f531c88be",
-    "server/session-store.ts": "49e126ba6decf3c755774dd2616d5bc8e434cd504175e15c58a18bc33e5cd011",
+    "server/session-store.ts": "48b209fced25a88f409951fb7c77f43c3557fc162c523a543ce0ef22f87d4daa",
     "server/session-unread-tracker.test.ts": "cc894db2105329abb7a20d782454def4608cd19ac0eaf1d92d517bb8929ef9ca",
     "server/session-unread-tracker.ts": "e126fbb9d5bb6d23ab98a62a2848ec0586bcf64797f1350488285e11312d03b7",
     "server/settings-profile-routes.test.ts": "cda0def4b6ada81398420ff233f2a01874fa97d948adf14b13ab1a6f77f22a72",
@@ -1849,7 +1849,7 @@
     "vite.config.ts": "b1fddbca3b9ed2fe58e96498bfbfc79725e24143b1aadb7f9ed9df790cb69cee"
   },
   "mode": "local-ast-only",
-  "nodes": 10647,
+  "nodes": 10649,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2159,23 +2159,17 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "cb7529d057d0c87835e8031845248e0bc1fbbe34e662ccaecb52f07e592d053a",
-    "communities.json": "908f7f86e9c599f11920c0751c8bb5960e0a1107e7d5d6b527882f73c4cb108d",
-    "graph.html": "eb64653efb084f25c4c379c11337d35069d5bd9884d1256dcf1995286a35d1ba",
-    "graph.json": "f85e10ea8ec9d90d3c3a039959a90e5796b300a4a770f08c63fecb58d9d31e6b"
+    "GRAPH_REPORT.md": "078e37246476c2f1b28ef449953104bf9e1fbfa4391013c7102ee2c49ac1b668",
+    "communities.json": "2373a60b823049983df7a9a3fbd7ee1a6430bed4c929c0e351fa3ae3d6257f00",
+    "graph.html": "9521c558334e7c8fe60626a4a2f72c89be9ffb6f32536fd1d3dc7f58bcf6bec2",
+    "graph.json": "f751c52315dac00a497473e8b37d515a206ab1c4d95f7087bacf546f6a7d2e1a"
   },
   "schema_version": 1,
-  "source_commit": "7585422d7365b1fab0d3fa365710895f6613c9cd",
-  "source_fingerprint": "f887b6c1587dda456c2e71eda2039970ad81d6b399be59294e3f129e5109109d",
+  "source_commit": "24e60818d89e737df7bea86975f8cf07712705a8",
+  "source_fingerprint": "5331bb3bbe9f156f27408d14af96965b08c855e472f1b1c9af39e6fb274e5b0a",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "package.json",
     "server/agent-service-recovery.test.ts",
     "server/agent-service.ts",
-    "server/session-store.ts",
-    "shared/contracts.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/session-store.ts"
   ]
 }

@@ -183,8 +183,11 @@ export type TerminalQueueOutcome =
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
+  id: string
+  dispatchedAt: string
   content: string
   handedAt: string
+  precedingDispatchAt?: string
 }
 
 /**
@@ -244,7 +247,7 @@ interface StoredSession extends SessionDetail {
   backend?: 'sdk' | 'terminal'
   customTitle?: boolean
   queueDispatchAt?: string
-  terminalHandoff?: TerminalHandoff & { dispatchedAt: string }
+  terminalHandoff?: TerminalHandoff
   contextCwd?: boolean
   workspaceTitle?: boolean
   terminalQueueDispatch?: TerminalQueueDispatch
@@ -442,9 +445,19 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
   return session.managedOpen !== true && Boolean(session.queuedPrompts?.length)
 }
 
-function setTerminalDispatch(session: StoredSession, dispatchedAt?: string, handoff?: TerminalHandoff): void {
-  session.queueDispatchAt = dispatchedAt
-  session.terminalHandoff = dispatchedAt && handoff ? { ...handoff, dispatchedAt } : undefined
+const terminalHandoffNoticePrefix = 'terminal-handoff:'
+
+function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
+  const previous = session.terminalHandoff
+  if (previous && previous.id !== handoff.id) {
+    session.messages.push({
+      id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
+      content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${previous.content}`,
+      createdAt: handoff.handedAt,
+    })
+    session.updatedAt = handoff.handedAt
+  }
+  session.terminalHandoff = handoff
 }
 
 /**
@@ -472,7 +485,8 @@ function recordClosure(session: StoredSession, closedAt: string, keepWork = fals
   session.activity = undefined
   session.pendingPermission = undefined
   session.pendingUserInput = undefined
-  setTerminalDispatch(session)
+  session.queueDispatchAt = undefined
+  session.terminalHandoff = undefined
   if (!keepWork) {
     session.queuedPrompts = []
     session.queuedCount = 0
@@ -1043,7 +1057,7 @@ export class SessionStore {
         if (session.failedPrompt?.failedAt === dispatch.startedAt) {
           session.failedPrompt.uncertain = true
         }
-        if (session.queueDispatchAt === dispatch.startedAt) setTerminalDispatch(session)
+        if (session.queueDispatchAt === dispatch.startedAt) session.queueDispatchAt = undefined
         session.terminalQueueDispatch = undefined
         session.queuedPromptReservation = undefined
       }
@@ -1325,7 +1339,12 @@ export class SessionStore {
     observation = this.observeTranscript(sessionId),
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
-      session.messages = markGeneratedPrompt(session, messages)
+      const handoffNotices = session.messages.filter((message) =>
+        message.role === 'notice' && message.id.startsWith(terminalHandoffNoticePrefix) &&
+        !messages.some((entry) => entry.id === message.id))
+      session.messages = markGeneratedPrompt(session, handoffNotices.length
+        ? [...messages, ...handoffNotices].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        : messages)
       return true
     })
   }
@@ -2090,7 +2109,8 @@ export class SessionStore {
       session.queuedPrompts = []
       session.queuedCount = 0
       session.queueState = undefined
-      setTerminalDispatch(session)
+      session.queueDispatchAt = undefined
+      session.terminalHandoff = undefined
       session.terminalQueueDispatch = undefined
       if (session.runtime) {
         session.runtime.contextTokens = undefined
@@ -2612,7 +2632,7 @@ export class SessionStore {
       clearRecoverySeedFailure(session)
       session.recoverySeed = undefined
       if (terminalDispatchedAt) {
-        setTerminalDispatch(session, terminalDispatchedAt)
+        session.queueDispatchAt = terminalDispatchedAt
         session.status = 'running'
         session.activity = 'Rebuilding provider context'
       }
@@ -2882,7 +2902,7 @@ export class SessionStore {
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === head.id)
       if (receipt) receipt.state = 'accepted'
       if (midTurnSteer) return
-      setTerminalDispatch(stored, dispatch.startedAt)
+      stored.queueDispatchAt = dispatch.startedAt
       stored.status = 'running'
       stored.activity = 'Dispatching queued prompt'
     })
@@ -2937,14 +2957,15 @@ export class SessionStore {
       }
       if (stored.queueDispatchAt !== dispatch.startedAt) return
       if (outcome.kind === 'accepted' && outcome.startedTurn) {
-        if (!dispatch.prompt.command) setTerminalDispatch(stored, dispatch.startedAt, {
+        if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
+          id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
         })
         stored.foregroundTurnActive = true
         if (stored.status === 'running') stored.activity = 'Sent queued prompt'
         return
       }
-      setTerminalDispatch(stored)
+      stored.queueDispatchAt = undefined
       stored.foregroundTurnActive = false
       stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting' : 'idle'
       stored.activity = stored.pendingPermission?.title || stored.pendingUserInput?.question
@@ -3270,9 +3291,9 @@ export class SessionStore {
       (claim?.startedAt === dispatchedAt && !claim.prompt.command)
   }
 
-  terminalHandoffAt(sessionId: string, dispatchedAt: string): string {
+  terminalHandoff(sessionId: string): TerminalHandoff | undefined {
     const handoff = this.state.sessions[sessionId]?.terminalHandoff
-    return handoff?.dispatchedAt === dispatchedAt ? handoff.handedAt : dispatchedAt
+    return handoff && { ...handoff }
   }
 
   async markTerminalPromptDispatched(
@@ -3282,7 +3303,8 @@ export class SessionStore {
     handoff?: TerminalHandoff,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
-      setTerminalDispatch(session, dispatchedAt, handoff)
+      session.queueDispatchAt = dispatchedAt
+      if (handoff) recordTerminalHandoff(session, handoff)
       session.status = 'running'
       session.foregroundTurnActive = true
       session.activity = activity
@@ -3296,38 +3318,55 @@ export class SessionStore {
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       if (session.queueDispatchAt === dispatchedAt) {
-        setTerminalDispatch(session)
+        session.queueDispatchAt = undefined
       }
     })
   }
 
-  async expireTerminalHandoff(
+  async acknowledgeTerminalHandoff(
     sessionId: string,
-    dispatchedAt: string,
+    handoffId: string,
     observation: TranscriptObservation,
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
-      if (session.queueDispatchAt !== dispatchedAt || session.terminalQueueDispatch ||
+      if (session.terminalHandoff?.id !== handoffId) return false
+      session.terminalHandoff = undefined
+      return true
+    }, true)
+  }
+
+  async expireTerminalHandoff(
+    sessionId: string,
+    handoffId: string,
+    observation: TranscriptObservation,
+    { afterRestart = false, keepForeground = false }: { afterRestart?: boolean; keepForeground?: boolean } = {},
+  ): Promise<SessionDetail | undefined> {
+    return this.installTranscript(sessionId, observation, (session) => {
+      const handoff = session.terminalHandoff
+      if (handoff?.id !== handoffId || session.terminalQueueDispatch ||
           !session.isOpen || session.archivedAt || session.interruption ||
           session.pendingUserInput || session.pendingPermission) return false
-      const content = session.terminalHandoff?.dispatchedAt === dispatchedAt
-        ? session.terminalHandoff.content : undefined
-      setTerminalDispatch(session)
+      session.terminalHandoff = undefined
+      if (session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
       const createdAt = new Date(this.now()).toISOString()
-      let notice = 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
-      if (content !== undefined) {
-        if (session.failedPrompt) {
-          notice += `\n\n${content}`
-        } else {
-          session.failedPrompt = {
-            content, failedAt: `terminal-start:${randomUUID()}`, uncertain: true, reason: 'terminal-start-timeout',
-          }
+      let notice = afterRestart
+        ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
+        : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
+      if (session.failedPrompt) {
+        notice += `\n\n${handoff.content}`
+      } else {
+        session.failedPrompt = {
+          content: handoff.content, failedAt: `terminal-start:${handoff.id}`, uncertain: true, reason: 'terminal-start-timeout',
         }
       }
-      session.messages.push({ id: `terminal-start:${dispatchedAt}`, role: 'notice', content: notice, createdAt })
-      session.status = 'error'
-      session.foregroundTurnActive = false
-      session.activity = 'Terminal message did not start'
+      session.messages.push({
+        id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
+      })
+      if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
+        session.status = 'error'
+        session.foregroundTurnActive = false
+        session.activity = 'Terminal message did not start'
+      }
       session.updatedAt = createdAt
       return true
     })
@@ -3341,7 +3380,7 @@ export class SessionStore {
       if (session.queueDispatchAt !== dispatchedAt) {
         return
       }
-      setTerminalDispatch(session)
+      session.queueDispatchAt = undefined
       session.status = 'idle'
       session.foregroundTurnActive = false
     })

@@ -149,6 +149,7 @@ function sessionAtLeastAsNew(
 
 export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
   private readonly clients = new Map<string, RemoteNodeClient>()
+  private readonly disabledEventIdentityPairings = new Set<string>()
   private readonly remoteStopFences = new Map<string, { generation?: string; sessions: Set<string> }>()
   private readonly sessionCache = new Map<string, ManagedSession[]>()
   private readonly sessionReads = new Map<string, RemoteSessionRead>()
@@ -390,6 +391,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       await this.registry.remove(id, () => {
         const client = this.clients.get(id)
         this.clients.delete(id)
+        this.disabledEventIdentityPairings.delete(id)
         this.invalidateRemoteReads(id)
         client?.stop()
         this.sessionCache.delete(id)
@@ -447,6 +449,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
 
   private disableMismatchedClient(computer: RegisteredComputer): void {
     const client = this.clients.get(computer.id)
+    if (client?.requiresEventSocketIdentity) this.disabledEventIdentityPairings.add(computer.id)
     this.clients.delete(computer.id)
     this.invalidateRemoteReads(computer.id)
     this.metadataClients.delete(computer.id)
@@ -461,7 +464,9 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     retireState = false,
   ): void {
     const previous = this.clients.get(previousId)
-    if (!retireState && previousId === computer.id && previous?.requiresEventSocketIdentity) {
+    const disabledRequiredIdentity = this.disabledEventIdentityPairings.delete(previousId)
+    if (!retireState && previousId === computer.id &&
+      (disabledRequiredIdentity || previous?.requiresEventSocketIdentity)) {
       // Reconnect replaces the transport, not what we know about this pairing.
       info = { ...info, eventSocketIdentity: 1 }
     }

@@ -1208,8 +1208,8 @@
     "server/command-catalog-cache.test.ts": "3b404c10cc04ceaffb87e873de0bf62501c467b3471e41b6f76352d09db05889",
     "server/composer-layout.test.ts": "0b7caf9e806f4e775c5e60a228c8b780f230a8a61ebabf84a0d3ad1ee4ece80d",
     "server/computer-manager-metadata.test.ts": "9117681836bdd43899df00a34c00811277a3d1e793a822c8a68f92526695905e",
-    "server/computer-manager.ts": "af769741c4465dc8e1120a9653bd26444cfd6da2a12a9c202e0debc951ac234a",
-    "server/computer-pairing.test.ts": "b9f997c833bcff81e8d7fbf321832a7de48cc40f632a905e13e40a461d808ff6",
+    "server/computer-manager.ts": "50adaf23710aa8d3485ebea735b2c572a09d4d63036ff47c2733607966884a3b",
+    "server/computer-pairing.test.ts": "f95ceedc1cda70bca00a199d2390758f930295d0ffe09aa0849a228671862e59",
     "server/computer-registry.test.ts": "5817601209cec2f4c3417ae82428e599029ca0d0df4f1397b64905d12dc97107",
     "server/computer-registry.ts": "5632270f6e878be6eac10f4c4e84ccaab16d503bcd2883b9c85118e3293cdab8",
     "server/conversation-recovery.test.ts": "fad449ecc076fe9358ec4900fce359b8e84b03d31e6abf853663c1a1c7c0af0d",
@@ -2215,19 +2215,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "06918c6056cfc8eb306c278f1ad7251ef807ac8bf8c1938e4d90b16199a3a354",
+    "GRAPH_REPORT.md": "d37b6542ddc83d4c99e4367573a2952e30234d0442bef04e63e36f23ee36cb1d",
     "communities.json": "cc27a512b8a94a2953d9ced8731cbc6eae5123931d914a6f1ed3491ed773c1b5",
-    "graph.html": "62a4ad34401cb4235990858ea4c9f6548c7d5c9a02e322dd6ab8839fcd0050a5",
-    "graph.json": "df86346c41dc877d4fb747629dc07aea05f4b3dd4a8c58f64a0aeba5d75f967e"
+    "graph.html": "728c06bdc5ca5c396d1e1eb9ac0ab039bd63d173fbdaa15e7ae6c3f924ba92fa",
+    "graph.json": "9266b016a1a78b1d53fb297c5d8843129f1558d23614ab091f6bfbae3bf25e44"
   },
   "schema_version": 1,
-  "source_commit": "61f75f7493ad869793ebc15df070fb0c7350a810",
-  "source_fingerprint": "e076d125be4bb2dd395751be0919ca31256b75a1d8e2501dd8b66dc298c57b31",
+  "source_commit": "b8b8a16e5c266807e06a8051be8e0ad276ab46fd",
+  "source_fingerprint": "fdab731a7be159ca190eff5dbb32457179f601ca67481cece4f3ad06761ba12b",
   "working_tree_changes": [
-    "docs/design/pairing-replacement.md",
     "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/remote-node-client.test.ts",
-    "server/remote-node-client.ts"
+    "server/computer-pairing.test.ts"
   ]
 }

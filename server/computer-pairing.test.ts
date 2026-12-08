@@ -832,15 +832,16 @@ describe('computer pairing lifecycle', () => {
     }
   })
 
-  it('remembers that a modern pairing requires verified events after Reconnect', async () => {
+  it.each(['offline', 'disabled by mismatch'] as const)('remembers that a modern pairing requires verified events after Reconnect (%s)', async (state) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'computer-pairing-test-'))
     directories.push(directory)
     vi.spyOn(RemoteNodeClient.prototype, 'connect').mockImplementation(() => undefined)
-    const info = { id: 'peer', name: 'Peer', version: 'test' }
+    let nodeId = 'peer'
+    const info = { name: 'Peer', version: 'test' }
     let advertised = true
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
       new URL(String(input)).pathname === '/node-api/info'
-        ? Response.json({ ...info, ...(advertised ? { eventSocketIdentity: 1 } : {}) })
+        ? Response.json({ ...info, id: nodeId, ...(advertised ? { eventSocketIdentity: 1 } : {}) })
         : Response.json({ sessions: [], transcript: 'Synthetic recording', durationSeconds: 1 }))
     const service = Object.assign(new EventEmitter(), { providers: () => [] }) as unknown as SessionService
     const identity = { info: { id: 'hub', name: 'Hub', version: 'test' } } as NodeIdentityStore
@@ -849,6 +850,11 @@ describe('computer pairing lifecycle', () => {
     try {
       const original = await manager.addComputer({ baseUrl: 'http://fixture.invalid', token: 'fixture-only' })
       advertised = false
+      if (state === 'disabled by mismatch') {
+        nodeId = 'unrelated-fixture'
+        await expect(manager.reconnectComputer(original.id)).rejects.toMatchObject({ statusCode: 409 })
+        nodeId = 'peer'
+      }
       await manager.reconnectComputer(original.id)
       fetch.mockClear()
       await expect(manager.transcribeAudio(audioOwnerBinding(original), 'fixture.wav', 'audio/wav', Buffer.from('synthetic-audio')))

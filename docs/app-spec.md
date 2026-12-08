@@ -312,7 +312,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   Remove on an older hub. An Add or Replace reply MUST NOT install a route that
   the browser has not seen; a fresh roster decides whether it is still paired.
   Retry that roster once if the first read times out or the gateway returns
-  502, 503, or 504. Session reads do not decide whether to show the computer.
+  502, 503, or 504. Once the roster confirms the pairing, the browser MUST
+  refresh its existing sessions. Failure to read sessions MUST NOT hide a
+  confirmed computer. Retirement MUST discard that pairing's socket-held
+  transcript and task caches, whether first reported by HTTP or the socket.
   See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none

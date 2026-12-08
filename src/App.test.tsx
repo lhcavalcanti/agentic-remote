@@ -142,6 +142,7 @@ import type { DocumentRenderEvent } from './markdown-document/pipeline'
 import { DocumentRendererContext } from './markdown-document/renderer'
 import type { DocumentRenderer } from './markdown-document/renderer'
 import { PWA_UPDATE_EVENT } from './pwa'
+import { SessionPatchReceiver } from './session-patches'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import * as shell from './shell'
 
@@ -21491,13 +21492,59 @@ describe('App', () => {
     expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
     expect(listComputers).toHaveBeenCalledTimes(reads + (rosterTimedOut ? 2 : 1))
 
+    if (outcome === 'confirmed') {
+      vi.mocked(listSessions).mockResolvedValue([session, {
+        ...secondSession, computerId: confirmed.id, computerName: confirmed.name, title: 'Recovered pairing chat',
+      }])
+    }
     await act(async () => { finishVerification(outcome === 'confirmed' ? [computer, confirmed] : [computer]) })
     expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
     if (outcome === 'confirmed') {
       expect(dialog.getByRole('button', { name: 'Remove Verified pairing' })).toBeVisible()
+      fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+      expect(await screen.findByRole('button', { name: /^Recovered pairing chat,/ })).toBeVisible()
     } else {
       expect(dialog.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
     }
+  })
+
+  it('evicts the socket transcript and task bases when a Remove reply arrives before its event', async () => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const old = { ...secondSession, computerId: remote.id }
+    const receive = vi.spyOn(SessionPatchReceiver.prototype, 'receive')
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, old])
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    const socket = MockWebSocket.instances[0]!
+    const publish = (event: unknown) => socket.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    const lifecycleGeneration = remote.lifecycleGeneration
+    act(() => {
+      publish({ type: 'session.upserted', session: old, patchVersion: 1, lifecycleGeneration })
+      publish({
+        type: 'session.tasks.updated', computerId: remote.id, sessionId: old.id,
+        tasks: [], runningCount: 0, supported: true, patchVersion: 1, lifecycleGeneration,
+      })
+    })
+    const receiver = receive.mock.contexts[0] as SessionPatchReceiver
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.click(dialog.getByRole('button', { name: `Remove ${remote.name}` }))
+    await waitFor(() => expect(dialog.queryByRole('button', { name: `Remove ${remote.name}` })).not.toBeInTheDocument())
+
+    const { messages: _messages, ...summary } = old
+    expect(receiver.receive({
+      type: 'session.patched', session: summary, lifecycleGeneration,
+      patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+    })).toBeUndefined()
+    expect(receiver.receive({
+      type: 'session.tasks.patched', computerId: remote.id, sessionId: old.id,
+      runningCount: 0, supported: true, lifecycleGeneration,
+      patch: { from: 1, to: 2, count: 0, tasks: [], removed: [] },
+    })).toBeUndefined()
   })
 
   it.each([true, false])('reconciles an overtaken Remove reply when the newer pairing still exists: %s', async (retained) => {

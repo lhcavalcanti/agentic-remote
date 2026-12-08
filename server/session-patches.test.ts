@@ -977,6 +977,20 @@ describe('task patch receiver', () => {
     expect(receiver.receive(patch(3, 4))).toBeUndefined()
     expect(requests).toHaveLength(2)
   })
+
+  it('evicts only the retired generation’s task bases when a removal is delayed', () => {
+    const requests: Array<HubResyncRequest | HubTasksResyncRequest> = []
+    const receiver = new SessionPatchReceiver((request) => requests.push(request))
+    const held = [task('a'), task('b')]
+    receiver.receive({ ...whole(held, 1), lifecycleGeneration: 'current' })
+    receiver.receive({ ...whole(held, 1), sessionId: 'old', lifecycleGeneration: 'retired' })
+    receiver.receive({ type: 'computer.removed', computerId: 'local', lifecycleGeneration: 'retired' })
+
+    expect(receiver.receive({ ...patch(1, 2), lifecycleGeneration: 'current' }))
+      .toMatchObject({ type: 'session.tasks.updated', tasks: held, lifecycleGeneration: 'current' })
+    expect(receiver.receive({ ...patch(1, 2), sessionId: 'old', lifecycleGeneration: 'retired' })).toBeUndefined()
+    expect(requests).toEqual([{ type: 'session.tasks.resync', computerId: 'local', sessionId: 'old' }])
+  })
 })
 
 describe('session patch receiver', () => {

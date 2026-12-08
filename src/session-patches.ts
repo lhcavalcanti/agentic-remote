@@ -53,14 +53,25 @@ function applyTaskPatch(tasks: readonly BackgroundTask[], patch: BackgroundTasks
  */
 export class SessionPatchReceiver {
   private readonly bases = new Map<string, Base>()
-  private readonly awaiting = new Set<string>()
+  private readonly awaiting = new Map<string, { lifecycleGeneration?: string }>()
   private readonly taskBases = new Map<string, TaskBase>()
-  private readonly awaitingTasks = new Set<string>()
+  private readonly awaitingTasks = new Map<string, { lifecycleGeneration?: string }>()
 
   private readonly requestResync: (request: HubResyncRequest | HubTasksResyncRequest) => void
 
   constructor(requestResync: (request: HubResyncRequest | HubTasksResyncRequest) => void) {
     this.requestResync = requestResync
+  }
+
+  forgetComputer(computerId: string, lifecycleGeneration?: string): void {
+    const prefix = `${computerId}:`
+    for (const held of [this.bases, this.awaiting, this.taskBases, this.awaitingTasks]) {
+      for (const [key, base] of held) {
+        if (key.startsWith(prefix) && (lifecycleGeneration === undefined || base.lifecycleGeneration === lifecycleGeneration)) {
+          held.delete(key)
+        }
+      }
+    }
   }
 
   /** The event to handle, or `undefined` when there is nothing to handle yet. */
@@ -91,8 +102,9 @@ export class SessionPatchReceiver {
         keep + messages.length !== count
       ) {
         this.bases.delete(key)
-        if (!this.awaiting.has(key)) {
-          this.awaiting.add(key)
+        const awaiting = this.awaiting.get(key)
+        if (!awaiting || awaiting.lifecycleGeneration !== event.lifecycleGeneration) {
+          this.awaiting.set(key, { lifecycleGeneration: event.lifecycleGeneration })
           this.requestResync({ type: 'session.resync', computerId, sessionId })
         }
         return undefined
@@ -136,8 +148,9 @@ export class SessionPatchReceiver {
         ? applyTaskPatch(base.tasks, patch) : undefined
       if (!tasks || tasks.length !== patch.count) {
         this.taskBases.delete(key)
-        if (!this.awaitingTasks.has(key)) {
-          this.awaitingTasks.add(key)
+        const awaiting = this.awaitingTasks.get(key)
+        if (!awaiting || awaiting.lifecycleGeneration !== lifecycleGeneration) {
+          this.awaitingTasks.set(key, { lifecycleGeneration })
           this.requestResync({ type: 'session.tasks.resync', computerId, sessionId })
         }
         return undefined
@@ -153,11 +166,7 @@ export class SessionPatchReceiver {
       const key = `${event.computerId}:${event.sessionId}`
       for (const held of [this.bases, this.awaiting, this.taskBases, this.awaitingTasks]) held.delete(key)
     } else if (event.type === 'computer.removed') {
-      for (const held of [this.bases, this.awaiting, this.taskBases, this.awaitingTasks]) {
-        for (const key of [...held.keys()]) {
-          if (key.startsWith(`${event.computerId}:`)) held.delete(key)
-        }
-      }
+      this.forgetComputer(event.computerId, event.lifecycleGeneration)
     }
     return event
   }

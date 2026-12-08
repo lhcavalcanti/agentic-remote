@@ -240,6 +240,9 @@ describe('speech model catalogue', () => {
     const later = new Date(Date.now() + 60_000)
     await utimes(failure, later, later)
     expect(speechModelLocations(speechModelPaths(data, {}))['parakeet-ultra']).toBeUndefined()
+    // As AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=parakeet loads it anyway, so it counts then.
+    expect(speechModelLocations(speechModelPaths(data, { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'parakeet' }))['parakeet-ultra'])
+      .toEqual({ directory: installedParakeetModelDirectory(data), installedBy: 'setup' })
     // A copy Settings downloaded still counts.
     const downloaded = await download(data, 'parakeet-ultra')
     expect(speechModelLocations(speechModelPaths(data, {}))['parakeet-ultra']).toEqual({ directory: downloaded, installedBy: 'settings' })

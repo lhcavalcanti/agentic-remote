@@ -224,6 +224,25 @@ describe('speech model downloads', () => {
     expect(downloads.cancel('zipformer-en')).toBe('not-downloading')
   })
 
+  it('answers a cancel that comes while the disk is being checked once the download has ended', async () => {
+    let checked: (() => void) | undefined
+    const { downloads, requests } = await fixture((archive) => serve(archive), {
+      freeBytes: () => new Promise<number>((resolve) => { checked = () => resolve(10 * 1024 ** 3) }),
+    })
+    const starting = downloads.start('zipformer-en')
+    expect(downloads.cancel('zipformer-en')).toBe('cancelled')
+    let settled = false
+    const stopping = downloads.settled().then(() => { settled = true })
+    await vi.waitFor(() => expect(checked).toBeDefined())
+    expect(settled).toBe(false)
+    checked!()
+    await starting
+    await stopping
+    expect(downloads.progress()).toBeUndefined()
+    expect(downloads.lastFailure()).toBeUndefined()
+    expect(requests).toEqual([])
+  })
+
   it('refuses a cancel once the unpacked model is being put in place, and installs it', async () => {
     let lateCancel: string | undefined
     const { downloads, directory, asset } = await fixture((archive) => serve(archive), {

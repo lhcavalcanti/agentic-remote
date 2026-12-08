@@ -230,6 +230,17 @@ describe('deleting and downloading models', () => {
     expect(await readdir(path.join(data, 'models/speech'))).toEqual([])
   })
 
+  it('reserves every model being deleted, however many at once', async () => {
+    const { data, manager, created } = await harness()
+    await install(data, 'nemotron-streaming', 'settings')
+    const removing = [manager.remove('nemotron-streaming'), manager.remove('zipformer-en')]
+    await expect(manager.use('nemotron-streaming')).rejects.toMatchObject({ statusCode: 409, message: 'Nemotron 3.5 streaming is being deleted from development' })
+    await expect(manager.use('zipformer-en')).rejects.toMatchObject({ statusCode: 409, message: 'Zipformer English is being deleted from development' })
+    await Promise.all(removing)
+    expect(created).toEqual([])
+    expect(await readdir(path.join(data, 'models/speech'))).toEqual([])
+  })
+
   it('does not switch to a model while it is being deleted', async () => {
     const { data, manager, created } = await harness()
     const removing = manager.remove('zipformer-en')

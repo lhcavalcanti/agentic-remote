@@ -2412,8 +2412,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
     load, or stops before it takes over, MUST leave the current one in place
     and say why. Only a copy found where setup, `voice-install`, or Settings
     put it can be used; setup's Parakeet does not count once setup has failed
-    to verify it, as for the default engine, and a model Oracle voice runs
-    from elsewhere is offered for download instead. Live dictation that
+    to verify it, as with the default `auto` engine (a forced `parakeet`
+    engine still loads it), and a model Oracle voice runs from elsewhere is
+    offered for download instead. Live dictation that
     starts after the switch uses the new model. Without that file, or while
     the model it names is not installed, the environment's default applies
     (`auto` finds Parakeet Ultra); releases before 3.4 ignore the file, so a

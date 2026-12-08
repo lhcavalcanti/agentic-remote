@@ -126,8 +126,9 @@ export function TranscriptionSettings({
       const name = speechModelFacts(modelId).name
       const entry = models.models.find((model) => model.id === modelId)
       const failure = failed(modelId, 'download', startedAt)
-      if (entry && (entry.state === 'installed' || entry.state === 'in-use')) setAnnouncement(`Downloaded ${name} on ${models.computerName}`)
-      else if (failure) setAnnouncement(`Downloading ${name} stopped: ${failure}`)
+      // Installed means found where Settings put it: a model Oracle voice runs from elsewhere is in use without that.
+      if (failure) setAnnouncement(`Downloading ${name} stopped: ${failure}`)
+      else if (entry?.installedBy !== undefined) setAnnouncement(`Downloaded ${name} on ${models.computerName}`)
     }
     if (before.switching && !models.switching) {
       const { modelId, startedAt } = before.switching
@@ -140,8 +141,9 @@ export function TranscriptionSettings({
 
   useEffect(() => {
     if (!focusRequest) return
-    // Only while focus is still on that card: a user who moved on keeps their place.
-    if (focusedCard.current === focusRequest.modelId) {
+    // Only where the control focus was on went away with the change: a user who moved on keeps their place.
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (lost && focusedCard.current === focusRequest.modelId) {
       controls.current.get(`${focusRequest.modelId}:${focusRequest.control}`)?.focus()
     }
     setFocusRequest(undefined)
@@ -214,14 +216,18 @@ export function TranscriptionSettings({
     }
   }, [manageModel])
 
-  useEffect(() => {
-    let current = true
+  // The latest answer wins; none is dropped because the page redrew meanwhile.
+  const capabilityRequests = useRef(0)
+  const refreshCapabilities = useCallback(() => {
+    const request = ++capabilityRequests.current
+    const latest = () => mounted.current && request === capabilityRequests.current
     fetchCapabilities().then(
-      (reported) => { if (current) setCapabilities(reported) },
-      () => { if (current) setCapabilities('failed') },
+      (reported) => { if (latest()) setCapabilities(reported) },
+      () => { if (latest()) setCapabilities((last) => (typeof last === 'object' ? last : 'failed')) },
     )
-    return () => { current = false }
   }, [fetchCapabilities])
+
+  useEffect(() => { refreshCapabilities() }, [refreshCapabilities])
 
   // Live dictation follows the model in use, so ask again once another one takes over or comes up.
   const engineKey = models && !models.unavailable
@@ -232,11 +238,8 @@ export function TranscriptionSettings({
     if (engineKey === undefined) return
     const before = lastEngineKey.current
     lastEngineKey.current = engineKey
-    if (before === undefined || before === engineKey) return
-    let current = true
-    fetchCapabilities().then((reported) => { if (current) setCapabilities(reported) }, () => undefined)
-    return () => { current = false }
-  }, [engineKey, fetchCapabilities])
+    if (before !== undefined && before !== engineKey) refreshCapabilities()
+  }, [engineKey, refreshCapabilities])
 
   useEffect(() => {
     let current = true

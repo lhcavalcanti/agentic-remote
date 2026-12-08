@@ -28,6 +28,8 @@ export interface SpeechModelPaths {
   downloads: string
   /** Where setup records that it could not install or verify Parakeet. */
   parakeetSetupFailure: string
+  /** Whether that record keeps setup's Parakeet out, as with the default `auto` engine; a forced `parakeet` loads it anyway. */
+  honourSetupFailure: boolean
 }
 
 export type SpeechModelInstallation = NonNullable<SpeechModel['installedBy']>
@@ -44,6 +46,7 @@ export function speechModelPaths(dataDirectory: string, env: NodeJS.ProcessEnv):
     voiceProfiles: path.join(dataDirectory, 'models', 'oracle-voice', 'active'),
     downloads: path.join(dataDirectory, 'models', 'speech'),
     parakeetSetupFailure: parakeetSetupFailureRecord(dataDirectory),
+    honourSetupFailure: (env.AGENTIC_REMOTE_TRANSCRIPTION_ENGINE?.trim().toLowerCase() || 'auto') !== 'parakeet',
   }
 }
 
@@ -51,8 +54,8 @@ export function speechModelPaths(dataDirectory: string, env: NodeJS.ProcessEnv):
  * Where each installed model is, by the files its recognizer loads: the
  * configured Parakeet directory instead of setup's when one is set, a voice
  * profile's speech-to-text directory, then what Settings downloaded. Setup's
- * Parakeet does not count once setup has failed to verify it, as for the
- * default engine.
+ * Parakeet does not count once setup has failed to verify it, as with the
+ * default `auto` engine, unless the engine is forced to `parakeet`.
  */
 export function speechModelLocations(paths: SpeechModelPaths): Partial<Record<SpeechModelId, SpeechModelLocation>> {
   const locations: Partial<Record<SpeechModelId, SpeechModelLocation>> = {}
@@ -64,7 +67,7 @@ export function speechModelLocations(paths: SpeechModelPaths): Partial<Record<Sp
     const installedByProfile: SpeechModelLocation = id === 'parakeet-ultra' && paths.configuredParakeet
       ? { directory: paths.configuredParakeet, installedBy: sameDirectory(paths.configuredParakeet, install) ? 'setup' : 'configured' }
       : { directory: install, installedBy }
-    const rejected = id === 'parakeet-ultra' && !paths.configuredParakeet
+    const rejected = id === 'parakeet-ultra' && !paths.configuredParakeet && paths.honourSetupFailure
       && failedSinceActivation(paths.parakeetSetupFailure, path.dirname(install))
     const candidates = [
       ...(rejected ? [] : [installedByProfile]),

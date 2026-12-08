@@ -259,6 +259,39 @@ describe('managing speech-to-text models', () => {
     expect(within(nemotron).queryByRole('button', { name: /^Use for dictation/ })).toBeNull()
   })
 
+  it('says a download stopped, not that it finished, for a model Oracle voice runs from elsewhere', async () => {
+    const voiceOnly = (change: Partial<TranscriptionModels>) => listing({ state: 'not-installed' }, {
+      models: installed.models.map((entry) => entry.id === 'nemotron-streaming' ? { ...entry, state: 'in-use', oracleVoice: true } : entry),
+      ...change,
+    })
+    const started = voiceOnly({
+      download: { modelId: 'nemotron-streaming', phase: 'downloading', receivedBytes: 1, totalBytes: 475_273_363, startedAt: at },
+    })
+    const failed = voiceOnly({
+      lastFailure: { modelId: 'nemotron-streaming', action: 'download', message: 'The download of Nemotron 3.5 streaming does not match its pinned checksum', at },
+    })
+    vi.useFakeTimers()
+    setup([started, failed], async () => failed)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    await poll()
+    expect(screen.getByText('Downloading Nemotron 3.5 streaming stopped: The download of Nemotron 3.5 streaming does not match its pinned checksum'))
+      .toHaveAttribute('role', 'status')
+    expect(screen.queryByText(/^Downloaded/)).toBeNull()
+  })
+
+  it('leaves focus where the user moved it in the same card while a delete was on its way', async () => {
+    const answer = deferred<TranscriptionModels>()
+    setup([installed], async () => answer.promise)
+    const zipformer = await screen.findByRole('listitem', { name: 'Zipformer English' })
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete Zipformer English' }))
+    fireEvent.click(within(zipformer).getByRole('button', { name: 'Delete' }))
+    const licence = within(zipformer).getByRole('link', { name: 'Apache-2.0' })
+    licence.focus()
+    await act(async () => { answer.resolve(notInstalled) })
+    expect(await screen.findByText('Deleted Zipformer English from development')).toBeInTheDocument()
+    expect(licence).toHaveFocus()
+  })
+
   it('leaves focus where the user moved it while a delete was on its way', async () => {
     const answer = deferred<TranscriptionModels>()
     setup([installed], async () => answer.promise)

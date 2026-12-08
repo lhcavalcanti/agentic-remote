@@ -143,8 +143,8 @@ export class SpeechModelManager implements SpeechModelManagement {
   /** The chosen model's worker while it loads. */
   #pending: SpeechWorker | undefined
   #switched: Promise<void> = Promise.resolve()
-  /** A model being deleted, which nothing may start using meanwhile. */
-  #deleting: SpeechModelId | undefined
+  /** Models being deleted, which nothing may start using meanwhile. */
+  readonly #deleting = new Set<SpeechModelId>()
 
   constructor(options: SpeechModelManagerOptions) {
     this.#options = options
@@ -192,7 +192,7 @@ export class SpeechModelManager implements SpeechModelManagement {
     if (this.#switching) {
       throw new ModelManagementRefusal(`${computer} is already switching to ${speechModelFacts(this.#switching.modelId).name}`, 409)
     }
-    if (this.#deleting === id) throw new ModelManagementRefusal(`${name} is being deleted from ${computer}`, 409)
+    if (this.#deleting.has(id)) throw new ModelManagementRefusal(`${name} is being deleted from ${computer}`, 409)
     const location = this.#locations()[id]
     if (!location) throw new ModelManagementRefusal(`${name} is not installed on ${computer}`, 409)
     const { worker } = this.#options
@@ -208,7 +208,7 @@ export class SpeechModelManager implements SpeechModelManagement {
   async remove(id: SpeechModelId): Promise<void> {
     const computer = this.#options.computerName()
     const name = speechModelFacts(id).name
-    if (this.#deleting === id) throw new ModelManagementRefusal(`${name} is being deleted from ${computer}`, 409)
+    if (this.#deleting.has(id)) throw new ModelManagementRefusal(`${name} is being deleted from ${computer}`, 409)
     const location = this.#locations()[id]
     if (!location) throw new ModelManagementRefusal(`${name} is not installed on ${computer}`, 409)
     if (location.installedBy !== 'settings') throw new ModelManagementRefusal(keptReason(name, location), 409)
@@ -223,14 +223,14 @@ export class SpeechModelManager implements SpeechModelManagement {
     }
     // Moved aside first, so the model is gone at once even if removing its files is interrupted.
     const trash = path.join(this.#options.paths.downloads, `.trash-${id}-${randomBytes(6).toString('hex')}`)
-    this.#deleting = id
+    this.#deleting.add(id)
     try {
       await rename(location.directory, trash)
     } catch (error) {
       this.#fail(id, 'delete', `${name} could not be deleted from ${computer}: ${messageOf(error)}`)
       throw new ModelManagementRefusal(this.#failure!.message, 409)
     } finally {
-      this.#deleting = undefined
+      this.#deleting.delete(id)
     }
     await rm(trash, { recursive: true, force: true }).catch(() => undefined)
     this.#options.log?.info({ modelId: id }, 'Speech-to-text model deleted')

@@ -120,6 +120,18 @@ export class SpeechModelDownloads {
     }
     // Claimed before the first await, so two requests cannot both start.
     this.#running = running
+    const prepared = this.#prepare(running, asset)
+    // Ends once the download has, however it ends, so a cancel can answer after it.
+    this.#done = prepared.then(() => this.#run(running, asset), () => undefined)
+    await prepared
+    this.#options.log?.info({ modelId: id, bytes: asset.bytes }, 'Speech-to-text model download started')
+    return this.progress() ?? { ...running.progress }
+  }
+
+  /** Checks the disk has room, then makes the directory; a refusal releases the claim. */
+  async #prepare(running: Running, asset: SpeechModelAsset): Promise<void> {
+    const computer = this.#options.computerName()
+    const name = speechModelFacts(running.id).name
     try {
       // Asked where the directory will be, before creating anything on a disk that may be full.
       const free = await (this.#options.freeBytes ?? availableBytes)(await nearestExisting(this.#options.directory))
@@ -135,10 +147,7 @@ export class SpeechModelDownloads {
       this.#running = undefined
       throw error
     }
-    if (this.#failure?.modelId === id) this.#failure = undefined
-    this.#options.log?.info({ modelId: id, bytes: asset.bytes }, 'Speech-to-text model download started')
-    this.#done = this.#run(running, asset)
-    return this.progress()!
+    if (this.#failure?.modelId === running.id) this.#failure = undefined
   }
 
   /** Stops the model's download, if it is the one running and not yet being put in place; nothing of it is kept. */
@@ -178,6 +187,8 @@ export class SpeechModelDownloads {
     const name = speechModelFacts(running.id).name
     let staging: string | undefined
     try {
+      // Cancelled while the disk was being checked.
+      if (running.cancelled) return
       staging = await mkdtemp(path.join(this.#options.directory, `.staging-${running.id}-`))
       const archive = path.join(staging, 'download')
       await this.#fetch(running, asset, archive)

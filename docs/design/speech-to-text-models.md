@@ -113,8 +113,9 @@ transcribing computer
   identical by a test): regular files and directories only, no escaping
   paths, and the pinned entry count and size. Only a checked tree is renamed
   into place; staging and trash directories are removed after a failure and
-  at the next start, and the extractor ends with the server that started it,
-  so nothing unpacks after a crash. One download runs at a time. It can be
+  at the next start, and the extractor ends with the server that started it
+  (at once on Linux, where the kernel kills it; within 0.2 s elsewhere), so
+  nothing unpacks after a crash. One download runs at a time. It can be
   cancelled until the checked model is being put in place, and a cancel
   answers once the download has stopped.
 - **Use** builds a worker for the chosen model and starts it while the
@@ -124,8 +125,8 @@ transcribing computer
   before it takes over, or a computer that stays busy for 10 minutes, leaves
   the current model in place. Only a copy found where setup, voice-install,
   or Settings put it can be used: setup's Parakeet does not count once setup
-  has failed to verify it (as `auto` has it), but a copy Settings downloaded
-  does.
+  has failed to verify it (as `auto` has it; a forced `parakeet` engine still
+  loads it), but a copy Settings downloaded does.
   At start, an installed chosen model replaces the environment's default; a
   missing one is logged and the default applies. Releases before 3.4 ignore
   the file, so a rollback returns to the default.

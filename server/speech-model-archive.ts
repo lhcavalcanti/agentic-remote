@@ -148,14 +148,23 @@ except (tarfile.TarError, OSError) as error:
 `
 
 /**
- * Runs before the extractor and ends Python as soon as the server that
- * started it is gone, so an unpacking a crash cut short cannot write into a
- * directory the next start has already cleaned up.
+ * Runs before the extractor and ends Python with the server that started it,
+ * so an unpacking a crash cut short cannot write into a directory the next
+ * start has already cleaned up: at once on Linux, where the kernel kills it
+ * when the server exits, and within a fifth of a second elsewhere or if the
+ * server was already gone.
  */
 const EXIT_WITH_SERVER = String.raw`import os, threading, time
 
-def _exit_with_server(server=int(os.environ["AGENTIC_REMOTE_EXTRACTOR_PARENT"])):
-    while os.getppid() == server:
+_server = int(os.environ["AGENTIC_REMOTE_EXTRACTOR_PARENT"])
+try:
+    import ctypes, signal
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+except Exception:
+    pass
+
+def _exit_with_server():
+    while os.getppid() == _server:
         time.sleep(0.2)
     os._exit(1)
 

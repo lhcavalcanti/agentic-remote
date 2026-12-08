@@ -187,6 +187,7 @@ export interface TerminalHandoff {
   dispatchedAt: string
   content: string
   handedAt: string
+  workingAtSubmit?: boolean
   precedingDispatchAt?: string
 }
 

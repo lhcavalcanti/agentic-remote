@@ -6007,6 +6007,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // typed in front of the held work.
     const confirm = terminalBacked ? () => this.assertSendNotHeld(sessionId) : undefined
     confirm?.()
+    let workingAtSubmit = steer && !besideBackgroundShells
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
       ? { idleOnly: true }
       : steer
@@ -6015,7 +6016,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ...(replaceTerminalDraft ? { replaceExistingInput: true } : {}),
             ...(besideBackgroundShells
               ? { backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) } }
-              : {}),
+              : { onSubmitted: (working) => { if (working !== undefined) workingAtSubmit = working } }),
           }
         : replaceTerminalDraft
           ? { replaceExistingInput: true }
@@ -6079,10 +6080,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       // Receipt persistence may fail and release the recovery's FIFO. Install
       // its independent post-send barrier first, retaining failures for retry.
-      const preceding = steer && !besideBackgroundShells ? this.store.terminalHandoff(sessionId) : undefined
-      const handoff = !answerDelivery && (!steer || besideBackgroundShells || preceding)
+      const preceding = workingAtSubmit ? this.store.terminalHandoff(sessionId) : undefined
+      const handoff = !answerDelivery
         ? {
-            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(),
+            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
             precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
           }
         : undefined
@@ -10363,10 +10364,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const queueDispatchAt = this.store.queueDispatchAt(sessionId)
     const handoff = projection && this.store.terminalHandoff(sessionId)
-    const expired = projection && handoff
-      ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
+      if (projection && handoff) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
@@ -10386,8 +10386,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
-    let status = expired?.status ?? (projection ? projection.status() : statusFromEvents(events))
-    let foregroundTurnActive = expired?.foregroundTurnActive ?? foregroundTurnOpen(events)
+    const loggedStatus = projection ? projection.status() : statusFromEvents(events)
+    const loggedForeground = foregroundTurnOpen(events)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
     const runtimeFromLog = projection?.runtime()
@@ -10395,16 +10395,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const contextCwd = projection
       ? projection.contextChanged()
       : contextChangedInEvents(events)
-    if (queueDispatchAt && !expired) {
-      const dispatchTime = Date.parse(queueDispatchAt)
-      const completion = projection
-        ? projection.foregroundCompletedSince(dispatchTime)
-        : foregroundCompletedSince(events, dispatchTime)
+    const dispatchTime = queueDispatchAt ? Date.parse(queueDispatchAt) : NaN
+    const completion = queueDispatchAt && (projection
+      ? projection.foregroundCompletedSince(dispatchTime)
+      : foregroundCompletedSince(events, dispatchTime))
+    const recordedTurn = projection?.foregroundTurnRecordedSince(dispatchTime)
+    const expired = projection && handoff
+      ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
+    let status = expired?.status ?? loggedStatus
+    let foregroundTurnActive = expired?.foregroundTurnActive ?? loggedForeground
+    if (queueDispatchAt && this.store.queueDispatchAt(sessionId) === queueDispatchAt) {
       // An idle or interrupt row by itself is not evidence that a tracked
       // handoff began. Keep the text until it starts or the deadline expires.
-      if (completion && (!projection || projection.foregroundTurnRecordedSince(dispatchTime) ||
+      if (completion && (!projection || recordedTurn ||
           !this.store.hasTrackedTerminalHandoff(sessionId, queueDispatchAt))) {
         await this.store.clearQueueDispatch(sessionId, queueDispatchAt)
+        status = loggedStatus
+        foregroundTurnActive = loggedForeground
       } else {
         status = 'running'
         // The accepted terminal handoff can precede its foreground lifecycle log.
@@ -10503,8 +10510,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.terminalHandoffStartExpired(handoff)) return
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
-    const keepForeground = handoff.precedingDispatchAt !== undefined && projection.status() === 'running' &&
-      projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt))
+    const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
+      (handoff.precedingDispatchAt === undefined ||
+        projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt)))
     const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground })
     if (expired) this.publish(expired)
     return expired

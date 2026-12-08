@@ -1452,6 +1452,47 @@ describe('Terminal handoff start deadline', () => {
     await expect(f.service.restartSession('pending')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
   })
 
+  it('tracks a new unlogged message when the busy pane became idle before submission', async () => {
+    const f = await deliver()
+    f.advance(1_000)
+    f.append({
+      id: 'previous-confirmed-turn', parentId: null, timestamp: new Date().toISOString(),
+      type: 'assistant.turn_start', data: { turnId: 'foreground' },
+    })
+    await f.service.refreshTranscripts()
+    f.advance(2_000)
+    f.terminal.capture.mockResolvedValue(readyComposer('', true))
+    f.terminal.send.mockImplementationOnce(async (...args: unknown[]) => {
+      f.terminal.capture.mockResolvedValue(readyComposer())
+      const options = args[3] as { onSubmitted?: (working: boolean) => void }
+      options.onSubmitted?.(false)
+      return true
+    })
+    await f.service.sendMessage('pending', 'This became a new turn')
+    f.advance(63_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({
+      status: 'error', failedPrompt: { content: 'This became a new turn', uncertain: true },
+    })
+    await expect(f.service.restartSession('pending')).resolves.toMatchObject({ status: 'idle' })
+  })
+
+  it('settles a newer command completion while an earlier handoff expires in the same poll', async () => {
+    const f = await deliver()
+    f.advance(1_000)
+    await f.store.markTerminalPromptDispatched('pending', new Date().toISOString(), 'Sent command')
+    f.advance(61_000)
+    f.append({
+      id: 'command-idle', parentId: null, timestamp: new Date().toISOString(),
+      type: 'session.idle', data: {}, ephemeral: true,
+    })
+    await f.service.refreshTranscripts()
+    expect(f.store.queueDispatchAt('pending')).toBeUndefined()
+    expect(f.service.getSession('pending')).toMatchObject({
+      status: 'idle', failedPrompt: { content, uncertain: true },
+    })
+  })
+
   it('allows Restart when the idle pane took a message but only an older turn is in the log', async () => {
     const f = await deliver(false, undefined, 'old-turn')
     f.advance(61_000)

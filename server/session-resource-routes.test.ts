@@ -377,13 +377,17 @@ describe('session resource hub and authenticated node routes', () => {
     const reading = get('skills').then((response) => response)
     await vi.waitFor(() => expect(nodeService.listSkills).toHaveBeenCalled())
     await hub.manager!.removeComputer(computer.id)
-    if (repair) await hub.manager!.registerComputer(pairing)
+    const repaired = repair ? await hub.manager!.registerComputer(pairing) : undefined
     pending.resolve(snapshot)
     const response = await reading
     // Cancellation settles at removal, before any later registration exists.
     expect(response.statusCode).toBe(404)
     expect(response.body).not.toContain('stale-response')
-    if (repair) expect((await get('skills')).json().skills[0].name).toBe('node-skill')
+    if (repaired) {
+      expect(repaired.id).not.toBe(computer.id)
+      expect((await get('skills')).statusCode).toBe(404)
+      expect((await get('skills', repaired.id)).json().skills[0].name).toBe('node-skill')
+    }
   })
 
   it.each(['cwd', 'provider', 'remove'] as const)('discards a resource read when the session changes %s', async (change) => {

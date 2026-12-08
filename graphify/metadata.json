@@ -1269,7 +1269,7 @@
     "server/last-opened-session-routes.test.ts": "1ff45112e59c9262ef62b662479eb3f9605da140b2c208d97abeba53b6de57f1",
     "server/last-opened-session-store.test.ts": "9657269d35242a91f3ad745538cbc2a7abf9f60a19555da31149a567801684d4",
     "server/last-opened-session-store.ts": "09b0e1544644ba7c3b2bd0572cbe898ad780bc3d2c37eba6844f79349bd88855",
-    "server/launch-identity.test.ts": "d3f70129efb5acbd1e4655a96adba72986d91b0d7aab32e63fa8fb299717e36b",
+    "server/launch-identity.test.ts": "fa5ac612e2db6292c9747da8d76bb19bad9d82f384a3393377e206a66404df9c",
     "server/launch-identity.ts": "8405fbda74eab16c2dbe63049a5d9838275d75cea8d1b725f89e994c9e23cba2",
     "server/live-dictation-host.test.ts": "ffedafcbdefb098ea04fc580f2eb3c4341729b060bedf1bdad0ad4d5805d9bec",
     "server/live-dictation-host.ts": "5c640b67e3f6ad0444346f76426da8d335323d0b2e78267c2a4de0d8dde6ed40",
@@ -1437,7 +1437,7 @@
     "server/session-resource-cancellation.test.ts": "cda2bdb53d746f5062c123d18289a61b745fb1b9da5ee642c3142d01310b06a8",
     "server/session-resource-clear.test.ts": "05e065bd0be49e7496eb77585908bb5f63dfe0a4eecf41b282372e160122ece1",
     "server/session-resource-providers.test.ts": "f37d050324717151b783d1d6cb75367a42bfc23faad66da6e6f22c84e22d3848",
-    "server/session-resource-routes.test.ts": "f44a0be160caf9a228cd57a0b8736587ce309cefe0f2bd25ddb52db85a4d5b87",
+    "server/session-resource-routes.test.ts": "238cd4f6266f1b6a5501bc3b1319e6bd80df3f9cae8061553aee81047fb3ceda",
     "server/session-resource-transport.test.ts": "fcaff11385785b8b2d9805dd51533fead8f4d7afce8901abdb0fdf3113254a55",
     "server/session-resource-transport.ts": "fb4c03106830ebaa394608536270ce2861d67039811eeedf258d4276436b7c27",
     "server/session-resources.test.ts": "5728f3537fc81a925285431eac7b417c1b4d11397e932653d8c9a056053e4a96",
@@ -2189,29 +2189,16 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e231b9aa12e2f353124df85922d1d50f03128432115ce4fba46e4a996d327b72",
+    "GRAPH_REPORT.md": "6849c7c1dcdff39b9fb2c321b2455fa3aec292e5de56ff7610dfaa934eb934bf",
     "communities.json": "a598cd9d486f29c63a889ae63065e213b1abbfe2885b38806e4cc4af583ba32f",
-    "graph.html": "d43454f11e5676916255f5e9166fdee93fb1ea1124b612385088859aefcd8084",
-    "graph.json": "1996881cb4ef52131b871fa347b1712254fe22d18d3e98064139f90fb5c7dfee"
+    "graph.html": "10a9d1e191cf82b01ed9d15bf4ed6c247cc3f9313f38a984b9ef9fd9887ccdca",
+    "graph.json": "8d43f5d89528c4174283a90af0fc7a918b108cd494a25f07b3e6719d4386b622"
   },
   "schema_version": 1,
-  "source_commit": "4638e83dceef94991980c0ac598a598724fa4084",
-  "source_fingerprint": "6a26b2fb4674c71d4011e358bbab09fde10c54600ca68b65bb3f319164c310d8",
+  "source_commit": "a0c668dfe72102b3ed34a13ada54b63e634526c5",
+  "source_fingerprint": "a979df12bca96b9978a38c2257cdadae588637597afd2fcf6834e9e1afdb37c9",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/design/pairing-replacement.md",
-    "docs/design/scheduler.md",
-    "server/audio-owners.test.ts",
-    "server/computer-manager.ts",
-    "server/computer-pairing.test.ts",
-    "server/computer-registry.test.ts",
-    "server/computer-registry.ts",
-    "server/hub-routes.ts",
-    "server/multi-node.test.ts",
-    "server/schedule-launcher.test.ts",
-    "server/schedule-launcher.ts",
-    "server/scheduler-dispatcher.ts",
-    "server/scheduler-store.ts",
-    "server/scheduler.test.ts"
+    "server/launch-identity.test.ts",
+    "server/session-resource-routes.test.ts"
   ]
 }

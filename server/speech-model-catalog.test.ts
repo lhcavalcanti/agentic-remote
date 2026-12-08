@@ -1,17 +1,21 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SPEECH_MODELS } from '../shared/transcription-models.js'
+import { SPEECH_MODELS, transcriptionModelsSchema, type SpeechModelId } from '../shared/transcription-models.js'
 import {
   LocalTranscriptionModels,
+  speechModelLocations,
   speechModelPaths,
   unreachableTranscriptionModels,
+  type SpeechModelManagement,
 } from './speech-model-catalog.js'
 import { ORACLE_VOICE_RECOGNIZER_FILES } from './oracle-voice-config.js'
+import { RECOGNIZER_FILES, SPEECH_MODEL_ASSETS } from './speech-model-assets.js'
 import {
   installedParakeetModelDirectory,
   PARAKEET_MODEL_FILES,
+  parakeetSetupFailureRecord,
   type TranscriptionEngineConfig,
 } from './transcription-engine-config.js'
 
@@ -41,20 +45,34 @@ async function installModels(data: string): Promise<void> {
   for (const file of ['tokens.txt', ...Object.values(ORACLE_VOICE_RECOGNIZER_FILES.nemotron)]) await touch(path.join(nemotron, file))
 }
 
+/** As app.ts builds it: the worker runs Parakeet unless told otherwise, and none runs where no model loads. */
 function catalogue(data: string, engine: TranscriptionEngineConfig, options: {
   voiceSttProfile?: 'zipformer' | 'nemotron'
   voiceSttDirectory?: string
-  worker?: { readonly state: 'stopped' | 'starting' | 'ready' | 'failed' }
+  worker?: { readonly state: 'stopped' | 'starting' | 'ready' | 'failed'; readonly model?: SpeechModelId }
+  management?: SpeechModelManagement
+  env?: NodeJS.ProcessEnv
 } = {}) {
   return new LocalTranscriptionModels({
     computerName: () => 'development',
-    engine,
-    worker: options.worker,
+    transcribes: engine.engine !== 'delegated',
+    ...(engine.engine === 'parakeet' ? { threads: engine.parakeet.threads } : {}),
+    worker: engine.engine === 'parakeet' ? { state: 'ready', model: 'parakeet-ultra', ...options.worker } : options.worker,
     voiceSttProfile: options.voiceSttProfile,
     voiceSttDirectory: options.voiceSttDirectory,
-    paths: speechModelPaths(data, {}, engine),
+    paths: speechModelPaths(data, options.env ?? {}),
+    management: options.management,
   })
 }
+
+/** Installs a model where Settings puts the ones it downloads. */
+async function download(data: string, id: SpeechModelId): Promise<string> {
+  const directory = path.join(data, 'models/speech', SPEECH_MODELS.find((model) => model.id === id)!.version)
+  for (const file of RECOGNIZER_FILES[SPEECH_MODEL_ASSETS[id].recognizer]) await touch(path.join(directory, file))
+  return directory
+}
+
+const noManagement: SpeechModelManagement = { downloading: () => undefined, switching: () => undefined, lastFailure: () => undefined }
 
 const parakeetEngine = (data: string): TranscriptionEngineConfig => ({
   engine: 'parakeet',
@@ -103,7 +121,7 @@ describe('speech model catalogue', () => {
 
     const parakeet = await catalogue(data, parakeetEngine(data)).snapshot()
     expect(parakeet.computerName).toBe('development')
-    expect(parakeet.engine).toEqual({ name: 'parakeet', threads: 4 })
+    expect(parakeet.engine).toEqual({ name: 'parakeet', threads: 4, model: 'parakeet-ultra' })
     expect(Object.fromEntries(parakeet.models.map((model) => [model.id, model.state]))).toEqual({
       'parakeet-ultra': 'in-use',
       'nemotron-streaming': 'installed',
@@ -133,7 +151,7 @@ describe('speech model catalogue', () => {
     expect(failed.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('installed')
 
     const ready = await catalogue(data, parakeetEngine(data), { worker: { state: 'ready' } }).snapshot()
-    expect(ready.engine).toEqual({ name: 'parakeet', threads: 4 })
+    expect(ready.engine).toEqual({ name: 'parakeet', threads: 4, model: 'parakeet-ultra' })
     expect(ready.models.find((model) => model.id === 'parakeet-ultra')?.state).toBe('in-use')
   })
 
@@ -157,8 +175,11 @@ describe('speech model catalogue', () => {
     const pinned = await catalogue(data, { engine: 'parakeet', parakeet: { modelDirectory: path.join(data, 'parakeet-link'), threads: 4 } }, {
       voiceSttProfile: 'nemotron',
       voiceSttDirectory: nemotron,
+      env: { AGENTIC_REMOTE_PARAKEET_MODEL_DIR: path.join(data, 'parakeet-link') },
     }).snapshot()
     expect(pinned.models.map((model) => model.version)).toEqual(SPEECH_MODELS.map((model) => model.version))
+    // Setup's own install, named in the environment, is still setup's.
+    expect(pinned.models.find((model) => model.id === 'parakeet-ultra')?.installedBy).toBe('setup')
 
     // A directory named like the pinned build is still not known to hold it.
     const custom = path.join(data, 'models/custom/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8')
@@ -166,6 +187,7 @@ describe('speech model catalogue', () => {
     const configured = await catalogue(data, { engine: 'parakeet', parakeet: { modelDirectory: custom, threads: 4 } }, {
       voiceSttProfile: 'zipformer',
       voiceSttDirectory: path.join(data, 'voices', 'z'.repeat(240)),
+      env: { AGENTIC_REMOTE_PARAKEET_MODEL_DIR: custom },
     }).snapshot()
     expect(Object.fromEntries(configured.models.map((model) => [model.id, model.version]))).toEqual({
       'parakeet-ultra': 'custom',
@@ -183,6 +205,102 @@ describe('speech model catalogue', () => {
     expect(models.models.map((model) => model.measurable)).toEqual([false, false, false])
     expect(models.models.some((model) => 'measurement' in model)).toBe(false)
     expect(models).not.toHaveProperty('measuring')
+  })
+
+  it('finds each model where it was installed, and says what put it there and what it takes on disk', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    const zipformer = await download(data, 'zipformer-en')
+    expect(speechModelLocations(speechModelPaths(data, {}))).toEqual({
+      'parakeet-ultra': { directory: installedParakeetModelDirectory(data), installedBy: 'setup' },
+      'nemotron-streaming': {
+        directory: path.join(data, 'models/oracle-voice/active/multilingual-quality/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11'),
+        installedBy: 'voice-install',
+      },
+      'zipformer-en': { directory: zipformer, installedBy: 'settings' },
+    })
+    // AGENTIC_REMOTE_PARAKEET_MODEL_DIR replaces setup's directory, even while it holds no model.
+    expect(speechModelLocations(speechModelPaths(data, { AGENTIC_REMOTE_PARAKEET_MODEL_DIR: 'models/custom' }))['parakeet-ultra']).toBeUndefined()
+    const custom = path.join(data, 'models/custom')
+    for (const file of PARAKEET_MODEL_FILES) await touch(path.join(custom, file))
+    expect(speechModelLocations(speechModelPaths(data, { AGENTIC_REMOTE_PARAKEET_MODEL_DIR: 'models/custom' }))['parakeet-ultra'])
+      .toEqual({ directory: custom, installedBy: 'configured' })
+
+    const models = await catalogue(data, parakeetEngine(data), { management: noManagement }).snapshot()
+    const zipformerCard = models.models.find((model) => model.id === 'zipformer-en')!
+    // Four files of "model": five bytes each.
+    expect(zipformerCard).toMatchObject({ installedBy: 'settings', usedBytes: 20, removable: true })
+  })
+
+  it('passes over setup’s Parakeet once setup has failed to verify it, as the default engine does', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    const failure = parakeetSetupFailureRecord(data)
+    await touch(failure)
+    const later = new Date(Date.now() + 60_000)
+    await utimes(failure, later, later)
+    expect(speechModelLocations(speechModelPaths(data, {}))['parakeet-ultra']).toBeUndefined()
+    // As AGENTIC_REMOTE_TRANSCRIPTION_ENGINE=parakeet loads it anyway, so it counts then.
+    expect(speechModelLocations(speechModelPaths(data, { AGENTIC_REMOTE_TRANSCRIPTION_ENGINE: 'parakeet' }))['parakeet-ultra'])
+      .toEqual({ directory: installedParakeetModelDirectory(data), installedBy: 'setup' })
+    // A copy Settings downloaded still counts.
+    const downloaded = await download(data, 'parakeet-ultra')
+    expect(speechModelLocations(speechModelPaths(data, {}))['parakeet-ultra']).toEqual({ directory: downloaded, installedBy: 'settings' })
+  })
+
+  it('reports the model the worker runs as in use, and lets Settings delete only what it downloaded and nothing uses', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    await download(data, 'zipformer-en')
+    const models = await catalogue(data, parakeetEngine(data), {
+      worker: { state: 'ready', model: 'zipformer-en' },
+      voiceSttProfile: 'nemotron',
+      management: noManagement,
+    }).snapshot()
+    expect(models.engine).toEqual({ name: 'parakeet', threads: 4, model: 'zipformer-en' })
+    expect(models.manageable).toBe(true)
+    expect(models.models.map((model) => [model.id, model.state, model.removable, model.oracleVoice ?? false])).toEqual([
+      // Setup installs Parakeet again, and Oracle voice's profile owns Nemotron.
+      ['parakeet-ultra', 'installed', false, false],
+      ['nemotron-streaming', 'in-use', false, true],
+      ['zipformer-en', 'in-use', false, false],
+    ])
+    // Without management, as on an older computer, nothing is removable.
+    const unmanaged = await catalogue(data, parakeetEngine(data), { worker: { state: 'ready', model: 'parakeet-ultra' } }).snapshot()
+    expect(unmanaged.manageable).toBeUndefined()
+    expect(unmanaged.models.find((model) => model.id === 'zipformer-en')).toMatchObject({ state: 'installed', removable: false })
+    // A worker that failed still holds its model, which Settings may not delete until another is chosen.
+    const failed = await catalogue(data, parakeetEngine(data), { worker: { state: 'failed', model: 'zipformer-en' }, management: noManagement }).snapshot()
+    expect(failed.models.find((model) => model.id === 'zipformer-en')).toMatchObject({ state: 'installed', removable: false })
+  })
+
+  it('reports what Settings is doing with the models', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    await download(data, 'zipformer-en')
+    const switching = { modelId: 'zipformer-en' as const, phase: 'waiting' as const, startedAt: '2026-12-08T04:00:00.000Z' }
+    const progress = { modelId: 'nemotron-streaming' as const, phase: 'downloading' as const, receivedBytes: 10, totalBytes: 100, startedAt: '2026-12-08T04:00:00.000Z' }
+    const failure = { modelId: 'nemotron-streaming' as const, action: 'download' as const, message: 'The download stopped', at: '2026-12-08T03:00:00.000Z' }
+    const models = await catalogue(data, parakeetEngine(data), {
+      management: { downloading: () => progress, switching: () => switching, lastFailure: () => failure },
+    }).snapshot()
+    expect(models).toMatchObject({ download: progress, switching, lastFailure: failure })
+    // The model being switched to cannot be deleted meanwhile.
+    expect(models.models.find((model) => model.id === 'zipformer-en')?.removable).toBe(false)
+  })
+
+  it('shortens a long failure to what a list may carry, so a hub still shows it', async () => {
+    const data = await dataDirectory()
+    await installModels(data)
+    const message = `Nemotron 3.5 streaming could not load on development: ${'onnxruntime said no. '.repeat(30)}`
+    const failure = { modelId: 'nemotron-streaming' as const, action: 'use' as const, message, at: '2026-12-08T03:00:00.000Z' }
+    const models = await catalogue(data, parakeetEngine(data), {
+      management: { downloading: () => undefined, switching: () => undefined, lastFailure: () => failure },
+    }).snapshot()
+    const shown = transcriptionModelsSchema.parse(JSON.parse(JSON.stringify(models))).lastFailure
+    expect(shown?.message).toHaveLength(300)
+    expect(shown?.message.startsWith('Nemotron 3.5 streaming could not load on development: onnxruntime said no.')).toBe(true)
+    expect(shown?.message.endsWith('…')).toBe(true)
   })
 
   it('lists the catalogue without states when the transcribing computer cannot be asked', () => {

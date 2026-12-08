@@ -28,11 +28,14 @@ export type ParakeetChildMessage =
   | { type: 'result'; id: number; result: ParakeetDecodeResult }
   | { type: 'error'; id: number; message: string }
 
+const RECOGNIZERS = new Set(['parakeet', 'nemotron', 'zipformer'])
+
 /** The child reads its configuration from its arguments, so nothing races startup. */
 export function parakeetChildArguments(config: ParakeetConfig): string[] {
   return [JSON.stringify({
     modelDirectory: config.modelDirectory,
     threads: config.threads,
+    ...(config.recognizer ? { recognizer: config.recognizer } : {}),
   })]
 }
 
@@ -45,16 +48,21 @@ export function readParakeetChildArguments(args: readonly string[]): ParakeetCon
   }
   if (
     !isRecord(parsed)
-    || !exactKeys(parsed, ['modelDirectory', 'threads'])
+    || !(exactKeys(parsed, ['modelDirectory', 'threads']) || exactKeys(parsed, ['modelDirectory', 'threads', 'recognizer']))
     || typeof parsed.modelDirectory !== 'string'
     || parsed.modelDirectory.length === 0
     || !Number.isInteger(parsed.threads)
     || Number(parsed.threads) < 1
     || Number(parsed.threads) > 16
+    || ('recognizer' in parsed && !RECOGNIZERS.has(String(parsed.recognizer)))
   ) {
     throw new Error('worker arguments are invalid')
   }
-  return { modelDirectory: parsed.modelDirectory, threads: Number(parsed.threads) }
+  return {
+    modelDirectory: parsed.modelDirectory,
+    threads: Number(parsed.threads),
+    ...('recognizer' in parsed ? { recognizer: parsed.recognizer as NonNullable<ParakeetConfig['recognizer']> } : {}),
+  }
 }
 
 export function isParakeetDecodeRequest(value: unknown): value is ParakeetDecodeRequest {

@@ -95,6 +95,7 @@ import { ChildVoiceEngine } from './oracle-voice-worker.js'
 import { ParakeetWorker } from './parakeet-worker.js'
 import {
   readTranscriptionEngineConfig,
+  transcriptionWorkerThreads,
   type ParakeetConfig,
   type TranscriptionEngineConfig,
 } from './transcription-engine-config.js'
@@ -105,10 +106,14 @@ import {
 import { registerDictationRoutes } from './dictation-routes.js'
 import {
   LocalTranscriptionModels,
+  speechModelLocations,
   speechModelPaths,
-  type TranscriptionModelsSource,
 } from './speech-model-catalog.js'
-import { registerTranscriptionModelRoutes } from './transcription-model-routes.js'
+import { readSpeechModelChoice } from './speech-model-choice.js'
+import { SpeechModelDownloads, type SpeechModelDownloadsOptions } from './speech-model-downloads.js'
+import { SpeechModelManager, SwitchableSpeechWorker } from './speech-model-manager.js'
+import { SPEECH_MODEL_ASSETS } from './speech-model-assets.js'
+import { registerTranscriptionModelRoutes, type ManagedTranscriptionModels } from './transcription-model-routes.js'
 import { LiveDictationHost, type LiveDictationEngine } from './live-dictation-host.js'
 import type { LiveDictationOptions } from './live-dictation-session.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
@@ -158,12 +163,14 @@ export interface BuildAppOptions {
    * Parakeet engine, and browsers record and upload instead.
    */
   liveDecoder?: LiveDictationEngine
-  /** Builds the Parakeet worker; tests give it a stand-in child process. */
+  /** Builds the transcription worker for any model; tests give it a stand-in child process. */
   parakeetWorkerFactory?: (config: ParakeetConfig) => ParakeetWorker
   /** Pass timing for live dictation streams; tests shorten it. */
   liveDictationSession?: Partial<LiveDictationOptions>
   /** This computer's speech-to-text models, in place of the installed ones. */
-  transcriptionModels?: TranscriptionModelsSource
+  transcriptionModels?: ManagedTranscriptionModels
+  /** Where Settings downloads models from; tests serve a stand-in archive. */
+  speechModelDownloads?: Pick<SpeechModelDownloadsOptions, 'assets' | 'allowHttp' | 'freeBytes'>
   /**
    * The session manager agent. Built on a hub with the built-in session
    * service unless false or turned off with AGENTIC_REMOTE_MANAGER=off.
@@ -203,7 +210,8 @@ export async function buildApp(
   /** Local transcription readiness and its worker, if this computer transcribes. */
   transcriptionEngine: {
     config: TranscriptionEngineConfig
-    worker?: ParakeetWorker
+    /** Runs Parakeet, or the model Settings chose. */
+    worker?: SwitchableSpeechWorker
   }
   knowledgeStore?: KnowledgeStore
   sessionKnowledgeStore?: SessionKnowledgeStore
@@ -456,40 +464,68 @@ export async function buildApp(
   }
   const createParakeetWorker = options.parakeetWorkerFactory
     ?? ((config: ParakeetConfig) => new ParakeetWorker(config))
-  const parakeetWorker = !options.transcriptionService && transcriptionEngine.engine === 'parakeet'
-    ? createParakeetWorker(transcriptionEngine.parakeet)
+  const speechPaths = speechModelPaths(dataDirectory, process.env)
+  const transcriptionThreads = transcriptionEngine.engine === 'parakeet'
+    ? transcriptionEngine.parakeet.threads
+    : transcribesHere ? transcriptionWorkerThreads(process.env) : undefined
+  // The model Settings chose replaces the environment's default while it is installed.
+  const choice = transcribesHere && !options.transcriptionService ? readSpeechModelChoice(dataDirectory) : undefined
+  const chosen = choice ? speechModelLocations(speechPaths)[choice.modelId] : undefined
+  if (choice && !chosen) {
+    app.log.warn({ modelId: choice.modelId }, 'The speech-to-text model chosen in Settings is not installed; transcribing with the default')
+  }
+  const startupModel = chosen && choice
+    ? {
+        model: choice.modelId,
+        config: {
+          modelDirectory: chosen.directory,
+          threads: transcriptionThreads ?? transcriptionWorkerThreads(process.env),
+          ...(SPEECH_MODEL_ASSETS[choice.modelId].recognizer === 'parakeet' ? {} : { recognizer: SPEECH_MODEL_ASSETS[choice.modelId].recognizer }),
+        },
+      }
+    : transcriptionEngine.engine === 'parakeet'
+      ? { model: 'parakeet-ultra' as const, config: transcriptionEngine.parakeet }
+      : undefined
+  const parakeetWorker = !options.transcriptionService && transcribesHere
+    ? new SwitchableSpeechWorker(
+        startupModel ? { worker: createParakeetWorker(startupModel.config), model: startupModel.model } : undefined,
+        unavailableReason ?? 'no speech-to-text model is installed',
+      )
     : undefined
-  const localTranscription =
-    options.transcriptionService ??
-    new LocalTranscriptionService({
-      ...localTranscriptionOptions(dataDirectory),
-      parakeetWorker,
-      unavailableReason,
-      modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
-      logger: app.log,
-    })
+  const localTranscriptionService = options.transcriptionService
+    ? undefined
+    : new LocalTranscriptionService({
+        ...localTranscriptionOptions(dataDirectory),
+        parakeetWorker,
+        unavailableReason,
+        modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
+        logger: app.log,
+      })
+  const localTranscription = options.transcriptionService ?? localTranscriptionService!
   await localTranscription.initialize()
-  if (parakeetWorker && role === 'node') {
+  if (parakeetWorker?.model && role === 'node') {
     // Only a hub assigning it audio uses a node's engine, so the model loads
     // on the first recording or stream and stays loaded.
-    app.log.info({ engine: 'parakeet' }, 'Parakeet transcription engine loads on its first recording or live dictation')
-  } else if (parakeetWorker && transcriptionEngine.engine === 'parakeet') {
-    const { modelDirectory, threads } = transcriptionEngine.parakeet
+    app.log.info({ engine: 'parakeet', modelId: parakeetWorker.model }, 'Transcription engine loads on its first recording or live dictation')
+  } else if (parakeetWorker?.model && startupModel) {
+    const { modelDirectory, threads } = startupModel.config
     // The model loads in the background; recordings meanwhile wait for it.
     app.addHook('onReady', async () => {
       const started = performance.now()
       void parakeetWorker.start().then(() => {
         app.log.info({
           engine: 'parakeet',
+          modelId: startupModel.model,
           threads,
           loadMs: Math.round(performance.now() - started),
-        }, 'Parakeet transcription engine is ready')
+        }, 'Transcription engine is ready')
       }, (error: unknown) => {
         app.log.warn({
           engine: 'parakeet',
+          modelId: startupModel.model,
           modelDirectory,
           reason: error instanceof Error ? error.message : String(error),
-        }, 'Parakeet transcription engine is unavailable')
+        }, 'Transcription engine is unavailable')
       })
     })
   }
@@ -499,14 +535,45 @@ export async function buildApp(
     log: app.log,
     session: options.liveDictationSession,
   })
-  const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({
+  const speechDownloads = parakeetWorker
+    ? new SpeechModelDownloads({
+        directory: speechPaths.downloads,
+        computerName: () => identity.info.name,
+        installed: (id) => Boolean(speechModelLocations(speechPaths)[id]),
+        log: app.log,
+        ...options.speechModelDownloads,
+      })
+    : undefined
+  await speechDownloads?.removeLeftovers()
+  const speechManager = parakeetWorker && speechDownloads && localTranscriptionService
+    ? new SpeechModelManager({
+        dataDirectory,
+        computerName: () => identity.info.name,
+        paths: speechPaths,
+        worker: parakeetWorker,
+        createWorker: createParakeetWorker,
+        threads: transcriptionThreads ?? transcriptionWorkerThreads(process.env),
+        // A switch waits for recordings and live dictation, never the reverse.
+        busy: () => liveDictation.busy || localTranscriptionService.busy,
+        voiceSttDirectory: localVoiceConfig?.stt.modelDirectory,
+        downloads: speechDownloads,
+        log: app.log,
+      })
+    : undefined
+  const localModels = new LocalTranscriptionModels({
     computerName: () => identity.info.name,
-    engine: transcriptionEngine,
+    transcribes: transcribesHere,
+    threads: transcriptionThreads,
     worker: parakeetWorker,
     voiceSttProfile: localVoiceConfig?.stt.profile,
     voiceSttDirectory: localVoiceConfig?.stt.modelDirectory,
-    paths: speechModelPaths(dataDirectory, process.env, transcriptionEngine),
+    paths: speechPaths,
+    management: speechManager,
   })
+  const transcriptionModels: ManagedTranscriptionModels = options.transcriptionModels ?? {
+    snapshot: () => localModels.snapshot(),
+    ...(speechManager ? { actions: speechManager } : {}),
+  }
   await registerNodeRoutes(
     app,
     service,
@@ -1147,6 +1214,8 @@ export async function buildApp(
     if (forwardManagerToDreamer) managerAgent?.off('event', forwardManagerToDreamer)
     await voiceService?.stop()
     await liveDictation.close()
+    await speechManager?.close()
+    await speechDownloads?.close()
     await proactiveCoordinator?.stop()
     await dreamerService?.stop()
     await managerAgent?.stop()

@@ -129,7 +129,10 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  fetchTranscriptionModels,
+  manageTranscriptionModel,
 } from './api'
+import { speechModelFacts, type TranscriptionModels } from '../shared/transcription-models'
 import { HubSignInExpiredError, setHubSignInExpired } from './hub-sign-in'
 import { activityPresentation } from './activity-presentation'
 import { composerMaximumHeight } from './composer-sizing'
@@ -299,6 +302,7 @@ vi.mock('./api', async (importOriginal) => ({
   })),
   listComputerSkills: vi.fn(async () => ({ revision: 'a'.repeat(64), skills: [], warnings: [] })),
   fetchTranscriptionModels: vi.fn(async () => ({ computerName: 'development', models: [] })),
+  manageTranscriptionModel: vi.fn(),
   getManager: vi.fn(),
   getSchedule: vi.fn(),
   listScheduleProposals: vi.fn(),
@@ -1575,6 +1579,31 @@ describe('App', () => {
       }
     }
 
+    it('downloads a speech-to-text model from Settings on the computer that transcribes', async () => {
+      const listing: TranscriptionModels = {
+        computerName: 'development',
+        engine: { name: 'parakeet', threads: 4, model: 'parakeet-ultra' },
+        manageable: true,
+        models: [
+          { ...speechModelFacts('parakeet-ultra'), state: 'in-use', installedBy: 'setup', removable: false },
+          { ...speechModelFacts('nemotron-streaming'), state: 'not-installed' },
+          { ...speechModelFacts('zipformer-en'), state: 'not-installed' },
+        ],
+      }
+      vi.mocked(fetchTranscriptionModels).mockResolvedValue(listing)
+      vi.mocked(manageTranscriptionModel).mockResolvedValue({
+        ...listing,
+        download: { modelId: 'zipformer-en', phase: 'downloading', receivedBytes: 1_000_000, totalBytes: 127_887_156, startedAt: '2026-12-08T04:00:00.000Z' },
+      })
+      render(<App />)
+      await screen.findByLabelText('Message')
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Models/ }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Download 128 MB, Zipformer English' }))
+      await waitFor(() => expect(manageTranscriptionModel).toHaveBeenCalledWith('download', 'zipformer-en'))
+      expect(await screen.findByRole('progressbar', { name: 'Downloading Zipformer English' })).toBeVisible()
+    })
+
     it('keeps an explicit appearance and accent on the hub and across a reopened tab', async () => {
       const rendered = render(<App />)
       await screen.findByLabelText('Message')
@@ -2300,6 +2329,8 @@ describe('App', () => {
     // Restores the factory's default answer; neither call above undoes a
     // test's own Dreamer answer.
     vi.mocked(getDreamer).mockReset()
+    vi.mocked(fetchTranscriptionModels).mockReset()
+    vi.mocked(manageTranscriptionModel).mockReset()
     dragHandlers.clear()
     localStorage.clear()
     sessionStorage.clear()

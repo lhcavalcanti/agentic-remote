@@ -51,8 +51,7 @@ import {
   type TranscriptionService,
 } from './transcription-service.js'
 import type { LiveDictationHost } from './live-dictation-host.js'
-import type { TranscriptionModelsSource } from './speech-model-catalog.js'
-import { registerNodeTranscriptionModelRoutes } from './transcription-model-routes.js'
+import { registerNodeTranscriptionModelRoutes, type ManagedTranscriptionModels } from './transcription-model-routes.js'
 import { isWebSocketUpgrade } from './oracle-voice-routes.js'
 import {
   VoiceSessionError,
@@ -348,7 +347,7 @@ export async function registerNodeRoutes(
   scheduleWorktrees?: ScheduleWorktreeService,
   skillSettings?: SkillSettingsService,
   dictation?: LiveDictationHost,
-  transcriptionModels?: TranscriptionModelsSource,
+  transcriptionModels?: ManagedTranscriptionModels,
 ): Promise<void> {
   await app.register(
     async (node) => {

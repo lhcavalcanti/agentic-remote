@@ -2452,8 +2452,71 @@ computer. See [the design](design/speech-to-text-models.md).
   `measurable: false`, which hubs on those releases require. A computer
   without the route MUST be asked to update, and an unpaired or offline one
   named, without failing the page.
-- Downloading, deleting, and switching models are not part of this section
-  (#737).
+- Where the transcribing computer can manage its models (3.4 and later,
+  `manageable` in the list), each card MUST offer what applies to it and show
+  the rest as text:
+  - **Download** a model not installed there, only from the pinned asset of
+    its profile in `config/oracle-voice-profiles.json` (its speech-to-text
+    archive; never a profile's voice), over HTTPS only, redirects included. It
+    MUST first check that the disk has room for the archive, what it unpacks
+    to, and 100 MB more (`507` otherwise), refuse a second download on that
+    computer while one runs (`409`), stream under the pinned size while
+    computing its SHA-256, refuse a size or digest that differs, unpack with
+    the checks `voice-install` applies (the same extractor), and only then
+    rename it into `<data directory>/models/speech/<build>`. A failed,
+    cancelled, or interrupted download MUST leave nothing behind, including
+    across a restart; the unpacking MUST end with the server that started it.
+    Progress MUST show while it runs, it MUST be cancellable until the checked
+    model is being put in place (`409` after), a cancel MUST answer once the
+    download has stopped, and its end MUST be announced.
+  - **Use** an installed model for recordings and live dictation without a
+    restart. The computer MUST load it beside the current model, wait until no
+    recording or live dictation is being transcribed (giving up after 10
+    minutes), put it in place, and only then record the choice in
+    `<data directory>/transcription/active-model.json`. A model that fails to
+    load, or stops before it takes over, MUST leave the current one in place
+    and say why. Only a copy found where setup, `voice-install`, or Settings
+    put it can be used; setup's Parakeet does not count once setup has failed
+    to verify it, as with the default `auto` engine (a forced `parakeet`
+    engine still loads it), and a model Oracle voice runs from elsewhere is
+    offered for download instead. Live dictation that
+    starts after the switch uses the new model. Without that file, or while
+    the model it names is not installed, the environment's default applies
+    (`auto` finds Parakeet Ultra); releases before 3.4 ignore the file, so a
+    rollback returns to that default.
+  - **Delete** a model only when Settings downloaded it there and nothing uses
+    it: not the model in use, not one being switched to, not one Oracle voice
+    loads, not one the worker holds after it failed, and never one setup,
+    `voice-install`, or `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` put there, which
+    the card names instead. Nothing MUST start using a model while it is
+    being deleted. Deleting MUST ask first, starting on **Keep**, and then
+    remove the model at once.
+  - Each installed model MUST show the space its files take and what installed
+    it. Errors MUST show on the card they concern. One change runs at a time
+    from the page. A download or switch MUST stay shown, and followed,
+    through a moment the transcribing computer is out of reach. The engine
+    readout MUST name the model in use, and live dictation's availability
+    MUST be asked again once another model takes over. When a download,
+    switch, or delete takes away the button keyboard focus was on, focus
+    MUST stay on that card, unless the user has moved on: on what can be
+    pressed next, else on the model's name.
+- The hub MUST serve model actions under `/api/transcription/pinned-models/`:
+  `POST :modelId/download`, `DELETE :modelId/download` (cancel),
+  `POST :modelId/use`, and `DELETE :modelId`. The request MUST carry a
+  non-empty allowed `Origin` and the pairing pin from the displayed list.
+  The hub MUST refuse a pin that no longer matches the selected Dictation
+  pairing before dispatch. The browser MUST NOT retry a pinned action through
+  a legacy route, and the hub MUST NOT return stale model state for a pairing
+  that changed during the request. The
+  paired computer's `/node-api/transcription/models/…` routes MUST require
+  its pairing token and refuse browser origins. A computer without them MUST
+  be asked to update.
+- Every catalogue model can transcribe. Zipformer and Nemotron decode each
+  window as a finished stream; Zipformer is primed with a second of silence,
+  which it needs to hear a window's first words, and its capitals are written
+  in lower case, keeping "I". Nemotron detects the language itself. A
+  recording gets twice its length with either of them, never less than
+  Parakeet's ten minutes, and the hub waits for that.
 
 ## 8. Session files and Knowledge
 
@@ -2772,7 +2835,8 @@ computer. See [the design](design/speech-to-text-models.md).
   - **Models**: new sessions' defaults per provider, then **Speech to text**
     (§7.4): the computer that transcribes, its engine, live dictation
     availability, each speech-to-text model with its published speed and
-    quality, and this browser's microphone permission.
+    quality and the actions that download, switch, and delete it, and this
+    browser's microphone permission.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
   - **Remote machines**: computer pairing, removal, version, and connection status.
@@ -3144,7 +3208,7 @@ Every material release SHOULD preserve:
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation | `server/live-dictation-session.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `src/dictation/` |
-| Speech-to-text models and their published benchmarks | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
+| Speech-to-text models: published benchmarks, download, delete, switch | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-downloads.ts`, `server/speech-model-manager.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | PWA update logic | `src/pwa.ts`, `public/sw.js` |
 

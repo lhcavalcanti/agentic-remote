@@ -30,6 +30,7 @@ import {
   listSessionListing,
   listSessionMcpServers,
   listSessionSkills,
+  manageTranscriptionModel,
   removeComputer,
   removeQueuedPrompt,
   fetchSessionCategories,
@@ -794,6 +795,18 @@ describe('API request headers', () => {
 
     await expect(transcribeAudio(file, owner)).rejects.toThrow(/reload/i)
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/transcriptions/pinned'])
+  })
+
+  it('does not send a pinned model action through the legacy route after rollback', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ error: 'Route not found' }, { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+
+    await expect(manageTranscriptionModel('delete', 'zipformer-en', owner)).rejects.toThrow(/reload/i)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/transcription/pinned-models/zipformer-en',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 
   it('uploads session files as browser multipart data', async () => {

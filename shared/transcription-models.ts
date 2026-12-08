@@ -6,6 +6,7 @@ export const speechModelIdSchema = z.enum(SPEECH_MODEL_IDS)
 export type SpeechModelId = z.infer<typeof speechModelIdSchema>
 
 const computerName = z.string().min(1).max(200)
+const timestamp = z.iso.datetime({ offset: true })
 
 export const speechModelStateSchema = z.enum(['in-use', 'installed', 'not-installed', 'unknown'])
 export type SpeechModelState = z.infer<typeof speechModelStateSchema>
@@ -15,7 +16,10 @@ export const speechModelSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(300),
   version: z.string().min(1).max(200),
-  /** What the model transcribes: recordings and dictation, or Oracle voice conversations. */
+  /**
+   * What the model was pinned for: recordings and dictation, or Oracle voice
+   * conversations. Since 3.4 any of them can transcribe recordings and dictation.
+   */
   use: z.enum(['transcription', 'conversation']),
   downloadBytes: z.number().int().positive().optional(),
   diskBytes: z.number().int().positive().optional(),
@@ -29,11 +33,22 @@ export const speechModelSchema = z.object({
    * false from those releases' nodes, since nothing measures any more.
    */
   measurable: z.boolean().transform(() => false as const).optional(),
+  /**
+   * What put it there: the AGENTIC_REMOTE_PARAKEET_MODEL_DIR setting, setup
+   * (the default model), voice-install (an Oracle voice profile), or Settings.
+   */
+  installedBy: z.enum(['configured', 'setup', 'voice-install', 'settings']).optional(),
+  /** Bytes its files take on that computer's disk. */
+  usedBytes: z.number().int().nonnegative().optional(),
+  /** Whether Settings may delete it there: downloaded there, and in use by nothing. */
+  removable: z.boolean().optional(),
+  /** Whether Oracle voice there runs it. */
+  oracleVoice: z.boolean().optional(),
 })
 
 export type SpeechModel = z.output<typeof speechModelSchema>
 
-export type SpeechModelFacts = Omit<SpeechModel, 'state' | 'measurable'>
+export type SpeechModelFacts = Omit<SpeechModel, 'state' | 'measurable' | 'installedBy' | 'usedBytes' | 'removable' | 'oracleVoice'>
 
 /**
  * The speech-to-text models this release runs. They mirror their pinned
@@ -56,7 +71,7 @@ export const SPEECH_MODELS: readonly SpeechModelFacts[] = [
   {
     id: 'nemotron-streaming',
     name: 'Nemotron 3.5 streaming',
-    description: 'NVIDIA Nemotron 3.5 streaming recognizer for Oracle voice conversations, from the research-only multilingual-quality profile.',
+    description: 'NVIDIA Nemotron 3.5 streaming recognizer for 40 language-locales, which detects the language itself. Oracle voice’s multilingual-quality profile runs it too.',
     version: 'sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11',
     use: 'conversation',
     downloadBytes: 475_273_363,
@@ -68,7 +83,7 @@ export const SPEECH_MODELS: readonly SpeechModelFacts[] = [
   {
     id: 'zipformer-en',
     name: 'Zipformer English',
-    description: 'A small streaming English recognizer for Oracle voice conversations on modest hardware, from the fast-en profile.',
+    description: 'A small, fast streaming English recognizer for modest hardware; it writes in lower case without punctuation. Oracle voice’s fast-en profile runs it too.',
     version: 'sherpa-onnx-streaming-zipformer-en-20M-2023-02-17',
     use: 'conversation',
     downloadBytes: 127_887_156,
@@ -91,15 +106,67 @@ function tolerant<T extends z.ZodType>(schema: T) {
   })
 }
 
+export const downloadProgressSchema = z.object({
+  modelId: speechModelIdSchema,
+  /** Fetching the archive, checking its digest, then unpacking and installing it. */
+  phase: z.enum(['downloading', 'verifying', 'installing']),
+  receivedBytes: z.number().int().nonnegative(),
+  totalBytes: z.number().int().positive(),
+  startedAt: timestamp,
+})
+export type DownloadProgress = z.infer<typeof downloadProgressSchema>
+
+export const switchProgressSchema = z.object({
+  modelId: speechModelIdSchema,
+  /** Loading the model beside the current one, then waiting for recordings and dictation to finish. */
+  phase: z.enum(['loading', 'waiting']),
+  startedAt: timestamp,
+})
+export type SwitchProgress = z.infer<typeof switchProgressSchema>
+
+/** The longest failure message a list of models carries. */
+export const MANAGEMENT_FAILURE_MESSAGE_MAX = 300
+
+export const managementFailureSchema = z.object({
+  modelId: speechModelIdSchema,
+  action: z.enum(['download', 'use', 'delete']),
+  message: z.string().min(1).max(MANAGEMENT_FAILURE_MESSAGE_MAX),
+  at: timestamp,
+})
+export type ManagementFailure = z.infer<typeof managementFailureSchema>
+
+export type TranscriptionModelAction = 'download' | 'cancel-download' | 'delete' | 'use'
+
+/** Each action's route below `/api/transcription/models/:modelId` (and `/node-api/…`), and its success status. */
+export const TRANSCRIPTION_MODEL_ACTIONS: ReadonlyArray<{
+  action: TranscriptionModelAction
+  method: 'POST' | 'DELETE'
+  suffix: '' | '/download' | '/use'
+  status: 200 | 202
+  verb: string
+}> = [
+  { action: 'download', method: 'POST', suffix: '/download', status: 202, verb: 'start downloading' },
+  { action: 'cancel-download', method: 'DELETE', suffix: '/download', status: 200, verb: 'cancel the download of' },
+  { action: 'delete', method: 'DELETE', suffix: '', status: 200, verb: 'delete' },
+  { action: 'use', method: 'POST', suffix: '/use', status: 202, verb: 'switch to' },
+]
+
 export const transcriptionModelsSchema = z.object({
   /** The computer that transcribes for this hub. */
   computerName,
   engine: tolerant(z.object({
     name: z.enum(['parakeet']),
     threads: z.number().int().positive().max(1_024).optional(),
-    /** False when that computer has no Parakeet model to load or its worker failed, so recordings and dictation fail there. */
+    /** False when that computer has no model to load or its worker failed, so recordings and dictation fail there. */
     available: z.boolean().optional(),
+    /** The model it transcribes with; before 3.4 always Parakeet Ultra. */
+    model: speechModelIdSchema.optional(),
   })).optional(),
+  /** Whether that computer can download, delete, and switch its models (3.4 and later). */
+  manageable: z.boolean().optional(),
+  download: tolerant(downloadProgressSchema).optional(),
+  switching: tolerant(switchProgressSchema).optional(),
+  lastFailure: tolerant(managementFailureSchema).optional(),
   models: z.array(z.unknown()).max(50).transform((models) => models.flatMap((model) => {
     const parsed = speechModelSchema.safeParse(model)
     return parsed.success ? [parsed.data] : []
@@ -107,7 +174,12 @@ export const transcriptionModelsSchema = z.object({
   /** Why the transcribing computer could not report its own models. */
   unavailable: z.string().min(1).max(300).optional(),
 })
-export type TranscriptionModels = z.infer<typeof transcriptionModelsSchema>
+export const PINNED_TRANSCRIPTION_MODELS_PATH = '/api/transcription/pinned-models'
+
+export const hubTranscriptionModelsSchema = transcriptionModelsSchema.extend({
+  owner: z.object({ computerId: z.string().min(1).max(200), lifecycleGeneration: z.string().min(1).max(200) }).optional(),
+})
+export type TranscriptionModels = z.infer<typeof hubTranscriptionModelsSchema>
 
 /** Where a published figure comes from. */
 export interface BenchmarkSource {

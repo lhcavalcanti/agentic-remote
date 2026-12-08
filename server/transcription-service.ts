@@ -19,6 +19,7 @@ import type { AudioTranscription } from '../shared/contracts.js'
 import {
   PARAKEET_TRANSCRIPTION_TIMEOUT_MS,
   ParakeetSpeechEngine,
+  STREAMING_TRANSCRIPTION_FACTOR,
   type ParakeetDecoder,
 } from './parakeet-transcription.js'
 
@@ -29,12 +30,13 @@ const PROBE_TIMEOUT_MS = 30_000
 const CONVERSION_TIMEOUT_MS = 90_000
 /**
  * The longest one recording can take on the computer that transcribes it:
- * probing, conversion, and a Parakeet attempt that reaches its deadline.
+ * probing, conversion, and the slowest model's attempt on the longest
+ * recording, which reaches its deadline.
  */
 export const LONGEST_TRANSCRIPTION_MS =
   PROBE_TIMEOUT_MS
   + CONVERSION_TIMEOUT_MS
-  + PARAKEET_TRANSCRIPTION_TIMEOUT_MS
+  + Math.max(PARAKEET_TRANSCRIPTION_TIMEOUT_MS, MAX_AUDIO_DURATION_SECONDS * STREAMING_TRANSCRIPTION_FACTOR * 1_000)
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -153,7 +155,12 @@ export interface LocalTranscriptionOptions {
   ffmpegBinary?: string
   ffprobeBinary?: string
   runCommand?: CommandRunner
-  parakeetWorker?: ParakeetDecoder
+  /**
+   * The worker that decodes. One that can be left without a model says why
+   * (`unavailableReason`), and one running a model chosen in Settings names it
+   * (`engineName`).
+   */
+  parakeetWorker?: ParakeetDecoder & { readonly unavailableReason?: string; readonly engineName?: string }
   unavailableReason?: string
   modelOverride?: boolean
   logger?: TranscriptionLogger
@@ -227,6 +234,7 @@ export class LocalTranscriptionService implements TranscriptionService {
   private readonly ffprobeBinary: string
   private readonly runCommand: CommandRunner
   private readonly parakeet?: ParakeetSpeechEngine
+  private readonly worker?: LocalTranscriptionOptions['parakeetWorker']
   private readonly unavailableReason?: string
   private readonly modelOverride: boolean
   private readonly logger: TranscriptionLogger
@@ -236,6 +244,7 @@ export class LocalTranscriptionService implements TranscriptionService {
   constructor(options: LocalTranscriptionOptions) {
     if (options.parakeetWorker) {
       this.parakeet = new ParakeetSpeechEngine(options.parakeetWorker)
+      this.worker = options.parakeetWorker
     }
     this.unavailableReason = options.unavailableReason
     this.modelOverride = options.modelOverride ?? false
@@ -281,8 +290,9 @@ export class LocalTranscriptionService implements TranscriptionService {
       throw new TranscriptionError('Unsupported audio file type', 415)
     }
     const parakeet = this.parakeet
-    if (!parakeet) {
-      throw this.parakeetUnavailable(this.unavailableReason ?? 'no local model loaded')
+    const unavailable = parakeet ? this.worker?.unavailableReason : this.unavailableReason ?? 'no local model loaded'
+    if (!parakeet || unavailable) {
+      throw this.parakeetUnavailable(unavailable ?? 'no local model loaded')
     }
 
     const controller = new AbortController()
@@ -348,6 +358,11 @@ export class LocalTranscriptionService implements TranscriptionService {
     }
   }
 
+  /** Whether a recording is being transcribed now, which a model switch waits for. */
+  get busy(): boolean {
+    return this.active.size > 0
+  }
+
   async stop(): Promise<void> {
     for (const controller of this.active) controller.abort()
   }
@@ -371,6 +386,14 @@ export class LocalTranscriptionService implements TranscriptionService {
   }
 
   private parakeetUnavailable(reason: string): TranscriptionError {
+    const chosen = this.worker?.engineName
+    if (chosen && chosen !== 'Parakeet') {
+      return new TranscriptionError(
+        `${chosen} is unavailable (${reason}). On the computer that transcribes, `
+        + 'choose another model in Settings → Models, or delete this one and download it again.',
+        503,
+      )
+    }
     // voice-install refuses to replace an installed version that fails its integrity check.
     const action = this.modelOverride
       ? 'repair the configured model or unset AGENTIC_REMOTE_PARAKEET_MODEL_DIR'

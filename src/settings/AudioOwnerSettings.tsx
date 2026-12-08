@@ -43,6 +43,8 @@ function OwnerSelect({
   let availability = 'Loading the selected computer…'
   if (validation && !validation.valid) {
     availability = validation.message
+  } else if (!conversation && selectedComputer?.transcriptionViaHttp) {
+    availability = `${selectedComputer.name} can receive recordings over HTTP. Update it for live dictation.`
   } else if (selectedComputer && !selectedComputer.online) {
     availability = `${selectedComputer.name} is offline. No audio will be sent.`
   } else if (

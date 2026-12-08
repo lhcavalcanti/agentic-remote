@@ -157,6 +157,13 @@ describe('delegated transcription service', () => {
     })
   })
 
+  it('can send a recording to a legacy HTTP-only computer without reporting it online', async () => {
+    const computer = { ...workstation, online: false, transcriptionViaHttp: true as const }
+    const hub = manager([hubComputer, computer])
+    const service = new DelegatedTranscriptionService({ manager: hub, computerName: computer.name, local: localService() })
+    await expect(service.transcribe(audio())).resolves.toMatchObject({ transcript: 'Remote transcript' })
+  })
+
   it('rejects an unsupported audio type before it crosses the network', async () => {
     const hub = manager([hubComputer, workstation])
     const service = new DelegatedTranscriptionService({

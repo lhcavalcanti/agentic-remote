@@ -71,7 +71,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     if (computer.isLocal) {
       return this.local.transcribe(upload, signal)
     }
-    requireOnline(computer)
+    requireRecordingTarget(computer)
     if (this.active.size >= MAX_FORWARDED_RECORDINGS) {
       throw new TranscriptionError(
         'Another audio recording is already being transcribed',
@@ -92,7 +92,7 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     try {
       const audio = await collect(upload, controller.signal)
       const { binding } = initial
-      const assertOwner = () => requireOnline(this.requireOwner(binding).computer)
+      const assertOwner = () => requireRecordingTarget(this.requireOwner(binding).computer)
       assertOwner()
       return await this.manager.transcribeAudio(
         binding,
@@ -149,8 +149,8 @@ export class DelegatedTranscriptionService implements TranscriptionService {
   }
 }
 
-function requireOnline(computer: ComputerSummary): void {
-  if (!computer.online) {
+function requireRecordingTarget(computer: ComputerSummary): void {
+  if (!computer.online && !computer.transcriptionViaHttp) {
     throw new TranscriptionError(`${computer.name} transcribes audio for this hub and is offline`, 503)
   }
 }

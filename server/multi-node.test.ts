@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
+import { NODE_EVENT_IDENTITY_HEADER } from '../shared/event-socket.js'
 import type {
   ActivityDetail,
   AgentMode,
@@ -3445,7 +3446,7 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('transcribes hub audio on the assigned computer', async () => {
+  it.each(['event socket', 'legacy HTTP only'] as const)('transcribes hub audio on the assigned computer with %s', async (transport) => {
     const transcribe = vi.fn(async (upload: AudioUpload) => {
       const chunks: Buffer[] = []
       for await (const chunk of upload.stream) {
@@ -3468,6 +3469,17 @@ describe('multi-node hub', () => {
       service: new FakeSessionService(),
       transcriptionService: workerTranscription,
     })
+    if (transport === 'legacy HTTP only') {
+      worker.app.addHook('onRequest', async (request) => {
+        if (request.url === '/node-api/events') delete request.headers[NODE_EVENT_IDENTITY_HEADER]
+      })
+      worker.app.addHook('onSend', async (request, _reply, payload) => {
+        if (request.url !== '/node-api/info' || typeof payload !== 'string') return payload
+        const info = JSON.parse(payload)
+        delete info.eventSocketIdentity
+        return JSON.stringify(info)
+      })
+    }
     await worker.app.listen({ host: '127.0.0.1', port: 0 })
     const workerAddress = worker.app.server.address() as AddressInfo
 
@@ -3523,20 +3535,18 @@ describe('multi-node hub', () => {
         },
       })
       expect(selected.statusCode).toBe(200)
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      await vi.waitFor(async () => {
         const status = await hub.app.inject({
           method: 'GET',
           url: '/api/computers',
         })
-        const online = status
+        const target = status
           .json()
           .computers.find((entry: { id: string }) => entry.id === computerId)
-          ?.online
-        if (online) {
-          break
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
+        expect(target).toMatchObject(transport === 'legacy HTTP only'
+          ? { online: false, transcriptionViaHttp: true }
+          : { online: true })
+      })
 
       const capture = await hub.app.inject('/api/transcriptions/owner')
       expect(capture.json().owner).toEqual({ computerId, lifecycleGeneration: owner.lifecycleGeneration })

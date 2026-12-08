@@ -82,6 +82,21 @@ describe('audio owner settings', () => {
     })
   })
 
+  it('distinguishes legacy recorded dictation from offline Conversation', () => {
+    const legacy = { ...studio, online: false, transcriptionViaHttp: true as const }
+    render(
+      <AudioOwnerSettings
+        computers={[hub, legacy]}
+        conversationOwner={audioOwnerBinding(legacy)}
+        onConversationOwnerChange={vi.fn()}
+        onTranscriptionOwnerChange={vi.fn()}
+        transcriptionOwner={audioOwnerBinding(legacy)}
+      />,
+    )
+    expect(screen.getByText('Studio can receive recordings over HTTP. Update it for live dictation.')).toBeVisible()
+    expect(screen.getByText('Studio is offline. No audio will be sent.')).toBeVisible()
+  })
+
   it('distinguishes same-name pairings in both controls without using connection details', () => {
     const second = {
       ...studio, id: 'studio-two', lifecycleGeneration: 'second-generation',

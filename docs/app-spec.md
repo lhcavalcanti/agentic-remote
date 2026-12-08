@@ -285,6 +285,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   authenticated connection before the hub reports it online or admits any
   events. A separate HTTP identity response MUST NOT substitute for that
   proof. Nodes that do not send it require an update to appear online.
+  A verified legacy node MAY still accept recorded transcription over
+  separately reverified HTTP; a node known to support socket identity
+  MUST NOT use that fallback when its event socket is offline.
   The hub MUST record unexpected node socket closes without pairing tokens.
   On visible pages, the browser MUST time out a stalled opening handshake
   after 60 seconds. Once the hub confirms keepalive support, it MUST also

@@ -207,7 +207,10 @@ function dictationTarget(options: DictationRouteOptions, owner = options.owner()
   const { binding, computer } = validation
   if (computer.isLocal) return { kind: 'local', binding, computer }
   if (!computer.online) {
-    return { kind: 'unavailable', computerName: computer.name, reason: `${computer.name} is offline` }
+    return {
+      kind: 'unavailable', computerName: computer.name,
+      reason: computer.transcriptionViaHttp ? outdatedReason(computer.name) : `${computer.name} is offline`,
+    }
   }
   return { kind: 'remote', binding, computer }
 }

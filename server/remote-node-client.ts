@@ -159,6 +159,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   private stopped = false
   private _online = false
   private identityVerified = false
+  private eventIdentitySupport?: boolean
   private identityCheck?: Promise<NodeInfo>
   private readonly verificationRefusals = new WeakSet<RemoteNodeRequestError>()
   private _providers: NodeInfo['providers']
@@ -181,6 +182,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
 
   get online(): boolean {
     return this._online
+  }
+
+  get transcriptionViaHttp(): boolean {
+    return !this.stopped && this.eventIdentitySupport === false
   }
 
   get providers(): NonNullable<NodeInfo['providers']> {
@@ -240,6 +245,11 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
 
   private acceptInfo(info: NodeInfo): void {
     this.identityVerified = true
+    // A verified socket or advertised support must never be downgraded by
+    // later HTTP metadata that omits the capability.
+    if (info.id === this.expectedNodeId && this.eventIdentitySupport !== true) {
+      this.eventIdentitySupport = info.eventSocketIdentity !== undefined
+    }
     this.version = info.version
     this._providers = info.providers
     this._voice = info.voice
@@ -650,6 +660,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     const requestSignal = signal
       ? AbortSignal.any([signal, this.resourceLifetime.signal])
       : this.resourceLifetime.signal
+    if (!this.online && this.transcriptionViaHttp) {
+      const info = await this.getInfo(AbortSignal.any([requestSignal, AbortSignal.timeout(15_000)]))
+      if (info.id !== this.expectedNodeId) throw this.verificationRefusal(new Error('The saved binding is not verified'))
+    }
     return this.request<AudioTranscription>(
       '/node-api/transcriptions',
       {
@@ -664,7 +678,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       },
       TRANSCRIPTION_TIMEOUT_MS,
       true,
-      assertOwner,
+      () => {
+        assertOwner?.()
+        if (!this.online && !this.transcriptionViaHttp) {
+          throw new RemoteNodeRequestError(`${this.computer.name} is offline`, 503, undefined, false)
+        }
+      },
     )
   }
 
@@ -1082,6 +1101,18 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     let peerIdentified = false
     let closeReason: string | undefined
     let socketError: string | undefined
+    let closeLogged = false
+    const logClose = (code: number, reason: string) => {
+      if (closeLogged) return
+      closeLogged = true
+      const redact = (text: string) => this.computer.token ? text.replaceAll(this.computer.token, '[redacted]') : text
+      this.logger?.warn({
+        computerId: this.computer.id,
+        code,
+        reason: redact(reason),
+        ...(socketError ? { socketError: redact(socketError) } : {}),
+      }, 'Paired computer event socket closed')
+    }
     const rejectSocketIdentity = (reason: string) => {
       closeReason = reason
       socket.close(1008, reason)
@@ -1128,11 +1159,14 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         }
         if (identity.nodeId !== this.expectedNodeId) {
           this.identityVerified = false
-          rejectSocketIdentity('Node event socket identifies a different computer')
+          const reason = 'Node event socket identifies a different computer'
+          rejectSocketIdentity(reason)
+          logClose(1008, reason)
           this.onIdentityMismatch?.()
           return
         }
         peerIdentified = true
+        this.eventIdentitySupport = true
         clearTimeout(identityTimer)
         refreshSocketMetadata()
         return
@@ -1157,13 +1191,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       this.socket = undefined
       this.setOnline(false)
       if (!this.stopped) {
-        const redact = (text: string) => this.computer.token ? text.replaceAll(this.computer.token, '[redacted]') : text
-        this.logger?.warn({
-          computerId: this.computer.id,
-          code,
-          reason: redact(closeReason ?? reason.toString()),
-          ...(socketError ? { socketError: redact(socketError) } : {}),
-        }, 'Paired computer event socket closed')
+        logClose(code, closeReason ?? reason.toString())
         const delay = eventReconnectDelay(this.reconnectDelay)
         this.reconnectDelay = Math.min(this.reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
         this.reconnectTimer = setTimeout(() => {

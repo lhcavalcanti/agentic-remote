@@ -1916,6 +1916,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       name: typeof computer.name === 'string' && computer.name.trim() ? computer.name : computer.id,
       isLocal: false,
       online: this.clients.get(computer.id)?.online ?? false,
+      ...(this.clients.get(computer.id)?.transcriptionViaHttp ? { transcriptionViaHttp: true } : {}),
       version: this.clients.get(computer.id)?.version,
       baseUrl: computer.baseUrl,
       lifecycleGeneration: computer.lifecycleGeneration,

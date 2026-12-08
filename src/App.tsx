@@ -336,6 +336,7 @@ import {
   listDirectories,
   validateSessionDirectory,
   listSessionListing,
+  type SessionListing,
   listWorkspace,
   moveSessionToTmux,
   removeQueuedPrompt,
@@ -467,7 +468,7 @@ import {
   StaleInteractionRecoveryCard,
   UserInputCard,
 } from './features/prompts/PromptCards'
-import { NewSessionDialog } from './session-setup/NewSessionDialog'
+import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewSessionDialog'
 import { RuntimeDialog } from './session-setup/RuntimeDialog'
 import {
   compactTokens,
@@ -491,6 +492,7 @@ import {
   resumeHeldDelivery,
   settleHeldDelivery,
   takeHeldMessage,
+  type CapturedPairing,
   type HeldDeliveryOutcome,
   type HeldMessage,
   type HeldQueues,
@@ -630,6 +632,7 @@ function newLaunchId(): string {
 
 /** A held message on its way to the session it was written for. */
 type HeldSubmission = { session: ManagedSession; message: HeldMessage }
+const retiredPairingMessage = 'The computer pairing changed. Start a new session to use the current pairing.'
 /** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 
@@ -3979,6 +3982,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const managerListenersRef = useRef(new Set<(event: ManagerEvent) => void>())
   const [scheduleProposalEpoch, setScheduleProposalEpoch] = useState(0)
   const authoritativeRefreshRef = useRef<() => Promise<void>>(async () => undefined)
+  const pairingSnapshotRetry = useRef(false)
   const authoritativeRefreshGeneration = useRef(0)
   const [refreshState, setRefreshState] = useState<'fresh' | 'refreshing' | 'stale'>('fresh')
   const [refreshMessage, setRefreshMessage] = useState<string>()
@@ -4955,8 +4959,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sessionCreationQueues = useRef(new Map<string, Promise<void>>())
   // What each session being started sends, and sends again on Try again.
   const sessionStartRequests = useRef(new Map<string, {
-    computerId: string
-    request: (launchId: string | undefined) => Promise<ManagedSession>
+    pairing: CapturedPairing
+    request: SessionStartRequest
     /** Every attempt's, so one whose answer was lost is found again rather than made twice. */
     launchId?: string
     /** What follows once it exists, such as putting it in a category. */
@@ -4964,6 +4968,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     /** What was open before it, for Discard to go back to. */
     previousKey?: string
     inFlight: boolean
+    retired?: boolean
   }>())
   const newSessionOpenRef = useRef(false)
   const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
@@ -5345,6 +5350,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // sessions. Ordinary status changes are tracked separately.
   const computerEventSequenceRef = useRef(new Map<string, number>())
   const computerRecordSequenceRef = useRef(new Map<string, number>())
+  const retiredPairings = useRef(new Map<string, Set<string>>())
   const upsertSession = useCallback((current: ManagedSession[], incoming: ManagedSession) => {
     const key = sessionKey(incoming)
     const startedAt = sessionResponseStartedAt(incoming)
@@ -7659,23 +7665,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         setSessionLoadError(undefined)
+        const whole = asked > snapshotApplied.current
+        const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
+        const answeredIds = listing.answeredComputerIds.filter(accepts)
         // Overtaken as a whole is not overtaken for every computer. A refresh
         // that came back first without reaching a node has said nothing about
         // it, and discarding this answer threw away the only word anyone had
         // -- the returning client's own sessions, on first load.
-        const mine = listing.answeredComputerIds.filter(
+        const mine = answeredIds.filter(
           (id) => asked > (computerSnapshotApplied.current.get(id) || 0),
         )
-        if (asked <= snapshotApplied.current && !mine.length) {
+        if (!whole && !mine.length) {
           return
         }
-        const whole = asked > snapshotApplied.current
         if (whole) {
           snapshotApplied.current = asked
         }
-        const loadedSessions = listing.sessions
+        const loadedSessions = listing.sessions.filter((session) => accepts(session.computerId))
         latestListing.current = Math.max(latestListing.current, asked)
-        for (const id of listing.answeredComputerIds) {
+        for (const id of answeredIds) {
           if (asked > (authoritativeNow.current.get(id) || 0)) {
             authoritativeNow.current.set(id, asked)
           }
@@ -7730,7 +7738,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // without it a deep link to its ancestor has no way through.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(reconciled)
-        applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
         // A live removal can arrive before this list does, so the address may
         // name a session that has already been replaced, possibly more than
         // once. Falling through to `sessions[0]` would open something the
@@ -7741,7 +7748,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // list finds nothing and falls through to an unrelated conversation.
         applyInitialSelection(
           reconciled,
-          new Set(listing.answeredComputerIds),
+          new Set(answeredIds),
         )
       })
       .catch((caught: unknown) => {
@@ -8019,17 +8026,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       observeFailure: (caught: unknown) => void,
       reportEvidence: (scope: EvidenceReadScope, failure?: PromiseRejectedResult) => void,
     ): Promise<void> => {
-      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
-        const results = await Promise.allSettled(sessions.map((session) =>
-          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
-            observeFailure(caught)
-            throw caught
-          })))
-        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
-        if (detailFailure) results.unshift(detailFailure)
-        const failed = preferredRefreshFailure(results, retryable)
-        if (failed) throw failed.reason
-      }
       // Refreshes overlap: a reconnect and a tab becoming visible can each
       // start one. Without a generation the slower response applies last and
       // reinstates whatever the newer one already replaced, including a
@@ -8079,13 +8075,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const listing = sessionListing.value
       const loadedComputers = computerListing.value
       reportEvidence('listing')
-      const claim = claimGeneration(listing.answeredComputerIds)
+      const { accepts, retired, ambiguous } = fenceSessionSnapshot(
+        listing, loadedComputers, startedAtSequence, asked, asked > snapshotApplied.current,
+      )
+      // These follow-up reads route by computer ID, not pairing generation.
+      const canRead = (id: string) => accepts(id) && !unpairedSince(id, startedAtSequence)
+      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
+        const results = await Promise.allSettled(sessions.filter(({ computerId }) => canRead(computerId)).map((session) =>
+          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
+            observeFailure(caught)
+            throw caught
+          })))
+        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
+        if (detailFailure) results.unshift(detailFailure)
+        const failed = preferredRefreshFailure(results, retryable)
+        if (failed) throw failed.reason
+      }
+      const answeredIds = listing.answeredComputerIds.filter(accepts)
+      const claim = claimGeneration(answeredIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
         return
       }
       const generation = claim.generation
-      const loadedSessions = listing.sessions
+      const loadedSessions = listing.sessions.filter((session) => accepts(session.computerId))
       const snapshotSessions = loadedSessions.filter(
         (session) =>
           (sessionEventSequenceRef.current.get(sessionKey(session)) || 0) <=
@@ -8093,7 +8106,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           (computerEventSequenceRef.current.get(session.computerId) || 0) <=
             startedAtSequence,
       )
-      const answeredFor = new Set(listing.answeredComputerIds)
+      const answeredFor = new Set(answeredIds)
       // Archived records are not listed. Only the one being read stays, and
       // only until its detail is checked below: a deletion event this browser
       // missed would otherwise leave it forever.
@@ -8231,7 +8244,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // first. Selection is only set when nothing has been chosen yet, so
       // this never moves a reader who is already somewhere.
       applyInitialSelection(reconciledForClaim, answeredFor)
-      applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
       // A session that changed while the refresh was in flight is described
       // more recently by the event than by the snapshot, exactly as the two
       // reconciliations above assume. A clear moves the mute to a replacement
@@ -8240,14 +8252,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const changedSinceRefresh = (key: string) =>
         (sessionEventSequenceRef.current.get(key) || 0) > startedAtSequence
       const selectedAtRefresh = selectedRef.current
+      // An unscoped detail read could also come from the other pairing.
+      if (selectedAtRefresh && ambiguous.has(selectedAtRefresh.computerId) && !retired.has(selectedAtRefresh.computerId)) {
+        return finish(reconciledForClaim)
+      }
       // A replacement selected while the refresh was in flight is missing
       // from the snapshot by definition, and dropping it would jump the
       // reader to an unrelated session.
       // Removed while this refresh ran (for example, its computer was found
       // unpaired by the snapshot above): it is gone, not newly changed.
       const selectedRemovedSinceRefresh = Boolean(selectedAtRefresh &&
-        removedSessions.current.has(sessionKey(selectedAtRefresh)) &&
-        changedSinceRefresh(sessionKey(selectedAtRefresh)))
+        (retired.has(selectedAtRefresh.computerId) ||
+          (removedSessions.current.has(sessionKey(selectedAtRefresh)) && changedSinceRefresh(sessionKey(selectedAtRefresh)))))
       const selectedStillExists =
         selectedAtRefresh && !selectedRemovedSinceRefresh &&
         (snapshotSessions.some(
@@ -8276,7 +8292,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // already here. Falling through would look for a session that no
         // longer exists and then open an unrelated one.
         setSelectedKey(followedSelection)
-      } else if (selectedAtRefresh && selectedStillExists) {
+      } else if (selectedAtRefresh && selectedStillExists && canRead(selectedAtRefresh.computerId)) {
         const detailStartedAtSequence = eventSequenceRef.current
         let detail: ManagedSession
         try {
@@ -8287,6 +8303,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             { passive: true },
           ))
         } catch (caught) {
+          if (!canRead(selectedAtRefresh.computerId)) return finish(reconciledForClaim)
           const goneKey = sessionKey(selectedAtRefresh)
           if (
             !(caught instanceof SubmissionError && caught.statusCode === 404) ||
@@ -8321,6 +8338,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // this answer in would bring back a session it removed.
           return
         }
+        if (!canRead(selectedAtRefresh.computerId)) return finish(reconciledForClaim)
         if (
           (sessionEventSequenceRef.current.get(detailKey) || 0) >
           detailStartedAtSequence
@@ -8449,7 +8467,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       socket = undefined
       watchdog?.stop()
       watchdog = undefined
-      if (eventSocketRef.current === current) eventSocketRef.current = undefined
+      if (eventSocketRef.current === current) {
+        eventSocketRef.current = undefined
+      }
       setEventSocketOpen(false)
       return true
     }
@@ -8522,7 +8542,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         keepaliveConfirmed ||= keepalive
         liveness.activity()
         if (keepalive) return
-        const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
+        const wireEvent = JSON.parse(message.data as string) as HubWireEvent
+        if (wireEvent.type === 'computer.updated' && isRetiredPairing(wireEvent.computer.id, wireEvent.computer.lifecycleGeneration)) return
+        if (wireEvent.type === 'computer.removed') {
+          const { computerId, lifecycleGeneration } = wireEvent
+          if (isRetiredPairing(computerId, lifecycleGeneration)) return
+          const current = computersRef.current.find(({ id }) => id === computerId)
+          rememberRetiredPairing(computerId, lifecycleGeneration ?? current?.lifecycleGeneration)
+          // A snapshot or reply can install the new owner before this event lands.
+          // Don't invalidate that pairing's drafts or socket patch bases.
+          if (lifecycleGeneration !== undefined && current?.lifecycleGeneration !== undefined &&
+            current.lifecycleGeneration !== lifecycleGeneration) return
+        }
+        if ('lifecycleGeneration' in wireEvent && wireEvent.type !== 'computer.removed' &&
+          wireEvent.lifecycleGeneration !== undefined) {
+          const computerId = 'session' in wireEvent ? wireEvent.session.computerId : wireEvent.computerId
+          if (computerId === undefined) return
+          const current = computersRef.current.find(({ id }) => id === computerId)
+          // A frame serialized before Replace can arrive after its HTTP reply.
+          // Reject it before it can populate or invalidate the new patch base.
+          if ((current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) ||
+            (!current && forgottenComputers.current.has(computerId)) ||
+            isRetiredPairing(computerId, wireEvent.lifecycleGeneration)) return
+        }
+        const event = patches.receive(wireEvent)
         if (!event) return
         publishFeatureEvent(event)
         if (isManagerEvent(event)) {
@@ -8693,6 +8736,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           },
           }))
         } else if (event.type === 'computer.updated') {
+          if (pairingChanged(event.computer)) computerRemoved(event.computer.id)
           setResourcesView((view) => view?.computerId === event.computer.id &&
             view.registrationId !== event.computer.registrationId ? undefined : view)
           // The hub filters retired clients before publishing this event.
@@ -8710,33 +8754,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           computersRef.current = upsertComputer(computersRef.current, event.computer)
           setComputers(computersRef.current)
         } else if (event.type === 'computer.removed') {
-          eventSequenceRef.current = nextSessionEventSequence()
-          computerEventSequenceRef.current.set(
-            event.computerId,
-            eventSequenceRef.current,
-          )
-          discardComputerLocalState(event.computerId)
-          computersRef.current = computersRef.current.filter(
-            (computer) => computer.id !== event.computerId,
-          )
-          setComputers(computersRef.current)
-          // A root names a folder on a computer. The hub drops the roots of a
-          // computer that has been unpaired, so a tab still listing one would
-          // offer a document it can no longer fetch.
-          forgetComputerKnowledge(event.computerId)
-          for (const session of sessionsRef.current) {
-            if (session.computerId === event.computerId) tombstoneUnpairedSession(event.computerId, sessionKey(session))
-          }
-          setSessions((current) =>
-            current.filter((session) => session.computerId !== event.computerId),
-          )
-          setBackgroundTaskSnapshots((current) =>
-            Object.fromEntries(
-              Object.entries(current).filter(
-                ([key]) => !key.startsWith(`${event.computerId}:`),
-              ),
-            ),
-          )
+          computerRemoved(event.computerId)
         } else if (event.type === 'error') {
           // A prompt that was handed over and then failed to send is gone from
           // the queue and was never in the composer, so the text comes back
@@ -11131,10 +11149,67 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  function fenceSessionSnapshot(
+    listing: SessionListing,
+    loaded: ComputerSummary[],
+    startedAtSequence: number,
+    generation: number,
+    whole: boolean,
+  ) {
+    const stamps = listing.pairingGenerations && new Map(Object.entries(listing.pairingGenerations))
+    const ambiguous = new Set<string>()
+    const preserve = new Set<string>()
+    if (stamps) {
+      const records = new Map(loaded.map((computer) => [computer.id, computer.lifecycleGeneration]))
+      const known = new Set(computersRef.current.map(({ id }) => id))
+      for (const id of new Set([...records.keys(), ...stamps.keys()])) {
+        if (records.get(id) === stamps.get(id)) continue
+        ambiguous.add(id)
+        if (known.has(id) || forgottenComputers.current.has(id)) preserve.add(id)
+      }
+      if (whole && ambiguous.size && !pairingSnapshotRetry.current) {
+        // The generations are opaque: either request may have been first.
+        // Retry once without applying rows or evicting an established owner.
+        pairingSnapshotRetry.current = true
+        queueMicrotask(() => {
+          void authoritativeRefreshRef.current().catch(() => undefined).finally(() => {
+            pairingSnapshotRetry.current = false
+          })
+        })
+      }
+    }
+    for (const { id, lifecycleGeneration } of loaded) {
+      if (isRetiredPairing(id, lifecycleGeneration)) ambiguous.add(id)
+    }
+    // On first load, keep the computer GET's generation as a baseline for
+    // saved browser state, but don't apply the mismatched roster. If the
+    // recheck confirms a new owner, normal retirement drops that saved state.
+    const retired = whole ? applyComputerSnapshot(loaded, startedAtSequence, generation, preserve) : new Set<string>()
+    // The computer and session requests can straddle a pairing swap. An
+    // overtaken roster can still speak for unaffected computers, but cannot
+    // contribute rows, lineage, or authority for a retired pairing.
+    for (const [id, changedAt] of computerEventSequenceRef.current) {
+      if (changedAt > startedAtSequence) retired.add(id)
+    }
+    // The winning snapshot may have been the first to learn this computer's
+    // generation, so it did not record a retirement.
+    for (const computer of loaded) {
+      if (!ambiguous.has(computer.id) && pairingChanged(computer)) retired.add(computer.id)
+    }
+    if (stamps) {
+      const current = new Map(computersRef.current.map((computer) => [computer.id, computer.lifecycleGeneration]))
+      for (const id of [...listing.answeredComputerIds, ...listing.sessions.map(({ computerId }) => computerId)]) {
+        if (!stamps.has(id) || stamps.get(id) !== current.get(id)) ambiguous.add(id)
+      }
+    }
+    return { retired, ambiguous, accepts: (id: string) => !retired.has(id) && !ambiguous.has(id) }
+  }
+
   function applyComputerSnapshot(
     loaded: ComputerSummary[],
     startedAtSequence: number,
     generation: number,
+    preserve?: ReadonlySet<string>,
   ) {
     const forgotten = new Set<string>()
     if (generation <= computerRecordsSnapshotApplied.current) return forgotten
@@ -11143,12 +11218,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       computerEventSequenceRef.current.get(id) || 0,
       computerRecordSequenceRef.current.get(id) || 0,
     )
+    const fenced = new Set(loaded.filter(({ id, lifecycleGeneration }) => isRetiredPairing(id, lifecycleGeneration)).map(({ id }) => id))
     const accepted = loaded.filter((computer) =>
-      changedAt(computer.id) <= startedAtSequence,
+      !preserve?.has(computer.id) && !fenced.has(computer.id) && changedAt(computer.id) <= startedAtSequence,
     )
-    for (const computer of accepted) {
-      forgottenComputers.current.delete(computer.id)
-      liftUnpairedTombstones(computer.id)
+    const replaced = new Set(accepted.filter(pairingChanged).map(({ id }) => id))
+    for (const id of replaced) {
+      forgotten.add(id)
+      rememberRetiredPairing(id)
+      forgetComputerKnowledge(id)
     }
     const listedIds = new Set(loaded.map((computer) => computer.id))
     const knownIds = new Set([
@@ -11158,22 +11236,33 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ])
     for (const id of knownIds) {
       if (
+        !preserve?.has(id) &&
         !listedIds.has(id) &&
         changedAt(id) <= startedAtSequence
       ) {
         forgotten.add(id)
+        rememberRetiredPairing(id)
         if (!forgottenComputers.current.has(id)) forgetComputerKnowledge(id)
       }
     }
     let reconciled = accepted
     for (const computer of computersRef.current) {
-      if (changedAt(computer.id) > startedAtSequence) {
+      if (!replaced.has(computer.id) && (preserve?.has(computer.id) || fenced.has(computer.id) || changedAt(computer.id) > startedAtSequence)) {
         reconciled = upsertComputer(reconciled, computer)
       }
     }
     computersRef.current = reconciled
     setComputers(reconciled)
     discardUnpairedComputers(forgotten)
+    for (const computer of accepted) {
+      forgottenComputers.current.delete(computer.id)
+      liftUnpairedTombstones(computer.id)
+    }
+    if (replaced.size) {
+      // The concurrent roster could have come from either pairing. Read it
+      // again now that the new generation owns the browser's computer state.
+      queueMicrotask(() => { void authoritativeRefreshRef.current().catch(() => undefined) })
+    }
     return forgotten
   }
 
@@ -11528,8 +11617,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * session's once it exists, wherever the reader has gone by then.
    */
   function startSessionCreation(
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'>,
-    request: (launchId: string | undefined) => Promise<ManagedSession>,
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
+    request: SessionStartRequest,
     started?: (session: ManagedSession) => void,
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
@@ -11538,7 +11627,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const launchId = computerProviders(computer).find((entry) => entry.id === creation.provider)
       ?.supportsLaunchIdentity === true ? newLaunchId() : undefined
     sessionStartRequests.current.set(id, {
-      computerId: creation.computerId,
+      pairing: {
+        computerId: creation.computerId,
+        lifecycleGeneration: creation.lifecycleGeneration,
+        intakeSequence: eventSequenceRef.current,
+      },
       request,
       launchId,
       started,
@@ -11558,9 +11651,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   async function sendSessionCreation(id: string) {
     const entry = sessionStartRequests.current.get(id)
-    if (!entry || entry.inFlight) return
+    if (!entry || entry.inFlight || entry.retired) return
     entry.inFlight = true
-    const { computerId } = entry
+    const { computerId, lifecycleGeneration } = entry.pairing
     const turn =
       sessionCreationQueues.current.get(computerId) ?? Promise.resolve()
     let finish = () => {}
@@ -11574,23 +11667,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         sessionCreationQueues.current.delete(computerId)
       }
     })
-    let session: ManagedSession
+    const assertPairingCurrent = () => {
+      if (entry.retired || sessionStartRequests.current.get(id) !== entry || !isCurrentPairing(entry.pairing)) {
+        throw new Error(retiredPairingMessage)
+      }
+    }
     try {
       await turn
-      session = await entry.request(entry.launchId)
+      assertPairingCurrent()
+      const session = await entry.request({
+        launchId: entry.launchId, expectedLifecycleGeneration: lifecycleGeneration, assertPairingCurrent,
+      })
+      assertPairingCurrent()
+      if (session.computerId !== computerId) throw new Error('The session did not start on the requested computer.')
+      sessionCreated(id, session)
+      entry.started?.(session)
     } catch (caught) {
+      if (sessionStartRequests.current.get(id) !== entry || entry.retired) return
+      if (!isCurrentPairing(entry.pairing)) retireSessionCreation(id)
+      else sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
+    } finally {
       entry.inFlight = false
       finish()
-      sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
-      return
     }
-    entry.inFlight = false
-    try {
-      sessionCreated(id, session)
-    } finally {
-      finish()
-    }
-    entry.started?.(session)
   }
 
   function sessionCreated(id: string, session: ManagedSession) {
@@ -11615,10 +11714,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  function sessionCreationFailed(id: string, message: string) {
+  function sessionCreationFailed(id: string, message: string, pairingRetired = false) {
     setPendingSessionCreations((current) =>
       current.map((pending) =>
-        pending.id === id ? { ...pending, failure: message } : pending,
+        pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
     // Its own view says why; anywhere else it is said where the reader is.
@@ -11630,10 +11729,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  function retireSessionCreation(id: string) {
+    const entry = sessionStartRequests.current.get(id)
+    if (!entry || entry.retired) return
+    entry.retired = true
+    entry.inFlight = false
+    updateHeldQueues((current) =>
+      current[id] ? { ...current, [id]: { ...current[id], parked: true } } : current)
+    sessionCreationFailed(id, retiredPairingMessage, true)
+  }
+
   /** Sends the same request again, with what is written and held for it kept. */
   function retrySessionCreation(id: string) {
     const entry = sessionStartRequests.current.get(id)
-    if (!entry || entry.inFlight) return
+    if (!entry || entry.inFlight || entry.retired) return
     setPendingSessionCreations((current) =>
       current.map((pending) =>
         pending.id === id
@@ -11733,6 +11842,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : undefined
     const text = draft?.text ?? ''
     if (!text.trim()) return
+    const pending = sessionStartRequests.current.get(key)
+    const session = pending ? undefined : sessionsRef.current.find((entry) => sessionKey(entry) === key)
+    const computer = session && computersRef.current.find(({ id }) => id === session.computerId)
+    const pairing = pending?.pairing ?? (computer && {
+      computerId: computer.id, lifecycleGeneration: computer.lifecycleGeneration, intakeSequence: eventSequenceRef.current,
+    })
+    if (!pairing || pending?.retired || !isCurrentPairing(pairing)) {
+      setError(retiredPairingMessage)
+      return
+    }
     const pastes = activeComposerPastes(text, draft?.pastes || [])
     const refusal = heldMessageRefusal(
       expandComposerPastes(text, pastes),
@@ -11743,7 +11862,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     retireAttachments(attachmentsInContent(key, text))
-    const message: HeldMessage = { id: newCollapsedPasteKey(), text, pastes, enqueue }
+    const message: HeldMessage = { id: newCollapsedPasteKey(), text, pastes, enqueue, pairing }
     updateHeldQueues((current) => holdMessage(current, key, message))
     updateComposerDrafts([key], (current) =>
       writeComposerContent(
@@ -11781,7 +11900,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Held messages go to their session one at a time, in order, through the
   // same send as the composer's: one at the head that the session refuses
   // stays there, with those behind it, until it is tried again.
-  const heldDeliveryRef = useRef<string | undefined>(undefined)
+  const heldDeliveryRef = useRef<{ key: string; message: HeldMessage } | undefined>(undefined)
   const [heldDeliveryTurn, setHeldDeliveryTurn] = useState(0)
   const submitMessageRef = useRef(submitMessage)
   useEffect(() => {
@@ -11807,11 +11926,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const message = nextHeldMessage(queue)
       const session = message
-        ? sessions.find((entry) => sessionKey(entry) === key)
+        ? sessionsRef.current.find((entry) => sessionKey(entry) === key)
         : undefined
       // Never beside another send to the same session; it goes once that settles.
-      if (!message || !session || submissionInFlight(key)) continue
-      heldDeliveryRef.current = key
+      if (!message || !session) continue
+      if (message.pairing.computerId !== session.computerId || !isCurrentPairing(message.pairing)) {
+        updateHeldQueues((current) => dropHeldQueue(current, key))
+        return
+      }
+      if (submissionInFlight(key)) continue
+      const delivery = { key, message }
+      heldDeliveryRef.current = delivery
       updateHeldQueues((current) => beginHeldDelivery(current, key, message.id))
       // Only the first goes as it was sent. Later ones, and any to a session
       // already busy, wait behind the turn it started rather than steering it.
@@ -11827,16 +11952,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }),
         )
         .then((outcome) => {
+          if (!isCurrentPairing(message.pairing)) return
           const liveKey = followReplacementsRef.current(key)
           updateHeldQueues((current) => settleHeldDelivery(current, liveKey, message.id, outcome))
         })
         .finally(() => {
+          if (heldDeliveryRef.current !== delivery) return
           heldDeliveryRef.current = undefined
           setHeldDeliveryTurn((turn) => turn + 1)
         })
       return
     }
-  }, [heldQueues, heldDeliveryTurn, loading, sending, sessions])
+  }, [computers, heldQueues, heldDeliveryTurn, loading, sending, sessions])
 
   async function submitMessage(
     enqueue = false,
@@ -11869,6 +11996,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const targetKey = sessionKey(target)
+    const heldPairingIsCurrent = () => !held || (
+      held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
+    )
+    if (!heldPairingIsCurrent()) return
     const viewing = Boolean(
       selectedRef.current && sessionKey(selectedRef.current) === targetKey,
     )
@@ -12102,6 +12233,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         enqueue: shouldEnqueue,
         appLocalCommand,
       })
+      if (!heldPairingIsCurrent()) return
+      const generation = held?.message.pairing.lifecycleGeneration
+      const pairingArgument: [generation?: string] = generation === undefined ? [] : [generation]
       const response = await (isCommand
         ? executeCommand(target.computerId, target.id, {
             // A restored prompt can be a slash command, and it answers the
@@ -12109,14 +12243,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             acknowledgesFailure: acknowledgedFailure,
             command: content,
             ...sendOptions,
-          })
+          }, ...pairingArgument)
         : sendMessage(target.computerId, target.id, {
             // Whatever they were handed back is answered by this, whether
             // they sent it as it was, edited it, or replaced it outright.
             acknowledgesFailure: acknowledgedFailure,
             content,
             ...sendOptions,
-          }))
+          }, ...pairingArgument))
+      if (!heldPairingIsCurrent()) return
+      if (held && response.computerId !== target.computerId) throw new Error('The reply belongs to a different computer.')
       const updated = currentSessionResponse(response)
       if (!composerMounted.current) {
         return
@@ -12191,7 +12327,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       outcome = { accepted: true }
     } catch (caught) {
-      if (!composerMounted.current) {
+      if (!composerMounted.current || !heldPairingIsCurrent()) {
         return
       }
       // The open session's hand-off, which a held message to another is not.
@@ -12292,7 +12428,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         outcome = refusal
       }
     } finally {
-      if (composerMounted.current) {
+      if (composerMounted.current && heldPairingIsCurrent()) {
         const liveKey = followReplacementsRef.current(targetKey)
         settleSubmission()
         if (!held) setSending(false)
@@ -12325,6 +12461,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   /** Unpairing discards a computer's drafts, even if it is paired again before queued work runs. */
   function unpairedSince(computerId: string, intakeSequence: number) {
     return (computerEventSequenceRef.current.get(computerId) || 0) > intakeSequence
+  }
+
+  function isCurrentPairing(pairing: CapturedPairing) {
+    const computer = computersRef.current.find(({ id }) => id === pairing.computerId)
+    return computer !== undefined && computer.lifecycleGeneration === pairing.lifecycleGeneration &&
+      !unpairedSince(pairing.computerId, pairing.intakeSequence)
   }
 
   async function transcribeFile(
@@ -14456,13 +14598,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         cwd,
         executionMode: terminalBacked ? 'tmux' : 'sdk',
         provider,
+        lifecycleGeneration: computer.lifecycleGeneration,
       },
-      async (launchId) => {
+      async ({ launchId, expectedLifecycleGeneration, assertPairingCurrent }) => {
         // As in New session, a configured model is checked against the ones
         // the provider offers on that computer.
         const models = runtime.model.trim()
           ? (await getProviderRuntimeOptions(computer.id, provider)).models
           : undefined
+        assertPairingCurrent()
+        const pairingArgument: [generation?: string] = expectedLifecycleGeneration === undefined ? [] : [expectedLifecycleGeneration]
         return createSession(computer.id, {
           cwd,
           provider,
@@ -14470,7 +14615,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           allowAllPermissions: true,
           ...newSessionRuntimeInput(runtime, models),
           ...(launchId ? { launchId } : {}),
-        })
+        }, ...pairingArgument)
       },
       (session) => changeCategories(
         { type: 'move', sessions: [sessionKey(session)], categoryId },
@@ -14686,7 +14831,59 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setComputers(computersRef.current)
   }
 
+  const settingsReplyRenderSequence = eventSequenceRef.current
+  function applyComputerAddReply(computer: ComputerSummary) {
+    if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
+    const submitted = computers.find(({ id }) => id === computer.id)
+    const current = computersRef.current.find(({ id }) => id === computer.id)
+    if (unpairedSince(computer.id, settingsReplyRenderSequence)) {
+      // We may have seen only the old pairing's removal. Confirm the new
+      // owner rather than installing a reply that could have been overtaken.
+      if (!current) void authoritativeRefreshRef.current().catch(() => undefined)
+      return
+    }
+    if (current) {
+      // Add can reuse an ID when this tab missed Remove. Replace only the
+      // generation from submission, never a pairing already installed live.
+      if (!submitted?.lifecycleGeneration || current.lifecycleGeneration !== submitted.lifecycleGeneration ||
+        !pairingChanged(computer)) return
+      computerRemoved(computer.id)
+    }
+    computerAdded(computer)
+  }
+
+  function applyComputerReconnectReply(computer: ComputerSummary) {
+    const submitted = computers.find(({ id }) => id === computer.id)
+    const current = computersRef.current.find(({ id }) => id === computer.id)
+    // Reconnect is not permission to change the pairing. Keep a newer
+    // computer record (even of the same generation) or its removal.
+    if (!submitted || submitted !== current || submitted.lifecycleGeneration !== computer.lifecycleGeneration) return
+    computerAdded(computer)
+  }
+
+  function applyComputerRemoveReply(computerId: string, generation?: string) {
+    const current = computersRef.current.find(({ id }) => id === computerId)
+    if (generation !== undefined) {
+      rememberRetiredPairing(computerId, generation)
+    } else {
+      const submitted = computers.find(({ id }) => id === computerId)
+      if (current === submitted && current) {
+        computerRemoved(computerId)
+        return
+      }
+    }
+    if (!current) return
+    if (generation === undefined || current.lifecycleGeneration !== generation) {
+      // Older hubs can remove by ID alone. Reconcile from the roster rather
+      // than applying their acknowledgment to a pairing we didn't submit.
+      void checkComputerConnections().catch(() => undefined)
+      return
+    }
+    computerRemoved(computerId)
+  }
+
   function computerRemoved(computerId: string) {
+    rememberRetiredPairing(computerId)
     eventSequenceRef.current = nextSessionEventSequence()
     computerEventSequenceRef.current.set(computerId, eventSequenceRef.current)
     computersRef.current = computersRef.current.filter((computer) => computer.id !== computerId)
@@ -14695,6 +14892,68 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The removal event may never arrive (socket down), so fence late responses
     // and drop browser-held state here exactly as a snapshot removal does.
     discardUnpairedComputers(new Set([computerId]))
+  }
+
+  const replacementRenderSequence = eventSequenceRef.current
+  function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
+    // Replace checks the displayed generation before submitting and keeps this
+    // render's callback. Compare it with the live records, even before React
+    // has rendered a pairing change received on the socket.
+    const submitted = computers.find(({ id }) => id === previousComputerId)
+    const previous = computersRef.current.find(({ id }) => id === previousComputerId)
+    const destination = computersRef.current.find(({ id }) => id === computer.id)
+    if (!computer.lifecycleGeneration) return
+    const submittedGeneration = submitted?.lifecycleGeneration
+    const sourceMatches = submittedGeneration !== undefined && previous?.lifecycleGeneration === submittedGeneration
+    if (submittedGeneration !== undefined &&
+      (previousComputerId !== computer.id || submittedGeneration !== computer.lifecycleGeneration)) {
+      rememberRetiredPairing(previousComputerId, submittedGeneration)
+    }
+    // The reply proves that the original source generation retired even if
+    // only the destination's event arrived. Leave a re-paired source alone.
+    if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
+    if (destination?.lifecycleGeneration === computer.lifecycleGeneration ||
+      isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
+    const retiredSinceSubmission =
+      (computerEventSequenceRef.current.get(computer.id) || 0) > replacementRenderSequence
+    if (retiredSinceSubmission && !destination && previousComputerId === computer.id) {
+      // The socket might have delivered only the removal half of this swap.
+      // Read the current pairing rather than trusting an ambiguous reply.
+      void authoritativeRefreshRef.current().catch(() => undefined)
+      return
+    }
+    if (
+      !submitted?.lifecycleGeneration ||
+      (previous && !sourceMatches) ||
+      (destination && destination.id !== previousComputerId) ||
+      retiredSinceSubmission
+    ) {
+      return
+    }
+    if (computer.id === previousComputerId && sourceMatches) computerRemoved(previousComputerId)
+    computerAdded(computer)
+  }
+
+  function isRetiredPairing(id: string, generation: string | undefined) {
+    return generation !== undefined && retiredPairings.current.get(id)?.has(generation)
+  }
+
+  function rememberRetiredPairing(
+    id: string,
+    generation = computersRef.current.find((computer) => computer.id === id)?.lifecycleGeneration,
+  ) {
+    if (generation === undefined) return
+    // A buffered removal is not the end of the fence. The hub can reuse the
+    // ID after Remove/Add, but the retired generation never owns it again.
+    const retired = retiredPairings.current.get(id) ?? new Set<string>()
+    retired.add(generation)
+    retiredPairings.current.set(id, retired)
+  }
+
+  function pairingChanged(computer: ComputerSummary): boolean {
+    const previous = computersRef.current.find(({ id }) => id === computer.id)
+    return !computer.isLocal && previous?.lifecycleGeneration !== undefined && computer.lifecycleGeneration !== undefined &&
+      previous.lifecycleGeneration !== computer.lifecycleGeneration
   }
 
 
@@ -14707,6 +14966,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function discardComputerLocalState(computerId: string) {
     const owned = (key: string) => key.startsWith(`${computerId}:`)
+    for (const [id, entry] of sessionStartRequests.current) {
+      if (entry.pairing.computerId === computerId) retireSessionCreation(id)
+    }
+    sessionCreationQueues.current.delete(computerId)
+    updateHeldQueues((current) =>
+      Object.keys(current).filter(owned).reduce((queues, key) => dropHeldQueue(queues, key), current))
+    const delivery = heldDeliveryRef.current
+    if (delivery?.message.pairing.computerId === computerId) {
+      heldDeliveryRef.current = undefined
+      submissionsInFlight.current.delete(delivery.key)
+      submissionAnchors.current.delete(delivery.key)
+    }
     for (const key of Object.keys(restoredDraftStamps.current)) {
       if (owned(key)) {
         forgetRestoredDraft(key)
@@ -14717,6 +14988,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (const key of acceptedSubmissionTokens.current.keys()) {
       if (owned(key)) acceptedSubmissionTokens.current.delete(key)
+    }
+    for (const key of replacedInto.current.keys()) {
+      if (owned(key)) replacedInto.current.delete(key)
+    }
+    for (const key of adoptedReplacements.current) {
+      if (owned(key)) adoptedReplacements.current.delete(key)
     }
     setSideQuestions(withoutSideQuestions(owned))
     // Nothing on a computer that has gone is still on its way.
@@ -14765,7 +15042,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!forgotten.size) return
     // Only a newer computer event can keep a computer; a newer session event does not re-pair its owner.
     const keepSession = (session: ManagedSession) => !forgotten.has(session.computerId)
-    const keepTasks = (key: string) => !forgotten.has(key.slice(0, key.indexOf(':')))
+    const keepSessionKey = (key: string) => !forgotten.has(key.slice(0, key.indexOf(':')))
     // Fence older responses even if the same computer is paired again before they finish.
     const removedAtSequence = nextSessionEventSequence()
     eventSequenceRef.current = removedAtSequence
@@ -14782,15 +15059,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ...Object.keys(backgroundTaskSnapshotsRef.current),
       ...backgroundTaskRequestsRef.current.keys(),
     ])) {
-      if (!keepTasks(key)) {
+      if (!keepSessionKey(key)) {
         backgroundTaskEventSequenceRef.current.set(key, removedAtSequence)
         if (backgroundTaskRequestsRef.current.has(key)) queuedBackgroundTaskRefreshesRef.current.add(key)
       }
     }
     sessionsRef.current = sessionsRef.current.filter(keepSession)
     setSessions((current) => current.filter(keepSession))
+    if (selectedRef.current && !keepSession(selectedRef.current)) selectedRef.current = undefined
+    const selectedKey = selectedKeyStateRef.current
+    if (selectedKey && !keepSessionKey(selectedKey)) {
+      // Same-ID replacement immediately lifts old tombstones. Do not leave
+      // an old selection around for the new pairing's first detail refresh.
+      const fallback = fallbackSessionKey(sessionsRef.current, closingSessionsRef.current)
+      selectedKeyStateRef.current = fallback
+      setSelectedKey((current) => current && !keepSessionKey(current) ? fallback : current)
+    }
     const tasks = (current: Record<string, BackgroundTaskSnapshot>) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => keepTasks(key)))
+      Object.fromEntries(Object.entries(current).filter(([key]) => keepSessionKey(key)))
     backgroundTaskSnapshotsRef.current = tasks(backgroundTaskSnapshotsRef.current)
     setBackgroundTaskSnapshots(tasks)
   }
@@ -16309,8 +16595,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) : null}
       <AppSettingsDialog
         onDisplayNameChange={(name) => saveSetting('displayName', name)}
-        onComputerAdded={computerAdded}
-        onComputerRemoved={computerRemoved}
+        onComputerAdded={applyComputerAddReply}
+        onComputerReconnected={applyComputerReconnectReply}
+        onComputerReplaced={computerReplaced}
+        onComputerRemoved={applyComputerRemoveReply}
         onCheckComputerConnections={checkComputerConnections}
         onOpenHostMonitor={hostMonitorView ? () => {
           setSettingsOpen(false)

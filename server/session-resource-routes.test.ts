@@ -194,19 +194,22 @@ describe('session resource hub and authenticated node routes', () => {
     expect(nodeService.openSession).not.toHaveBeenCalled()
   })
 
-  it('changes its public registration lifetime on same-ID re-pair and cancels the old owner', async () => {
+  it('publishes a fresh route on Replace and cancels the pending resource read on the retired route', async () => {
     const { hub, nodeService, computer, pairing, get } = await pairedFixture()
     const listeners = nodeService.listenerCount('event')
     const blocked = blockSkills(nodeService)
     const reading = get('skills')
     await vi.waitFor(() => expect(blocked.pending()).toBe(1))
-    const replacement = await hub.manager!.registerComputer(pairing)
-    expect(replacement.id).toBe(computer.id)
+    const replacement = await hub.manager!.replaceComputer(computer.id, {
+      ...pairing, confirm: true, expectedLifecycleGeneration: computer.lifecycleGeneration!,
+    })
+    expect(replacement.id).not.toBe(computer.id)
     expect(replacement.registrationId).toBeTruthy()
     expect(replacement.registrationId).not.toBe(computer.registrationId)
-    expect(hub.manager!.listComputers().find((entry) => entry.id === computer.id)?.registrationId)
+    expect(hub.manager!.listComputers().find((entry) => entry.id === replacement.id)?.registrationId)
       .toBe(replacement.registrationId)
-    expect((await reading).statusCode).toBe(409)
+    expect((await reading).statusCode).toBe(404)
+    expect((await get('skills')).statusCode).toBe(404)
     await vi.waitFor(() => expect(blocked.pending()).toBe(0))
     expect(nodeService.listenerCount('event')).toBe(listeners)
   })

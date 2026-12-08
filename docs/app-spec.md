@@ -289,6 +289,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   capped at 30 seconds; returning online or becoming visible MUST cancel
   backoff and reconnect immediately. Reconnect still refreshes authoritative
   state without sending work or discarding drafts.
+- **Reconnect** MUST verify the stored node identity with the stored endpoint
+  and credential. **Replace** MUST authenticate the candidate and allocate a
+  fresh hub routing ID, distinct from the node's reported ID. The hub MUST
+  never route a retired ID to the replacement or automatically transfer drafts,
+  Knowledge, categorization, order, hidden/unread state, schedules, or Oracle
+  ownership. A reused session ID MUST NOT change that rule. The version 2
+  registry and catalog MUST remain safe to read after rollback. See
+  [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.

@@ -1,0 +1,51 @@
+# Fresh routing IDs for computer replacement
+
+**Decision:** Replace creates a new hub routing ID, even when the replacement
+reports the same node identity. This is the approved design for #750.
+
+The reported `nodeId` authenticates the endpoint under the pairing credential.
+The hub's `id` routes requests and keys sessions and hub-owned state. A legacy
+registry entry with no `nodeId` uses its `id` for both. Reconnect verifies the
+stored endpoint's reported identity without changing its routing ID. Add
+rejects an already-paired node identity, including one registered under a
+different routing ID.
+
+After confirming Replace and authenticating the candidate, the hub stages an
+updated version 2 registry. Before publishing it, the hub removes the old
+computer's catalog roots. Root reservations serialize with the swap so a stale
+validation cannot re-create a retired root. The registry then publishes the
+new route and permanently retires the previous routing ID in the same write.
+If registry publication fails, the hub restores the old catalog while still
+holding the catalog's mutation queue.
+The old client stops routing but does not stop work already running on its node.
+
+There is no alias from an old ID to a new one. Old URLs, cached replies and
+events, drafts, saved schedules, and Oracle provenance remain scoped to the
+old ID. An equal session ID on the new route does not establish continuity.
+An accepted scheduled run may request Stop while another launch holds the
+computer's admission lock; Stop checks the pinned owner before owner calls.
+
+## Rollback
+
+The version 2 registry adds optional `nodeId` and `retiredComputerIds` fields.
+The 3.2.1 reader can open the same registry and sees only the new route.
+Retirement metadata survives an unrelated registry write on that release.
+Its generation-blind Knowledge catalog does not retain the old roots, even
+if post-swap session-link cleanup did not finish. An older reader does not
+enforce retirement for new pairing writes; do not make pairing changes
+during a rollback.
+
+## No state transfer
+
+Replace does not move drafts, runtime sessions, or hub-owned state. Saved
+schedules require an explicit retarget. A separate opt-in migration may
+transfer category memberships, revalidated Knowledge roots and bindings,
+hidden/unread marks and order, or Oracle ownership. Each transfer needs
+verified continuity; Oracle ownership also needs explicit reauthorization.
+
+## Regression coverage
+
+Train #815's pairing findings cover the rollback catalog, pinned scheduled
+Stop, stale browser Send and Queue, Oracle launch preparation, and Oracle
+ownership. Its other two HIGH findings concern SDK-to-tmux migration (#781),
+which use the existing lifecycle regressions now on `main`.

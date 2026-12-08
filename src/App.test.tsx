@@ -21336,6 +21336,9 @@ describe('App', () => {
     ['Replace', 'confirmed', 'without Check connection'],
     ['Add', 'still absent', 'after Check connection'],
     ['Replace', 'still absent', 'after Check connection'],
+    ['Add', 'confirmed', 'after roster timeout'],
+    ['Replace', 'confirmed', 'after roster timeout'],
+    ['Replace', 'still absent', 'after roster timeout'],
   ] as const)('rechecks an unseen destination from a delayed %s reply (%s, %s)', async (action, outcome, checkTiming) => {
     const source = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-pairing' }
     const reply = { ...source, id: 'unseen-route', name: 'Delayed reply name', lifecycleGeneration: 'fresh-pairing' }
@@ -21350,10 +21353,14 @@ describe('App', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
     fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
     if (action === 'Replace') {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
       vi.mocked(replaceComputer).mockReturnValueOnce(pending)
       fireEvent.click(dialog.getByRole('button', { name: 'Replace' }))
       fireEvent.change(dialog.getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-replace' } })
       fireEvent.click(dialog.getByRole('button', { name: 'Confirm replacement' }))
+      expect(replaceComputer).toHaveBeenCalledWith(source.id, expect.objectContaining({
+        expectedLifecycleGeneration: source.lifecycleGeneration,
+      }))
     } else {
       vi.mocked(addComputer).mockReturnValueOnce(pending)
       fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
@@ -21369,11 +21376,17 @@ describe('App', () => {
 
     let finishVerification!: (value: ComputerSummary[]) => void
     vi.mocked(listComputers).mockReturnValue(new Promise((resolve) => { finishVerification = resolve }))
+    const rosterTimedOut = checkTiming === 'after roster timeout'
+    if (rosterTimedOut) {
+      vi.mocked(listComputers).mockRejectedValueOnce(
+        Object.assign(new Error('Computer listing timed out'), { hubUnreachable: true }),
+      )
+    }
     const reads = vi.mocked(listComputers).mock.calls.length
     await act(async () => { finishPairing(reply) })
     expect(dialog.queryByRole('button', { name: 'Remove Previous pairing' })).not.toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
-    expect(listComputers).toHaveBeenCalledTimes(reads + 1)
+    expect(listComputers).toHaveBeenCalledTimes(reads + (rosterTimedOut ? 2 : 1))
 
     await act(async () => { finishVerification(outcome === 'confirmed' ? [computer, confirmed] : [computer]) })
     expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
@@ -21419,6 +21432,53 @@ describe('App', () => {
     } else {
       await waitFor(() => expect(within(settings).queryByRole('button', { name: 'Remove Current pairing' })).not.toBeInTheDocument())
     }
+  })
+
+  it.each([
+    { title: 'both reads succeed', rosterTimedOut: false, sessionsFailed: false },
+    { title: 'sessions fail', rosterTimedOut: false, sessionsFailed: true },
+    { title: 'the first roster times out', rosterTimedOut: true, sessionsFailed: false },
+    { title: 'the first roster times out and sessions fail', rosterTimedOut: true, sessionsFailed: true },
+  ])('shows a same-ID re-pairing when $title', async ({ rosterTimedOut, sessionsFailed }) => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, name: 'Re-paired node', lifecycleGeneration: 'added-pairing' }
+    const oldChat = { ...secondSession, computerId: remote.id, title: 'Old paired chat' }
+    const freshChat = { ...oldChat, title: 'New paired chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, oldChat])
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
+    render(<App />)
+    await screen.findByRole('button', { name: /^Old paired chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+    fireEvent.change(dialog.getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
+    await act(async () => {
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+    })
+    vi.mocked(listComputers).mockResolvedValue([computer, fresh])
+    vi.mocked(listSessions).mockResolvedValue([session, freshChat])
+    if (sessionsFailed) {
+      vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Session listing refused', 403))
+    }
+    if (rosterTimedOut) {
+      vi.mocked(listComputers).mockRejectedValueOnce(
+        Object.assign(new Error('Computer listing timed out'), { hubUnreachable: true }),
+      )
+    }
+    await act(async () => { finishAdd(fresh) })
+
+    expect(await dialog.findByRole('button', { name: 'Remove Re-paired node' })).toBeVisible()
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    if (!sessionsFailed) {
+      expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
+    }
+    expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()
   })
 
   it('accepts a same-ID Add reply after an unseen removal without inheriting browser ownership', async () => {

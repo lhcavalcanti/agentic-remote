@@ -14834,17 +14834,28 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // The pending settings actions retain the callbacks from submission.
   const pairingReplySequence = eventSequenceRef.current
 
-  function reconcileUnseenPairingReply() {
+  function reconcileUnseenPairingReply(computerId: string) {
     // The mutation succeeded, but its destination may already have retired
     // without this tab seeing it. Only a fresh roster can install it.
-    void checkComputerConnections().catch(() => undefined)
+    const recoverSessions = computerEventSequenceRef.current.has(computerId)
+    void checkComputerConnections()
+      .catch((error: unknown) => {
+        if (isHubReadTimeout(error) || isHubReadUnavailable(error)) return checkComputerConnections()
+        throw error
+      })
+      .then((roster) => {
+        // A legacy same-ID re-pairing needs its removed sessions restored,
+        // but a failed session read must not hide a confirmed pairing.
+        if (recoverSessions && roster.some(({ id }) => id === computerId)) return authoritativeRefreshRef.current()
+      })
+      .catch(() => undefined)
   }
 
   function applyComputerAddReply(computer: ComputerSummary) {
     if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
     const current = computersRef.current.find(({ id }) => id === computer.id)
     if (!current) {
-      reconcileUnseenPairingReply()
+      reconcileUnseenPairingReply(computer.id)
       return
     }
     // Add can reuse an ID when this tab missed Remove. Replace only the
@@ -14917,7 +14928,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
     if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
     if (!destination) {
-      reconcileUnseenPairingReply()
+      reconcileUnseenPairingReply(computer.id)
       return
     }
     if (destination.lifecycleGeneration === computer.lifecycleGeneration) return

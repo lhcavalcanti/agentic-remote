@@ -40,7 +40,7 @@ afterEach(async () => {
   }))
 })
 
-it('waits for the new event socket identity check even after a verified pairing probe', async () => {
+it.each(['succeeds', 'fails'] as const)('holds one-shot alerts until a proven socket’s metadata read %s', async (outcome) => {
   const url = await listen((_request, response) => response.writeHead(500).end())
   const sockets = new WebSocketServer({ server: servers.at(-1)! })
   const info = { id: 'real-peer', name: 'Fictional node', version: 'test' }
@@ -60,16 +60,30 @@ it('waits for the new event socket identity check even after a verified pairing 
     peer.send(nodeEventIdentity(info.id))
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
     const pong = once(peer, 'pong')
-    peer.send(JSON.stringify({ type: 'error', message: 'Unverified event' }))
+    const queued = [
+      { type: 'error', message: 'First alert during verification' },
+      { type: 'error', message: 'Second alert during verification' },
+    ]
+    for (const alert of queued) peer.send(JSON.stringify(alert))
     peer.ping()
     await pong
     expect(events).not.toHaveBeenCalled()
     expect(owner.online).toBe(false)
+    if (outcome === 'fails') {
+      const closed = once(peer, 'close')
+      release(Response.json({ error: 'Synthetic metadata failure' }, { status: 503 }))
+      await closed
+      expect(events).not.toHaveBeenCalled()
+      expect(owner.online).toBe(false)
+      return
+    }
     const online = once(owner, 'status')
     release(Response.json(info))
     expect(await online).toEqual([true])
     peer.send(JSON.stringify({ type: 'error', message: 'Verified event' }))
-    await vi.waitFor(() => expect(events.mock.calls).toEqual([[{ type: 'error', message: 'Verified event' }]]))
+    await vi.waitFor(() => expect(events.mock.calls).toEqual([
+      ...queued.map((alert) => [alert]), [{ type: 'error', message: 'Verified event' }],
+    ]))
   } finally {
     release(Response.json(info))
     owner.stop()

@@ -789,9 +789,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 300,
+  "communities": 302,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32024,
+  "edges": 32026,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -851,7 +851,7 @@
     "docs/design/oracle-dreamer.md": "c641c69c99e492eb0f15f9b93888a2d3cabf1d92d95d4be2ed75c1578f1844e4",
     "docs/design/oracle-durable-ux.md": "a8c54d5090f2bd23cdae442d99d59cd269ab041ea627ff2e798b1a462cc50ea9",
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
-    "docs/design/pairing-replacement.md": "550912da6eb58a05056251f0a0b476e9dc38e9526aece64563b9ffb8d9119cdd",
+    "docs/design/pairing-replacement.md": "1f17c62b512149a57ea8e515fc06fa80363b1dba78c97beb371a4fb9fd7549cd",
     "docs/design/scheduler.md": "db826ad72e86f67df4768804424677eea7a1b5c0dd88d1c24cc3d0e4978e0a75",
     "docs/design/session-manager.md": "f24bbfa4ab892cfff3be0158d9182ca3aebac4d888f5c16a3f0b56cd159cb85a",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
@@ -940,7 +940,7 @@
     "e2e/session-unread.pw.ts": "4a9bc4ce8dd0013069f1f573a67f628ca0739313f1ae3d0fe4d8f83e0b7fccec",
     "e2e/shell-fixtures.ts": "75d818141cbf8c849a212885fd945ff37ed70c54d2e3b7de15acce7dc08aabd8",
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
-    "e2e/speech-model-management.pw.ts": "2442a6ed53c3af23fc15294dff73ab80c761c2bda5283631c077369efacebd4a",
+    "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
     "e2e/ui-locks.pw.ts": "f272e693d6acd1b81689a05614104adc8e4871dc9d774c63aeaf8de377cc0457",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
@@ -1396,8 +1396,8 @@
     "server/release-publication.test.ts": "95d0d94e75a8c178d7ecffed3212be8082bf26186682a02d4357a06db935c3d3",
     "server/remote-dictation-client.test.ts": "2b732dd95224e0e325e7237823eaa1f6fdf6e0fee5905f6600f33436b1c39b9d",
     "server/remote-dictation-client.ts": "c5715950b555ce5e22b7f9a12a402749b953c821b309c9f08787ed6d766e5652",
-    "server/remote-node-client.test.ts": "dadd0f8890c6d216f3bf0939854e6c3ea30b6a4b3f1686eb6a79fb29cc0e0e30",
-    "server/remote-node-client.ts": "e1f9dea2176e605aca1ee5794d55a42b74891df785d3063bf22f35a005de70a4",
+    "server/remote-node-client.test.ts": "e2b1f2c46620f5c67642a872f4439121f5bff8156038e19d30c93b6a8ed8890e",
+    "server/remote-node-client.ts": "451e8f99e29a745e8e49eadb6728734b9ccf8d09b257a093e80b156941a939a1",
     "server/remote-node-errors.ts": "81a328c08ddb92285b4276962444db0bcaa30fd1b61992ccc15c14ed35e5ab20",
     "server/remote-voice-client.test.ts": "3ba631b4a0b4f9b4fa113d8b78ca53e12d04efce8a86b8358fc010aeb1af9e05",
     "server/remote-voice-client.ts": "e7c0acc1b4310c3a22a173385eb298c469c36d63e68de9701457645ce4085c36",
@@ -2215,19 +2215,18 @@
     "fixtures/voice/parakeet-result-pt-BR-short.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "eada3407d38e8207ced9908067254919f3fd8627b3a49757851a0f116b9fd797",
-    "communities.json": "86ed60d558ca78b9c446dd9093e5b1be783810a3b56e11dc5616fff8d2742947",
-    "graph.html": "09520a508c904a81c16ba4daf36d00b2e85f4a52b831e1eee6bd58010603f505",
-    "graph.json": "3d46b4dd53897052e3ce6c96bebd0bbbec5130031d12659bef573ec1c1a865dd"
+    "GRAPH_REPORT.md": "4764175acbb92b4389d8f290763614d302713c909b2a9d7f45ea85fea5f97dca",
+    "communities.json": "3e37a0b824a49690f6fa29fd0f3baba55e54726da294e4a38546995838f8cddd",
+    "graph.html": "9ba5f456a8b96410affb1a0e7b2e27bf6619a13395c3b15bd6e3acc80f2cd6e7",
+    "graph.json": "7c4ca29f0fc2161b80c120ec134cf28e3969ede0369e7d6ee5f603d3e632c84c"
   },
   "schema_version": 1,
-  "source_commit": "1efba497790d90a0b649d0bfba80293d58f54070",
-  "source_fingerprint": "9352fa5248389536da840f003494ffa35529ccd18f4f19641e290aafb840de9b",
+  "source_commit": "400a325cf4f824784e81e5bb065e337f5d967505",
+  "source_fingerprint": "a038eec7096a13ada570bf64069917f88a4aefd7960d11ae2b1fbc9082dfb3ab",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/session-patches.test.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/session-patches.ts"
+    "docs/design/pairing-replacement.md",
+    "e2e/speech-model-management.pw.ts",
+    "server/remote-node-client.test.ts",
+    "server/remote-node-client.ts"
   ]
 }

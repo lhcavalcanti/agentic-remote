@@ -90,6 +90,8 @@ import {
  */
 export const TRANSCRIPTION_TIMEOUT_MS = LONGEST_TRANSCRIPTION_MS + 10 * 60_000 + 60_000
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const MAX_PENDING_NODE_ALERTS = 128
+const MAX_PENDING_NODE_ALERT_BYTES = 256 * 1024
 
 const DEFINITE_DISPATCH_REFUSALS = new Set([
   400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429,
@@ -1104,6 +1106,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     let closeReason: string | undefined
     let socketError: string | undefined
     let closeLogged = false
+    const pendingAlerts: ServerEvent[] = []
+    let pendingAlertBytes = 0
+    let alertOverflowLogged = false
     const logClose = (code: number, reason: string) => {
       if (closeLogged) return
       closeLogged = true
@@ -1118,6 +1123,17 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     const rejectSocketIdentity = (reason: string) => {
       closeReason = reason
       socket.close(1008, reason)
+    }
+    const publishVerified = (frame: unknown): boolean => {
+      if (this.socket !== socket || socket.readyState !== WebSocket.OPEN ||
+        this.verifiedEventSocket !== socket || !this.identityVerified) return false
+      try {
+        this.emit('event', frame as ServerEvent)
+        return true
+      } catch {
+        socket.close(1003, 'Invalid event payload')
+        return false
+      }
     }
     socket.on('open', () => {
       if (this.socket !== socket) return
@@ -1137,6 +1153,9 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         this.verifiedEventSocket = socket
         this.reconnectDelay = 1_000
         this.setOnline(true)
+        for (const alert of pendingAlerts.splice(0)) {
+          if (!publishVerified(alert)) break
+        }
       }, () => {
         if (this.socket !== socket || lifetime.signal.aborted) return
         closeReason = 'Node info request failed'
@@ -1145,9 +1164,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     }
     socket.on('message', (data, binary) => {
       if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
+      const payload = data.toString()
       let frame: unknown
       try {
-        frame = JSON.parse(data.toString())
+        frame = JSON.parse(payload)
       } catch {
         socket.close(1003, 'Invalid event payload')
         return
@@ -1173,9 +1193,21 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         refreshSocketMetadata()
         return
       }
-      if (!identity && this.verifiedEventSocket === socket && this.identityVerified) {
-        try { this.emit('event', frame as ServerEvent) }
-        catch { socket.close(1003, 'Invalid event payload') }
+      if (identity) return
+      if (this.verifiedEventSocket === socket) {
+        publishVerified(frame)
+        return
+      }
+      // Resync restores sessions and tasks after admittance, but not alerts.
+      if (typeof frame === 'object' && frame !== null && 'type' in frame && frame.type === 'error') {
+        const bytes = Buffer.byteLength(payload)
+        if (pendingAlerts.length < MAX_PENDING_NODE_ALERTS && pendingAlertBytes + bytes <= MAX_PENDING_NODE_ALERT_BYTES) {
+          pendingAlerts.push(frame as ServerEvent)
+          pendingAlertBytes += bytes
+        } else if (!alertOverflowLogged) {
+          alertOverflowLogged = true
+          this.logger?.warn({ computerId: this.computer.id }, 'Too many node alerts while verifying event socket')
+        }
       }
     })
     socket.on('error', (error) => {
@@ -1185,6 +1217,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     socket.once('close', (code, reason) => {
       clearTimeout(identityTimer)
       lifetime.abort()
+      pendingAlerts.length = 0
       if (this.socket !== socket) return
       this.identityVerified = false
       this.verifiedEventSocket = undefined

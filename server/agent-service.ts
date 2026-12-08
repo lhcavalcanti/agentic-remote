@@ -10382,6 +10382,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       (!lastEventTimestamp ||
         Date.parse(lastEventTimestamp) < Date.parse(watermark))
     ) {
+      // The watermark protects the live transcript, not the fact that a turn started.
+      if (handoff && projection?.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))) {
+        await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
+      }
       this.eventLogVersions.set(sessionId, version)
       await this.recoverHiddenUserInput(sessionId, events)
       return

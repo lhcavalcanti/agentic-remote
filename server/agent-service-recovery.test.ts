@@ -1493,6 +1493,23 @@ describe('Terminal handoff start deadline', () => {
     })
   })
 
+  it('uses a logged start even when a newer live reply protects the transcript', async () => {
+    const f = await deliver()
+    f.advance(1_000)
+    f.append({
+      id: 'logged-before-live-reply', parentId: null, timestamp: new Date().toISOString(),
+      type: 'user.message', data: { content },
+    })
+    f.advance(2_000)
+    f.service['liveTranscriptWatermarks'].set('pending', new Date().toISOString())
+    await f.service.refreshTranscripts()
+
+    f.advance(3_000)
+    const next = await f.service.sendMessage('pending', 'Another immediate message')
+    expect(next.messages.some((message) => message.role === 'notice' && message.content.includes(content))).toBe(false)
+    expect(f.terminal.send).toHaveBeenCalledTimes(2)
+  })
+
   it('allows Restart when the idle pane took a message but only an older turn is in the log', async () => {
     const f = await deliver(false, undefined, 'old-turn')
     f.advance(61_000)

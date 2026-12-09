@@ -1,1 +1,185 @@
 /* S1: Shell and navigation. */
+
+@media (min-width: 961px) {
+  :root[data-ui="v2"] .app-shell--rail {
+    --v2-navigation-width: calc(var(--sidebar-width) + var(--v2-rail-width));
+    grid-template-columns: var(--v2-navigation-width) minmax(0, 1fr);
+  }
+
+  :root[data-ui="v2"] .app-shell--rail.app-shell--oracle-docked {
+    grid-template-columns: var(--v2-navigation-width) minmax(0, 1fr) var(--oracle-panel-width);
+  }
+
+  :root[data-ui="v2"] .app-shell--rail > .sidebar-resizer {
+    left: calc(var(--v2-navigation-width) - 3px);
+  }
+
+  :root[data-ui="v2"] .app-shell--rail > .sidebar {
+    padding-left: var(--v2-rail-width);
+  }
+
+  :root[data-ui="v2"] .app-shell--rail .shell-rail {
+    width: var(--v2-rail-width);
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    overflow-y: auto;
+  }
+
+  :root[data-ui="v2"] .v2-rail__primary {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+  }
+
+  :root[data-ui="v2"] .v2-rail__mark {
+    margin-bottom: var(--space-2);
+  }
+
+  :root[data-ui="v2"] .app-shell--rail .shell-rail :is(.shell-rail__entry, .oracle-toggle) {
+    display: grid;
+    place-items: center;
+    width: max(40px, var(--target-min));
+    height: max(40px, var(--target-min));
+    padding: 0;
+    border-radius: var(--radius-md);
+  }
+
+  :root[data-ui="v2"] .shell-rail :is(.shell-rail__entry, .oracle-toggle):is(:hover, [aria-pressed="true"]) {
+    color: var(--text);
+    background: var(--panel-soft);
+  }
+
+  :root[data-ui="v2"] .shell-rail button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .app-shell {
+    --v2-phone-nav-height: 62px;
+    --v2-phone-nav-bottom: calc(var(--app-safe-area-bottom) + var(--space-3));
+    --v2-phone-nav-inset: calc(96px + var(--app-safe-area-bottom));
+  }
+
+  :root[data-ui="v2"] .app-shell--keyboard-open {
+    --v2-phone-nav-inset: 0px;
+  }
+
+  :root[data-ui="v2"] .app-shell > .workspace {
+    height: calc(100% - var(--v2-phone-nav-inset));
+  }
+
+  :root[data-ui="v2"] .app-shell > :is(.sidebar, .manager-panel) {
+    padding-bottom: var(--v2-phone-nav-inset);
+  }
+
+  :root[data-ui="v2"] .app-shell .update-toast {
+    bottom: max(var(--v2-phone-nav-inset), var(--app-safe-area-bottom), var(--space-2));
+  }
+
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .mobile-menu,
+  :root[data-ui="v2"] .app-shell .sidebar-settings .sidebar-settings__oracle,
+  :root[data-ui="v2"] .app-shell :is(.knowledge-panel__oracle, .knowledge-reader__oracle),
+  :root[data-ui="v2"] .app-shell--keyboard-open .v2-phone-nav {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav {
+    position: absolute;
+    z-index: 26;
+    inset-inline: max(var(--space-3), var(--app-safe-area-left)) max(var(--space-3), var(--app-safe-area-right));
+    bottom: var(--v2-phone-nav-bottom);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--v2-phone-nav-height);
+    gap: var(--space-2);
+    width: auto;
+    max-width: 27rem;
+    margin-inline: auto;
+  }
+
+  :root[data-ui="v2"] :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
+    display: grid;
+    align-items: center;
+    min-height: var(--v2-phone-nav-height);
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--panel-raised);
+    box-shadow: var(--elevation-2);
+    color: var(--text);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__pill {
+    grid-template-columns: repeat(3, minmax(var(--target-min), 1fr));
+    padding-inline: var(--space-1);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action {
+    display: grid;
+    grid-template-rows: 22px auto;
+    align-content: center;
+    justify-items: center;
+    gap: 2px;
+    width: 100%;
+    min-height: max(48px, var(--target-min));
+    padding: var(--space-1) 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-xs);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action .header-action-label {
+    display: inline;
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action:not(:disabled):is([aria-current], [aria-expanded="true"]) {
+    background: var(--panel-soft);
+    color: var(--text);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action:not(:disabled):is([aria-current], [aria-expanded="true"]) :is(svg, .oracle-toggle__mark) {
+    color: var(--accent-foreground);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action:disabled {
+    cursor: not-allowed;
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action:not(.oracle-toggle--offline) .oracle-toggle__mark {
+    color: var(--accent-foreground);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action .oracle-toggle__mark::after {
+    animation: none;
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__action .oracle-toggle__unread {
+    border-color: var(--panel-raised);
+    background-color: var(--accent-foreground);
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__plus {
+    place-items: center;
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -3px;
+  }
+}
+
+@media (max-width: 960px) and (not (prefers-reduced-transparency: reduce)) {
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root[data-ui="v2"] :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
+      background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+      -webkit-backdrop-filter: blur(18px) saturate(1.5);
+      backdrop-filter: blur(18px) saturate(1.5);
+    }
+  }
+}

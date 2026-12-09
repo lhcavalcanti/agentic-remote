@@ -1054,6 +1054,138 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
 test.describe('v2-shell phone geometry', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  async function stubVisualViewport(page: Page) {
+    await page.addInitScript(() => {
+      let height: number | undefined
+      const viewport = Object.defineProperties(new EventTarget(), {
+        offsetTop: { value: 0 },
+        height: { get: () => height ?? window.innerHeight },
+      })
+      Object.defineProperty(window, 'visualViewport', { value: viewport })
+      Object.defineProperty(window, 'resizeFixtureViewport', { value: (next: number) => {
+        height = next
+        viewport.dispatchEvent(new Event('resize'))
+      } })
+    })
+    return (height: number) => page.evaluate((next) => {
+      Object.getOwnPropertyDescriptor(window, 'resizeFixtureViewport')!.value(next)
+    }, height)
+  }
+
+  test('keeps the Sessions drawer out of Tab order while the Oracle shortcut covers it', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+      const drawer = page.locator('.sidebar')
+      const search = drawer.getByRole('searchbox', { name: 'Search sessions' })
+      const oracleTrigger = bar.getByRole('button', { name: 'Oracle', exact: true })
+      const sessionsTrigger = bar.getByRole('button', { name: 'Sessions', exact: true })
+      await expect(oracleTrigger).toBeEnabled()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await sessionsTrigger.tap()
+      await expect(search).toBeVisible()
+      await page.keyboard.press('Control+Alt+o')
+      await expect(oracle).toBeVisible()
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).toHaveAttribute('inert')
+
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await oracleTrigger.focus()
+        for (let step = 0; step < 5; step += 1) {
+          await page.keyboard.press(key)
+          expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(false)
+        }
+      }
+
+      await oracle.getByRole('button', { name: 'Close Oracle' }).click()
+      await expect(drawer).not.toHaveAttribute('inert')
+      await search.focus()
+      await expect(search).toBeFocused()
+
+      await oracleTrigger.focus()
+      await page.keyboard.press('Control+Alt+o')
+      await expect(oracle).toBeVisible()
+      await sessionsTrigger.tap()
+      await expect(oracle).toHaveCount(0)
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).not.toHaveAttribute('inert')
+
+      await oracleTrigger.focus()
+      await page.keyboard.press('Control+Alt+o')
+      await expect(oracle).toBeVisible()
+      await sessionsTrigger.focus()
+      await page.keyboard.press('Escape')
+      await expect(oracle).toHaveCount(0)
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).not.toHaveAttribute('inert')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('provides a full touch target for the inline Sessions footer', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      await page.setViewportSize({ width: 320, height: 844 })
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Sessions', exact: true }).tap()
+      const entry = page.locator('.sidebar').getByRole('button', { name: 'Notifications', exact: true })
+      await expectTouchTargets([entry], { width: 44, height: 44 })
+      await assertNoHorizontalOverflow(page)
+      await entry.tap()
+      await expect(page.getByRole('dialog', { name: 'Notifications', exact: true })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('returns focus to revealed Sessions if closing Oracle leaves the bar hidden', async ({ page, baseURL }) => {
+    const resize = await stubVisualViewport(page)
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+      await expect(bar.getByRole('button', { name: 'Oracle' })).toBeEnabled()
+      await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
+      await page.keyboard.press('Control+Alt+o')
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).toBeFocused()
+      await resize(400)
+      await expect(bar).toBeHidden()
+      await page.keyboard.press('Escape')
+      await expect(oracle).toHaveCount(0)
+      await expect(page.locator('.sidebar').getByRole('heading', { name: /^Sessions \d+/ })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('reveals the new session after creating it over phone Oracle, but keeps Oracle on cancel', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    let finishCreation!: () => void
+    const creationReady = new Promise<void>((resolve) => { finishCreation = resolve })
+    try {
+      await page.route((url) => /^\/api\/computers\/[^/]+\/sessions$/.test(url.pathname), async (route) => {
+        if (route.request().method() === 'POST') await creationReady
+        await route.fallback()
+      })
+      const bar = page.locator('.v2-phone-nav')
+      await bar.getByRole('button', { name: 'Oracle', exact: true }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const plus = bar.getByRole('button', { name: 'New session', exact: true })
+      const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      await plus.tap()
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(oracle).toBeVisible()
+      await plus.tap()
+      await dialog.getByRole('button', { name: 'Create session', exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(oracle).toHaveCount(0)
+      await expect(page.locator('.workspace')).not.toHaveAttribute('inert')
+      const starting = page.getByRole('status', { name: 'Starting session' })
+      await expect(starting).toBeVisible()
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeFocused()
+      finishCreation()
+      await expect(starting).toHaveCount(0)
+    } finally {
+      finishCreation()
+      fixture.assertHealthy()
+    }
+  })
+
   test('keeps Tab in both directions out of a conversation covered by Sessions', async ({ page, baseURL }) => {
     const fixture = await openV2Shell(page, baseURL!)
     try {
@@ -1186,18 +1318,7 @@ test.describe('v2-shell phone geometry', () => {
   })
 
   test('removes the inset with the keyboard and keeps narrow controls above the safe area', async ({ page, baseURL }) => {
-    await page.addInitScript(() => {
-      let height: number | undefined
-      const viewport = Object.defineProperties(new EventTarget(), {
-        offsetTop: { value: 0 },
-        height: { get: () => height ?? window.innerHeight },
-      })
-      Object.defineProperty(window, 'visualViewport', { value: viewport })
-      Object.defineProperty(window, 'resizeFixtureViewport', { value: (next: number) => {
-        height = next
-        viewport.dispatchEvent(new Event('resize'))
-      } })
-    })
+    const resize = await stubVisualViewport(page)
     const fixture = await openV2Shell(page, baseURL!)
     try {
       await page.setViewportSize({ width: 320, height: 844 })
@@ -1213,9 +1334,6 @@ test.describe('v2-shell phone geometry', () => {
       expect(await page.locator('.sidebar').getByRole('button', { name: 'Notifications' }).evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(barBox.y)
       await page.keyboard.press('Escape')
       await page.getByRole('textbox', { name: 'Message', exact: true }).focus()
-      const resize = (height: number) => page.evaluate((next) => {
-        Object.getOwnPropertyDescriptor(window, 'resizeFixtureViewport')!.value(next)
-      }, height)
       await resize(400)
       await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
       await expect(bar).toBeHidden()

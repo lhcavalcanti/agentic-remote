@@ -4040,6 +4040,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     unread: false,
     queued: 0,
   })
+  const phoneOracleOpen = v2Phone && oracleOpen && oracleIndicator.available
   const oracleControlRef = useRef<OracleControl | undefined>(undefined)
   const toggleOracle = useCallback(() => setOracleOpen((current) => !current), [])
   const changeOraclePlacement = useCallback((next: OraclePlacement) => {
@@ -10517,6 +10518,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       open[1]()
       return true
     }
+    if (phoneOracleOpen) {
+      setOracleOpen(false)
+      return true
+    }
     // Before the knowledge panel, but only where it is actually an overlay.
     // Widening the window past the breakpoint leaves the drawer flag set while
     // the sidebar is simply part of the layout, and Escape then spent the
@@ -14924,7 +14929,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setSidebarOpen(false)
   }
   function togglePhoneSessions(keyboard: boolean) {
-    if (sidebarOpen && sidebarView === 'sessions') {
+    if (!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions') {
       dismissSidebar()
       return
     }
@@ -14952,7 +14957,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const drawer = sidebarRef.current
     if (v2Phone && drawer && !drawer.hasAttribute('inert')) {
       if (!drawer.contains(document.activeElement)) {
-        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+        const trigger = phoneSessionsButtonRef.current
+        const destination = trigger?.getClientRects().length
+          ? trigger
+          : drawer.querySelector<HTMLElement>(sidebarView === 'knowledge'
+              ? '.mobile-knowledge-heading button'
+              : '.session-list__heading h2')
+        destination?.focus({ preventScroll: true })
       }
       return true
     }
@@ -15311,7 +15322,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <aside
         className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
         id={v2Phone ? phoneSessionsId : undefined}
-        inert={v2Phone && !sidebarOpen}
+        inert={phoneOracleOpen || (v2Phone && !sidebarOpen)}
         ref={sidebarRef}
       >
         {v2Desktop ? (
@@ -15728,7 +15739,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         <PhoneNavBar
           oracle={oracleIndicator}
           oracleOpen={oracleOpen}
-          sessionsOpen={sidebarOpen && sidebarView === 'sessions'}
+          sessionsOpen={!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions'}
           sessionsButtonRef={phoneSessionsButtonRef}
           onNewSession={openNewSession}
           onOracle={togglePhoneOracle}
@@ -15737,7 +15748,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
 
-      <ReaderWorkspace inert={v2Phone && (sidebarOpen || (oracleOpen && oracleIndicator.available))} mode={knowledgeMode}>
+      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen)} mode={knowledgeMode}>
       <main className="conversation" hidden={knowledgeMode === 'expanded'}>
         <header className="conversation-header">
           <button
@@ -16766,8 +16777,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         defaultSessionFolders={defaultSessionFolders}
         defaultBackend={newSessionBackend}
         onClose={closeNewSession}
-        onCreating={startSessionCreation}
-        onCreated={sessionReopened}
+        onCreating={v2Phone ? (creation, request) => {
+          setOracleOpen(false)
+          startSessionCreation(creation, request)
+        } : startSessionCreation}
+        onCreated={v2Phone ? (session) => {
+          setOracleOpen(false)
+          sessionReopened(session)
+        } : sessionReopened}
         open={newSessionOpen}
       />
       <StatuslineDialog

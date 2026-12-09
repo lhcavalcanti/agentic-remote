@@ -74,6 +74,8 @@ import { readScheduleLink } from './notifications/schedule-link'
 import { HostMonitorView } from './host-monitor/HostMonitorView'
 import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
+import { ConversationByline } from './ui/v2/components/ConversationByline'
+import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
 import type {
@@ -1844,8 +1846,12 @@ function sameMessage(left: ChatMessage, right: ChatMessage): boolean {
 
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
+  provider,
+  uiV2,
 }: {
   message: ChatMessage
+  provider?: AgentProvider
+  uiV2: boolean
 }) {
   const body = message.content ? (
     <ReactMarkdown
@@ -1854,7 +1860,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
     >
       {message.content}
     </ReactMarkdown>
-  ) : (
+  ) : uiV2 ? null : (
     <span className="typing-indicator">
       <i />
       <i />
@@ -1864,13 +1870,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
   return (
     <article className={`message message--${message.role}`} key={message.id}>
       <div className="message__metadata">
-        <span className="message__label">
-          {message.role === 'user'
-            ? 'You'
-            : message.role === 'notice'
-              ? 'Command'
-              : 'Agent'}
-        </span>
+        {uiV2 ? (
+          <ConversationByline role={message.role} provider={provider} streaming={message.streaming} />
+        ) : (
+          <span className="message__label">
+            {message.role === 'user'
+              ? 'You'
+              : message.role === 'notice'
+                ? 'Command'
+                : 'Agent'}
+          </span>
+        )}
         <MessageTime value={message.createdAt} />
       </div>
       {message.role === 'user' ? (
@@ -1882,21 +1892,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
       )}
     </article>
   )
-}, (previous, next) => sameMessage(previous.message, next.message))
+}, (previous, next) => previous.uiV2 === next.uiV2 && previous.provider === next.provider &&
+  sameMessage(previous.message, next.message))
 
 /**
  * A message the terminal took that Copilot has not logged yet. Typed while it
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-function PendingEchoMessage({ content }: { content: string }) {
+function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
   return (
     <article
       aria-label="Your message was sent to the terminal and is waiting for the agent"
       className="message message--user message--pending"
     >
       <div className="message__metadata">
-        <span className="message__label">You</span>
+        {uiV2 ? <ConversationByline role="user" /> : <span className="message__label">You</span>}
         <span
           className="message__pending"
           title="Sent to the terminal. Copilot takes it in when the current step finishes."
@@ -1985,6 +1996,8 @@ const ConversationMessages = memo(function ConversationMessages({
   onToggleActivity,
   activityFolds,
   onToggleActivityFold,
+  provider,
+  uiV2,
 }: {
   // The transcript held, which starts `messagesStart` rows into the whole one.
   messages: ChatMessage[]
@@ -2015,6 +2028,8 @@ const ConversationMessages = memo(function ConversationMessages({
   // the same reason as `showAll`.
   activityFolds?: ActivityFoldStates
   onToggleActivityFold: (key: string, state: ActivityFoldState) => void
+  provider?: AgentProvider
+  uiV2: boolean
 }) {
   const cut = showAll
     ? 0
@@ -2186,6 +2201,7 @@ const ConversationMessages = memo(function ConversationMessages({
       message={message}
       onToggle={toggleActivity}
       sessionId={sessionId}
+      uiV2={uiV2}
     />
   )
   const activityFold = (
@@ -2210,6 +2226,7 @@ const ConversationMessages = memo(function ConversationMessages({
         onToggle={toggleFold}
         open={open}
         summary={summary}
+        uiV2={uiV2}
       >
         {/* Folded calls are not drawn at all, however many there are. */}
         {open ? nodes.map((node) => renderActivity(node)) : null}
@@ -2274,7 +2291,7 @@ const ConversationMessages = memo(function ConversationMessages({
     if (item.kind === 'message') {
       drawnAt.set(item.message.id, rendered.length)
       rendered.push(
-        <TranscriptMessage key={item.message.id} message={item.message} />,
+        <TranscriptMessage key={item.message.id} message={item.message} provider={provider} uiV2={uiV2} />,
       )
     } else if (item.kind === 'call') {
       standsAt(item.node, rendered.length)
@@ -2291,7 +2308,7 @@ const ConversationMessages = memo(function ConversationMessages({
   }
   for (const echo of pendingEchoes) {
     rendered.push(
-      <PendingEchoMessage content={echo.content} key={echo.id} />,
+      <PendingEchoMessage content={echo.content} key={echo.id} uiV2={uiV2} />,
     )
   }
   const anchorId = carried.length < messages.length ? messages[carried.length]!.id : undefined
@@ -14264,9 +14281,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   async function replyToPermission(optionId: string) {
-    if (!selected?.pendingPermission) {
-      return
-    }
+    const permission = selected?.pendingPermission
+    if (!selected || !permission) return false
 
     setPermissionBusy(true)
     setError(undefined)
@@ -14274,12 +14290,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const updated = await replyPermission(
         selected.computerId,
         selected.id,
-        selected.pendingPermission.requestId,
+        permission.requestId,
         { optionId },
       )
       setSessions((current) => upsertSession(current, updated))
+      return updated.pendingPermission?.requestId !== permission.requestId
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
+      return false
     } finally {
       setPermissionBusy(false)
     }
@@ -15984,6 +16002,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 key={sessionKey(selected)}
                 messages={selected.messages}
                 pendingEchoes={selectedPendingEchoes}
+                provider={uiV2 ? selected.provider : undefined}
+                uiV2={uiV2}
               />
             </PauseFollowingContext.Provider>
           )}
@@ -16003,7 +16023,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Previous request expired: {selected?.pendingPermission?.title || selected?.pendingUserInput?.question}. Reopen the session, then send a new prompt to continue. Queued work remains retained.</span>
             </div>
           ) : null}
-          {selected?.pendingPermission && !selected.pendingPermission.stale ? (
+          {uiV2 && selected ? (
+            <ConversationPermission
+              disabled={permissionBusy || selectedRetained}
+              key={sessionKey(selected)}
+              onReply={replyToPermission}
+              permission={selected.pendingPermission}
+            />
+          ) : selected?.pendingPermission && !selected.pendingPermission.stale ? (
             <PermissionCard
               disabled={permissionBusy || selectedRetained}
               onReply={(optionId) => void replyToPermission(optionId)}

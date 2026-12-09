@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { PendingPermission } from '../../../../shared/contracts'
+import { ConversationPermission } from './ConversationPermission'
+
+const permission: PendingPermission = {
+  requestId: 'fixture-permission',
+  title: 'Allow the document validation command?',
+  options: [
+    { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
+    { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+  ],
+}
+
+afterEach(cleanup)
+
+function deferredReply() {
+  let resolve!: (confirmed: boolean) => void
+  const promise = new Promise<boolean>((settle) => { resolve = settle })
+  return { promise, resolve }
+}
+
+it('shows who approved the current request only after the reply is confirmed', async () => {
+  const reply = deferredReply()
+  const onReply = vi.fn(() => reply.promise)
+  const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+  expect(onReply).toHaveBeenCalledExactlyOnceWith('allow-once')
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+  await act(async () => reply.resolve(true))
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+
+  rerender(<ConversationPermission disabled={false} onReply={onReply} />)
+  expect(await screen.findByText('Approved by you')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent(permission.title)
+})
+
+it.each([
+  ['an unconfirmed Allow', 'Allow once', false],
+  ['a confirmed Deny', 'Deny', true],
+] as const)('does not claim approval after %s', async (_name, choice, confirmed) => {
+  const reply = deferredReply()
+  const onReply = () => reply.promise
+  const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission} />)
+  fireEvent.click(screen.getByRole('button', { name: choice }))
+  await act(async () => reply.resolve(confirmed))
+  rerender(<ConversationPermission disabled={false} onReply={onReply} />)
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+})
+
+it('does not carry an old reply into a newer request', async () => {
+  const reply = deferredReply()
+  const onReply = () => reply.promise
+  const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+  rerender(<ConversationPermission disabled={false} onReply={onReply}
+    permission={{ ...permission, requestId: 'fixture-next', title: 'Allow the next command?' }} />)
+  await act(async () => reply.resolve(true))
+  rerender(<ConversationPermission disabled={false} onReply={onReply} />)
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+})
+
+it('does not reuse an approval when the terminal repeats a request ID', async () => {
+  const onReply = vi.fn<(optionId: string) => Promise<boolean>>().mockResolvedValue(true)
+  const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission} />)
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow once' })))
+  rerender(<ConversationPermission disabled={false} onReply={onReply} />)
+  expect(screen.getByText('Approved by you')).toBeVisible()
+
+  rerender(<ConversationPermission disabled={false} onReply={onReply} permission={permission} />)
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Deny' })))
+  rerender(<ConversationPermission disabled={false} onReply={onReply} />)
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+})

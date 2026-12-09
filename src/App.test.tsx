@@ -121,6 +121,7 @@ import {
   renameSession,
   readWorkspaceFile,
   restartSession,
+  replyPermission,
   replyUserInput,
   sendMessage,
   sendTestPushNotification,
@@ -6660,6 +6661,49 @@ describe('App', () => {
     await waitFor(() => expect(root).toHaveAttribute('data-ui', 'v2'))
     unmount()
     expect(root).not.toHaveAttribute('data-ui')
+  })
+
+  it('labels a streaming v2 reply without relabeling completed messages', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const streamed: ManagedSession = {
+      ...session,
+      messages: [...session.messages, {
+        id: 'stream-v2', role: 'assistant', content: 'Checking the examples.',
+        createdAt: '2026-07-22T00:00:02.000Z', streaming: true,
+      }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([streamed])
+    vi.mocked(getSession).mockResolvedValue(streamed)
+    render(<App />)
+
+    const streaming = (await screen.findByText('Checking the examples.')).closest('article')!
+    expect(await within(streaming).findByText('Responding')).toBeVisible()
+    const completed = screen.getByText('Ready.').closest('article')!
+    expect(within(completed).queryByText('Responding')).not.toBeInTheDocument()
+  })
+
+  it('shows a v2 permission receipt after the owning session accepts the allow reply', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const waiting: ManagedSession = {
+      ...session,
+      status: 'waiting',
+      pendingPermission: {
+        requestId: 'fixture-read', title: 'Allow the document validation command?',
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([waiting])
+    vi.mocked(getSession).mockResolvedValue(waiting)
+    let resolve!: (value: ManagedSession) => void
+    vi.mocked(replyPermission).mockReturnValueOnce(new Promise((settle) => { resolve = settle }))
+    render(<App />)
+
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
+    expect(replyPermission).toHaveBeenCalledExactlyOnceWith(computer.id, session.id, 'fixture-read', { optionId: 'allow-once' })
+    expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+    await act(async () => resolve({ ...waiting, pendingPermission: undefined, status: 'running' }))
+    expect(await screen.findByText('Approved by you')).toBeVisible()
   })
 
   it('groups app settings by what they are about', async () => {

@@ -473,6 +473,51 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
 test.describe('v2-shell phone geometry', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  test('keeps the Sessions drawer out of Tab order while the Oracle shortcut covers it', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+      const drawer = page.locator('.sidebar')
+      const search = drawer.getByRole('searchbox', { name: 'Search sessions' })
+      const oracleTrigger = bar.getByRole('button', { name: 'Oracle', exact: true })
+      await expect(oracleTrigger).toBeEnabled()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
+      await expect(search).toBeVisible()
+      await page.keyboard.press('Control+Alt+o')
+      await expect(oracle).toBeVisible()
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).toHaveAttribute('inert')
+
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await oracleTrigger.focus()
+        for (let step = 0; step < 5; step += 1) {
+          await page.keyboard.press(key)
+          expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(false)
+        }
+      }
+
+      await oracle.getByRole('button', { name: 'Close Oracle' }).click()
+      await expect(drawer).not.toHaveAttribute('inert')
+      await search.focus()
+      await expect(search).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('provides a full touch target for the inline Sessions footer', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      await page.setViewportSize({ width: 320, height: 844 })
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Sessions', exact: true }).tap()
+      const entry = page.locator('.sidebar').getByRole('button', { name: 'Notifications', exact: true })
+      await expectTouchTargets([entry], { width: 44, height: 44 })
+      await assertNoHorizontalOverflow(page)
+      await entry.tap()
+      await expect(page.getByRole('dialog', { name: 'Notifications', exact: true })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
   test('keeps Tab in both directions out of a conversation covered by Sessions', async ({ page, baseURL }) => {
     const fixture = await openV2Shell(page, baseURL!)
     try {

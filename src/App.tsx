@@ -4023,6 +4023,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     unread: false,
     queued: 0,
   })
+  const phoneOracleOpen = v2Phone && oracleOpen && oracleIndicator.available
   const oracleControlRef = useRef<OracleControl | undefined>(undefined)
   const toggleOracle = useCallback(() => setOracleOpen((current) => !current), [])
   const changeOraclePlacement = useCallback((next: OraclePlacement) => {
@@ -15288,7 +15289,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <aside
         className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
         id={v2Phone ? phoneSessionsId : undefined}
-        inert={v2Phone && !sidebarOpen}
+        inert={phoneOracleOpen || (v2Phone && !sidebarOpen)}
         ref={sidebarRef}
       >
         {v2Desktop ? (
@@ -15714,7 +15715,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
 
-      <ReaderWorkspace inert={v2Phone && (sidebarOpen || (oracleOpen && oracleIndicator.available))} mode={knowledgeMode}>
+      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen)} mode={knowledgeMode}>
       <main className="conversation" hidden={knowledgeMode === 'expanded'}>
         <header className="conversation-header">
           <button

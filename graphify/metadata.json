@@ -948,7 +948,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "7398fa6d8f883ea3e9a44c576eee3c2c315c17a19d7bcaa0250eb2c4e9653c93",
+    "e2e/ui-locks.pw.ts": "6896add90b8586fb392ac42c5943839dda43f33ecf993fc92e2b73177b48d62f",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1635,7 +1635,7 @@
     "src/ActivityRow.test.tsx": "7aa739ca430a2989ac9ef3e73a0f54ab9be4502c41c012da10b0d4b6d3ac8b60",
     "src/ActivityRow.tsx": "e6920a383d26221db4b1885a3087c016739e534b147cd2db465daf1110a7b8cb",
     "src/App.test.tsx": "9532f0ca55d602c8388d1814416800679b26333a2bac6e55f2dcf6016b4347ac",
-    "src/App.tsx": "e608a57730d62b29a3b0c0b4852c5c1e4006e11b28abe413288d4f7df04d66b4",
+    "src/App.tsx": "2c699e7482fde86cf65aa23986f85332e2cbac6874264d00ac21f0f4d2091a68",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1911,7 +1911,7 @@
     "src/ui/v2/oracle.css": "98f0ef1e632cf937d29931e6841274a9b85f2a9089b96cf77972d7f5f0b56b78",
     "src/ui/v2/sessions.css": "054c156e3c8ae9b766b337c9893d5739358119a969d67cc9630c11721f33535b",
     "src/ui/v2/settings.css": "1ec1554358d5bcc1cf9a1addabef363b3978a970d4beaefecbf4b6ab8e765e5e",
-    "src/ui/v2/shell.css": "4762c64fb33dda79ebab895de328fa0a1bf8a9c6f9b33a296d52016c99e64cf9",
+    "src/ui/v2/shell.css": "818a3109939e1a605a7972dd7e230f0795430eb8043ea99476962b9bfcca715a",
     "src/use-oracle-attachments.ts": "ce185bc9944cd83bc7fcbb7f8f8c49d01877e4c58e3384685e5c8170baa04873",
     "src/use-oracle-conversation.test.tsx": "6d9d1b1d60ba40e199673af5039372b77db1f9678e8137ddf1af7c5a11d2a8c0",
     "src/use-oracle-conversation.ts": "36121e79ebe630657c4c647bf522f621b2800e0ecc812d8b02981896b05f4d53",
@@ -2273,23 +2273,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "024e215b2df95a739d4e9c92d36c4e45b1d66459bcfeaa1d315d72e5378c2880",
+    "GRAPH_REPORT.md": "70a70629fbd36e2de5d7973474af9144ef07d80318ed0c16a9b7880ae097b5d9",
     "communities.json": "8559d6f48af1d0ad2342584cb534204e5e1242252877408815ac5e14b07e0095",
-    "graph.html": "fc12099240651a0bfe26a05924b57debce647223c5a8b54adff26d4a085138c3",
-    "graph.json": "206699d178572abfede5a56ea37be269888987a1ce88a483751eeeee13a8a274"
+    "graph.html": "e2f5fbeb42f3ee6afb366ba3ca5e869ba3cd5a2dd776486145c333c9ac9510ee",
+    "graph.json": "7296171119afb586daff80424bb7fef86cb110f66cf90185b3df6f68df28ea92"
   },
   "schema_version": 1,
-  "source_commit": "ec3f523bf19b692e87582ab0b62c18db87bb8497",
-  "source_fingerprint": "9cc0cc92ade05b94895483587b35b11d51591acb2f5125e422b6d5aa2044c318",
+  "source_commit": "b90f3eb99ff17e5a8908b8d01c4af95d65d72f53",
+  "source_fingerprint": "4f9b88f7464e7343209b309a2a28031ac573f7fa020936eba822dc44edc09356",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-baseline-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-baseline-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-baseline-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-baseline-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-baseline-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-baseline-light-chromium-linux.png",
-    "e2e/ui-scenes.ts",
-    "e2e/workspace-fixtures.ts"
+    "src/App.tsx",
+    "src/ui/v2/shell.css"
   ]
 }

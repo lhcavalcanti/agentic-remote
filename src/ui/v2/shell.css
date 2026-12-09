@@ -140,6 +140,11 @@
     padding-bottom: var(--v2-phone-nav-inset);
   }
 
+  :root[data-ui="v2"] .sidebar-settings > .shell-rail--inline .shell-rail__entry {
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+  }
+
   :root[data-ui="v2"] .app-shell .update-toast {
     bottom: max(var(--v2-phone-nav-inset), var(--app-safe-area-bottom), var(--space-2));
   }

@@ -590,7 +590,67 @@ test.describe('v2-oracle keyboard focus', () => {
       fixture.assertHealthy()
     }
   })
+
+  test('shows contrast-safe keyboard focus when editing a queued Oracle message', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      fixture.emit({ type: 'manager.message', message: {
+        id: 'fixture-oracle-queued-edit', role: 'user', state: 'queued',
+        content: 'Review the next checklist', createdAt: FIXTURE_NOW,
+      } })
+      await panel.getByRole('button', { name: 'Edit queued message: Review the next checklist', exact: true }).press('Enter')
+      const editor = panel.getByRole('textbox', { name: 'Edit queued message 1', exact: true })
+      await expect(editor).toBeFocused()
+      await expect(editor).toHaveCSS('outline-style', 'solid')
+      for (const appearance of ['light', 'graphite'] as const) {
+        for (const theme of [page.locator('html'), shell]) {
+          await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+        }
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          await expect.poll(
+            () => editor.evaluate(paintedContrast, 'outlineColor' as const),
+            { message: `Oracle queue edit focus on ${appearance}/${accent}`, timeout: 2000 },
+          ).toBeGreaterThanOrEqual(3)
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
+
+for (const viewport of uiViewports) {
+  test.describe(`v2-oracle composer targets on ${viewport.name}`, () => {
+    test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+    test('keeps mode, model, and message controls at the pointer minimum', async ({ page, baseURL }) => {
+      if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
+      const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+      try {
+        const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        await panel.getByRole('textbox', { name: 'Message Oracle', exact: true }).fill('Synthetic target check')
+        const controls = [
+          ...await panel.getByRole('group', { name: 'Oracle mode', exact: true }).getByRole('button').all(),
+          panel.getByRole('button', { name: /^Oracle model:/ }),
+          panel.getByRole('button', { name: 'Attach files to Oracle', exact: true }),
+          panel.getByRole('button', { name: 'Send message', exact: true }),
+        ]
+        const min = viewport.hasTouch ? 44 : 32
+        for (const control of controls) {
+          const bounds = (await control.boundingBox())!
+          expect(Math.min(bounds.width, bounds.height), await control.getAttribute('aria-label') ?? await control.innerText())
+            .toBeGreaterThanOrEqual(min)
+          await expect(control).toBeInViewport({ ratio: 1 })
+        }
+        await assertNoHorizontalOverflow(page)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
 
 test.describe('v2-oracle with expired sign-in on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })

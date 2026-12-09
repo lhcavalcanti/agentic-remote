@@ -113,6 +113,13 @@
   flex: none;
 }
 
+:root[data-ui="v2"] .manager-panel :is(
+  .manager-composer__actions > button, .oracle-mode > button, .oracle-runtime
+) {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+}
+
 :root[data-ui="v2"] .manager-composer__row:focus-within {
   border-color: var(--focus-ring);
 }
@@ -121,6 +128,10 @@
 :root[data-ui="v2"] .manager-composer__row:has(textarea:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+:root[data-ui="v2"] .oracle-queue__editor textarea:focus-visible {
+  outline-color: var(--focus-ring);
 }
 
 :root[data-ui="v2"] .manager-message--assistant:has(> .v2-avatar) {

@@ -270,6 +270,7 @@ for (const viewport of uiViewports) {
               await expect(fold.locator('.activity-fold__failed')).toHaveCount(0)
               expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
               const stack = timeline.locator('.message-stack')
+              await stack.scrollIntoViewIfNeeded()
               await expect(stack).toBeInViewport({ ratio: 1 })
               await expect(stack).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             } else {

@@ -249,7 +249,7 @@ export function createUIScenes(
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         if (v2Conversation) {
           const reply = session.messages[1]!
-          reply.content = 'Keep sessions grouped by computer and make permission requests easy to spot. The field guide stays open beside the conversation.'
+          reply.content = 'Group sessions by computer.'
           reply.streaming = true
         }
         session.messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))

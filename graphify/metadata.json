@@ -804,9 +804,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 303,
+  "communities": 306,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32269,
+  "edges": 32270,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -934,7 +934,7 @@
     "e2e/oracle-automatic-turns.pw.ts": "96646f6e96fbc143046177108b91eb414bdabd0a2691c738f9cd5a6f18f5d37a",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "042358c5a9c196ba65f33d14b0e1e802ffcaaa7c954884dcff15ae64dc4f0e97",
-    "e2e/oracle-dock.pw.ts": "fd7ee2f18eeca0b36bfab29a73b7f0bfcced0e5185f668b85ccd1d7fe40c4929",
+    "e2e/oracle-dock.pw.ts": "77a5a7384c01f7e1645d4834956db456a94b8bd2f933e4bdeb931544f6d8adf7",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -958,7 +958,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "ce9a8f51f291abd46683171b41abd8c12cfea23b186b0fc9232a86ef28a1bf33",
+    "e2e/ui-locks.pw.ts": "696ab4d87a10485a20f459140001dc35916fe050ac4544b756a9e720f9054f8f",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1766,7 +1766,7 @@
     "src/appearance.ts": "1d51e22ecf822496820c2fdcdb9d51ecbe6bec204368c3c1ad3bbd353c08bcfb",
     "src/browser-uuid.ts": "367cc59bad249d444e6688af80b4a377cc7e742a018ac8f093f2dc7bb4942577",
     "src/components/DialogFrame.test.tsx": "182c6dd2b3d15b001a02bacfb330b09148d9deda6063a9e85297242a3d5895df",
-    "src/components/DialogFrame.tsx": "751bf32c99991cf37dd0605545eb3446507d14eab9fe5b7fe5bdb83541422409",
+    "src/components/DialogFrame.tsx": "b4c204fa27f9c9f411b738ae5ebe9d58fbdffa8c94d2920c71be50c6b57b252c",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
@@ -1980,7 +1980,7 @@
     "src/ui/v2/dialogs.css": "0a89b9cad9389cd250cefa2a385e8ceb13c9757a6934a73d98bc26fb589afa50",
     "src/ui/v2/index.css": "80b5b2f23a5e73dda58768018fc21b5fad682e701661f95cd1f6360e30da6bb6",
     "src/ui/v2/oracle.css": "54540f84bd0f718eb20357a533fe0b93cddd1fdf2aec78476b710086f7b89f98",
-    "src/ui/v2/sessions.css": "ef2a3b8a4c9c84134739478f96427753a730a03a3f440cf45508d138061f8633",
+    "src/ui/v2/sessions.css": "8c259a284114eb6616948f74897dd30a26becd15b58dc9fe996b3089642f483a",
     "src/ui/v2/settings.css": "fc656e6399bec12861c6908686053108bfb9beb67c047b5bceb9e335a45be711",
     "src/ui/v2/shell.css": "818a3109939e1a605a7972dd7e230f0795430eb8043ea99476962b9bfcca715a",
     "src/use-oracle-attachments.ts": "ce185bc9944cd83bc7fcbb7f8f8c49d01877e4c58e3384685e5c8170baa04873",
@@ -2395,23 +2395,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6e5473fcb7409d546ea2ca23e2bab2d90e5c140899f64f140395388f97e023b5",
-    "communities.json": "a3ab4451e096974161d8fe0b3c8cf4a406f9607ee33344088ddbf4d9c2ae0fca",
-    "graph.html": "e961c4f09bac398f9731890a4cb8472dcc9dc59bfef22d9ad12c638e6ed3734c",
-    "graph.json": "e921f3d4de63e66ef8753d4c691a822625c94b250257af8204df16153801fc7b"
+    "GRAPH_REPORT.md": "599516275f0c70cb33d53c6a7d27d9472a1036ff5b3986a29659fdc6281979c4",
+    "communities.json": "83da557c5d0ef6af2ee8a5a7bda72685ae5a6f2c6293b148d444085d24f9f022",
+    "graph.html": "eb38fa351299d703b99599ab0b5714789a38eb1213c1affe4c0343629baae37b",
+    "graph.json": "8ef24ae9f919dc885c508e8e0c8c2508d01b48d17234cc3a1763875c6d9e887a"
   },
   "schema_version": 1,
-  "source_commit": "57b5ecf9f6a6402011f65b7b03fdf776039e6897",
-  "source_fingerprint": "b6a90c616463acf09e539bacc4135ef7d12c738b63fb1c5683af18eb0cd0d7f5",
-  "working_tree_changes": [
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-categories-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-shell-sessions-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-light-chromium-linux.png"
-  ]
+  "source_commit": "c4080c27584e258c7f09138d177a9a30b7102588",
+  "source_fingerprint": "d193cfceccd71e5c18b02c3d7f83c379bb6d1d781527a6eccc1e1580a37beeb1",
+  "working_tree_changes": []
 }

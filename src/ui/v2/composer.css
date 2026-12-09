@@ -226,7 +226,10 @@
   outline-offset: -2px;
 }
 
-:root[data-ui="v2"] .composer-area :is(.send-button:has(.send-button__label), .composer-record-button--dictating):focus-visible {
+:root[data-ui="v2"] .composer-area :is(
+  .send-button:has(.send-button__label),
+  .composer-record-button--dictating:not([aria-disabled="true"])
+):focus-visible {
   outline-color: var(--accent-contrast);
 }
 
@@ -275,22 +278,22 @@
   :root[data-ui="v2"] .composer-area .composer-actions--refresh > .composer-send-options {
     display: none;
   }
+}
 
-  @media (pointer: coarse) {
-    @container composer (480px < width <= 520px) {
-      :root[data-ui="v2"] .composer-area .composer-secondary-tools {
-        display: none;
-      }
-
-      :root[data-ui="v2"] .composer-area .composer-secondary-overflow {
-        display: flex;
-      }
+@media (pointer: coarse) {
+  @container composer (480px < width <= 520px) {
+    :root[data-ui="v2"] .composer-area .composer-secondary-tools {
+      display: none;
     }
 
-    @container composer (530px < width <= 560px) {
-      :root[data-ui="v2"] .composer-area .composer-actions--refresh > .composer-send-options {
-        display: none;
-      }
+    :root[data-ui="v2"] .composer-area .composer-secondary-overflow {
+      display: flex;
+    }
+  }
+
+  @container composer (530px < width <= 560px) {
+    :root[data-ui="v2"] .composer-area .composer-actions--refresh > .composer-send-options {
+      display: none;
     }
   }
 }

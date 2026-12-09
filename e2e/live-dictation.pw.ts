@@ -13,14 +13,20 @@ const phone = { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: 
  * routes, host and word agreement. The microphone is a generated tone.
  */
 async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'ready',
-  state?: ReturnType<typeof createWorkspaceFixtureState>) {
+  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>) {
   await installFakeDictationCapture(page)
   const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden', state })
   const context = page.context()
   await context.route((url) => url.pathname.startsWith('/api/dictation/') ||
     url.pathname === '/api/transcriptions/owner', (route) => route.continue())
   await context.routeWebSocket((url) => url.pathname === '/api/dictation', (socket) => {
-    socket.connectToServer()
+    const server = socket.connectToServer()
+    if (stopGate) {
+      socket.onMessage(async (message) => {
+        if (typeof message === 'string' && JSON.parse(message).type === 'stop') await stopGate
+        server.send(message)
+      })
+    }
   })
   expect((await page.request.post('/__e2e/dictation/reset', { data: { state: engine } })).ok()).toBe(true)
   await page.goto(fixture.url)
@@ -215,7 +221,9 @@ test.describe('live dictation', () => {
     const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
     session.status = 'running'
     session.foregroundTurnActive = false
-    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', state)
+    let releaseStop!: () => void
+    const stopGate = new Promise<void>((resolve) => { releaseStop = resolve })
+    const { fixture, composer } = await open(page, testInfo.project.use.baseURL!, 'ready', state, stopGate)
     try {
       await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
       await composer.fill('Notes: ')
@@ -231,9 +239,22 @@ test.describe('live dictation', () => {
         const style = getComputedStyle(element)
         return style.outlineColor !== style.backgroundColor && style.outlineColor === style.color
       })).toBe(true)
-      await stop.click()
+      await stop.press('Enter')
+      await expect(stop).toHaveAttribute('aria-disabled', 'true')
+      expect(await stop.evaluate((element) => {
+        const style = getComputedStyle(element)
+        const focus = style.getPropertyValue('--focus-ring').trim()
+        const probe = document.createElement('span')
+        probe.style.color = focus
+        element.append(probe)
+        const expected = getComputedStyle(probe).color
+        probe.remove()
+        return style.outlineColor === expected
+      })).toBe(true)
+      releaseStop()
       await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
     } finally {
+      releaseStop()
       fixture.assertHealthy()
     }
   })

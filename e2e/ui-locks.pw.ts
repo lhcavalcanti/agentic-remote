@@ -340,7 +340,11 @@ test.describe('v2-composer at 320px', () => {
     try {
       for (const viewportWidth of [497, 547, 577]) {
         await page.setViewportSize({ width: viewportWidth, height: 640 })
-        await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeInViewport({ ratio: 1 })
+        const stop = page.getByRole('button', { name: 'Stop response', exact: true })
+        const composer = (await page.locator('.composer').boundingBox())!
+        const button = (await stop.boundingBox())!
+        expect(button.x + button.width, `Stop at ${viewportWidth}px`).toBeLessThanOrEqual(composer.x + composer.width)
+        await expect(stop).toBeInViewport({ ratio: 1 })
         await assertNoHorizontalOverflow(page)
       }
     } finally {

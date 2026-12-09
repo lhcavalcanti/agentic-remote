@@ -914,7 +914,7 @@
     "e2e/hub-restart.pw.ts": "e871e864a35b069bfa852a756192b676b60c17b5c2e0e82e9de9a25af22f8af0",
     "e2e/installed-viewport.pw.ts": "1fc2a1481023a3f6cd80218f559b9c2b62c61c39325e130b387cba866e581bef",
     "e2e/last-opened-session.pw.ts": "20d591bd29f105d015635713e96b8de90b0387c0fc8896a392c5bb4c1613dd34",
-    "e2e/live-dictation.pw.ts": "342d7d10e33ca346fa9e56f04ff9a43eac76d71b8dfdb7d5e678f2e1e06a345f",
+    "e2e/live-dictation.pw.ts": "3f1f6403a9686346f3b69e127cdc541779f52fec3fc0cc3803eab4711d2811c5",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
@@ -945,7 +945,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "92930240b4a91b875ca9c50aa996eb8cd76efe70a2099821c1cdb17d4d572f8d",
+    "e2e/ui-locks.pw.ts": "015345177da7c3bdb3028578e3e137e6d4f671e2aa09ca7acc1b65fac40c3a9e",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1901,7 +1901,7 @@
     "src/ui/tokens/tokens.json": "7bc3adc40e17bfc52a0d92af22372c04798b997acbb8f6b3b871e5fb36ae11f0",
     "src/ui/tokens/tokens.test.ts": "6dde030eed587b825bc3c3c557da4ac84fd69d3961aa9ded27c6b4a117da0e95",
     "src/ui/v2/base.css": "9f0d923e16923176fc8d81b6f794bc24099a3e6b9a8e31f9a8e554f3ceb24d05",
-    "src/ui/v2/composer.css": "cb8bf00aade18a8a5f422a211b620059bbe1cf94c1be0d381cc1c2cb7922afd4",
+    "src/ui/v2/composer.css": "c2e6f3518760cb0d5f882cb8b604a08b601cb5aec810ad7610303b2ad913b506",
     "src/ui/v2/conversation.css": "83fb3ad29f25c299e367ce65917e2b67603d2e59cdf569ad4e444564d3c8c21e",
     "src/ui/v2/dialogs.css": "404e7560b4c97f52f3b269784a244d24aa82cd8ff03eb1d2373bf2d12054bf2b",
     "src/ui/v2/index.css": "80b5b2f23a5e73dda58768018fc21b5fad682e701661f95cd1f6360e30da6bb6",
@@ -2273,27 +2273,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7af09e2040f3253cffc296320bfc3db8498bc591b32de0ba5c3ae69b4f1bf525",
+    "GRAPH_REPORT.md": "2a104c7e7510ba8b316fb31634261fc074c27b23429b9b2ceab4554371bf6122",
     "communities.json": "df85aa46c60e8b8a5d6b3565fdedd55d466178671779ce95b8ff72c94df34e22",
-    "graph.html": "7e1de63a1baa16aec57d8b4266b024bd783b244c807b91a512073923eb56b0e7",
-    "graph.json": "9db478c3ff55a8b6a263d50dcc1f6f3649f5aef589d15637b1d33deb19704638"
+    "graph.html": "21d9eb8f8503eb04c4a896104064bf38927ceee32ad558c713dd357644540790",
+    "graph.json": "975b48a0fe6f3ed37d90f24ff69c55fa1d9fe3509b98e222deb04fd0bddbabe0"
   },
   "schema_version": 1,
-  "source_commit": "c5252f6d2e6423af8e2b8922fcd02daabf62e330",
-  "source_fingerprint": "0b4758e13b24bcdc2721e5a1510ba61b3f635c2232ad983317f81a94ae3835bf",
+  "source_commit": "52575d36d73ae9dc0ca096f869d2d0ee39e81c8f",
+  "source_fingerprint": "04cc6f7945e4229d37a7320f9960c058591f7fec4e86a3545ddcf4411e6f1f6f",
   "working_tree_changes": [
     "e2e/live-dictation.pw.ts",
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-composer-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-composer-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-composer-queue-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-queue-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-queue-chromium-linux.png",
-    "e2e/ui-scenes.ts",
     "src/ui/v2/composer.css"
   ]
 }

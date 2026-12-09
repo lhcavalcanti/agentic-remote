@@ -134,6 +134,10 @@
   flex-wrap: wrap;
 }
 
+:root[data-ui="v2"] .workspace-dialog .workspace-preview__header > .document-view-controls {
+  margin-inline-start: auto;
+}
+
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :where(
   a[href], button, input, select, textarea, summary, [tabindex]
 ):focus-visible {

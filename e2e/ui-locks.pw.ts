@@ -508,6 +508,17 @@ test.describe('v2-dialogs modal refinements on touch', () => {
       await expect(files.getByRole('button', { name: 'Insert path', exact: true })).toBeEnabled()
       const controls = files.locator('.workspace-preview__header button, .workspace-preview__actions button')
       await expectTouchTargets(await controls.filter({ visible: true }).all(), { width: 44, height: 44 })
+
+      const outlineToggle = files.getByRole('button', { name: 'Document outline', exact: true })
+      const previous = files.getByRole('button', { name: 'Previous document', exact: true })
+      expect((await outlineToggle.boundingBox())!.y).toBeGreaterThan((await previous.boundingBox())!.y)
+      await outlineToggle.click()
+      const outline = files.getByRole('navigation', { name: 'Document outline', exact: true })
+      const preview = (await files.locator('.workspace-preview').boundingBox())!
+      const popup = (await outline.boundingBox())!
+      expect(popup.x).toBeGreaterThanOrEqual(preview.x)
+      expect(popup.x + popup.width).toBeLessThanOrEqual(preview.x + preview.width)
+      await expect(outline.getByRole('button', { name: 'Before sharing', exact: true })).toBeInViewport({ ratio: 1 })
       await assertNoHorizontalOverflow(page)
     } finally {
       fixture.assertHealthy()

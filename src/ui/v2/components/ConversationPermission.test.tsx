@@ -75,3 +75,19 @@ it('does not reuse an approval when the terminal repeats a request ID', async ()
   rerender(<ConversationPermission disabled={false} onReply={onReply} />)
   expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
 })
+
+it.each([true, false])('expires an approval when the next turn starts (late response: %s)', async (late) => {
+  const reply = deferredReply()
+  const onReply = () => reply.promise
+  const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission} turnId="old-turn" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+
+  rerender(<ConversationPermission disabled={false} onReply={onReply} turnId="old-turn" />)
+  if (!late) {
+    await act(async () => reply.resolve(true))
+    expect(screen.getByText('Approved by you')).toBeVisible()
+  }
+  rerender(<ConversationPermission disabled={false} onReply={onReply} turnId="new-turn" />)
+  if (late) await act(async () => reply.resolve(true))
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+})

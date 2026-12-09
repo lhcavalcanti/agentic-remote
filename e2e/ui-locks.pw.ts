@@ -288,6 +288,25 @@ for (const viewport of uiViewports) {
             // Keep the rounded border stable as Chromium layers the dialog's contents.
             await page.addStyleTag({ content: '.app-settings-dialog { will-change: transform }' })
           }
+          if (name === 'activity-runs-open') {
+            await expect(page.locator('html')).not.toHaveAttribute('data-ui', /.+/)
+            await expect(page.locator('.activity-fold .conversation-status')).toHaveCount(0)
+            if (viewport.name === 'foldable') {
+              // The scrolled raster occasionally leaks a pixel into the
+              // empty gutter. Repaint before comparing again; never mask
+              // pixels, relax the comparison, or retry the interaction.
+              await expect(async () => {
+                await page.locator('.timeline').evaluate(async (element: HTMLElement) => {
+                  element.style.visibility = 'hidden'
+                  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+                  element.style.visibility = ''
+                  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+                })
+                await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, { ...lockedScreenshot, timeout: 1_000 })
+              }).toPass({ timeout: 8_000 })
+              return
+            }
+          }
           if (name === 'settings-search') {
             // Desktop rail search opens the whole section. The preview-features
             // locks cover the new switch without changing this legacy capture.

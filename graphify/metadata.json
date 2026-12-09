@@ -950,7 +950,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "95381384e7d4907579818f0a301e72c0f5b18f2de0b37067433e986ce651d631",
+    "e2e/ui-locks.pw.ts": "93762ea16303204bef822b12fe09c00920b06bc9e29e9fb3a49f0ea7990e648a",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1642,8 +1642,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "fb61962537607c9a2ee284d546145860f842cbc2eb431e8edc312441f651ce60",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "416d6d0cf2d3d3f357f4c41a287a2678e5853c4bf1cf52495d5a009eb2f9c361",
-    "src/App.tsx": "4636a2a86abdccbe11f03f888d764e86e57cf69a151949f053794a65963d1214",
+    "src/App.test.tsx": "434f4ec9d95544d4f426d84ac453b5f8aad10cd6b20b4413404b5dc80ad2be87",
+    "src/App.tsx": "60aaefd49ddda343e18cce3102519980e1f891be8357bd23c41ec3aeeaf7f985",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1912,8 +1912,8 @@
     "src/ui/v2/components/ConversationActivityStatus.tsx": "fac09fc7a9e9aab7ba5cb3b7440bc9b8d8787b4227efa18c524dfcd3fa3044e0",
     "src/ui/v2/components/ConversationByline.test.tsx": "e17348868ffaee8f49551782f8f6ae87ee7962df7cc68a3fc901178016d16238",
     "src/ui/v2/components/ConversationByline.tsx": "0410db974029145dfccb3ba3544e972fcced5b59d29e5db685b820929de75375",
-    "src/ui/v2/components/ConversationPermission.test.tsx": "83aa6ba5aae82b45123535f083c0051c087a47a526ef44db69b733a5d6de275b",
-    "src/ui/v2/components/ConversationPermission.tsx": "9e98dd7b060f7a0ba3a449d5502d07dae794e9547cc03f110cc1c20a009ca912",
+    "src/ui/v2/components/ConversationPermission.test.tsx": "6f3943629cb3105fa7bb7767e98609c3a2c331855787604f36fe227e0ecd2232",
+    "src/ui/v2/components/ConversationPermission.tsx": "2f2968b04f24bdabb439ad38d728ab0b84b6e9c9ed6ae7900476a7a3cb72fe83",
     "src/ui/v2/composer.css": "7610c16d5f97029858c0c57b21f41524a7703248ca10df038c7bbeeace6c1d9a",
     "src/ui/v2/conversation.css": "070305a9ad067321fff4d0ecb7b7cc2119a2db7db6f38235f7df65f06d0bcc4e",
     "src/ui/v2/dialogs.css": "404e7560b4c97f52f3b269784a244d24aa82cd8ff03eb1d2373bf2d12054bf2b",
@@ -2289,16 +2289,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "636f778b32cdd45ccf88fd1f279e109725e48fbf856c80109183c44129b420f7",
+    "GRAPH_REPORT.md": "120157875840e26d0494608c9baf51d69e5fc783d49fb1d89b709095270a8cf7",
     "communities.json": "8823afb0f542c9f02908907b42e4a493ce16d512a5d9a4e038365e65cfcd3af0",
-    "graph.html": "e8b911d7c3fac0a139d82a29157e738b069fb38ddc0a0d17eb82cf2395ebabb4",
-    "graph.json": "0ea7566c9462efe206f954b1712edb8de9344499ff49ade49b141f3104b9cfee"
+    "graph.html": "5760b72ccd049015872fd178fe108663b88a6e9127eb16fd6b0e06304a75a903",
+    "graph.json": "178b9defdc13bf463e5acf3c1530cb63ef705ba7917b7cf6b582fe39131d7554"
   },
   "schema_version": 1,
-  "source_commit": "2193686deb8cba0f3a22f27af8e6222ffdd24624",
-  "source_fingerprint": "0f501e79fc912ba8b5fc8b9b57af6bf47f734073c21bcad6de57d2300ca46fdb",
+  "source_commit": "95c235c7da354f354cc95a8fedf2573e8f54a3c0",
+  "source_fingerprint": "81c66c5429d0ee2da162658727437f33f1a3b38e1de805dbcadccc38b3d6853e",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "src/ui/v2/conversation.css"
+    "src/App.test.tsx",
+    "src/App.tsx",
+    "src/ui/v2/components/ConversationPermission.test.tsx",
+    "src/ui/v2/components/ConversationPermission.tsx"
   ]
 }

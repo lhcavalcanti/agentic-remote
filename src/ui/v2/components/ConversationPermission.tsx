@@ -3,25 +3,29 @@ import { useLayoutEffect, useState } from 'react'
 import type { PendingPermission } from '../../../../shared/contracts'
 import { PermissionCard } from '../../../features/prompts/PromptCards'
 
-export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible }: {
+export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible, turnId }: {
   permission?: PendingPermission
   disabled: boolean
   onReply: (optionId: string) => Promise<boolean>
   onReceiptVisible?: () => void
+  turnId?: string
 }) {
   const [request, setRequest] = useState<{
     id: string
     active: boolean
     instance: symbol
+    turnId?: string
     approvedTitle?: string
   }>()
-  if (permission && (!request?.active || request.id !== permission.requestId)) {
-    setRequest({ id: permission.requestId, active: true, instance: Symbol() })
+  if (permission && (!request?.active || request.id !== permission.requestId || request.turnId !== turnId)) {
+    setRequest({ id: permission.requestId, active: true, instance: Symbol(), turnId })
+  } else if (!permission && request && request.turnId !== turnId) {
+    setRequest(undefined)
   } else if (!permission && request?.active) {
     setRequest({ ...request, active: false })
   }
 
-  const approvedTitle = permission ? undefined : request?.approvedTitle
+  const approvedTitle = !permission && request?.turnId === turnId ? request?.approvedTitle : undefined
   useLayoutEffect(() => {
     if (approvedTitle) onReceiptVisible?.()
   }, [approvedTitle, onReceiptVisible])

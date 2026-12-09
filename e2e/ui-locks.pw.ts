@@ -3087,15 +3087,20 @@ test.describe('v2-sessions coarse targets', () => {
     }
   })
 
-  test('keeps the last session menu action visible after scrolling on a short phone', async ({ page, baseURL }) => {
+  test('keeps session menu actions at least 44px tall and reachable on a short phone', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: 420 })
     const fixture = await openScene(page, baseURL, 'v2-sessions-header')
     try {
       const header = page.locator('.conversation-header')
       await header.getByRole('button', { name: 'Session actions', exact: true }).click()
       const menu = header.getByRole('group', { name: 'Session actions', exact: true })
+      const actions = menu.getByRole('button')
+      for (const action of await actions.all()) {
+        const bounds = (await action.boundingBox())!
+        expect(Math.min(bounds.width, bounds.height), await action.getAttribute('aria-label') ?? await action.innerText()).toBeGreaterThanOrEqual(44)
+      }
       await menu.evaluate((element) => { element.scrollTop = element.scrollHeight })
-      const lastAction = menu.getByRole('button').last()
+      const lastAction = actions.last()
       await expect(lastAction).toBeInViewport({ ratio: 1 })
       const box = (await lastAction.boundingBox())!
       expect(await lastAction.evaluate((button, { x, y }) =>

@@ -336,6 +336,10 @@
     var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px))));
 }
 
+:root[data-ui="v2"] .conversation-header .session-actions__panel > .session-action {
+  min-height: max(42px, var(--target-min));
+}
+
 :root[data-ui="v2"] :is(.session-list, .conversation-header) :is(button, select, .drag-handle):focus-visible,
 :root[data-ui="v2"] .session-search:focus-within {
   outline: 2px solid var(--focus-ring);

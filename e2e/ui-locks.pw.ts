@@ -592,6 +592,20 @@ test.describe('v2-settings desktop navigation', () => {
     }
   })
 
+  test('returns focus to legacy App settings after disabling v2', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings-light')!.setup(page)
+    try {
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('checkbox', { name: 'UI v2' }).press('Space')
+      const legacy = page.getByRole('dialog', { name: 'App settings' })
+      await expect(legacy).toBeVisible()
+      await legacy.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'App settings', exact: true })).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   for (const destination of ['Sessions', 'Knowledge', 'Oracle'] as const) {
     test(`opens ${destination} above Settings from the desktop rail`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings')!.setup(page)
@@ -663,6 +677,18 @@ test.describe('v2-settings coarse desktop rail', () => {
         expect(width, name).toBeGreaterThanOrEqual(44)
         expect(height, name).toBeGreaterThanOrEqual(44)
       }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('gives the Display name field a full touch target', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!, { desktopRail: true })
+    try {
+      await page.getByRole('button', { name: 'App settings', exact: true }).click()
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^App\s*This device/ }).click()
+      await expectTouchTargets([settings.getByRole('textbox', { name: 'Display name', exact: true })], { width: 44, height: 44 })
     } finally {
       fixture.assertHealthy()
     }
@@ -1108,12 +1134,12 @@ for (const name of ['v2-conversation-permission', 'v2-conversation-approved'] as
 }
 
 async function openV2Shell(page: Page, baseURL: string, {
-  uiV2 = true, appearance = 'graphite', oracleWorking = false,
-}: { uiV2?: boolean; appearance?: 'graphite' | 'light'; oracleWorking?: boolean } = {}) {
+  uiV2 = true, appearance = 'graphite', oracleWorking = false, desktopRail = false,
+}: { uiV2?: boolean; appearance?: 'graphite' | 'light'; oracleWorking?: boolean; desktopRail?: boolean } = {}) {
   const state = createWorkspaceFixtureState()
   state.settings = {
     revision: 1,
-    values: { previewFeatures: { uiV2, desktopRail: false, notificationPanel: true } },
+    values: { previewFeatures: { uiV2, desktopRail, notificationPanel: true } },
     keyRevisions: { previewFeatures: 1 },
   }
   const fixture = await setupWorkspaceFixture(page, {
@@ -1288,6 +1314,27 @@ test.describe('v2-shell phone geometry', () => {
       Object.getOwnPropertyDescriptor(window, 'resizeFixtureViewport')!.value(next)
     }, height)
   }
+
+  test('returns focus to Settings after the phone keyboard releases the bottom bar', async ({ page, baseURL }) => {
+    const resize = await stubVisualViewport(page)
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+      const opener = bar.getByRole('button', { name: 'Settings', exact: true })
+      await opener.press('Enter')
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('searchbox', { name: 'Search settings' }).focus()
+      await resize(400)
+      const shell = page.locator('.app-shell')
+      await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+      await page.keyboard.press('Escape')
+      await expect(settings).toBeHidden()
+      await resize(844)
+      await expect(opener).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 
   test('keeps the Sessions drawer out of Tab order while the Oracle shortcut covers it', async ({ page, baseURL }) => {
     const fixture = await openV2Shell(page, baseURL!)

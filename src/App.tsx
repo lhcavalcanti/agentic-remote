@@ -4564,18 +4564,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const heldQueuesRef = useRef(heldQueues)
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
   const settingsOpener = useRef<HTMLElement | null>(null)
   const settingsExitFocus = useRef<string | undefined>(undefined)
+  const settingsUsedV2 = useRef(false)
   useLayoutEffect(() => {
-    if (settingsOpen || !settingsExitFocus.current) return
+    if (settingsOpen) {
+      if (uiV2) settingsUsedV2.current = true
+      return
+    }
+    settingsUsedV2.current = false
     const target = settingsExitFocus.current
+    if (!target) return
+    const opener = settingsOpener.current
+    if (target === 'opener' && v2Phone && keyboardOpen && opener?.closest('.v2-phone-nav')) {
+      const cancel = () => { settingsExitFocus.current = undefined }
+      document.addEventListener('focusin', cancel, { once: true })
+      return () => document.removeEventListener('focusin', cancel)
+    }
     settingsExitFocus.current = undefined
     const active = document.activeElement
-    const opener = settingsOpener.current
     const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
     const deadline = performance.now() + 250
     let frame = 0
-    function restoreFocus() {
+    const restoreFocus = () => {
       if (document.activeElement !== active && document.activeElement !== document.body) return
       if (document.querySelector('[data-settings-page], .dialog[aria-modal="true"]')) return
       const candidates = target === 'opener'
@@ -4600,9 +4612,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     restoreFocus()
     return () => cancelAnimationFrame(frame)
-  }, [settingsOpen])
+  }, [keyboardOpen, settingsOpen, uiV2, v2Phone])
   function closeAppSettings() {
-    if (uiV2) settingsExitFocus.current = 'opener'
+    if (settingsUsedV2.current) settingsExitFocus.current = 'opener'
     setSettingsOpen(false)
   }
   const navigationWidth = sidebarWidth + railWidth
@@ -4667,7 +4679,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     useState<ServiceWorkerRegistration>()
   const [updatingApp, setUpdatingApp] = useState(false)
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false)
-  const [keyboardOpen, setKeyboardOpen] = useState(false)
   useEffect(() => {
     if (!v2Phone || sidebarOpen) {
       phoneSessionsFocusPending.current = false
@@ -15025,13 +15036,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return focusActiveSessionComposer()
   }
   function openShellSettings(opener: HTMLButtonElement) {
-    if (uiV2 && !settingsOpen) settingsOpener.current = opener
+    if (!settingsOpen) settingsOpener.current = opener
     setSidebarOpen(false)
     setSettingsSection(undefined)
     setSettingsOpen(true)
   }
   function openManageComputers(opener: HTMLButtonElement) {
-    if (uiV2 && !settingsOpen) {
+    if (!settingsOpen) {
       settingsOpener.current = opener.closest('.v2-sessions-actions')
         ?.querySelector<HTMLButtonElement>(':scope > button') ?? opener
     }

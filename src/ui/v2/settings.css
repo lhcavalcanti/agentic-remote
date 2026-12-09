@@ -78,7 +78,7 @@
   font-size: var(--font-size-sm);
 }
 
-:root[data-ui="v2"] .v2-settings-page :is(.dialog-input, .dialog-select) {
+:root[data-ui="v2"] .v2-settings-page :is(.dialog-input, .dialog-select, .settings-display-name-input) {
   min-height: var(--target-min);
   height: auto;
   padding: var(--space-1) var(--space-2);

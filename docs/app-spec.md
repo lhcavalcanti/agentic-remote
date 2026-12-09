@@ -2904,9 +2904,10 @@ people sharing a hub share its profile. See
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.
-- In v2, Settings opens as a page with category navigation beside the detail
-  on desktop and full-screen category and detail views on phones. It retains
-  the existing settings groups and the same scope, sync, and validation rules.
+- In v2, Settings is a page rather than a modal, with category navigation
+  beside the detail on desktop and full-screen category and detail views on
+  phones. It retains the existing settings groups and the same scope, sync,
+  and validation rules.
 
 ### 9.4 Scheduler service preview
 

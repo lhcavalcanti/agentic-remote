@@ -15670,9 +15670,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {sidebarOpen ? (
         <button
+          aria-hidden={v2Phone || undefined}
           aria-label="Close sessions"
           className="sidebar-scrim"
           onClick={dismissSidebar}
+          tabIndex={v2Phone ? -1 : undefined}
           type="button"
         />
       ) : null}

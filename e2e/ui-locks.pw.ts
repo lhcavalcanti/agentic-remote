@@ -454,12 +454,19 @@ test.describe('v2-shell phone geometry', () => {
       const bar = page.locator('.v2-phone-nav')
       await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
       const plus = bar.getByRole('button', { name: 'New session' })
-      const covered = () => page.evaluate(() => Boolean(document.activeElement?.closest('.workspace')))
-      await plus.focus()
-      for (const key of ['Tab', 'Shift+Tab']) {
+      const oracle = bar.getByRole('button', { name: 'Oracle', exact: true })
+      const visibleFocus = () => page.evaluate(() => {
+        const active = document.activeElement
+        if (!active || active === document.body) return true
+        const rect = active.getBoundingClientRect()
+        const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        return Boolean(top && active.contains(top))
+      })
+      for (const [start, key] of [[plus, 'Tab'], [oracle, 'Shift+Tab']] as const) {
+        await start.focus()
         for (let step = 0; step < 6; step += 1) {
           await page.keyboard.press(key)
-          expect(await covered()).toBe(false)
+          expect(await visibleFocus(), `${key} step ${step + 1}`).toBe(true)
         }
       }
       await expect(page.locator('.sidebar').getByRole('searchbox', { name: 'Search sessions' })).toBeEnabled()

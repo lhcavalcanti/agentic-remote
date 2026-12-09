@@ -270,7 +270,15 @@ for (const viewport of uiViewports) {
               content: '.notification-scope-option:has(input[aria-label="UI v2"]) { display: none; }',
             })
           }
-          await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+          const sessionsSurface = name === 'v2-sessions-list' || name === 'v2-sessions-list-light'
+            ? page.getByRole('navigation', { name: 'Sessions', exact: true })
+            : name === 'v2-sessions-header' ? page.locator('.conversation-header') : null
+          if (sessionsSurface) {
+            await expect(page.locator('html')).toHaveAttribute('data-ui', 'v2')
+            await expect(sessionsSurface).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+          } else {
+            await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+          }
         } finally {
           fixture.assertHealthy()
         }
@@ -1357,7 +1365,7 @@ async function expectTouchTargets(controls: Locator[], minimum = { width: 40, he
 }
 
 /** WCAG contrast of an element's colour over the backgrounds painted behind it. */
-function paintedContrast(element: Element) {
+function paintedContrast(element: Element, foregroundProperty: 'color' | 'outline-color' | 'background-color' = 'color') {
   const canvas = document.createElement('canvas')
   canvas.width = 1
   canvas.height = 1
@@ -1373,13 +1381,13 @@ function paintedContrast(element: Element) {
   const over = (top: number[], below: number[]) =>
     [0, 1, 2].map((channel) => top[channel] * top[3] + below[channel] * (1 - top[3])).concat(1)
   const layers: number[][] = []
-  for (let node: Element | null = element; node; node = node.parentElement) {
+  for (let node = foregroundProperty === 'color' ? element : element.parentElement; node; node = node.parentElement) {
     const layer = rgba(getComputedStyle(node).backgroundColor)
     if (layer[3] > 0) layers.unshift(layer)
     if (layer[3] === 1) break
   }
   const background = layers.reduce((below, layer) => over(layer, below), [255, 255, 255, 1])
-  const foreground = over(rgba(getComputedStyle(element).color), background)
+  const foreground = over(rgba(getComputedStyle(element).getPropertyValue(foregroundProperty)), background)
   const luminance = (color: number[]) => {
     const [red, green, blue] = color.slice(0, 3).map((value) => {
       const channel = value / 255
@@ -1389,6 +1397,92 @@ function paintedContrast(element: Element) {
   }
   const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a)
   return (lighter + 0.05) / (darker + 0.05)
+}
+
+test.describe('v2-sessions coarse targets', () => {
+  test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
+
+  test('keeps filters and row actions usable at 320px', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: phone.viewport.height })
+    const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+    try {
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      const search = list.getByRole('searchbox', { name: 'Search sessions' })
+      const attention = list.getByRole('button', { name: 'Needs you' })
+      const permission = list.getByRole('button', { name: /^Approve the document check,/ })
+      const tasks = list.getByRole('button', { name: 'View background tasks for Check handbook links' })
+      const offlineClose = list.getByRole('button', { name: 'Close Sketch the next handoff' })
+      await expect(offlineClose).toBeDisabled()
+      await attention.click()
+      await expect(attention).toHaveAttribute('aria-pressed', 'true')
+      await expect(permission).toBeVisible()
+      await expect(tasks).toHaveCount(0)
+      await search.fill('no session with this title')
+      await expect(list.getByRole('status', { name: 'Session filter results' })).toHaveText(/^0 of /)
+      await search.press('Escape')
+      await expect(search).toBeFocused()
+      await expect(permission).toBeVisible()
+      await list.getByRole('button', { name: 'Clear filters' }).click()
+      await expectTouchTargets([attention, tasks], { width: 44, height: 44 })
+      await tasks.click()
+      await expect(page.getByRole('dialog', { name: /^Background tasks · Check handbook links/ })).toBeVisible()
+      await expect(page.locator('.conversation-header')).toContainText('Check handbook links')
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('leaves the selected session folder and status reachable on a narrow phone', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    try {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: phone.viewport.height })
+        const header = page.locator('.conversation-header')
+        await expect(header.getByText('Permission', { exact: true })).toBeVisible()
+        const folder = header.getByRole('button', { name: 'Browse current session folder' })
+        await expectTouchTargets([folder], { width: 44, height: 44 })
+        await assertNoHorizontalOverflow(page)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
+  test(`${name} written states and keyboard focus contrast in all accents`, async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, name)
+    try {
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const header = page.locator('.conversation-header')
+      const activeRow = list.locator('.session-item--active')
+      const filter = list.getByRole('button', { name: 'All' })
+      await filter.focus()
+      await expect(filter).toBeFocused()
+      await expect(filter).toHaveCSS('outline-style', 'solid')
+      const labels = [
+        activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
+        list.locator('.computer-session-group__state--offline'),
+        list.getByText('Permission', { exact: true }),
+        list.getByRole('button', { name: 'View background tasks for Check handbook links' }),
+        header.locator('.conversation-header__provider'),
+        header.getByRole('button', { name: 'Browse current session folder' }),
+        header.getByText('Idle', { exact: true }),
+      ]
+      for (const accent of accentSettings) {
+        await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+        const ratios = await Promise.all(labels.map((label) => label.evaluate(paintedContrast)))
+        expect(Math.min(...ratios), `${name} ${accent}: ${ratios.join(', ')}`).toBeGreaterThanOrEqual(4.5)
+        expect(await filter.evaluate(paintedContrast, 'outline-color' as const), accent).toBeGreaterThanOrEqual(3)
+        const dot = list.locator('.computer-session-group__state--online .status-dot').first()
+        expect(await dot.evaluate(paintedContrast, 'background-color' as const), accent).toBeGreaterThanOrEqual(3)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 }
 
 // §11 asks for 40px targets on a phone. The queue grip stays narrow beside the

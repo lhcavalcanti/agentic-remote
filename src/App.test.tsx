@@ -6629,6 +6629,52 @@ describe('App', () => {
     expect(screen.getByRole('checkbox', { name: 'Desktop rail' })).toBeChecked()
   })
 
+  it.each([true, false])('shows the UI v2 Sessions group labels only when opted in (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, online: false }])
+    render(<App />)
+
+    const nav = within(await screen.findByRole('navigation', { name: 'Sessions' }))
+    const online = within(await nav.findByRole('region', { name: computer.name }))
+    const offline = within(await nav.findByRole('region', { name: secondComputer.name }))
+    if (uiV2) {
+      expect(await online.findByText('Online', { exact: true })).toBeVisible()
+      expect(online.getByLabelText('1 of 1 sessions')).toHaveTextContent('1')
+    } else {
+      expect(online.queryByText('Online', { exact: true })).not.toBeInTheDocument()
+    }
+    expect(offline.getByText('Offline', { exact: true })).toBeVisible()
+  })
+
+  it.each([true, false])('shows selected session status in the UI v2 Sessions header only (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    const running: ManagedSession = {
+      ...session, status: 'running', provider: 'claude', executionMode: 'sdk',
+    }
+    vi.mocked(listSessions).mockResolvedValue([running])
+    vi.mocked(getSession).mockResolvedValue(running)
+    const { container } = render(<App />)
+
+    await screen.findByRole('button', { name: 'Browse current session folder' })
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    if (uiV2) {
+      expect(await header.findByText('Working', { exact: true })).toBeVisible()
+      expect(header.getByText('Claude Agent · SDK')).toBeVisible()
+      expect(header.getByText(`on ${computer.name}`)).toBeVisible()
+      act(() => {
+        MockWebSocket.instances[0]?.onmessage?.({
+          data: JSON.stringify({ type: 'computer.updated', computer: { ...computer, online: false } }),
+        } as MessageEvent)
+      })
+      expect(await header.findByText('Offline', { exact: true })).toBeVisible()
+      expect(header.queryByText('Working', { exact: true })).not.toBeInTheDocument()
+    } else {
+      expect(header.getByText(/^Claude Agent · SDK · development/)).toBeVisible()
+      expect(header.queryByText('Working', { exact: true })).not.toBeInTheDocument()
+    }
+    expect(header.getByRole('button', { name: 'Browse current session folder' })).toBeVisible()
+  })
+
   it('applies UI v2 to the shell and portals only while the preview is enabled', async () => {
     const { unmount } = render(<App />)
     await screen.findAllByText('Project chat')

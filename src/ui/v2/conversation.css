@@ -117,6 +117,12 @@
   grid-template-columns: var(--space-4) minmax(0, 1fr) auto auto var(--space-3);
 }
 
+@media (any-pointer: coarse) {
+  :root[data-ui="v2"] .timeline .activity-message--fold {
+    min-block-size: max(var(--target-min), 44px);
+  }
+}
+
 :root[data-ui="v2"] .timeline .activity-message--heading {
   margin-top: 0;
 }

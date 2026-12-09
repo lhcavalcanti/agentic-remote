@@ -268,6 +268,7 @@ for (const viewport of uiViewports) {
               const fold = timeline.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
               await expect(fold.locator('.conversation-status')).toHaveText('1 failed')
               await expect(fold.locator('.activity-fold__failed')).toHaveCount(0)
+              expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
               await expect(timeline.locator('.message-stack')).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             } else {
               const card = timeline.locator(name === 'v2-conversation-permission' ? '.permission-card' : '.conversation-approval')

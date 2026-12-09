@@ -801,9 +801,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 312,
+  "communities": 297,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32219,
+  "edges": 32220,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -931,7 +931,7 @@
     "e2e/oracle-automatic-turns.pw.ts": "96646f6e96fbc143046177108b91eb414bdabd0a2691c738f9cd5a6f18f5d37a",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "042358c5a9c196ba65f33d14b0e1e802ffcaaa7c954884dcff15ae64dc4f0e97",
-    "e2e/oracle-dock.pw.ts": "fd7ee2f18eeca0b36bfab29a73b7f0bfcced0e5185f668b85ccd1d7fe40c4929",
+    "e2e/oracle-dock.pw.ts": "77a5a7384c01f7e1645d4834956db456a94b8bd2f933e4bdeb931544f6d8adf7",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -1748,7 +1748,7 @@
     "src/appearance.ts": "1d51e22ecf822496820c2fdcdb9d51ecbe6bec204368c3c1ad3bbd353c08bcfb",
     "src/browser-uuid.ts": "367cc59bad249d444e6688af80b4a377cc7e742a018ac8f093f2dc7bb4942577",
     "src/components/DialogFrame.test.tsx": "182c6dd2b3d15b001a02bacfb330b09148d9deda6063a9e85297242a3d5895df",
-    "src/components/DialogFrame.tsx": "751bf32c99991cf37dd0605545eb3446507d14eab9fe5b7fe5bdb83541422409",
+    "src/components/DialogFrame.tsx": "b4c204fa27f9c9f411b738ae5ebe9d58fbdffa8c94d2920c71be50c6b57b252c",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
@@ -2359,16 +2359,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2de7a906091527fdbe67b1fed254ee0c77a3810eb7572a5f1b64d5b98ab371fc",
-    "communities.json": "2501b7951e6c58559f12b5e4d03399086f6e816afd987c241b8b021caced3e79",
-    "graph.html": "0b5655f38adafb86e00c8722c6a98422a92d33bff1e9d2f15fdb79b2a77c6ea4",
-    "graph.json": "32268d438aa4e790d8ba1cc82ab8743828357a8dd9d38a377128c8e78ed349ed"
+    "GRAPH_REPORT.md": "0739f3eed0a1b36c99165d968412c0893a4bcfaf4501fad42604f07dfec42358",
+    "communities.json": "67dab83bf35e7ace6bd9d93d067090b1559ba075bb205880e66ba94c75db597c",
+    "graph.html": "38de9a9b071e433e57875b833e6c88129a3a6f89cd5d4697449cf14804d3ce0f",
+    "graph.json": "50f1686be78d1dd4d4f323041c3b360dd1882c91b515c6c297c2a4c49361002a"
   },
   "schema_version": 1,
-  "source_commit": "ae949fc54271b7bd267531dcb5c42e68c173c752",
-  "source_fingerprint": "58fd543f9440bebdb63d529586b68167036afbf0e6d0906cc5261fea8d8c6b2c",
+  "source_commit": "3fa2939e167e3aec0b42ae6104758de01e115abf",
+  "source_fingerprint": "fbc7c7387433bc7c97e28909985c00b45b620b516acbc31da1157ba3fb74727b",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "src/App.tsx"
+    "e2e/oracle-dock.pw.ts",
+    "src/components/DialogFrame.tsx"
   ]
 }

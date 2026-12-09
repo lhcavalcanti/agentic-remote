@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
-import { FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
 
 // Several windows tall, so only the transcript's own scroll can hold it.
 function longConversation(): ManagerSnapshot {
@@ -56,6 +56,37 @@ async function openDockedOracle(page: Page) {
   await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
   await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
 }
+
+test('returns focus to the Oracle model button after turning off UI v2 in Settings', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true }
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: baseURL!, knowledgeMode: 'hidden', manager: longConversation(), state,
+  })
+  try {
+    await page.goto(fixture.url)
+    await page.getByRole('navigation', { name: 'Phone navigation' })
+      .getByRole('button', { name: /^Oracle(?:,|$)/ }).click()
+    const oracle = page.locator('#oracle-panel')
+    const editor = oracle.getByRole('textbox', { name: 'Message Oracle' })
+    const model = oracle.getByRole('button', { name: /^Oracle model:/ })
+    await editor.focus()
+    await expect(editor).toBeFocused()
+    // Safari pointer activation can leave the editor focused until Settings opens.
+    await model.evaluate((button: HTMLButtonElement) => button.click())
+    const settings = page.getByRole('main', { name: 'App settings' })
+    await settings.getByRole('button', { name: /^All settings$/ }).click()
+    await settings.getByRole('button', { name: /^Interface/ }).click()
+    await settings.getByRole('checkbox', { name: 'UI v2' }).press('Space')
+    const legacy = page.getByRole('dialog', { name: 'App settings' })
+    await legacy.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(legacy).toBeHidden()
+    await expect(model).toBeFocused()
+  } finally {
+    fixture.assertHealthy()
+  }
+})
 
 async function expectDockedInsideWindow(
   page: Page,

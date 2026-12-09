@@ -26,6 +26,7 @@ export function DialogFrame({
 }) {
   const dialog = useRef<HTMLElement>(null)
   const pageTitle = useRef<HTMLHeadingElement>(null)
+  const presentedAsPage = useRef(page)
   const titleId = useId()
   // Read while rendering, before the dialog is committed, so this is whatever
   // opened it. Reading it from the effect instead named a field inside the
@@ -38,7 +39,11 @@ export function DialogFrame({
   )
   const [frame] = useState(() => Symbol('dialog frame'))
   useLayoutEffect(() => {
-    if (!page) return openDialogFrame(frame)
+    if (page) {
+      presentedAsPage.current = true
+      return
+    }
+    return openDialogFrame(frame)
   }, [frame, page])
   const topFrame = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame)
   const innermost = topFrame === frame
@@ -62,7 +67,6 @@ export function DialogFrame({
 
   useEffect(() => {
     if (page) return
-    const surface = dialog.current
     // The frame says `aria-modal`, which tells a reader the page behind it is
     // out of reach. Taking the focus, keeping Tab inside it, and handing the
     // focus back on the way out are what make that true rather than a claim.
@@ -147,7 +151,8 @@ export function DialogFrame({
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
-      if (surface?.matches('[role="main"]')) return
+      // A page's caller owns focus return, even if it switched to a modal.
+      if (presentedAsPage.current) return
       const remaining = [
         ...document.querySelectorAll<HTMLElement>(
           '.dialog[aria-modal="true"]',

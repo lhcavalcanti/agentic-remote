@@ -116,7 +116,7 @@ describe('Preview features settings', () => {
   it('explains that the UI v2 opt-in applies to upcoming redesign updates', async () => {
     settings(await hub().client())
     expect(screen.getByRole('checkbox', { name: 'UI v2' }))
-      .toHaveAccessibleDescription(/parts of the redesign appear as they become available/i)
+      .toHaveAccessibleDescription('Opt in to see parts of the redesigned interface as they become available.')
   })
 
   it('disables unavailable previews without discarding an existing opt-in', async () => {

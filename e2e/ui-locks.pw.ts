@@ -246,7 +246,10 @@ for (const viewport of uiViewports) {
             await expect(root).toHaveCSS('--space-5', '20px')
             await expect(root).toHaveCSS('--target-min', viewport.hasTouch ? '44px' : '32px')
             await expect(root).toHaveCSS('--duration-fast', /^0m?s$/)
-            await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
+            const sessions = page.getByRole('navigation', { name: 'Sessions', exact: true })
+            await expect(sessions).toBeVisible()
+            await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+            return
           }
           if (viewport.name === 'desktop' && (
             name === 'session-origin-tasks' || name === 'session-origin-tasks-short' || name === 'session-subagents'

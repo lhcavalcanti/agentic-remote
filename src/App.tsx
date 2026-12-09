@@ -10496,6 +10496,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       open[1]()
       return true
     }
+    if (phoneOracleOpen) {
+      setOracleOpen(false)
+      return true
+    }
     // Before the knowledge panel, but only where it is actually an overlay.
     // Widening the window past the breakpoint leaves the drawer flag set while
     // the sidebar is simply part of the layout, and Escape then spent the

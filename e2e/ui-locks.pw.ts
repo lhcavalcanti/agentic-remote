@@ -510,6 +510,15 @@ test.describe('v2-shell phone geometry', () => {
       await expect(oracle).toHaveCount(0)
       await expect(drawer).toHaveClass(/sidebar--open/)
       await expect(drawer).not.toHaveAttribute('inert')
+
+      await oracleTrigger.focus()
+      await page.keyboard.press('Control+Alt+o')
+      await expect(oracle).toBeVisible()
+      await sessionsTrigger.focus()
+      await page.keyboard.press('Escape')
+      await expect(oracle).toHaveCount(0)
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).not.toHaveAttribute('inert')
     } finally { fixture.assertHealthy() }
   })
 

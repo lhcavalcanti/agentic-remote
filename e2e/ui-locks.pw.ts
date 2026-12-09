@@ -564,6 +564,27 @@ test.describe('v2-settings phone navigation', () => {
       fixture.assertHealthy()
     }
   })
+
+  test('returns focus to the open Knowledge document after disabling v2', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      await page.getByRole('button', { name: 'Session knowledge', exact: true }).click()
+      const knowledge = page.getByRole('complementary', { name: 'Session knowledge', exact: true })
+      const document = knowledge.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE, exact: true })
+      await expect(document).toBeVisible()
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Settings', exact: true }).press('Enter')
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^Interface/ }).click()
+      await settings.getByRole('checkbox', { name: 'UI v2' }).press('Space')
+      const legacy = page.getByRole('dialog', { name: 'App settings' })
+      await legacy.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(document).toBeVisible()
+      await expect(knowledge.getByRole('button', { name: 'Back to files' })).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 test.describe('v2-settings desktop navigation', () => {

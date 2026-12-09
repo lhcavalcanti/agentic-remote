@@ -4586,13 +4586,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const active = document.activeElement
     const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
     const deadline = performance.now() + 250
+    const legacyKnowledgeFallback = !uiV2 && drawerIsOverlay()
+      ? '#knowledge-panel .knowledge-reader__back, #knowledge-panel .knowledge-panel__files'
+      : ''
     let frame = 0
     const restoreFocus = () => {
       if (document.activeElement !== active && document.activeElement !== document.body) return
       if (document.querySelector('[data-settings-page], .dialog[aria-modal="true"]')) return
       const candidates = target === 'opener'
         ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
-          '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
+          [
+            '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
+            legacyKnowledgeFallback,
+          ].filter(Boolean).join(', '),
         ) ?? []).filter((button) => !button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings')]
         : [shell?.querySelector<HTMLElement>(target)]
       for (const element of candidates) {

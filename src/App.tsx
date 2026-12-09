@@ -16741,7 +16741,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           />
         </DialogFrame>
       ) : null}
-      {signInExpired && !modalOpen ? (
+      {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}

@@ -69,6 +69,9 @@ export const uiSceneNames = [
   'session-categories',
   'session-actions',
   'app-settings',
+  'v2-settings',
+  'v2-settings-categories',
+  'v2-settings-light',
   'preview-features',
   'settings-navigation',
   'settings-search',
@@ -223,7 +226,8 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
-      if (v2Baseline) {
+      const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
+      if (v2Baseline || v2Settings) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true } },
@@ -657,6 +661,24 @@ export function createUIScenes(
         const health = dialog.getByRole('region', { name: 'Health', exact: true })
         await expect(health).toContainText('fixture-release-2026-09-04')
         await health.scrollIntoViewIfNeeded()
+      } else if (v2Settings) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const phoneSettings = page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Settings', exact: true })
+        if (await phoneSettings.isVisible()) {
+          await phoneSettings.click()
+        } else {
+          await openSessions(page)
+          await page.getByRole('button', { name: 'App settings', exact: true }).click()
+        }
+        const settings = page.getByRole('main', { name: 'App settings' })
+        await expect(settings).toBeVisible()
+        if (name !== 'v2-settings-categories') {
+          await settings.getByRole('button', { name: name.endsWith('-light') ? /^Interface/ : /^Models/ }).click()
+          await expect(name.endsWith('-light')
+            ? settings.getByRole('radiogroup', { name: 'Accent color' })
+            : settings.getByRole('combobox', { name: 'GitHub Copilot default model' })).toBeVisible()
+        }
       } else if (name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-search' || name === 'settings-health-search') {
         await openSessions(page)
         await page.getByRole('button', { name: name === 'settings-remote-machines' ? 'Manage computers' : 'App settings', exact: true }).click()

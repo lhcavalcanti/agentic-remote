@@ -3,11 +3,12 @@ import type { SettingsSection, SettingsSectionProps } from './sections'
 import { settingsSectionLabels } from './sections'
 
 export function SettingsNavigation({
-  sections, sectionProps, initialSection,
+  sections, sectionProps, initialSection, resetScrollOnCategoryChange = false,
 }: {
   sections: readonly SettingsSection[]
   sectionProps: SettingsSectionProps
   initialSection?: string
+  resetScrollOnCategoryChange?: boolean
 }) {
   const initial = sections.find((section) => initialSection?.startsWith(section.id))?.id
   const [selected, setSelected] = useState(initial ?? sections[0].id)
@@ -27,6 +28,11 @@ export function SettingsNavigation({
       categories.current?.querySelector<HTMLButtonElement>('button[aria-current="page"]')?.focus()
     }
   }, [page])
+
+  const currentId = current?.id
+  useLayoutEffect(() => {
+    if (resetScrollOnCategoryChange && content.current) content.current.scrollTop = 0
+  }, [currentId, page, resetScrollOnCategoryChange])
 
   useLayoutEffect(() => {
     const root = content.current

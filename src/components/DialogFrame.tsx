@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
@@ -14,14 +14,18 @@ export function DialogFrame({
   onClose,
   children,
   className,
+  page = false,
 }: {
   title: string
   eyebrow: string
   onClose: () => void
   children: ReactNode
   className?: string
+  page?: boolean
 }) {
   const dialog = useRef<HTMLElement>(null)
+  const pageTitle = useRef<HTMLHeadingElement>(null)
+  const titleId = useId()
   // Read while rendering, before the dialog is committed, so this is whatever
   // opened it. Reading it from the effect instead named a field inside the
   // dialog that React had already focused, and handing the focus back to
@@ -32,11 +36,42 @@ export function DialogFrame({
       : null,
   )
   const [frame] = useState(() => Symbol('dialog frame'))
-  useLayoutEffect(() => openDialogFrame(frame), [frame])
-  const innermost = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame) === frame
+  useLayoutEffect(() => {
+    if (!page) return openDialogFrame(frame)
+  }, [frame, page])
+  const topFrame = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame)
+  const innermost = topFrame === frame
   const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
 
+  useLayoutEffect(() => {
+    if (!page) return
+    const surface = dialog.current
+    const shell = surface?.closest('.app-shell')
+    if (!surface?.contains(document.activeElement) && !innermostDialogFrame()) {
+      pageTitle.current?.focus({ preventScroll: true })
+    }
+    return () => {
+      // Capture the shell while it is still connected; by the next frame,
+      // dismissal has revealed its controls, or the modal owns focus.
+      requestAnimationFrame(() => {
+        if (surface?.isConnected || innermostDialogFrame()) return
+        if (opener?.isConnected && opener.getClientRects().length &&
+            (!matchMedia('(max-width: 960px)').matches || !opener.closest('.sidebar:not(.sidebar--open)'))) {
+          opener.focus({ preventScroll: true })
+          if (document.activeElement === opener) return
+        }
+        const fallback = Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+          '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button',
+        ) ?? []).find((button) => button.getClientRects().length && getComputedStyle(button).visibility === 'visible' &&
+          (button.matches('.mobile-menu, .sidebar-settings__button') || button.textContent?.trim() === 'Settings'))
+        fallback?.focus({ preventScroll: true })
+      })
+    }
+  }, [opener, page])
+
   useEffect(() => {
+    if (page) return
+    const surface = dialog.current
     // The frame says `aria-modal`, which tells a reader the page behind it is
     // out of reach. Taking the focus, keeping Tab inside it, and handing the
     // focus back on the way out are what make that true rather than a claim.
@@ -121,6 +156,7 @@ export function DialogFrame({
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
+      if (surface?.matches('[role="main"]')) return
       const remaining = [
         ...document.querySelectorAll<HTMLElement>(
           '.dialog[aria-modal="true"]',
@@ -132,26 +168,27 @@ export function DialogFrame({
         remaining.focus()
       }
     }
-  }, [])
+  }, [opener, page])
 
   return (
-    <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
+    <div className={page ? 'v2-settings-surface' : 'dialog-backdrop'} role="presentation" onMouseDown={page ? undefined : onClose}>
       <section
-        aria-label={title}
-        aria-modal="true"
-        className={`dialog ${className || ''}`}
+        aria-label={page ? undefined : title}
+        aria-labelledby={page ? titleId : undefined}
+        aria-modal={page ? undefined : true}
+        className={page ? className : `dialog ${className || ''}`}
         onMouseDown={(event) => event.stopPropagation()}
         ref={dialog}
-        role="dialog"
+        role={page ? 'main' : 'dialog'}
         tabIndex={-1}
       >
-        <div className="dialog__header">
+        <div className={page ? 'v2-settings-page__header' : 'dialog__header'}>
           <div>
-            <p className="eyebrow">{eyebrow}</p>
-            <h2>{title}</h2>
+            {page ? null : <p className="eyebrow">{eyebrow}</p>}
+            <h2 id={page ? titleId : undefined} ref={pageTitle} tabIndex={page ? -1 : undefined}>{title}</h2>
           </div>
           <button
-            aria-label="Close"
+            aria-label={page ? 'Close settings' : 'Close'}
             className="icon-button"
             onClick={onClose}
             type="button"
@@ -159,7 +196,7 @@ export function DialogFrame({
             <X size={20} />
           </button>
         </div>
-        {signedOut && innermost ? <SignInExpiredNotice placement="inline" /> : null}
+        {signedOut && (page ? !topFrame : innermost) ? <SignInExpiredNotice placement="inline" /> : null}
         {children}
       </section>
     </div>

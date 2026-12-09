@@ -234,6 +234,21 @@ for (const viewport of uiViewports) {
         const fixture = await scene.setup(page)
         try {
           await assertNoHorizontalOverflow(page)
+          if (name.startsWith('v2-settings')) {
+            const settings = page.getByRole('main', { name: 'App settings', exact: true })
+            await expect(settings).toBeInViewport({ ratio: 1 })
+            const rect = (await settings.boundingBox())!
+            expect(rect).toEqual({ x: 0, y: 0, ...viewport.viewport })
+            const categories = settings.getByRole('navigation', { name: 'Settings categories' })
+            const isPage = name !== 'v2-settings-categories'
+            if (viewport.name === 'desktop' || !isPage) await expect(categories).toBeVisible()
+            else await expect(categories).toBeHidden()
+            if (viewport.name !== 'desktop' && isPage) {
+              await expect(settings.getByRole('button', { name: 'All settings' })).toBeVisible()
+            }
+            await expect(settings).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+            return
+          }
           if (name === 'desktop-rail') {
             expect(await page.locator('.sidebar').evaluate((sidebar) =>
               (window.innerWidth >= 1024 ? sidebar.firstElementChild : sidebar.lastElementChild)?.matches('.shell-rail'))).toBe(true)
@@ -278,6 +293,89 @@ for (const viewport of uiViewports) {
     }
   })
 }
+
+test.describe('v2-settings phone navigation', () => {
+  test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
+  test('starts on categories, opens a full-screen detail page, and returns focus', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings-categories')!.setup(page)
+    try {
+      const settings = page.getByRole('main', { name: 'App settings' })
+      const title = settings.getByRole('heading', { name: 'App settings' })
+      await expect(title).toBeFocused()
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeHidden()
+      const search = settings.getByRole('searchbox', { name: 'Search settings' })
+      await search.fill('Desktop rail')
+      const category = settings.getByRole('button', { name: /^Interface/ })
+      await category.press('Enter')
+      await expect(settings.getByRole('heading', { name: 'Interface' })).toBeFocused()
+      await expect(settings.getByRole('checkbox', { name: 'Desktop rail' })).toBeVisible()
+      await expect(settings.getByRole('radiogroup', { name: 'Accent color' })).toBeHidden()
+      const categories = settings.getByRole('navigation', { name: 'Settings categories' })
+      await expect(categories).toBeHidden()
+      await settings.getByRole('button', { name: 'All settings' }).click()
+      await expect(category).toBeFocused()
+      await assertNoHorizontalOverflow(page)
+      await page.keyboard.press('Escape')
+      await expect(settings).toBeHidden()
+      await expect.poll(() => page.evaluate(() => ({
+        name: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim().slice(0, 70),
+        shell: document.querySelector('.app-shell')?.className,
+        sidebar: document.querySelector('.sidebar')?.className,
+      }))).toMatchObject({ name: /^(Open sessions|Settings)$/ })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('v2-settings desktop navigation', () => {
+  test.use({ viewport: uiViewports[0].viewport, isMobile: false, hasTouch: false })
+  test('keeps sidebar and details visible and restores focus to the desktop opener', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings-categories')!.setup(page)
+    try {
+      const settings = page.getByRole('main', { name: 'App settings', exact: true })
+      const nav = settings.getByRole('navigation', { name: 'Settings categories' })
+      const models = nav.getByRole('button', { name: /^Models/ })
+      await models.press('ArrowDown')
+      const folders = nav.getByRole('button', { name: /^Folders/ })
+      await expect(folders).toBeFocused()
+      await expect(folders).toHaveCSS('outline-style', 'solid')
+      await expect(settings.getByRole('region', { name: 'Folders', exact: true })).toBeVisible()
+      const sidebar = (await nav.boundingBox())!
+      const detail = (await settings.getByRole('region', { name: 'Folders', exact: true }).boundingBox())!
+      expect(sidebar.x + sidebar.width).toBeLessThan(detail.x)
+      await settings.getByRole('button', { name: 'Close settings' }).click()
+      await expect(settings).toBeHidden()
+      await expect(page.getByRole('button', { name: 'App settings', exact: true })).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  for (const name of ['v2-settings', 'v2-settings-light'] as const) {
+    test(`${name} navigation and body text stay readable with all six accents`, async ({ page, baseURL }) => {
+      const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
+      try {
+        const shell = page.locator('.app-shell[data-ui="v2"]')
+        const settings = shell.getByRole('main', { name: 'App settings' })
+        const category = settings.getByRole('navigation').locator('button[aria-current="page"]')
+        const samples = [
+          category, category.locator('small'),
+          settings.locator('.settings-navigation__scope'),
+          settings.locator('.app-settings-section h4').first(),
+        ]
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          for (const sample of samples) {
+            expect(await sample.evaluate(paintedContrast), `${accent}: ${await sample.textContent()}`).toBeGreaterThanOrEqual(4.5)
+          }
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+})
 
 for (const name of ['v2-baseline', 'v2-baseline-light'] as const) {
   test(`${name} focus token contrasts with raised surfaces for every accent`, async ({ page, baseURL }) => {

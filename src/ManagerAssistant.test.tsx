@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { useRef, useState } from 'react'
+import type { PropsWithChildren } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManagerAttachment, ManagerEvent, ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { formatProactivePrompt } from '../shared/manager-automatic'
 import type { VoiceCapabilities } from '../shared/oracle-voice'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../shared/feature-flags'
 import {
   cancelManager,
   editQueuedManagerMessage,
@@ -28,6 +30,7 @@ import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
+import { PreviewFeaturesContext } from './preview-features'
 
 vi.mock('./api', () => ({
   getManager: vi.fn(),
@@ -192,7 +195,16 @@ const empty: ManagerSnapshot = {
   managedSessions: [],
 }
 
-function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<typeof Harness>[0]> = {}) {
+function OraclePreview({ children }: PropsWithChildren) {
+  const preferences = { uiV2: true }
+  return <PreviewFeaturesContext.Provider value={{
+    hubFlags: defaultHubFeatureFlags, preferences,
+    effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+    set: () => undefined,
+  }}>{children}</PreviewFeaturesContext.Provider>
+}
+
+function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<typeof Harness>[0]> = {}, preview = false) {
   vi.mocked(getManager).mockResolvedValue(snapshot)
   const listeners = new Set<(event: ManagerEvent) => void>()
   const onOpenSession = vi.fn(() => true)
@@ -209,7 +221,7 @@ function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<
     onOpenSettings,
     ...overrides,
   }
-  const view = render(<Harness {...props} />)
+  const view = render(<Harness {...props} />, { wrapper: preview ? OraclePreview : undefined })
   const emit = (event: ManagerEvent) => act(() => {
     for (const listener of listeners) listener(event)
   })
@@ -919,7 +931,7 @@ describe('ManagerAssistant', () => {
     expect(screen.getByRole('button', { name: 'Oracle, working' })).toBeInTheDocument()
   })
 
-  it('re-renders only the rows that changed while a reply streams or a message is typed', async () => {
+  it.each([false, true])('re-renders only changed rows while streaming or typing (UI v2: %s)', async (preview) => {
     const at = (second: number) => `2026-11-12T01:00:0${second}.000Z`
     const history: ManagerMessage[] = [
       { id: 'u1', role: 'user', content: 'What is running?', createdAt: at(0), state: 'done' },
@@ -934,13 +946,23 @@ describe('ManagerAssistant', () => {
       },
       { id: 'u2', role: 'user', content: 'And the tests?', createdAt: at(4), state: 'running' },
     ]
-    const { emit } = setup({ ...empty, status: 'working', messages: history })
+    const { emit } = setup({ ...empty, status: 'working', messages: history }, {}, preview)
     const panel = await openPanel()
     expect(within(panel).getByText('running')).toBeInTheDocument()
+    const working = within(panel).queryByRole('img', { name: 'Oracle, working' })
+    const reply = within(panel).queryByRole('img', { name: 'Oracle, replied' })
+    if (preview) {
+      expect(working).toHaveAttribute('width', '48')
+      expect(reply).toHaveAttribute('width', '32')
+    } else {
+      expect(working).not.toBeInTheDocument()
+      expect(reply).not.toBeInTheDocument()
+    }
     rendered.markdown.length = 0
     rendered.times.length = 0
 
     emit({ type: 'manager.delta', messageId: 'r2', content: 'Checking' })
+    if (preview) expect(within(panel).getByRole('img', { name: 'Oracle, replying' })).toHaveAttribute('width', '32')
     emit({ type: 'manager.delta', messageId: 'r2', content: 'Checking the tests' })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Message Oracle' }), { target: { value: 'Also the docs' } })
     expect(within(panel).getByText('Checking the tests')).toBeInTheDocument()
@@ -951,6 +973,21 @@ describe('ManagerAssistant', () => {
     expect(within(panel).getByText(/Three sessions are/)).toBeInTheDocument()
     expect(rendered.markdown).toEqual(['Checking', 'Checking the tests', 'Three sessions are **running**.'])
     expect(rendered.times).toEqual([at(2)])
+  })
+
+  it('puts a face in the preview launcher without changing its unread button name', () => {
+    render(<OracleButton floating indicator={{ available: true, status: 'working', unread: true, queued: 0 }}
+      onToggle={() => undefined} open={false} />, { wrapper: OraclePreview })
+    const launcher = screen.getByRole('button', { name: 'Oracle, working, new reply' })
+    expect(launcher.querySelector('svg[data-avatar="oracle"]')).toHaveAttribute('width', '48')
+    expect(launcher.querySelector('.oracle-toggle__unread')).toBeInTheDocument()
+  })
+
+  it('labels the v2 face as reconnecting while the voice connection recovers', async () => {
+    vi.mocked(useOracleConversation).mockReturnValue(conversationState('reconnecting'))
+    setup(empty, {}, true)
+    const panel = await openPanel()
+    expect(within(panel).getByRole('img', { name: 'Oracle, reconnecting' })).toBeInTheDocument()
   })
 
   it('keeps rows and their session links current when the app re-renders', async () => {

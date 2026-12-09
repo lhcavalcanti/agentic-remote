@@ -3,6 +3,7 @@ import {
   assertMousePointer,
   assertNoHorizontalOverflow,
   createUIScenes,
+  oracleLauncher,
   uiContextOptions,
   uiSceneNames,
   uiViewports,
@@ -388,6 +389,39 @@ for (const viewport of uiViewports) {
               expect(Math.min(box.width, box.height), await control.getAttribute('class') ?? '').toBeGreaterThanOrEqual(min)
             }
             await expect(dialog).toHaveScreenshot(snapshot, lockedScreenshot)
+          } else if (name === 'v2-oracle-panel') {
+            const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+            const header = panel.getByRole('img', { name: 'Oracle, idle', exact: true })
+            const reply = panel.getByRole('img', { name: 'Oracle, replied', exact: true })
+            for (const [face, size] of [[header, '48px'], [reply, '32px']] as const) {
+              await expect(face).toHaveCSS('width', size)
+              await expect(face).toHaveCSS('height', size)
+              expect(await face.evaluate((element) => element.getAnimations({ subtree: true }))).toHaveLength(0)
+            }
+            await expect(panel).toHaveScreenshot(snapshot, lockedScreenshot)
+          } else if (name === 'v2-oracle-launcher-light') {
+            const launcher = oracleLauncher(page)
+            await expect(launcher).toHaveAccessibleName('Oracle, working, new reply')
+            const unread = launcher.locator('.oracle-toggle__unread')
+            await expect(unread).toBeVisible()
+            const dot = (await unread.boundingBox())!
+            const button = (await launcher.boundingBox())!
+            expect(dot.y).toBeGreaterThanOrEqual(button.y)
+            expect(dot.y + dot.height).toBeLessThanOrEqual(button.y + button.height)
+            expect(dot.x).toBeGreaterThanOrEqual(button.x)
+            expect(dot.x + dot.width).toBeLessThanOrEqual(button.x + button.width)
+            await expect(launcher.locator('svg')).toHaveCount(1)
+            const face = launcher.locator('svg[data-avatar="oracle"]')
+            const size = viewport.viewport.width > 960 ? '48px' : '16px'
+            await expect(face).toHaveCSS('width', size)
+            await expect(face).toHaveCSS('height', size)
+            if (viewport.viewport.width <= 960) {
+              const label = launcher.getByText('Oracle', { exact: true })
+              const glyph = (await face.boundingBox())!
+              expect(glyph.y + glyph.height).toBeLessThanOrEqual((await label.boundingBox())!.y)
+            }
+            expect(await launcher.evaluate((element) => element.getAnimations({ subtree: true }))).toHaveLength(0)
+            await expect(launcher).toHaveScreenshot(snapshot, lockedScreenshot)
           } else {
             await expect(page).toHaveScreenshot(snapshot, lockedScreenshot)
           }
@@ -745,6 +779,165 @@ test.describe('v2-settings in-place switch', () => {
       })).toBe(true)
       await expect(optedIn).toBeInViewport({ ratio: 1 })
       await expect(settings.getByRole('searchbox')).toHaveValue('UI v2')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('v2-oracle sprite contrast', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+  test('keeps the face legible in both appearances and all six accents', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const face = page.getByRole('img', { name: 'Oracle, idle', exact: true })
+      const probe = page.locator('#fixture-sprite-contrast')
+      for (const appearance of ['graphite', 'light'] as const) {
+        for (const theme of [page.locator('html'), shell]) {
+          await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+        }
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          for (const [color, ratio] of [['b', 3], ['e', 4.5]] as const) {
+            await face.evaluate((element, key) => {
+              const probe = document.createElement('span')
+              probe.id = 'fixture-sprite-contrast'
+              probe.hidden = true
+              probe.style.color = getComputedStyle(element.querySelector(`[data-pixel="${key}"]`)!).fill
+              probe.style.backgroundColor = getComputedStyle(element.querySelector('[data-pixel="v"]')!).fill
+              element.parentElement!.append(probe)
+            }, color)
+            expect(await probe.evaluate(paintedContrast), `${appearance}/${accent}/${color}`).toBeGreaterThanOrEqual(ratio)
+            await probe.evaluate((element) => element.remove())
+          }
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('v2-oracle keyboard focus', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+  test('shows contrast-safe keyboard focus on the editor, send, and model controls', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const editor = panel.getByRole('textbox', { name: 'Message Oracle', exact: true })
+      await editor.fill('Synthetic keyboard focus check')
+      const controls = [
+        [editor, panel.locator('.manager-composer__row')],
+        [panel.getByRole('button', { name: 'Send message', exact: true })],
+        [panel.getByRole('button', { name: /^Oracle model:/ })],
+      ] as const
+      for (const [control, wrapper] of controls) {
+        for (let step = 0; step < 12 && !await control.evaluate((element) => element === document.activeElement); step += 1) {
+          await page.keyboard.press('Tab')
+        }
+        await expect(control).toBeFocused()
+        const outline = wrapper ?? control
+        await expect(outline).toHaveCSS('outline-width', '2px')
+        await expect(outline).toHaveCSS('outline-style', 'solid')
+        for (const appearance of ['light', 'graphite'] as const) {
+          for (const theme of [page.locator('html'), shell]) {
+            await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+          }
+          for (const accent of accentSettings) {
+            await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+            await expect.poll(
+              () => outline.evaluate(paintedContrast, 'outlineColor' as const),
+              { message: `Oracle keyboard focus on ${appearance}/${accent}` },
+            ).toBeGreaterThanOrEqual(3)
+          }
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('shows contrast-safe keyboard focus when editing a queued Oracle message', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      fixture.emit({ type: 'manager.message', message: {
+        id: 'fixture-oracle-queued-edit', role: 'user', state: 'queued',
+        content: 'Review the next checklist', createdAt: FIXTURE_NOW,
+      } })
+      await panel.getByRole('button', { name: 'Edit queued message: Review the next checklist', exact: true }).press('Enter')
+      const editor = panel.getByRole('textbox', { name: 'Edit queued message 1', exact: true })
+      await expect(editor).toBeFocused()
+      await expect(editor).toHaveCSS('outline-style', 'solid')
+      for (const appearance of ['light', 'graphite'] as const) {
+        for (const theme of [page.locator('html'), shell]) {
+          await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+        }
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          await expect.poll(
+            () => editor.evaluate(paintedContrast, 'outlineColor' as const),
+            { message: `Oracle queue edit focus on ${appearance}/${accent}`, timeout: 2000 },
+          ).toBeGreaterThanOrEqual(3)
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const viewport of uiViewports) {
+  test.describe(`v2-oracle composer targets on ${viewport.name}`, () => {
+    test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+    test('keeps mode, model, and message controls at the pointer minimum', async ({ page, baseURL }) => {
+      if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
+      const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+      try {
+        const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        await panel.getByRole('textbox', { name: 'Message Oracle', exact: true }).fill('Synthetic target check')
+        const controls = [
+          ...await panel.getByRole('group', { name: 'Oracle mode', exact: true }).getByRole('button').all(),
+          panel.getByRole('button', { name: /^Oracle model:/ }),
+          panel.getByRole('button', { name: 'Attach files to Oracle', exact: true }),
+          panel.getByRole('button', { name: 'Send message', exact: true }),
+        ]
+        const min = viewport.hasTouch ? 44 : 32
+        for (const control of controls) {
+          const bounds = (await control.boundingBox())!
+          expect(Math.min(bounds.width, bounds.height), await control.getAttribute('aria-label') ?? await control.innerText())
+            .toBeGreaterThanOrEqual(min)
+          await expect(control).toBeInViewport({ ratio: 1 })
+        }
+        await assertNoHorizontalOverflow(page)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
+
+test.describe('v2-oracle with expired sign-in on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('keeps the header and close control outside the sign-in notice', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      await page.route('**/api/manager/messages', (route) => route.fulfill({
+        status: 401, headers: { 'www-authenticate': 'Bearer' },
+      }))
+      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await panel.getByRole('textbox', { name: 'Message Oracle', exact: true }).fill('Synthetic sign-in check')
+      await panel.getByRole('button', { name: 'Send message', exact: true }).click()
+      const notice = page.locator('.sign-in-notice--floating')
+      await expect(notice).toBeVisible()
+      const close = panel.getByRole('button', { name: 'Close Oracle', exact: true })
+      const band = (await notice.boundingBox())!
+      expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height)
+      await close.click()
+      await expect(panel).toHaveCount(0)
     } finally {
       fixture.assertHealthy()
     }
@@ -1192,11 +1385,15 @@ test.describe('v2-shell desktop rail', () => {
     const fixture = await openV2Shell(page, baseURL!, { appearance: 'light' })
     try {
       const rail = page.getByRole('navigation', { name: 'App navigation' })
-      const mark = rail.getByRole('button', { name: 'Oracle', exact: true }).locator('svg')
+      const launcher = rail.getByRole('button', { name: 'Oracle', exact: true })
+      await expect(launcher.locator('svg')).toHaveCount(1)
+      const mark = launcher.locator('svg[data-avatar="oracle"]')
       await expect(mark).toBeVisible()
+      await expect(mark).toHaveCSS('width', '16px')
+      await expect(mark).toHaveCSS('height', '16px')
       for (const accent of accentSettings) {
         await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
-        expect(await mark.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
+        expect(await mark.locator('[data-pixel="o"]').evaluate(paintedContrast, 'fill' as const), accent).toBeGreaterThanOrEqual(3)
       }
       fixture.emit({ type: 'manager.message', message: {
         id: 'synthetic-desktop-oracle-reply', role: 'assistant', content: 'The review is ready.', createdAt: FIXTURE_NOW,
@@ -1674,6 +1871,10 @@ test.describe('v2-shell phone geometry', () => {
         const settings = bar.getByRole('button', { name: 'Settings', exact: true })
         const plus = bar.getByRole('button', { name: 'New session', exact: true })
         await expect(oracle).toBeEnabled()
+        await expect(oracle.locator('svg')).toHaveCount(1)
+        const face = oracle.locator('svg[data-avatar="oracle"]')
+        await expect(face).toHaveCSS('width', '16px')
+        await expect(face).toHaveCSS('height', '16px')
         await page.keyboard.press('Tab')
         await plus.focus()
         await expect(plus).toHaveCSS('outline-style', 'solid')
@@ -1687,17 +1888,17 @@ test.describe('v2-shell phone geometry', () => {
           await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
           for (const surface of ['--bg', '--navigation', '--panel-soft', '--panel-raised']) {
             await shell.evaluate((element, token) => { element.style.backgroundColor = `var(${token})` }, surface)
-            const ratios = await Promise.all([sessions, oracle, settings, plus, oracle.locator('svg')].map((control) => control.evaluate(paintedContrast)))
-            expect(Math.min(...ratios.slice(0, 3)), `${accent}, ${surface}: labels`).toBeGreaterThanOrEqual(4.5)
-            expect(Math.min(...ratios.slice(3)), `${accent}, ${surface}: plus and Oracle icons`).toBeGreaterThanOrEqual(3)
+            const labels = await Promise.all([sessions, oracle, settings].map((control) => control.evaluate(paintedContrast)))
+            expect(Math.min(...labels), `${accent}, ${surface}: labels`).toBeGreaterThanOrEqual(4.5)
+            expect(await plus.evaluate(paintedContrast), `${accent}, ${surface}: plus icon`).toBeGreaterThanOrEqual(3)
+            for (const [pixel, part] of [['o', 'outline'], ['a', 'working antenna']] as const) {
+              const ratio = await face.locator(`[data-pixel="${pixel}"]`).evaluate(paintedContrast, 'fill' as const)
+              expect(ratio, `${accent}, ${surface}: Oracle ${part}`).toBeGreaterThanOrEqual(3)
+            }
           }
           const ring = await plus.evaluate((element) => getComputedStyle(element).outlineColor)
           await page.locator('#fixture-phone-nav-focus').evaluate((probe, color) => { probe.style.color = color }, ring)
           expect(await page.locator('#fixture-phone-nav-focus').evaluate(paintedContrast), `${accent}: focus ring`).toBeGreaterThanOrEqual(3)
-          const workingRing = await oracle.locator('.oracle-toggle__mark').evaluate((element) =>
-            getComputedStyle(element, '::after').borderTopColor)
-          await page.locator('#fixture-phone-nav-focus').evaluate((probe, color) => { probe.style.color = color }, workingRing)
-          expect(await page.locator('#fixture-phone-nav-focus').evaluate(paintedContrast), `${accent}: Oracle working ring`).toBeGreaterThanOrEqual(3)
         }
       } finally { fixture.assertHealthy() }
     })
@@ -2762,7 +2963,7 @@ async function expectTouchTargets(controls: Locator[], minimum = { width: 40, he
  * WCAG contrast of text or a control edge over the adjacent painted surface,
  * of a fill over its parent's painted surface, or of a fill against its own border.
  */
-function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 'borderTopColor' | 'backgroundColor' | 'fill-and-border' = 'color') {
+function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 'borderTopColor' | 'backgroundColor' | 'fill-and-border' | 'fill' = 'color') {
   const canvas = document.createElement('canvas')
   canvas.width = 1
   canvas.height = 1

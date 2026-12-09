@@ -34,7 +34,7 @@ export function DesktopRail({
           <button aria-label="Manage computers" className="shell-rail__entry" onClick={(event) => onManageComputers(event.currentTarget)} title="Manage computers" type="button">
             <MonitorCog aria-hidden="true" size={20} />
           </button>
-          <OracleButton compact indicator={oracle} onToggle={onOracle} open={oracleOpen} />
+          <OracleButton compact navigation indicator={oracle} onToggle={onOracle} open={oracleOpen} />
         </>
       )}
       primary={(

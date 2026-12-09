@@ -3969,6 +3969,7 @@ const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
+  const uiV2 = usePreviewFeature('uiV2')
   const notificationPanel = usePreviewFeature('notificationPanel')
   const schedulerView = usePreviewFeature('schedulerView')
   const hostMonitorView = usePreviewFeature('hostMonitorView')
@@ -4717,6 +4718,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const appearanceSetting: AppearanceSetting = profile.appearance ?? 'system'
   const prefersLight = useSyncExternalStore(subscribePrefersLight, prefersLightNow)
   const appearance: Appearance = resolveAppearance(profile.appearance, prefersLight)
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    if (!uiV2) {
+      delete root.dataset.ui
+      return
+    }
+    root.dataset.ui = 'v2'
+    return () => { delete root.dataset.ui }
+  }, [uiV2])
   useLayoutEffect(() => {
     const root = document.documentElement
     const previous = root.dataset.appearance
@@ -15149,6 +15159,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }`}
       data-accent-theme={accentTheme}
       data-appearance={appearance}
+      data-ui={uiV2 ? 'v2' : undefined}
       data-sidebar-view={sidebarView}
       onKeyDown={appKeyDown}
       onTouchCancel={() => {

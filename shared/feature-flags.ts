@@ -45,6 +45,10 @@ export const previewFeatureCatalogue = {
     description: 'Create schedules and review their session runs.',
     requires: 'scheduler',
   },
+  uiV2: {
+    label: 'UI v2',
+    description: 'Try the redesigned interface. Your current layout stays until you turn this on.',
+  },
 } as const satisfies Record<string, {
   label: string
   description: string

@@ -24,6 +24,7 @@ import {
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
+import { accentSettings } from '../shared/settings-profile'
 
 test.use(uiContextOptions)
 
@@ -237,6 +238,19 @@ for (const viewport of uiViewports) {
             expect(await page.locator('.sidebar').evaluate((sidebar) =>
               (window.innerWidth >= 1024 ? sidebar.firstElementChild : sidebar.lastElementChild)?.matches('.shell-rail'))).toBe(true)
           }
+          if (name === 'v2-baseline' || name === 'v2-baseline-light') {
+            const root = page.locator('html')
+            await expect(root).toHaveAttribute('data-ui', 'v2')
+            await expect(root).toHaveAttribute('data-appearance', name === 'v2-baseline-light' ? 'light' : 'graphite')
+            await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+            await expect(root).toHaveCSS('--space-5', '20px')
+            await expect(root).toHaveCSS('--target-min', viewport.hasTouch ? '44px' : '32px')
+            await expect(root).toHaveCSS('--duration-fast', /^0m?s$/)
+            const sessions = page.getByRole('navigation', { name: 'Sessions', exact: true })
+            await expect(sessions).toBeVisible()
+            await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+            return
+          }
           if (viewport.name === 'desktop' && (
             name === 'session-origin-tasks' || name === 'session-origin-tasks-short' || name === 'session-subagents'
           )) {
@@ -249,6 +263,13 @@ for (const viewport of uiViewports) {
             // Keep the rounded border stable as Chromium layers the dialog's contents.
             await page.addStyleTag({ content: '.app-settings-dialog { will-change: transform }' })
           }
+          if (name === 'settings-search') {
+            // Desktop rail search opens the whole section. The preview-features
+            // locks cover the new switch without changing this legacy capture.
+            await page.addStyleTag({
+              content: '.notification-scope-option:has(input[aria-label="UI v2"]) { display: none; }',
+            })
+          }
           await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
         } finally {
           fixture.assertHealthy()
@@ -257,6 +278,39 @@ for (const viewport of uiViewports) {
     }
   })
 }
+
+for (const name of ['v2-baseline', 'v2-baseline-light'] as const) {
+  test(`${name} focus token contrasts with raised surfaces for every accent`, async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
+    try {
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      await shell.evaluate((element) => {
+        const probe = document.createElement('span')
+        probe.id = 'fixture-v2-focus'
+        probe.style.color = 'var(--focus-ring)'
+        probe.style.backgroundColor = 'var(--panel-soft)'
+        element.append(probe)
+      })
+      for (const accent of accentSettings) {
+        await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+        expect(await page.locator('#fixture-v2-focus').evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+}
+
+test('v2-baseline preserves a platform-provided shell safe area', async ({ page, baseURL }) => {
+  const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-baseline')!.setup(page)
+  try {
+    // Chromium does not enter the Safari-only installed fallback @supports block.
+    await page.addStyleTag({ content: '.app-shell { --app-safe-area-top: 59px; }' })
+    await expect(page.locator('.app-shell[data-ui="v2"]')).toHaveCSS('--app-safe-area-top', '59px')
+  } finally {
+    fixture.assertHealthy()
+  }
+})
 
 test.describe('speech-to-text models on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })

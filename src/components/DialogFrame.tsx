@@ -15,6 +15,7 @@ export function DialogFrame({
   children,
   className,
   page = false,
+  onRestorePageFocus,
 }: {
   title: string
   eyebrow: string
@@ -22,6 +23,7 @@ export function DialogFrame({
   children: ReactNode
   className?: string
   page?: boolean
+  onRestorePageFocus?: (opener: HTMLElement | null) => void
 }) {
   const dialog = useRef<HTMLElement>(null)
   const pageTitle = useRef<HTMLHeadingElement>(null)
@@ -43,31 +45,18 @@ export function DialogFrame({
   const innermost = topFrame === frame
   const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!page) return
     const surface = dialog.current
-    const shell = surface?.closest('.app-shell')
     if (!surface?.contains(document.activeElement) && !innermostDialogFrame()) {
       pageTitle.current?.focus({ preventScroll: true })
     }
     return () => {
-      // Capture the shell while it is still connected; by the next frame,
-      // dismissal has revealed its controls, or the modal owns focus.
       requestAnimationFrame(() => {
-        if (surface?.isConnected || innermostDialogFrame()) return
-        if (opener?.isConnected && opener.getClientRects().length &&
-            (!matchMedia('(max-width: 960px)').matches || !opener.closest('.sidebar:not(.sidebar--open)'))) {
-          opener.focus({ preventScroll: true })
-          if (document.activeElement === opener) return
-        }
-        const fallback = Array.from(shell?.querySelectorAll<HTMLButtonElement>(
-          '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button',
-        ) ?? []).find((button) => button.getClientRects().length && getComputedStyle(button).visibility === 'visible' &&
-          (button.matches('.mobile-menu, .sidebar-settings__button') || button.textContent?.trim() === 'Settings'))
-        fallback?.focus({ preventScroll: true })
+        if (!surface?.isConnected && !innermostDialogFrame()) onRestorePageFocus?.(opener)
       })
     }
-  }, [opener, page])
+  }, [onRestorePageFocus, opener, page])
 
   useEffect(() => {
     if (page) return

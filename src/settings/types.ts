@@ -39,6 +39,7 @@ export type AppSettingsDialogProps = {
   onCheckComputerConnections?: () => Promise<ComputerSummary[]>
   onOpenHostMonitor?: () => void
   onClose: () => void
+  onRestorePageFocus?: (opener: HTMLElement | null) => void
   onApplyUpdate: () => void
   onUpdateReady: (registration: ServiceWorkerRegistration) => void
   defaultRuntimes: DefaultRuntimeSettings

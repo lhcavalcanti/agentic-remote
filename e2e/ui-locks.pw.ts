@@ -238,7 +238,15 @@ for (const viewport of uiViewports) {
             const settings = page.getByRole('main', { name: 'App settings', exact: true })
             await expect(settings).toBeInViewport({ ratio: 1 })
             const rect = (await settings.boundingBox())!
-            expect(rect).toEqual({ x: 0, y: 0, ...viewport.viewport })
+            expect(rect.y).toBe(0)
+            expect(rect.height).toBe(viewport.viewport.height)
+            if (viewport.name === 'desktop') {
+              expect(rect.x).toBeGreaterThanOrEqual(56)
+              expect(rect.x + rect.width).toBe(viewport.viewport.width)
+            } else {
+              expect(rect.x).toBe(0)
+              expect(rect.width).toBe(viewport.viewport.width)
+            }
             const categories = settings.getByRole('navigation', { name: 'Settings categories' })
             const isPage = name !== 'v2-settings-categories'
             if (viewport.name === 'desktop' || !isPage) await expect(categories).toBeVisible()
@@ -246,7 +254,7 @@ for (const viewport of uiViewports) {
             if (viewport.name !== 'desktop' && isPage) {
               await expect(settings.getByRole('button', { name: 'All settings' })).toBeVisible()
             }
-            await expect(settings).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+            await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             return
           }
           if (name === 'desktop-rail') {
@@ -334,6 +342,8 @@ test.describe('v2-settings desktop navigation', () => {
     const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings-categories')!.setup(page)
     try {
       const settings = page.getByRole('main', { name: 'App settings', exact: true })
+      const rail = page.getByRole('navigation', { name: 'App navigation' })
+      await expect(rail.getByRole('button', { name: 'App settings' })).toHaveAttribute('aria-current', 'page')
       const nav = settings.getByRole('navigation', { name: 'Settings categories' })
       const models = nav.getByRole('button', { name: /^Models/ })
       await models.press('ArrowDown')
@@ -370,11 +380,52 @@ test.describe('v2-settings desktop navigation', () => {
             expect(await sample.evaluate(paintedContrast), `${accent}: ${await sample.textContent()}`).toBeGreaterThanOrEqual(4.5)
           }
         }
+        if (name === 'v2-settings-light') {
+          const group = settings.getByRole('radiogroup', { name: 'Accent color' })
+          for (const accent of ['Agentic', 'Ocean', 'Violet', 'Ember', 'Rose', 'Teal']) {
+            const radio = group.getByRole('radio', { name: `${accent} accent`, exact: true })
+            await radio.check({ force: true })
+            await settings.getByRole('searchbox').focus()
+            await page.mouse.move(0, 0)
+            const selected = group.locator('.accent-theme-option--selected')
+            await expect(selected.getByRole('radio')).toBeChecked()
+            expect(await selected.evaluate((element) => getComputedStyle(element, '::after').visibility), accent).toBe('visible')
+            expect(await selected.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
+          }
+        }
       } finally {
         fixture.assertHealthy()
       }
     })
   }
+})
+
+test.describe('v2-settings in-place switch', () => {
+  test.use({ viewport: { width: 820, height: 640 }, isMobile: false, hasTouch: true })
+  test('keeps the focused preview control in view when enabling from a search result', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'settings-search')!.setup(page)
+    try {
+      const legacy = page.getByRole('dialog', { name: 'App settings' })
+      const search = legacy.getByRole('searchbox', { name: 'Search settings' })
+      await search.fill('UI v2')
+      const toggle = legacy.getByRole('checkbox', { name: 'UI v2' })
+      await toggle.focus()
+      await toggle.press('Space')
+      const settings = page.getByRole('main', { name: 'App settings' })
+      const optedIn = settings.getByRole('checkbox', { name: 'UI v2' })
+      await expect(optedIn).toBeFocused()
+      await expect.poll(() => optedIn.evaluate((input) => {
+        const pane = input.closest<HTMLElement>('.settings-navigation__content')!
+        const control = input.getBoundingClientRect()
+        const content = pane.getBoundingClientRect()
+        return control.top >= content.top && control.bottom <= content.bottom
+      })).toBe(true)
+      await expect(optedIn).toBeInViewport({ ratio: 1 })
+      await expect(settings.getByRole('searchbox')).toHaveValue('UI v2')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 for (const name of ['v2-baseline', 'v2-baseline-light'] as const) {

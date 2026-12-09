@@ -4535,6 +4535,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const heldQueuesRef = useRef(heldQueues)
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const restoreSettingsPageFocus = useCallback((opener: HTMLElement | null) => {
+    const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
+    const visible = (element: HTMLElement) => element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility === 'visible' && !element.closest('[inert]') &&
+      (!drawerIsOverlay() || !element.closest('.sidebar:not(.sidebar--open)'))
+    if (opener && opener !== document.body && visible(opener)) {
+      opener.focus({ preventScroll: true })
+      if (document.activeElement === opener) return
+    }
+    const fallback = Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+      '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
+    ) ?? []).find((button) => visible(button) &&
+      (!button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings'))
+    fallback?.focus({ preventScroll: true })
+  }, [])
   const navigationWidth = sidebarWidth + (desktopRail && desktopLayout ? 64 : 0)
   const oracleDockReservedLeft =
     navigationWidth + (knowledgeMode === 'docked' ? READER_WIDTH_MIN : 0)
@@ -14867,6 +14882,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const shellNavigation = <ShellNavigation displayName={profile.displayName} onNewSession={openNewSession}
     oracleAvailable={oracleIndicator.available}
     unreadCount={notifications.unreadCount} offscreen={!desktopLayout && !sidebarOpen}
+    settingsCurrent={uiV2 && settingsOpen}
     onSettings={() => { setSidebarOpen(false); setSettingsSection(undefined); setSettingsOpen(true) }}
     onOpen={(id) => { if (id === 'scheduler') setScheduleLink(undefined); setSidebarOpen(false); setShellView(id) }}
     onOracle={() => { setSidebarOpen(false); setOracleFocusRequest((request) => request + 1); setOracleOpen(true) }} />
@@ -15199,6 +15215,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         role="separator"
         tabIndex={0}
       />
+      {uiV2 && desktopLayout && !desktopRail ? (
+        <nav aria-label="App navigation" className="v2-settings-fallback-rail" hidden={!settingsOpen}>
+          <button aria-label="Sessions" className="icon-button" onClick={() => setSettingsOpen(false)} type="button">
+            <Menu aria-hidden="true" size={20} />
+          </button>
+          <button aria-label="App settings" aria-current="page" className="icon-button" type="button">
+            <Settings aria-hidden="true" size={20} />
+          </button>
+        </nav>
+      ) : null}
       <aside className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}>
         {desktopRail && desktopLayout ? shellNavigation : null}
         <div className="mobile-knowledge-heading" hidden={sidebarView !== 'knowledge'}>
@@ -16679,6 +16705,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         schedulerAllowAllForOracle={profile.schedulerAllowAllForOracle === true}
         onSchedulerAllowAllForOracleChange={(next) => saveSetting('schedulerAllowAllForOracle', next)}
         onClose={() => setSettingsOpen(false)}
+        onRestorePageFocus={restoreSettingsPageFocus}
         computers={computers}
         defaultRuntimes={defaultRuntimes}
         defaultSessionFolders={defaultSessionFolders}

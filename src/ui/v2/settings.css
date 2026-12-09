@@ -1,6 +1,6 @@
 /* S7: Settings page. */
 :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface) >
-  :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
+  :not(.v2-settings-surface, .v2-settings-fallback-rail, .dialog-backdrop, .update-toast) {
   visibility: hidden;
 }
 
@@ -176,10 +176,34 @@
 
 :root[data-ui="v2"] .v2-settings-page :is(
   button, summary, .appearance-option, .accent-theme-option, .notification-scope-option,
-  .statusline-toggle, .statusline-options label, .push-device__generic
+  .statusline-toggle, .statusline-options label, .push-device__generic, .scheduler-permission-setting,
+  .sign-in-notice a
 ) {
   min-width: var(--target-min);
   min-height: var(--target-min);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(.scheduler-permission-setting, .sign-in-notice a) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .v2-settings-page .accent-theme-option::after {
+  content: "";
+  display: block;
+  width: var(--space-2);
+  height: var(--space-3);
+  margin-inline-start: auto;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  visibility: hidden;
+}
+
+:root[data-ui="v2"] .v2-settings-page .accent-theme-option:has(input:checked)::after {
+  visibility: visible;
 }
 
 :root[data-ui="v2"] .v2-settings-page :is(button, .dialog-input, .dialog-select, summary):focus-visible,
@@ -237,5 +261,47 @@
 @media (max-width: 480px) {
   :root[data-ui="v2"] .v2-settings-page :is(.appearance-options, .accent-theme-list) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 961px) {
+  :root[data-ui="v2"] .v2-settings-fallback-rail:not([hidden]) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 29;
+    display: flex;
+    width: 56px;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-3) 0;
+    border-inline-end: 1px solid var(--border);
+    background: var(--navigation);
+  }
+
+  :root[data-ui="v2"] .v2-settings-fallback-rail > button[aria-current="page"] {
+    background: var(--panel-soft);
+  }
+
+  :root[data-ui="v2"] .app-shell:has(> .v2-settings-fallback-rail:not([hidden])) > .v2-settings-surface {
+    inset-inline-start: 56px;
+  }
+
+  :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface) > .sidebar > .shell-rail:not(.shell-rail--inline) {
+    visibility: visible;
+    z-index: 29;
+    background: var(--navigation);
+  }
+
+  :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface):has(> .sidebar > .shell-rail:not(.shell-rail--inline)) > .v2-settings-surface {
+    inset-inline-start: var(--v2-rail-width, 64px);
+  }
+
+  :root[data-ui="v2"] .app-shell:has(> .sidebar > .shell-rail:not(.shell-rail--inline)) > .v2-settings-fallback-rail {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface) .shell-rail__entry[title="App settings"] {
+    background: var(--panel-soft);
   }
 }

@@ -548,11 +548,12 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       className={uiV2 ? 'v2-settings-page' : 'app-settings-dialog app-settings-dialog--navigation'}
       eyebrow="Application"
       onClose={onClose}
+      onRestorePageFocus={props.onRestorePageFocus}
       page={uiV2}
       title="App settings"
     >
       <SettingsNavigation key={initialSection ?? 'default'} initialSection={initialSection}
-        resetScrollOnCategoryChange={uiV2} sectionProps={sectionProps} sections={navigationSections} />
+        pagePresentation={uiV2} sectionProps={sectionProps} sections={navigationSections} />
     </DialogFrame>
   )
 }

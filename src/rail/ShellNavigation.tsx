@@ -5,7 +5,7 @@ import { usePreviewFeatures } from '../preview-features'
 import { initials, useDisplayName } from './display-name'
 import './rail.css'
 
-export function ShellNavigation({ displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false }: {
+export function ShellNavigation({ displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false, settingsCurrent = false }: {
   displayName?: string
   onNewSession(): void
   onSettings(): void
@@ -14,6 +14,7 @@ export function ShellNavigation({ displayName, onNewSession, onSettings, onOracl
   unreadCount?: number
   offscreen?: boolean
   oracleAvailable?: boolean
+  settingsCurrent?: boolean
 }) {
   const { effective } = usePreviewFeatures()
   const name = useDisplayName(displayName, effective.desktopRail) || 'User'
@@ -41,7 +42,7 @@ export function ShellNavigation({ displayName, onNewSession, onSettings, onOracl
       <div className="shell-rail__entries">
         {entries.map(({ id, label, icon: Icon, railEntry, open }) =>
           <button key={id} type="button" className="shell-rail__entry" aria-label={railEntry?.badge ? `${label}, ${railEntry.badge} unread` : label}
-            title={label} onClick={open}>
+            aria-current={settingsCurrent && id === 'settings' ? 'page' : undefined} title={label} onClick={open}>
             <Icon aria-hidden="true" size={20} />
             {!!railEntry?.badge && <span className="shell-badge" aria-hidden="true">{railEntry.badge > 99 ? '99+' : railEntry.badge}</span>}
           </button>)}

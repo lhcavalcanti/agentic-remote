@@ -3,12 +3,12 @@ import type { SettingsSection, SettingsSectionProps } from './sections'
 import { settingsSectionLabels } from './sections'
 
 export function SettingsNavigation({
-  sections, sectionProps, initialSection, resetScrollOnCategoryChange = false,
+  sections, sectionProps, initialSection, pagePresentation = false,
 }: {
   sections: readonly SettingsSection[]
   sectionProps: SettingsSectionProps
   initialSection?: string
-  resetScrollOnCategoryChange?: boolean
+  pagePresentation?: boolean
 }) {
   const initial = sections.find((section) => initialSection?.startsWith(section.id))?.id
   const [selected, setSelected] = useState(initial ?? sections[0].id)
@@ -21,6 +21,12 @@ export function SettingsNavigation({
   const content = useRef<HTMLDivElement>(null)
   const categories = useRef<HTMLElement>(null)
   const returnToCategories = useRef(false)
+  const [previousPresentation, setPreviousPresentation] = useState(pagePresentation)
+  if (previousPresentation !== pagePresentation) {
+    setPreviousPresentation(pagePresentation)
+    if (pagePresentation && current) setPage(true)
+  }
+  const previousCategory = useRef(current?.id)
 
   useLayoutEffect(() => {
     if (!page && returnToCategories.current) {
@@ -29,10 +35,24 @@ export function SettingsNavigation({
     }
   }, [page])
 
-  const currentId = current?.id
   useLayoutEffect(() => {
-    if (resetScrollOnCategoryChange && content.current) content.current.scrollTop = 0
-  }, [currentId, page, resetScrollOnCategoryChange])
+    const categoryChanged = previousCategory.current !== current?.id
+    previousCategory.current = current?.id
+    const pane = content.current
+    if (pagePresentation && categoryChanged && pane) pane.scrollTop = 0
+  }, [current?.id, pagePresentation])
+
+  useLayoutEffect(() => {
+    if (!pagePresentation) return
+    // The app's root marker applies the new geometry after this child commits.
+    // Reveal the same focused control once that layout is active.
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !content.current?.contains(active)) return
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === active) active.scrollIntoView?.({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pagePresentation])
 
   useLayoutEffect(() => {
     const root = content.current

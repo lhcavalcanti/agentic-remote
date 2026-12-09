@@ -804,9 +804,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 306,
+  "communities": 294,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32270,
+  "edges": 32265,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -846,7 +846,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "331f1f9f1a55eb45953fc02072ccf4643cec5b3e4b025ba4a1e88da5fba3dce3",
+    "docs/app-spec.md": "a41f1643ad56fcb7d3b20ec82c357c399f916fc61f6d5aba67989e976d9bc768",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1717,8 +1717,8 @@
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
     "src/ModelFamilyIcon.tsx": "2e0462b4f52bf82c2ee2baca3e9371972e4499b2276035d0bb4cef40a0b5fc89",
     "src/OracleAttachments.tsx": "5ae96f0bcb6f006b77068d6bc9484071d6dd5d48b817a29b0476327b562e68bb",
-    "src/OracleDreamer.test.tsx": "1ab4f743ec1356f7c3b04e7d6a8334a73ffb5b5e00830daf30262c61529ba22c",
-    "src/OracleDreamer.tsx": "4baf3786992237bdd3a0d9baaa0d9a99e6b1e7571a4ee74847fc9cd72755c1ac",
+    "src/OracleDreamer.test.tsx": "9b75f38d343a9b4e34c7128479e8e8f5d79061c9917650d636f5817cd75df53b",
+    "src/OracleDreamer.tsx": "ac7ddf1146bc68e91a4cde89de61b38b409f1fbe78ba605186ba3292c1427eed",
     "src/OracleSettings.test.tsx": "fd5875a1aba7542f20b8c9f6f2e51c04c541f231b651a3d97a0d252db5f852ca",
     "src/OracleSettings.tsx": "14cd666883ed67f031ce2dff0d095b2bc8adb586786e495cb4da3b41d7a8e327",
     "src/PreviewFeaturesProvider.tsx": "bbe1e89c4bad89a923e0fdec316b37731704869ae64383ee4f56697f55bc1f21",
@@ -2003,7 +2003,7 @@
     "vite.config.ts": "7ed3c63ecf18b9ad960d7987885fd86f11742dfc3971c7d72ee135a8a1359e82"
   },
   "mode": "local-ast-only",
-  "nodes": 11124,
+  "nodes": 11122,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2395,13 +2395,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "599516275f0c70cb33d53c6a7d27d9472a1036ff5b3986a29659fdc6281979c4",
-    "communities.json": "83da557c5d0ef6af2ee8a5a7bda72685ae5a6f2c6293b148d444085d24f9f022",
-    "graph.html": "eb38fa351299d703b99599ab0b5714789a38eb1213c1affe4c0343629baae37b",
-    "graph.json": "8ef24ae9f919dc885c508e8e0c8c2508d01b48d17234cc3a1763875c6d9e887a"
+    "GRAPH_REPORT.md": "42ce3d4586c510aa9a5e7aaa8162f13e23e063981f22b9d7c831e25bcebd1842",
+    "communities.json": "5cb246f8aa0fb0ab80fa18d32680ccccc955869f6eaa1cd3ea97c88f0efb2030",
+    "graph.html": "015e83f9e111ce3d57124e41a8c43870528c2081257da276d1e9fabd2130561a",
+    "graph.json": "a1ad0e6c31dc80234b5a4d8d1355ddbfd7bbd8a8167fb7a3b9861adca468b109"
   },
   "schema_version": 1,
-  "source_commit": "c4080c27584e258c7f09138d177a9a30b7102588",
-  "source_fingerprint": "d193cfceccd71e5c18b02c3d7f83c379bb6d1d781527a6eccc1e1580a37beeb1",
-  "working_tree_changes": []
+  "source_commit": "c99bad782aebda0f9a420b98b5ff773f0c1b7a84",
+  "source_fingerprint": "f2c7e3a3ee7af8ab769117789ef3d57ef52c93e5b6d2b819e2ecd46f70b97f89",
+  "working_tree_changes": [
+    "docs/app-spec.md",
+    "src/OracleDreamer.test.tsx",
+    "src/OracleDreamer.tsx"
+  ]
 }

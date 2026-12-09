@@ -1342,12 +1342,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   before success. Disable, expiry, shutdown and restart MUST prevent stale
   workers from replacing a committed plan. Bounds and storage failures MUST
   be reported without silently resetting state.
-- While Dreamer is enabled, Oracle MUST present the dated morning plan with
-  priority reorder, skip and restore. While disabled, Oracle MUST hide the
-  Morning plan card without deleting any saved plan or follow-up tasks.
-  Re-enabling Dreamer shows the retained work again. Memory and carried review
-  items MAY also be marked done as plan review state. A session-derived item
-  MUST NOT expose generic **Done**:
+- Oracle MUST present a dated morning plan with priority reorder, skip and
+  restore. Memory and carried review items MAY also be marked done as plan
+  review state. A session-derived item MUST NOT expose generic **Done**:
   only a trusted completion proposal may expose **Review completion**, and an
   explicit confirmation MUST re-read the exact message and persist bounded
   provenance before marking the item done. The same item/evidence pair MUST be
@@ -1455,10 +1452,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   text MUST be single-line, bounded, escaped and labelled untrusted data.
   Proactive turns MUST NOT receive it, and an unreadable cache MUST NOT block
   an answer.
-- Dreamer settings and, while Dreamer is enabled, the morning plan MUST show
-  the last refresh time, unreachable computers and any refresh error;
-  settings also show the next refresh. There is no manual refresh or extra
-  setting.
+- Dreamer settings and the morning plan MUST show the last refresh time,
+  unreachable computers and any refresh error; settings also show the next
+  refresh. There is no manual refresh or extra setting.
 - Dreamer MUST NOT raise overnight notifications, send speech or automatically
   dispatch work. Proactive analysis uses the existing hub lifecycle stream and
   durable Oracle queue; execution begins only from an explicit task action.

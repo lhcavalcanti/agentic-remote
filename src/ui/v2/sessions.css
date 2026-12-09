@@ -345,14 +345,14 @@
   }
 }
 
-@media (min-width: 961px) {
+@media (min-width: 961px) and (hover: hover) {
   :root[data-ui="v2"] .session-item:not(:hover, :focus-within) > .session-item__controls {
     opacity: 0;
     pointer-events: none;
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 960px), (hover: none) {
   :root[data-ui="v2"] .session-list .session-item:not(.session-item--active) {
     min-height: calc(var(--target-min) + 2 * var(--space-2));
     padding-block: var(--space-2);

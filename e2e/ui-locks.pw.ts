@@ -1403,6 +1403,23 @@ function paintedContrast(element: Element, foregroundProperty: 'color' | 'outlin
 test.describe('v2-sessions coarse targets', () => {
   test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
 
+  test('offers row actions on a wide tablet without hover', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+    try {
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      const session = list.getByRole('button', { name: /^Review session recovery,/ })
+      const actions = list.getByRole('button', { name: 'Session actions for Review session recovery' })
+      await expectTouchTargets([actions], { width: 44, height: 44 })
+      await actions.tap()
+      const hide = list.getByRole('button', { name: 'Hide Review session recovery from the list' })
+      await expectTouchTargets([hide], { width: 44, height: 44 })
+      await expect(session).not.toHaveAttribute('aria-current', 'page')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('keeps filters and row actions usable at 320px', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: phone.viewport.height })
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')
@@ -1500,52 +1517,55 @@ test.describe('v2-sessions coarse targets', () => {
 })
 
 for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
-  test(`${name} written states and keyboard focus contrast in all accents`, async ({ page, baseURL }) => {
-    const fixture = await openScene(page, baseURL, name)
-    try {
-      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
-      const shell = page.locator('.app-shell[data-ui="v2"]')
-      const header = page.locator('.conversation-header')
-      const activeRow = list.locator('.session-item--active')
-      const filter = list.getByRole('button', { name: 'All' })
-      const taskIndex = fixture.state.sessions.findIndex((entry) => entry.id === BACKGROUND_SESSION_ID)
-      const taskSession = fixture.state.sessions[taskIndex]!
-      const failed = { ...taskSession, status: 'error' as const, revision: (taskSession.revision ?? 0) + 1 }
-      fixture.state.sessions[taskIndex] = failed
-      fixture.emit({ type: 'session.upserted', session: failed })
-      await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
-      const labels = [
-        activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
-        list.locator('.computer-session-group__state--offline'),
-        list.getByText('Permission', { exact: true }),
-        list.getByText('Error', { exact: true }),
-        list.getByRole('button', { name: 'View background tasks for Check handbook links' }),
-        header.locator('.conversation-header__provider'),
-        header.getByRole('button', { name: 'Browse current session folder' }),
-        header.getByText('Idle', { exact: true }),
-      ]
-      for (const accent of accentSettings) {
-        await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
-        const ratios = await Promise.all(labels.map((label) => label.evaluate(paintedContrast)))
-        expect(Math.min(...ratios), `${name} ${accent}: ${ratios.join(', ')}`).toBeGreaterThanOrEqual(4.5)
-        expect(await filter.evaluate(paintedContrast, 'border-top-color' as const), accent).toBeGreaterThanOrEqual(3)
-        await filter.focus()
-        await expect(filter).toHaveCSS('outline-style', 'solid')
-        expect(await filter.evaluate(paintedContrast, 'outline-color' as const), accent).toBeGreaterThanOrEqual(3)
+  test.describe(`${name} on a fine pointer`, () => {
+    test.use({ hasTouch: false })
+    test('keeps contrast and selected hover treatment in all accents', async ({ page, baseURL }) => {
+      const fixture = await openScene(page, baseURL, name)
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const shell = page.locator('.app-shell[data-ui="v2"]')
+        const header = page.locator('.conversation-header')
+        const activeRow = list.locator('.session-item--active')
+        const filter = list.getByRole('button', { name: 'All' })
+        const taskIndex = fixture.state.sessions.findIndex((entry) => entry.id === BACKGROUND_SESSION_ID)
+        const taskSession = fixture.state.sessions[taskIndex]!
+        const failed = { ...taskSession, status: 'error' as const, revision: (taskSession.revision ?? 0) + 1 }
+        fixture.state.sessions[taskIndex] = failed
+        fixture.emit({ type: 'session.upserted', session: failed })
         await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
-        const dot = list.locator('.computer-session-group__state--online .status-dot').first()
-        expect(await dot.evaluate(paintedContrast, 'background-color' as const), accent).toBeGreaterThanOrEqual(3)
+        const labels = [
+          activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
+          list.locator('.computer-session-group__state--offline'),
+          list.getByText('Permission', { exact: true }),
+          list.getByText('Error', { exact: true }),
+          list.getByRole('button', { name: 'View background tasks for Check handbook links' }),
+          header.locator('.conversation-header__provider'),
+          header.getByRole('button', { name: 'Browse current session folder' }),
+          header.getByText('Idle', { exact: true }),
+        ]
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          const ratios = await Promise.all(labels.map((label) => label.evaluate(paintedContrast)))
+          expect(Math.min(...ratios), `${name} ${accent}: ${ratios.join(', ')}`).toBeGreaterThanOrEqual(4.5)
+          expect(await filter.evaluate(paintedContrast, 'border-top-color' as const), accent).toBeGreaterThanOrEqual(3)
+          await filter.focus()
+          await expect(filter).toHaveCSS('outline-style', 'solid')
+          expect(await filter.evaluate(paintedContrast, 'outline-color' as const), accent).toBeGreaterThanOrEqual(3)
+          await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+          const dot = list.locator('.computer-session-group__state--online .status-dot').first()
+          expect(await dot.evaluate(paintedContrast, 'background-color' as const), accent).toBeGreaterThanOrEqual(3)
+        }
+        const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
+        const actions = activeRow.locator('.session-item__controls')
+        await expect(actions).toHaveCSS('opacity', '0')
+        await activeRow.hover()
+        await expect(actions).toHaveCSS('opacity', '1')
+        await expect(activeRow.locator('.session-item__hide')).toHaveCSS('opacity', '1')
+        await expect(activeRow).toHaveCSS('background-color', selectedTint)
+      } finally {
+        fixture.assertHealthy()
       }
-      const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
-      const actions = activeRow.locator('.session-item__controls')
-      await expect(actions).toHaveCSS('opacity', '0')
-      await activeRow.hover()
-      await expect(actions).toHaveCSS('opacity', '1')
-      await expect(activeRow.locator('.session-item__hide')).toHaveCSS('opacity', '1')
-      await expect(activeRow).toHaveCSS('background-color', selectedTint)
-    } finally {
-      fixture.assertHealthy()
-    }
+    })
   })
 }
 

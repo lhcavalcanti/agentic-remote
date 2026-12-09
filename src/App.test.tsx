@@ -121,6 +121,7 @@ import {
   renameSession,
   readWorkspaceFile,
   restartSession,
+  replyPermission,
   replyUserInput,
   sendMessage,
   sendTestPushNotification,
@@ -6660,6 +6661,145 @@ describe('App', () => {
     await waitFor(() => expect(root).toHaveAttribute('data-ui', 'v2'))
     unmount()
     expect(root).not.toHaveAttribute('data-ui')
+  })
+
+  it('labels a streaming v2 reply without relabeling completed messages', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const streamed: ManagedSession = {
+      ...session,
+      messages: [...session.messages, {
+        id: 'stream-v2', role: 'assistant', content: 'Checking the examples.',
+        createdAt: '2026-07-22T00:00:02.000Z', streaming: true,
+      }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([streamed])
+    vi.mocked(getSession).mockResolvedValue(streamed)
+    render(<App />)
+
+    const streaming = (await screen.findByText('Checking the examples.')).closest('article')!
+    expect(await within(streaming).findByText('Responding')).toBeVisible()
+    const completed = screen.getByText('Ready.').closest('article')!
+    expect(within(completed).queryByText('Responding')).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('preserves the reader’s place when UI v2 reflows the transcript (following: %s)', async (following) => {
+    render(<App />)
+    await screen.findByText('Ready.')
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, get: () => document.documentElement.dataset.ui === 'v2' ? 1080 : 1000 },
+      scrollTop: { configurable: true, writable: true, value: following ? 500 : 100 },
+    })
+    fireEvent.scroll(timeline)
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
+    const toggle = screen.getByRole('checkbox', { name: 'UI v2' })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    expect(timeline.scrollTop).toBe(following ? 1080 : 100)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-ui'))
+    expect(timeline.scrollTop).toBe(following ? 1000 : 100)
+  })
+
+  it('shows a v2 permission receipt after the owning session accepts the allow reply', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const waiting: ManagedSession = {
+      ...session,
+      revision: 1,
+      status: 'waiting',
+      pendingPermission: {
+        requestId: 'fixture-read', title: 'Allow the document validation command?',
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([waiting])
+    vi.mocked(getSession).mockResolvedValue(waiting)
+    let resolve!: (value: ManagedSession) => void
+    vi.mocked(replyPermission).mockReturnValueOnce(new Promise((settle) => { resolve = settle }))
+    render(<App />)
+
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
+    expect(replyPermission).toHaveBeenCalledExactlyOnceWith(computer.id, session.id, 'fixture-read', { optionId: 'allow-once' })
+    expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+    const approved: ManagedSession = { ...waiting, revision: 2, pendingPermission: undefined, status: 'running' }
+    await act(async () => resolve(approved))
+    expect(await screen.findByText('Approved by you')).toBeVisible()
+    const sameTurn: ManagedSession = {
+      ...approved,
+      revision: 3,
+      messages: [...approved.messages, {
+        id: 'fixture-result', role: 'assistant', content: 'Document validation passed.',
+        createdAt: '2026-07-22T00:00:03.000Z',
+      }],
+    }
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: sameTurn }),
+      } as MessageEvent)
+    })
+    await screen.findByText('Document validation passed.')
+    expect(screen.getByText('Approved by you')).toBeVisible()
+
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: {
+          ...sameTurn,
+          revision: 4,
+          messages: [...sameTurn.messages, {
+            id: 'fixture-next-turn', role: 'user', content: 'Review a different document.',
+            createdAt: '2026-07-22T00:00:04.000Z',
+          }],
+        } }),
+      } as MessageEvent)
+    })
+    await screen.findByText('Review a different document.')
+    expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('keeps the late v2 permission receipt at the reader’s position (following: %s)', async (following) => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const waiting: ManagedSession = {
+      ...session,
+      revision: 1,
+      status: 'waiting',
+      pendingPermission: {
+        requestId: 'fixture-read', title: 'Allow the document validation command?',
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([waiting])
+    vi.mocked(getSession).mockResolvedValue(waiting)
+    let resolve!: (value: ManagedSession) => void
+    vi.mocked(replyPermission).mockReturnValueOnce(new Promise((settle) => { resolve = settle }))
+    render(<App />)
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
+
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, get: () => timeline.querySelector('.conversation-approval') ? 1080 : 1000 },
+      scrollTop: { configurable: true, writable: true, value: following ? 500 : 100 },
+    })
+    fireEvent.scroll(timeline)
+    const completed: ManagedSession = { ...waiting, revision: 2, pendingPermission: undefined, status: 'idle' }
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: { ...completed, revision: 3, activity: 'The check is running.' },
+        }),
+      } as MessageEvent)
+    })
+    await screen.findByText('The check is running.')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Allow once' })).not.toBeInTheDocument())
+    await act(async () => resolve(completed))
+
+    expect(await screen.findByText('Approved by you')).toBeVisible()
+    expect(timeline.scrollTop).toBe(following ? 1080 : 100)
   })
 
   it('groups app settings by what they are about', async () => {

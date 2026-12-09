@@ -248,6 +248,18 @@ for (const viewport of uiViewports) {
             await expect(root).toHaveCSS('--duration-fast', /^0m?s$/)
             const sessions = page.getByRole('navigation', { name: 'Sessions', exact: true })
             await expect(sessions).toBeVisible()
+            // Foundation locks the Sessions pane at its original size. S1's
+            // separate locks use the standard viewports to cover the new frame.
+            if (viewport.viewport.width <= 960) {
+              const inset = await page.locator('.app-shell').evaluate((element) => {
+                const workspace = element.querySelector('.workspace')!
+                return element.clientHeight - workspace.clientHeight
+              })
+              await page.setViewportSize({ ...viewport.viewport, height: viewport.viewport.height + inset })
+              // The separate shell lock covers the bar, including its glass
+              // compositing. Don't let that layer rerasterize the pane text.
+              await page.addStyleTag({ content: '.v2-phone-nav { visibility: hidden; }' })
+            }
             await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             return
           }
@@ -312,7 +324,9 @@ test('v2-baseline preserves a platform-provided shell safe area', async ({ page,
   }
 })
 
-async function openV2Shell(page: Page, baseURL: string, uiV2 = true, appearance: 'graphite' | 'light' = 'graphite') {
+async function openV2Shell(page: Page, baseURL: string, {
+  uiV2 = true, appearance = 'graphite', oracleWorking = false,
+}: { uiV2?: boolean; appearance?: 'graphite' | 'light'; oracleWorking?: boolean } = {}) {
   const state = createWorkspaceFixtureState()
   state.settings = {
     revision: 1,
@@ -325,7 +339,7 @@ async function openV2Shell(page: Page, baseURL: string, uiV2 = true, appearance:
     appearance,
     knowledgeMode: 'hidden',
     notifications: [],
-    manager: { available: true, status: 'idle', queued: 0, managedSessions: [], messages: [] },
+    manager: { available: true, status: oracleWorking ? 'working' : 'idle', queued: 0, managedSessions: [], messages: [] },
   })
   await page.goto(fixture.url)
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
@@ -362,6 +376,30 @@ test.describe('v2-shell desktop rail', () => {
       await settings.getByRole('button', { name: 'Close', exact: true }).click()
       await rail.getByRole('button', { name: 'Notifications' }).click()
       await expect(page.getByRole('dialog', { name: 'Notifications', exact: true })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('resets to the default width for each layout, not a stored v2 override', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const sidebar = page.locator('.sidebar')
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      await resizer.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(sidebar).toHaveCSS('width', '364px')
+      await page.keyboard.press('Home')
+      await expect(sidebar).toHaveCSS('width', '356px')
+      await page.evaluate(async () => {
+        const { settings } = await fetch('/api/settings').then((response) => response.json())
+        const response = await fetch('/api/settings', {
+          method: 'PATCH', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ changes: {
+            previewFeatures: { value: { uiV2: false }, baseRevision: settings.revision },
+          } }),
+        })
+        if (!response.ok) throw new Error('Synthetic preview update failed')
+      })
+      await expect(sidebar).toHaveCSS('width', '320px')
     } finally { fixture.assertHealthy() }
   })
 })
@@ -409,6 +447,52 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
 
 test.describe('v2-shell phone geometry', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('keeps Tab in both directions out of a conversation covered by Sessions', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.locator('.v2-phone-nav')
+      await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
+      const plus = bar.getByRole('button', { name: 'New session' })
+      const covered = () => page.evaluate(() => Boolean(document.activeElement?.closest('.workspace')))
+      await plus.focus()
+      for (const key of ['Tab', 'Shift+Tab']) {
+        for (let step = 0; step < 6; step += 1) {
+          await page.keyboard.press(key)
+          expect(await covered()).toBe(false)
+        }
+      }
+      await expect(page.locator('.sidebar').getByRole('searchbox', { name: 'Search sessions' })).toBeEnabled()
+      await expect(plus).toBeEnabled()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('moves keyboard focus into Oracle without focusing its editor', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const button = page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Oracle', exact: true })
+      await button.focus()
+      await page.keyboard.press('Enter')
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle.getByRole('button', { name: 'Close Oracle' })).toBeFocused()
+      await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).not.toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('restores keyboard focus to Sessions when leaving Oracle', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+      await nav.getByRole('button', { name: 'Oracle', exact: true }).tap()
+      const sessions = nav.getByRole('button', { name: 'Sessions', exact: true })
+      await sessions.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.sidebar').getByRole('button', { name: 'Close sessions', exact: true })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(sessions).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
 
   test('removes the inset with the keyboard and keeps narrow controls above the safe area', async ({ page, baseURL }) => {
     await page.addInitScript(() => {
@@ -467,12 +551,12 @@ test.describe('v2-shell phone geometry', () => {
 
   for (const appearance of ['graphite', 'light'] as const) {
     test(`keeps navigation and focus readable across accents in ${appearance}`, async ({ page, baseURL }) => {
-      const fixture = await openV2Shell(page, baseURL!, true, appearance)
+      const fixture = await openV2Shell(page, baseURL!, { appearance, oracleWorking: true })
       try {
         const shell = page.locator('.app-shell')
         const bar = page.locator('.v2-phone-nav')
         const sessions = bar.getByRole('button', { name: 'Sessions', exact: true })
-        const oracle = bar.getByRole('button', { name: 'Oracle', exact: true })
+        const oracle = bar.getByRole('button', { name: 'Oracle, working', exact: true })
         const settings = bar.getByRole('button', { name: 'Settings', exact: true })
         const plus = bar.getByRole('button', { name: 'New session', exact: true })
         await expect(oracle).toBeEnabled()
@@ -496,13 +580,17 @@ test.describe('v2-shell phone geometry', () => {
           const ring = await plus.evaluate((element) => getComputedStyle(element).outlineColor)
           await page.locator('#fixture-phone-nav-focus').evaluate((probe, color) => { probe.style.color = color }, ring)
           expect(await page.locator('#fixture-phone-nav-focus').evaluate(paintedContrast), `${accent}: focus ring`).toBeGreaterThanOrEqual(3)
+          const workingRing = await oracle.locator('.oracle-toggle__mark').evaluate((element) =>
+            getComputedStyle(element, '::after').borderTopColor)
+          await page.locator('#fixture-phone-nav-focus').evaluate((probe, color) => { probe.style.color = color }, workingRing)
+          expect(await page.locator('#fixture-phone-nav-focus').evaluate(paintedContrast), `${accent}: Oracle working ring`).toBeGreaterThanOrEqual(3)
         }
       } finally { fixture.assertHealthy() }
     })
   }
 
   test('keeps swipe-open and the Oracle bubble when v2 is off', async ({ page, baseURL }) => {
-    const fixture = await openV2Shell(page, baseURL!, false)
+    const fixture = await openV2Shell(page, baseURL!, { uiV2: false })
     try {
       await expect(page.locator('.oracle-bubble')).toBeVisible()
       await swipeOpenSessions(page)

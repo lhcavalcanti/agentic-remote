@@ -889,6 +889,7 @@ export interface WorkspaceFixtureOptions {
   baseUrl: string
   selectedSessionId?: string
   knowledgeMode?: 'hidden' | 'docked' | 'expanded'
+  sidebarWidth?: number
   preserveStorageOnReload?: boolean
   appearance?: 'graphite' | 'light'
   state?: WorkspaceFixtureState
@@ -1164,6 +1165,7 @@ export async function setupWorkspaceFixture(
       preserveStorageOnReload: options.preserveStorageOnReload ?? false,
       storage: {
         appearance: options.appearance ?? 'graphite',
+        ...(options.sidebarWidth === undefined ? {} : { 'sidebar-width': options.sidebarWidth }),
         'knowledge-mode': options.knowledgeMode ?? 'docked',
         'knowledge-root': KNOWLEDGE_ROOT_ID,
         'knowledge-roots-open': true,

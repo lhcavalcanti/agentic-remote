@@ -437,6 +437,7 @@ export function createUIScenes(
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: origin,
         knowledgeMode: docked ? 'docked' : 'hidden',
+        sidebarWidth: v2Baseline && page.viewportSize()!.width > 960 ? 320 : undefined,
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,

@@ -5451,6 +5451,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     writeStored(SIDEBAR_WIDTH_KEY, String(next))
   }
 
+  function resetSidebarWidth() {
+    if (v2Desktop) {
+      setSidebarWidth(undefined)
+      clearStored(SIDEBAR_WIDTH_KEY)
+    } else {
+      commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
+    }
+  }
+
   function sidebarResizeStart(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault()
     sidebarResizeRef.current = {
@@ -5503,7 +5512,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       commitSidebarWidth(sidebarWidth + step)
     } else if (event.key === 'Home') {
       event.preventDefault()
-      commitSidebarWidth(sidebarWidthDefault)
+      resetSidebarWidth()
     }
   }
 
@@ -14888,9 +14897,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     })
   }
-  function togglePhoneOracle() {
+  function togglePhoneOracle(keyboard: boolean) {
     setSidebarOpen(false)
     toggleOracle()
+    if (!oracleOpen && keyboard) {
+      const opener = document.activeElement
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === opener) {
+          document.querySelector<HTMLButtonElement>('#oracle-panel button[aria-label="Close Oracle"]')?.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
+  function restoreSessionFocusFromOracle() {
+    const drawer = sidebarRef.current
+    if (v2Phone && drawer && !drawer.hasAttribute('inert')) {
+      if (!drawer.contains(document.activeElement)) {
+        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
+      return true
+    }
+    return focusActiveSessionComposer()
   }
   function openShellSettings() {
     setSidebarOpen(false)
@@ -15229,7 +15256,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         aria-valuenow={sidebarWidth}
         className="sidebar-resizer"
         data-resizing={resizingSidebar ? 'true' : 'false'}
-        onDoubleClick={() => commitSidebarWidth(sidebarWidthDefault)}
+        onDoubleClick={resetSidebarWidth}
         onKeyDown={sidebarResizeKeyDown}
         onLostPointerCapture={sidebarResizeEnd}
         onPointerDown={sidebarResizeStart}
@@ -15664,7 +15691,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
 
-      <ReaderWorkspace mode={knowledgeMode}>
+      <ReaderWorkspace inert={v2Phone && (sidebarOpen || (oracleOpen && oracleIndicator.available))} mode={knowledgeMode}>
       <main className="conversation" hidden={knowledgeMode === 'expanded'}>
         <header className="conversation-header">
           <button
@@ -16925,7 +16952,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onWidthChange={setOraclePanelWidth}
         open={oracleOpen}
         focusRequest={oracleFocusRequest}
-        onRequestSessionFocus={focusActiveSessionComposer}
+        onRequestSessionFocus={v2Phone ? restoreSessionFocusFromOracle : focusActiveSessionComposer}
         onPlacementChange={changeOraclePlacement}
         placement={effectiveOraclePlacement}
         placementShortcutLabel={shortcutKeys('toggleOracleDock')}

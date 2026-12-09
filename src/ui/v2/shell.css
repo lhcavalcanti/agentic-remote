@@ -156,6 +156,7 @@
   }
 
   :root[data-ui="v2"] .v2-phone-nav__action .oracle-toggle__mark::after {
+    border-top-color: var(--accent-foreground);
     animation: none;
   }
 

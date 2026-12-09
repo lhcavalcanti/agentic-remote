@@ -8911,6 +8911,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [loadBackgroundTasks, settingsClient, upsertSession])
 
   const latestContent = selected?.messages.at(-1)?.content
+  /** Puts the timeline's end in view and remembers where that left it. */
+  const pinTimeline = useCallback(() => {
+    const timeline = timelineRef.current
+    if (!timeline) {
+      return
+    }
+    timeline.scrollTop = timeline.scrollHeight
+    pinnedScrollTopRef.current = timeline.scrollTop
+  }, [])
+  const pinTimelineIfFollowing = useCallback(() => {
+    if (autoScrollRef.current) pinTimeline()
+  }, [pinTimeline])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -8949,6 +8961,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selected?.messages.length,
     latestContent,
     pendingActionId,
+    pinTimeline,
   ])
 
   // Whatever changes the open session -- the agent's activity, a card, the
@@ -8956,10 +8969,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // keeps a reader who is following at the end. Done before the browser
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
-    if (autoScrollRef.current) {
-      pinTimeline()
-    }
-  }, [selected, selectedPendingEchoes])
+    pinTimelineIfFollowing()
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -8986,16 +8997,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const following = distanceFromBottom <= timelineBottomThreshold
     pinnedScrollTopRef.current = following ? timeline.scrollTop : undefined
     setFollowsLatest(following)
-  }
-
-  /** Puts the timeline's end in view and remembers where that left it. */
-  function pinTimeline() {
-    const timeline = timelineRef.current
-    if (!timeline) {
-      return
-    }
-    timeline.scrollTop = timeline.scrollHeight
-    pinnedScrollTopRef.current = timeline.scrollTop
   }
 
   function setFollowsLatest(following: boolean) {
@@ -16027,6 +16028,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <ConversationPermission
               disabled={permissionBusy || selectedRetained}
               key={sessionKey(selected)}
+              onReceiptVisible={pinTimelineIfFollowing}
               onReply={replyToPermission}
               permission={selected.pendingPermission}
             />

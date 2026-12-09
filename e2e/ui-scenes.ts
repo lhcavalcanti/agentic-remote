@@ -491,6 +491,7 @@ export function createUIScenes(
       }
       await page.goto(fixture.url)
       if (v2Permission) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
         await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
       } else {
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()

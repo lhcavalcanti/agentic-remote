@@ -796,9 +796,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 308,
+  "communities": 306,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32129,
+  "edges": 32126,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1154,7 +1154,7 @@
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-desktop-chromium-linux.png": "afaaf61c3e0849b79261e374a3bea82bbe564eb7c0807529ebd9cfb56267e3f4",
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-foldable-chromium-linux.png": "fbda011f49681473f40bd8b0c2e8f7d277b823693a609f545cd3e2e0921be575",
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-phone-chromium-linux.png": "ffa8d84d91582ac4dbda168195f24f4c49a9749958296440afeade8f327e48c4",
-    "e2e/ui-scenes.ts": "64315f50f0af20f91ee446facb2b0f80ff33b625608b8989288e806bfa91586a",
+    "e2e/ui-scenes.ts": "d502cb637864c852d7009a337d94c8fee014115ee987507a96a23dd3cb740fc4",
     "e2e/workspace-fixtures.test.ts": "4d8cd0a70b97e61846d048d1cb355d855212e1f98a4b6ac310aab860e0607eb9",
     "e2e/workspace-fixtures.ts": "1885b6f3eada6eee4d02a0977ed779bb37611b704750dc5c1a3a2db8fee00e96",
     "fixtures/voice/README.md": "44cea5f9fa55172d5e1e325d2a661f71b2c26df9ab0c74ea1f2752de81d9339e",
@@ -1642,8 +1642,8 @@
     "src/ActivityFold.tsx": "e07ab9d3a7a9c3e1828abe317eeb49fb65c8553ca23e3b7d5d604d76f5cd05cc",
     "src/ActivityRow.test.tsx": "fb61962537607c9a2ee284d546145860f842cbc2eb431e8edc312441f651ce60",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "18a81f81b3fe42921055a4046a4cb1ad1ca58425b1be35013d6aaa3ff515d869",
-    "src/App.tsx": "7a1920e2ae9756e536ed6c1b9ed8dc1dd0b0a0be14a88a512722fd7765f0c3bd",
+    "src/App.test.tsx": "416d6d0cf2d3d3f357f4c41a287a2678e5853c4bf1cf52495d5a009eb2f9c361",
+    "src/App.tsx": "4636a2a86abdccbe11f03f888d764e86e57cf69a151949f053794a65963d1214",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1913,7 +1913,7 @@
     "src/ui/v2/components/ConversationByline.test.tsx": "e17348868ffaee8f49551782f8f6ae87ee7962df7cc68a3fc901178016d16238",
     "src/ui/v2/components/ConversationByline.tsx": "0410db974029145dfccb3ba3544e972fcced5b59d29e5db685b820929de75375",
     "src/ui/v2/components/ConversationPermission.test.tsx": "83aa6ba5aae82b45123535f083c0051c087a47a526ef44db69b733a5d6de275b",
-    "src/ui/v2/components/ConversationPermission.tsx": "3374948ae5bdbd4a784d88cfb35147bed43cb1f676dd9acd3b619d3a1246832a",
+    "src/ui/v2/components/ConversationPermission.tsx": "9e98dd7b060f7a0ba3a449d5502d07dae794e9547cc03f110cc1c20a009ca912",
     "src/ui/v2/composer.css": "7610c16d5f97029858c0c57b21f41524a7703248ca10df038c7bbeeace6c1d9a",
     "src/ui/v2/conversation.css": "0c1b5ea22934cb72258c766f39451ccbfde5ac5a0d491135465966853a9461b7",
     "src/ui/v2/dialogs.css": "404e7560b4c97f52f3b269784a244d24aa82cd8ff03eb1d2373bf2d12054bf2b",
@@ -1942,7 +1942,7 @@
     "vite.config.ts": "7ed3c63ecf18b9ad960d7987885fd86f11742dfc3971c7d72ee135a8a1359e82"
   },
   "mode": "local-ast-only",
-  "nodes": 11074,
+  "nodes": 11073,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2289,39 +2289,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5661493250e39f16951c75b63d9cd790732814c786b08e6da75006ec67e8ef5d",
-    "communities.json": "0a96ad6dba039006936ae9d6e753bbfe0b467c074d5b08ef622fbfaaecb359c7",
-    "graph.html": "7b86e3e38ff48fcd9336bc9d4ab73fa839fa1b0fac12e6b2362957d0d8ef7a7c",
-    "graph.json": "cb7a790500609680ad6dde87986e0a932fc856edea3dcbfdf5bafdcae1163a9c"
+    "GRAPH_REPORT.md": "8013d1d553acc8c3279c9c23c8602f46f53400f43914cc3a827838bb482d5818",
+    "communities.json": "8823afb0f542c9f02908907b42e4a493ce16d512a5d9a4e038365e65cfcd3af0",
+    "graph.html": "c74fac30f02cd244a465273dee3fe1ecb6ecb525e8fcbe7edbb045054a7cdabd",
+    "graph.json": "856f20e238d7f50a909e3bdc6453cc685c7fc194a84005fabbfb0b3605493f53"
   },
   "schema_version": 1,
-  "source_commit": "e947c8d2fc3e2745d99015fc76f37ef833da5211",
-  "source_fingerprint": "99749f0183ec4545be8ae09fcfe97ef11aaa37d86318de00013a8baa9b4b6b06",
+  "source_commit": "bc39f645dff895fd2ff173294efb91d7ef2f6c32",
+  "source_fingerprint": "e532e62e7ffb7a4df82a01d62ead951b5fdd9ddffd8b7a8a204602aa44b2adad",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-conversation-approved-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-conversation-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-conversation-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-conversation-permission-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-conversation-approved-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-conversation-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-conversation-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-conversation-permission-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-conversation-approved-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-conversation-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-conversation-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-conversation-permission-chromium-linux.png",
     "e2e/ui-scenes.ts",
-    "src/ActivityFold.tsx",
-    "src/ActivityRow.test.tsx",
-    "src/ActivityRow.tsx",
     "src/App.test.tsx",
     "src/App.tsx",
-    "src/ui/v2/components/ConversationActivityStatus.tsx",
-    "src/ui/v2/components/ConversationByline.test.tsx",
-    "src/ui/v2/components/ConversationByline.tsx",
-    "src/ui/v2/components/ConversationPermission.test.tsx",
-    "src/ui/v2/components/ConversationPermission.tsx",
-    "src/ui/v2/conversation.css"
+    "src/ui/v2/components/ConversationPermission.tsx"
   ]
 }

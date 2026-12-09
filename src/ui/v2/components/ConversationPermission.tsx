@@ -1,12 +1,13 @@
 import { ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { PendingPermission } from '../../../../shared/contracts'
 import { PermissionCard } from '../../../features/prompts/PromptCards'
 
-export function ConversationPermission({ permission, disabled, onReply }: {
+export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible }: {
   permission?: PendingPermission
   disabled: boolean
   onReply: (optionId: string) => Promise<boolean>
+  onReceiptVisible?: () => void
 }) {
   const [request, setRequest] = useState<{
     id: string
@@ -19,6 +20,11 @@ export function ConversationPermission({ permission, disabled, onReply }: {
   } else if (!permission && request?.active) {
     setRequest({ ...request, active: false })
   }
+
+  const approvedTitle = permission ? undefined : request?.approvedTitle
+  useLayoutEffect(() => {
+    if (approvedTitle) onReceiptVisible?.()
+  }, [approvedTitle, onReceiptVisible])
 
   const reply = async (optionId: string) => {
     const option = permission?.options.find((entry) => entry.optionId === optionId)
@@ -38,10 +44,10 @@ export function ConversationPermission({ permission, disabled, onReply }: {
         <PermissionCard disabled={disabled} permission={permission} onReply={(optionId) => void reply(optionId)} />
       ) : null}
       <div role="status">
-        {!permission && request?.approvedTitle ? (
+        {approvedTitle ? (
           <div className="conversation-approval">
             <ShieldCheck aria-hidden="true" size={16} />
-            <div><strong>Approved by you</strong><span>{request.approvedTitle}</span></div>
+            <div><strong>Approved by you</strong><span>{approvedTitle}</span></div>
           </div>
         ) : null}
       </div>

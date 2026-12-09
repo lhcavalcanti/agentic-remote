@@ -265,6 +265,9 @@ for (const viewport of uiViewports) {
               const row = timeline.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
               await expect(row.getByText('Completed')).toBeVisible()
               expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
+              const fold = timeline.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
+              await expect(fold.locator('.conversation-status')).toHaveText('1 failed')
+              await expect(fold.locator('.activity-fold__failed')).toHaveCount(0)
               await expect(timeline.locator('.message-stack')).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             } else {
               const card = timeline.locator(name === 'v2-conversation-permission' ? '.permission-card' : '.conversation-approval')
@@ -331,6 +334,34 @@ test('v2-baseline preserves a platform-provided shell safe area', async ({ page,
   } finally {
     fixture.assertHealthy()
   }
+})
+
+test.describe('v2-conversation detail actions', () => {
+  test.use({ viewport: uiViewports[0].viewport, isMobile: false, hasTouch: false })
+  test('meet the desktop target and keyboard focus contracts', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation')!.setup(page)
+    try {
+      await assertMousePointer(page)
+      await page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ }).click()
+      const copy = page.getByRole('button', { name: 'Copy output' })
+      await expect(copy).toBeVisible()
+      await page.route('**/activities/fixture-call-missing', (route) =>
+        route.fulfill({ status: 500, json: { error: 'Synthetic detail read failed' } }))
+      await page.getByRole('button', { name: /^Failed: View/ }).click()
+      const retry = page.getByRole('button', { name: 'Try again' })
+      await page.keyboard.press('Tab')
+      for (const button of [copy, retry]) {
+        await expect(button).toBeVisible()
+        const { width, height } = (await button.boundingBox())!
+        expect(Math.min(width, height)).toBeGreaterThanOrEqual(32)
+        await button.focus()
+        await expect(button).toHaveCSS('outline-style', 'solid')
+        await expect(button).toHaveCSS('outline-offset', '-2px')
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 for (const name of ['v2-conversation', 'v2-conversation-light'] as const) {

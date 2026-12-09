@@ -162,11 +162,12 @@ export function ActivityFold({
           </span>
           <span className="activity-message__body">
             <span className="activity-fold__text">{summary.text}</span>
-            {failed ? <span className="activity-fold__failed">{failed}</span> : null}
+            {!uiV2 && failed ? <span className="activity-fold__failed">{failed}</span> : null}
           </span>
-          {uiV2 && <ConversationActivityStatus status={running
-            ? activityStatusFromMessage(running)
-            : summary.failed ? 'failed' : 'completed'} />}
+          {uiV2 && <ConversationActivityStatus
+            failed={summary.failed}
+            status={running ? activityStatusFromMessage(running) : 'completed'}
+          />}
           <span className="activity-message__duration">{activityDurationText(summary, runningMs)}</span>
           <ChevronRight aria-hidden="true" className="activity-message__chevron" size={12} />
           {runningLine ? <span className="activity-fold__running">{runningLine}</span> : null}

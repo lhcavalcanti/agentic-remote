@@ -135,7 +135,7 @@
 :root[data-ui="v2"] .timeline :is(
   .activity-message__origin, .activity-message__summary, .activity-message__arguments,
   .activity-message__result, .activity-message__separator, .activity-message__duration,
-  .activity-fold__running, .activity-fold__failed
+  .activity-fold__running
 ) {
   color: var(--muted-strong);
 }
@@ -161,7 +161,7 @@
   white-space: nowrap;
 }
 
-:root[data-ui="v2"] .timeline :is(.activity-message--failed, .activity-message--running) .conversation-status {
+:root[data-ui="v2"] .timeline .conversation-status:is([data-status="failed"], [data-status="running"]) {
   background: var(--panel-soft);
   color: var(--text);
 }
@@ -204,10 +204,16 @@
 }
 
 :root[data-ui="v2"] .timeline :is(
-  .activity-message--toggle, .permission-card button, .transcript-earlier, .message__expand
+  .activity-message--toggle, .activity-details__copy, .activity-details__retry,
+  .permission-card button, .transcript-earlier, .message__expand
 ):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .timeline :is(.activity-details__copy, .activity-details__retry) {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
 }
 
 :root[data-ui="v2"] .timeline .permission-card button:focus-visible {

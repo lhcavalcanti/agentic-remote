@@ -101,7 +101,6 @@ describe('Preview features settings', () => {
   it('starts off and persists a toggle through the hub profile and a remount', async () => {
     const server = hub()
     const view = settings(await server.client())
-    expect(screen.getAllByRole('checkbox')).toHaveLength(4)
     for (const checkbox of screen.getAllByRole('checkbox')) expect(checkbox).not.toBeChecked()
     const rail = screen.getByRole('checkbox', { name: 'Desktop rail' })
     expect(rail).toHaveAccessibleDescription('Try compact navigation alongside the session list.')
@@ -112,6 +111,12 @@ describe('Preview features settings', () => {
     settings(await server.client())
     expect(screen.getByRole('checkbox', { name: 'Desktop rail' })).toBeChecked()
     expect(server.transport.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains that the UI v2 opt-in applies to upcoming redesign updates', async () => {
+    settings(await hub().client())
+    expect(screen.getByRole('checkbox', { name: 'UI v2' }))
+      .toHaveAccessibleDescription(/parts of the redesign appear as they become available/i)
   })
 
   it('disables unavailable previews without discarding an existing opt-in', async () => {

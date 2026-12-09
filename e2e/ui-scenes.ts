@@ -64,6 +64,8 @@ export const uiSceneNames = [
   'background-tasks-sheet-light',
   'background-tasks-expanded',
   'session-list',
+  'v2-baseline',
+  'v2-baseline-light',
   'session-categories',
   'session-actions',
   'app-settings',
@@ -220,6 +222,14 @@ export function createUIScenes(
     name,
     async setup(page) {
       const state = createWorkspaceFixtureState()
+      const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
+      if (v2Baseline) {
+        state.settings = {
+          revision: 1,
+          values: { previewFeatures: { uiV2: true } },
+          keyRevisions: { previewFeatures: 1 },
+        }
+      }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus
         ? await oracleHostStatusFixture() : undefined
       const originTasks = name === 'session-origin-tasks' || name === 'session-origin-tasks-short'
@@ -573,7 +583,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {

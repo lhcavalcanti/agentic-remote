@@ -2893,6 +2893,20 @@ people sharing a hub share its profile. See
 - A device without a copy MUST offer its earlier browser-local settings once;
   the hub MUST keep only settings no device has chosen yet.
 
+#### Preview: UI v2
+
+- **App settings → Interface → Preview features → UI v2** MUST be off by
+  default and sync through `previewFeatures` without a hub flag. With it off,
+  the existing interface and interaction requirements still apply.
+- In the redesigned surfaces, v2 uses at least 44 × 44 CSS px targets for
+  coarse pointers and 32 × 32 CSS px for fine pointers instead of the usual
+  40 px target (§11). Phone layout still applies through 960 px.
+- The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
+  swipe-to-open Sessions and the floating Oracle bubble on phones. The
+  adjacent **+** opens New session; it does not send or record anything.
+- In v2, Settings is a page rather than a modal. It retains the existing
+  settings groups and the same scope, sync, and validation rules.
+
 ### 9.4 Scheduler service preview
 
 - The default-off hub `scheduler` flag MUST gate all scheduler construction, state, timers, routes, and startup work. Nodes MUST NOT dispatch schedules, even with that environment flag enabled.

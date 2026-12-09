@@ -9,10 +9,6 @@
   --focus-ring: color-mix(in srgb, var(--accent) 35%, #24332d);
 }
 
-:root[data-ui="v2"] .app-shell {
-  --app-safe-area-top: inherit;
-}
-
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="v2"] {
     --duration-fast: 0ms;

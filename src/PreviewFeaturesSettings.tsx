@@ -40,6 +40,7 @@ export function PreviewFeaturesSettings() {
                 <strong>{feature.label}</strong>
                 <small id={`${id}-${name}`}>
                   {feature.description}
+                  {name === 'uiV2' && ' New parts of the redesign appear as they become available.'}
                   {!available ? (
                     <>
                       {' '}<br />

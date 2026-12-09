@@ -7,6 +7,7 @@ import {
   ACTIVITY_RUNS_REPLY,
   FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
+  IDLE_SESSION_ID,
   KNOWLEDGE_DOCUMENT_TITLE,
   PERMISSION_SESSION_ID,
   SELECTED_SESSION_ID,
@@ -74,13 +75,21 @@ export const uiSceneNames = [
   'session-list',
   'v2-baseline',
   'v2-baseline-light',
+  'v2-sessions-list',
+  'v2-sessions-list-light',
+  'v2-sessions-header',
   'v2-shell-sessions',
   'v2-shell-sessions-light',
+  'v2-oracle-panel',
+  'v2-oracle-launcher-light',
   'v2-dialogs-new-session',
   'v2-dialogs-close-session-light',
   'session-categories',
   'session-actions',
   'app-settings',
+  'v2-settings',
+  'v2-settings-categories',
+  'v2-settings-light',
   'preview-features',
   'settings-navigation',
   'settings-search',
@@ -118,6 +127,10 @@ export type UISceneHandle = WorkspaceFixture & { state: WorkspaceFixtureState }
 export interface UIScene {
   name: UISceneName
   setup: (page: Page) => Promise<UISceneHandle>
+}
+
+export function oracleLauncher(page: Page) {
+  return page.locator('.oracle-bubble:visible, .v2-phone-nav__action[aria-controls="oracle-panel"]:visible')
 }
 
 async function openSessions(page: Page) {
@@ -238,16 +251,33 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
+      const v2SessionsList = name === 'v2-sessions-list' || name === 'v2-sessions-list-light'
+      const v2SessionsHeader = name === 'v2-sessions-header'
+      const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
       const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
-      if (v2Baseline || v2Shell || name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
+      const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
+      if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell || v2Settings || v2Oracle ||
+          name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
           keyRevisions: { previewFeatures: 1 },
         }
+      }
+      if (v2SessionsList) {
+        const unread = `fixture-studio:${IDLE_SESSION_ID}`
+        state.sessionOrder.unread = [unread]
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: false, sessions: [unread] }],
+        }
+      }
+      if (v2SessionsHeader) {
+        const selected = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        selected.pendingPermission = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!.pendingPermission
       }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus
         ? await oracleHostStatusFixture() : undefined
@@ -485,11 +515,11 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (v2Shell ? {
+        manager: hostStatus?.manager ?? (v2Shell || v2Settings ? {
           available: true, status: 'idle', queued: 0, managedSessions: [], messages: [],
-        } : ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        } : v2Oracle || ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
-          status: 'idle',
+          status: name === 'v2-oracle-launcher-light' ? 'working' : 'idle',
           queued: 0,
           managedSessions: [],
           messages: [
@@ -650,7 +680,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (v2Baseline || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || v2SessionsList || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {
@@ -731,6 +761,20 @@ export function createUIScenes(
         const health = dialog.getByRole('region', { name: 'Health', exact: true })
         await expect(health).toContainText('fixture-release-2026-09-04')
         await health.scrollIntoViewIfNeeded()
+      } else if (v2Settings) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const settingsButton = page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Settings', exact: true })
+          .or(page.getByRole('navigation', { name: 'App navigation' }).getByRole('button', { name: 'App settings', exact: true }))
+        await settingsButton.press('Enter')
+        const settings = page.getByRole('main', { name: 'App settings' })
+        await expect(settings).toBeVisible()
+        if (name !== 'v2-settings-categories') {
+          await settings.getByRole('button', { name: name.endsWith('-light') ? /^Interface/ : /^Models/ }).click()
+          await expect(name.endsWith('-light')
+            ? settings.getByRole('radiogroup', { name: 'Accent color' })
+            : settings.getByRole('combobox', { name: 'GitHub Copilot default model' })).toBeVisible()
+        }
       } else if (name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-search' || name === 'settings-health-search') {
         await openSessions(page)
         await page.getByRole('button', { name: name === 'settings-remote-machines' ? 'Manage computers' : 'App settings', exact: true }).click()
@@ -835,6 +879,19 @@ export function createUIScenes(
         const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
+      } else if (name === 'v2-oracle-launcher-light') {
+        const launcher = oracleLauncher(page)
+        await expect(launcher).toHaveAccessibleName('Oracle, working')
+        await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
+        fixture.emit({ type: 'manager.message', message: {
+          id: 'fixture-oracle-latest-reply', role: 'assistant',
+          content: 'The fictional build review is ready.', createdAt: FIXTURE_NOW,
+        } })
+        await expect(launcher).toHaveAccessibleName('Oracle, working, new reply')
+      } else if (name === 'v2-oracle-panel') {
+        await oracleLauncher(page).click()
+        await expect(page.getByRole('dialog', { name: 'Oracle', exact: true }))
+          .toContainText('Review the recovery checklist on Studio')
       } else if (name === 'oracle-panel' || name === 'oracle-schedule-approval') {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
         await expect(page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle', exact: true })).toBeVisible()

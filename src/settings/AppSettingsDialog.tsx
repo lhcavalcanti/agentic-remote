@@ -41,6 +41,7 @@ import type { AppSettingsDialogProps } from './types'
 
 export function AppSettingsDialog(props: AppSettingsDialogProps) {
   const scheduler = usePreviewFeature('schedulerView')
+  const uiV2 = usePreviewFeature('uiV2')
   const schedulerSections = scheduler
     ? [...navigableSettingsSections.slice(0, 5), schedulerSettingsSection, ...navigableSettingsSections.slice(5)]
     : navigableSettingsSections
@@ -544,13 +545,14 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
 
   return (
     <DialogFrame
-      className="app-settings-dialog app-settings-dialog--navigation"
+      className={uiV2 ? 'v2-settings-page' : 'app-settings-dialog app-settings-dialog--navigation'}
       eyebrow="Application"
       onClose={onClose}
+      page={uiV2}
       title="App settings"
     >
       <SettingsNavigation key={initialSection ?? 'default'} initialSection={initialSection}
-        sectionProps={sectionProps} sections={navigationSections} />
+        pagePresentation={uiV2} sectionProps={sectionProps} sections={navigationSections} />
     </DialogFrame>
   )
 }

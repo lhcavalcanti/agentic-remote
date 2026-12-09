@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PushDeviceSummary } from '../../shared/contracts'
 import { SubmissionError } from '../../shared/submission-error'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../../shared/feature-flags'
 import { getPushDevices, revokePushDevice } from '../api'
+import { PreviewFeaturesContext } from '../preview-features'
 import {
   activePushSubscription,
   claimPushDeviceSubscription,
@@ -91,6 +93,53 @@ const subscription: PushSubscription = {
   toJSON: () => ({ endpoint: 'https://push.example.test/device' }),
   unsubscribe: async () => true,
 }
+
+it('opens Settings as a page with the same categories when UI v2 is enabled', async () => {
+  vi.mocked(getPushDevices).mockResolvedValue([])
+  const preferences = { uiV2: true }
+  const onClose = vi.fn()
+  render(
+    <PreviewFeaturesContext.Provider value={{
+      preferences, hubFlags: defaultHubFeatureFlags,
+      effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags), set: noop,
+    }}>
+      <AppSettingsDialog {...props} onClose={onClose} />
+    </PreviewFeaturesContext.Provider>,
+  )
+
+  const page = screen.getByRole('main', { name: 'App settings' })
+  expect(screen.queryByRole('dialog', { name: 'App settings' })).not.toBeInTheDocument()
+  const categories = within(page).getByRole('navigation', { name: 'Settings categories' })
+  expect(within(categories).getAllByRole('button').map((button) => button.querySelector('span')?.firstChild?.textContent))
+    .toEqual(['Models', 'Folders', 'Remote machines', 'Oracle', 'Notifications', 'Interface', 'Skills', 'App'])
+  expect(within(page).getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
+  fireEvent.click(within(page).getByRole('button', { name: 'Close settings' }))
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('keeps the selected settings category and search when the preview presentation changes', () => {
+  vi.mocked(getPushDevices).mockResolvedValue([])
+  const tree = (uiV2: boolean) => <PreviewFeaturesContext.Provider value={{
+    preferences: { uiV2 }, hubFlags: defaultHubFeatureFlags,
+    effective: effectivePreviewFeatures({ uiV2 }, defaultHubFeatureFlags), set: noop,
+  }}>
+    <AppSettingsDialog {...props} />
+  </PreviewFeaturesContext.Provider>
+  const { rerender } = render(tree(false))
+  const dialog = screen.getByRole('dialog', { name: 'App settings' })
+  fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'Desktop rail' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Interface/ }))
+
+  rerender(tree(true))
+  const page = screen.getByRole('main', { name: 'App settings' })
+  expect(within(page).getByRole('searchbox')).toHaveValue('Desktop rail')
+  expect(within(page).getByRole('heading', { name: 'Interface' })).toBeVisible()
+  expect(within(page).getByRole('checkbox', { name: 'Desktop rail' })).toBeVisible()
+
+  rerender(tree(false))
+  expect(within(screen.getByRole('dialog', { name: 'App settings' })).getByRole('searchbox'))
+    .toHaveValue('Desktop rail')
+})
 
 it('allows local opt-out when the hub device inventory cannot be loaded', async () => {
   vi.mocked(pushSubscription).mockResolvedValue(subscription)

@@ -110,6 +110,29 @@ describe('Dreamer settings and morning review', () => {
     expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
   })
 
+  it('keeps initial Dreamer unavailability out of Oracle on a hub that does not offer it', async () => {
+    const message = 'Dreamer is unavailable. Try refreshing later.'
+    vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503))
+    render(<DreamerMorningPlan />)
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry Dreamer' })).not.toBeInTheDocument()
+  })
+
+  it('keeps initial gateway failures retryable without an assertive Oracle alert', async () => {
+    const message = 'Dreamer gateway unavailable.'
+    vi.mocked(getDreamer).mockRejectedValue(Object.assign(new DreamerApiError(message, 503), { hubReadUnavailable: true }))
+    render(<DreamerMorningPlan />)
+
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('button', { name: 'Retry Dreamer' })).toBeEnabled()
+    vi.mocked(getDreamer).mockResolvedValue(ready)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' }))
+    await screen.findByText('Morning plan')
+  })
+
   it('hides Morning plan after saving disabled settings even if a refresh fails', async () => {
     const retained = { ...ready, tasks: [dispatchableTask] }
     vi.mocked(getDreamer).mockResolvedValue(retained)

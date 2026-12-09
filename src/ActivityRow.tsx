@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { Blocks, Bot, ChevronRight, SquareTerminal } from 'lucide-react'
 import { memo, useContext, useId, useLayoutEffect, useRef } from 'react'
 import type { ChatMessage } from '../shared/contracts'
 import { toolCallIdFromActivityId } from '../shared/activity-details'
@@ -13,6 +13,7 @@ import {
   formatActivityDuration,
 } from './activity-presentation'
 import { PauseFollowingContext } from './sent-message'
+import { ConversationActivityStatus } from './ui/v2/components/ConversationActivityStatus'
 
 interface ActivityRowProps {
   message: ChatMessage
@@ -23,13 +24,14 @@ interface ActivityRowProps {
   expanded: boolean
   /** Stable for the whole transcript, so an unchanged row is not drawn again. */
   onToggle: (messageId: string) => void
+  uiV2?: boolean
 }
 
 /**
  * One tool call in the transcript. A row for a call the session logged opens
  * in place onto the complete call; the rest stay a one-line summary.
  */
-function ActivityRowView({ message, computerId, sessionId, current, expanded, onToggle }: ActivityRowProps) {
+function ActivityRowView({ message, computerId, sessionId, current, expanded, onToggle, uiV2 }: ActivityRowProps) {
   const pauseFollowing = useContext(PauseFollowingContext)
   const focusHandoffRef = useContext(ActivityFocusHandoff)
   const panelId = useId()
@@ -42,6 +44,7 @@ function ActivityRowView({ message, computerId, sessionId, current, expanded, on
   const isMcp = message.content.startsWith('MCP ·')
   const isAgent = presentation.kind === 'agent'
   const isHeading = presentation.kind === 'skill' || presentation.kind === 'agent'
+  const Glyph = isAgent ? Bot : isMcp || isHeading ? Blocks : SquareTerminal
 
   useLayoutEffect(() => {
     if (expanded || !collapsedByReader.current) return
@@ -89,7 +92,7 @@ function ActivityRowView({ message, computerId, sessionId, current, expanded, on
   const summary = (
     <>
       <span aria-hidden="true" className="activity-message__glyph">
-        {activityStatusGlyph(status)}
+        {uiV2 ? <Glyph size={14} /> : activityStatusGlyph(status)}
       </span>
       <span className="activity-message__body">
         <strong className="activity-message__name">{presentation.name}</strong>
@@ -124,6 +127,7 @@ function ActivityRowView({ message, computerId, sessionId, current, expanded, on
           </>
         ) : null}
       </span>
+      {uiV2 ? <ConversationActivityStatus status={status} /> : null}
       <span
         aria-label={
           message.activityDurationMs === undefined
@@ -201,6 +205,7 @@ function sameActivityRow(previous: ActivityRowProps, next: ActivityRowProps): bo
     previous.current === next.current &&
     previous.expanded === next.expanded &&
     previous.onToggle === next.onToggle &&
+    previous.uiV2 === next.uiV2 &&
     left.id === right.id &&
     left.content === right.content &&
     left.createdAt === right.createdAt &&

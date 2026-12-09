@@ -1,4 +1,4 @@
-import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { ChevronRight, ListChecks, LoaderCircle } from 'lucide-react'
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityFocusHandoff } from './activity-focus'
 import { activityStatusFromMessage, activityStatusLabel } from './activity-presentation'
@@ -9,6 +9,7 @@ import {
   type ActivitySummary,
 } from './activity-runs'
 import { PauseFollowingContext } from './sent-message'
+import { ConversationActivityStatus } from './ui/v2/components/ConversationActivityStatus'
 
 /**
  * A running fold's time so far: from its first call's start to as far as
@@ -69,6 +70,7 @@ export function ActivityFold({
   nested = false,
   onToggle,
   children,
+  uiV2,
 }: {
   foldKey: string
   summary: ActivitySummary
@@ -83,6 +85,7 @@ export function ActivityFold({
   onToggle: (key: string, open: boolean) => void
   /** The calls, drawn only while open. */
   children: ReactNode
+  uiV2?: boolean
 }) {
   const pauseFollowing = useContext(PauseFollowingContext)
   const focusHandoffRef = useContext(ActivityFocusHandoff)
@@ -153,12 +156,18 @@ export function ActivityFold({
           type="button"
         >
           <span aria-hidden="true" className="activity-message__glyph">
-            {running ? <LoaderCircle className="activity-message__spinner activity-fold__spinner" size={10} /> : '●'}
+            {uiV2 ? <ListChecks size={14} /> : running
+              ? <LoaderCircle className="activity-message__spinner activity-fold__spinner" size={10} />
+              : '●'}
           </span>
           <span className="activity-message__body">
             <span className="activity-fold__text">{summary.text}</span>
-            {failed ? <span className="activity-fold__failed">{failed}</span> : null}
+            {!uiV2 && failed ? <span className="activity-fold__failed">{failed}</span> : null}
           </span>
+          {uiV2 && <ConversationActivityStatus
+            failed={summary.failed}
+            status={running ? activityStatusFromMessage(running) : 'completed'}
+          />}
           <span className="activity-message__duration">{activityDurationText(summary, runningMs)}</span>
           <ChevronRight aria-hidden="true" className="activity-message__chevron" size={12} />
           {runningLine ? <span className="activity-fold__running">{runningLine}</span> : null}

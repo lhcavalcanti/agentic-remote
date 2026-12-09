@@ -28,9 +28,11 @@ function storeWidth(width: number | undefined) {
 
 export default function ReaderWorkspace({
   mode,
+  inert,
   children,
 }: {
   mode: 'hidden' | 'docked' | 'expanded'
+  inert?: boolean
   children: ReactNode
 }) {
   const workspaceRef = useRef<HTMLDivElement>(null)
@@ -151,6 +153,7 @@ export default function ReaderWorkspace({
     <div
       className={`workspace workspace--${mode}`}
       data-resizing-reader={resizing}
+      inert={inert}
       ref={workspaceRef}
       style={{ '--knowledge-width': `${width}px` } as CSSProperties}
     >

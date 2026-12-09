@@ -1,1 +1,228 @@
 /* S5: Message box and status line. */
+:root[data-ui="v2"] :is(.composer-area, .web-statusline) {
+  --composer-gutter: max(var(--space-4), calc((100% - var(--composer-max-width)) / 2));
+  padding-inline: max(var(--composer-gutter), var(--app-safe-area-left))
+    max(var(--composer-gutter), var(--app-safe-area-right));
+}
+
+:root[data-ui="v2"] .composer-area .composer--refresh {
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: none;
+}
+
+:root[data-ui="v2"] .composer-area .composer--refresh:has(textarea:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .composer-area .composer--refresh > .composer-text-panel {
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+:root[data-ui="v2"] .composer-area .composer--refresh textarea {
+  min-block-size: var(--target-min);
+  padding-block: var(--space-1);
+  line-height: var(--line-height-md);
+}
+
+:root[data-ui="v2"] .composer-area .composer-actions--refresh {
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+:root[data-ui="v2"] .composer-area :is(
+  .composer-tool, .composer-session-panel > .icon-button, .composer-actions--refresh > .send-button
+) {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  inline-size: var(--target-min);
+  block-size: var(--target-min);
+  flex: 0 0 var(--target-min);
+  border-radius: var(--radius-md);
+}
+
+:root[data-ui="v2"] .composer-area :is(.composer-runtime, .composer-send-menu > button, .composer-session-panel .session-action) {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .composer-area .composer-runtime {
+  color: var(--muted-strong);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .composer-area .composer-actions--refresh > .send-button:has(.send-button__label) {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+:root[data-ui="v2"] .composer-area .composer-actions--refresh > .send-button:has(.send-button__label):disabled {
+  background: var(--panel-soft);
+  color: var(--muted);
+}
+
+:root[data-ui="v2"] .composer-area .composer-actions--refresh > .send-button .send-button__label {
+  display: none;
+}
+
+:root[data-ui="v2"] .composer-area .composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+:root[data-ui="v2"] .composer-area .composer-attachment {
+  max-inline-size: 100%;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-ui="v2"] .composer-area .composer-attachment__details strong {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .composer-area :is(.composer-attachment__action, .recording-panel button) {
+  inline-size: var(--target-min);
+  block-size: var(--target-min);
+  flex: 0 0 var(--target-min);
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompts {
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompts > header {
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted-strong);
+  border: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompt {
+  grid-template-columns: var(--target-min) minmax(0, 1fr) repeat(2, var(--target-min));
+  gap: var(--space-1);
+  margin-block: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompt--held {
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--target-min));
+  padding-inline-start: var(--space-2);
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompt--editing {
+  background: var(--panel-soft);
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompt__text {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+:root[data-ui="v2"] .composer-area .queued-prompt > :is(.icon-button, .drag-handle) {
+  inline-size: var(--target-min);
+  block-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .composer-area .queued-edit-banner {
+  border-radius: var(--radius-sm);
+}
+
+:root[data-ui="v2"] .composer-area .queued-edit-banner > button {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .web-statusline {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+  border: 0;
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  overflow-x: auto;
+  scroll-padding-inline: var(--space-2);
+}
+
+:root[data-ui="v2"] .web-statusline > span {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted-strong);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v2"] .web-statusline > :is(.web-statusline__status, .web-statusline__update) {
+  color: var(--text);
+}
+
+:root[data-ui="v2"] .web-statusline__tasks {
+  order: -1;
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  margin: 0;
+  padding-inline: var(--space-3);
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--panel);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .web-statusline__tasks::before {
+  display: none;
+}
+
+:root[data-ui="v2"] .web-statusline__tasks:is(:hover, :focus-visible, .web-statusline__tasks--running) {
+  background: var(--panel-raised);
+}
+
+:root[data-ui="v2"] :is(.composer-area button, .web-statusline__tasks):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .composer-area .send-button:has(.send-button__label):focus-visible {
+  outline-color: var(--accent-contrast);
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] :is(.composer-area, .web-statusline) {
+    --composer-gutter: var(--space-2);
+  }
+
+  :root[data-ui="v2"] .composer-area .queued-prompts:not(.held-messages) {
+    max-block-size: calc(2 * var(--target-min) + var(--space-8));
+  }
+
+  :root[data-ui="v2"] .composer-area .queued-prompts__list {
+    max-block-size: calc(2 * var(--target-min) + var(--space-3));
+  }
+}
+
+@container composer (max-width: 360px) {
+  :root[data-ui="v2"] .composer-area .composer-actions--refresh {
+    gap: 2px;
+    padding-inline: var(--space-1);
+  }
+}
+
+@container composer (max-width: 336px) {
+  :root[data-ui="v2"] .composer-area .composer-actions--refresh > .composer-send-options {
+    display: none;
+  }
+}

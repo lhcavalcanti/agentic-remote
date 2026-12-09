@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `38223e84e5e96596413a56129f17d5ed53d0632ca41fd4772264d2139fc1a01f`
+Snapshot: `0fbd3265570dca752e564a34a90af674c79ab5bbc19463a7a992ed8396133406`
 
-Source checkout: `ac652593721e9a2ad61c85bea56f0ab65a6c0152`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `0de0a88859cc48fdc10958ecd862477a0ea0ec51`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 790 files · ~1,401,909 words
+- 790 files · ~1,402,479 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -1511,6 +1511,9 @@ _Questions this graph is uniquely positioned to answer:_
 - `e2e/ui-locks.pw.ts-snapshots/desktop-settings-speech-models-manage-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-v2-baseline-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-v2-baseline-light-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/desktop-v2-composer-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/desktop-v2-composer-light-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/desktop-v2-composer-queue-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/desktop-workspace-overview-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-activity-runs-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-activity-runs-open-chromium-linux.png`
@@ -1572,6 +1575,9 @@ _Questions this graph is uniquely positioned to answer:_
 - `e2e/ui-locks.pw.ts-snapshots/foldable-settings-speech-models-manage-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-v2-baseline-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-v2-baseline-light-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-light-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-queue-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/foldable-workspace-overview-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-activity-runs-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-activity-runs-open-chromium-linux.png`
@@ -1634,6 +1640,9 @@ _Questions this graph is uniquely positioned to answer:_
 - `e2e/ui-locks.pw.ts-snapshots/phone-settings-speech-models-manage-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-v2-baseline-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-v2-baseline-light-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-light-chromium-linux.png`
+- `e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-queue-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/phone-workspace-overview-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/scheduler-abandon-desktop-chromium-linux.png`
 - `e2e/ui-locks.pw.ts-snapshots/scheduler-abandon-phone-chromium-linux.png`

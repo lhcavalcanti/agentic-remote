@@ -44,6 +44,9 @@ export const uiSceneNames = [
   'activity-runs-open',
   'composer-busy-queue',
   'composer-busy-queue-light',
+  'v2-composer',
+  'v2-composer-light',
+  'v2-composer-queue',
   'composer-family-claude',
   'composer-family-openai',
   'composer-status-busy',
@@ -223,7 +226,8 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
-      if (v2Baseline) {
+      const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
+      if (v2Baseline || v2Composer) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true } },
@@ -415,7 +419,7 @@ export function createUIScenes(
           }],
         }
       }
-      const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light'
+      const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light' || name === 'v2-composer-queue'
       if (busyQueue) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         session.status = 'running'
@@ -447,7 +451,7 @@ export function createUIScenes(
             runs: fixtureScheduleRuns, proposals: name === 'notification-panel' ? [] : fixtureScheduleProposals,
           }
           : origins ? { schedules: structuredClone(provenanceSchedules), runs: structuredClone(provenanceRuns) } : undefined,
-        taskSnapshots: backgroundTasks ? {
+        taskSnapshots: backgroundTasks || v2Composer ? {
           [`fixture-studio:${SELECTED_SESSION_ID}`]: backgroundTasksFixture(name === 'background-tasks-expanded'),
         } : name === 'session-subagents' || originTasks ? {
           [`fixture-studio:${SELECTED_SESSION_ID}`]: {
@@ -473,6 +477,20 @@ export function createUIScenes(
       await expect(page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
       await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
+      if (v2Composer) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+        await editor.fill('Check the recovery notes before the next review.')
+        if (!busyQueue) {
+          const files = page.waitForEvent('filechooser')
+          await page.getByRole('button', { name: 'Attach file or audio recording' }).click()
+          await (await files).setFiles({
+            name: 'fixture-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Fictional review notes'),
+          })
+          await expect(page.getByRole('listitem', { name: 'fixture-notes.md attachment' })).toContainText('Attached')
+        }
+        await editor.blur()
+      }
       if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
       } else if (activityRuns) {

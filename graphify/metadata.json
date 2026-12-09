@@ -1777,8 +1777,8 @@
     "src/dictation/use-dictation-keyboard.ts": "a99aac03440d11e00077104b31397c537d95edf0f984fef1bcc29e0788e47046",
     "src/dictation/use-live-dictation.test.tsx": "7e4b56b9a73c8e04ed72d155ff656ac6f12572624b54a6738a04661f724df85e",
     "src/dictation/use-live-dictation.ts": "92665f5d8a8b1e4d44f0b131a3abd1beb30b950793f64e5581135454e466aed9",
-    "src/dreamer-api.test.ts": "9e2d228f531306c128c788e3aba48c3b3cde99077a3b1c759df7f99dc45625dc",
-    "src/dreamer-api.ts": "c3395cd9f730ae024be44ed3922e58735b6bb629e2eb67f1625d8ea7e8b8f510",
+    "src/dreamer-api.test.ts": "bfa2fd2556c693511573f52937fe073b701e3a1348ad793c04c1fccef097234f",
+    "src/dreamer-api.ts": "ad2efc31b66f2ef3e4602ca06faac18a46691965e29fbecafcae67c962178133",
     "src/dreamer.css": "72905653947bf06caaf872dc66768d39e03d9b5b53296b5aa1d62c6816fffabe",
     "src/enter-behavior.ts": "5c943af5b8e7cd67011e28238590ffabacb6327e3551a634342a969db4c1f4f1",
     "src/features/background-tasks/BackgroundTasksDialog.test.tsx": "f0d5de63d513111a7603effa852365cde28920cb92ffc552294b1708bd7b2f8d",
@@ -2339,17 +2339,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8736f563b425366549a653cb6b03c1994caa7b3e1238bb881a97cc477b82c99f",
+    "GRAPH_REPORT.md": "9a677d22036e18a41c4a90fa589f6ccfa700d7b719622146d1379c53f0695e67",
     "communities.json": "f4f87bbf11a8e2979a6692b566bae8b4e771ce5763b877304fb9917f6730c7ca",
-    "graph.html": "faa72952ddc3bc74a10c25ff3302cbd4d0b7abb95b231f86779b8261e8c7766e",
-    "graph.json": "770fd0b085d5c1dd9305e63790ce1fcf17798402dc9f65cbc08d431aa8fb6169"
+    "graph.html": "48098de9457301fd4aa4a6f5d62c8cc0418493c7785fdd327a34b44900b4761a",
+    "graph.json": "2aabec43f18db9fdae9583474aea18204c945d261be9c2ae654111309bb185f2"
   },
   "schema_version": 1,
-  "source_commit": "a8f30d68c439d9fabb006a0db114308329a2a6dc",
-  "source_fingerprint": "dca308db4f7151455aa953c287e748eaa3bbc3415185481a70ecdc344f43b8c2",
+  "source_commit": "71580bf181b24cd5dc44e8b972d7e53062cb97bb",
+  "source_fingerprint": "9414faddfd6b46009ac2f0fe3ccd86d9e1b0aa8dc1d1b0d07489a6600d861b11",
   "working_tree_changes": [
-    "src/OracleDreamer.test.tsx",
-    "src/OracleDreamer.tsx",
     "src/dreamer-api.test.ts",
     "src/dreamer-api.ts"
   ]

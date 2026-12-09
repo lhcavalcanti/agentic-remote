@@ -84,13 +84,14 @@ describe('Dreamer API', () => {
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Dreamer is unavailable on this hub.' }, { status: 503 })))
     const failure = await getDreamer().catch((error: unknown) => error)
-    expect(failure).toMatchObject({ status: 503, notOffered: true })
+    expect(failure).toMatchObject({ status: 503, notOffered: false })
     expect(failure).not.toHaveProperty('hubReadUnavailable')
   })
 
   it.each([
     ['Dreamer is unavailable because Oracle is not running on this hub.', true],
     ['Dreamer storage is unavailable on this hub.', false],
+    ['Dreamer is unavailable on this hub.', false],
   ])('classifies the hub’s 503 reply without suppressing storage failures: %s', async (message, notOffered) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(
       { error: 'Service Unavailable', message },

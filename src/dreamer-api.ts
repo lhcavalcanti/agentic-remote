@@ -94,8 +94,8 @@ async function request(
       ? await response.json().catch(() => undefined)
       : undefined) as { error?: unknown; message?: unknown } | undefined
     const message = payload?.message ?? payload?.error
-    const notOffered = message === 'Dreamer is unavailable on this hub.' ||
-      message === 'Dreamer is unavailable because Oracle is not running on this hub.'
+    // The generic unavailable response is also used for runtime storage failures.
+    const notOffered = message === 'Dreamer is unavailable because Oracle is not running on this hub.'
     const error = new DreamerApiError(
       response.status === 409
         ? 'Dreamer changed elsewhere. Refresh and review before saving again.'

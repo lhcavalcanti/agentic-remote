@@ -249,6 +249,13 @@ for (const viewport of uiViewports) {
             // Keep the rounded border stable as Chromium layers the dialog's contents.
             await page.addStyleTag({ content: '.app-settings-dialog { will-change: transform }' })
           }
+          if (name === 'settings-search') {
+            // Desktop rail search opens the whole section. The preview-features
+            // locks cover the new switch without changing this legacy capture.
+            await page.addStyleTag({
+              content: '.notification-scope-option:has(input[aria-label="UI v2"]) { display: none; }',
+            })
+          }
           await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
         } finally {
           fixture.assertHealthy()

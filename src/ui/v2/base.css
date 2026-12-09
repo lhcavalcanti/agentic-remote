@@ -1,0 +1,21 @@
+/* The v2 foundation keeps the existing palette and typeface. */
+:root[data-ui="v2"],
+:root[data-ui="v2"] .app-shell {
+  --focus-ring: var(--accent);
+}
+
+:root[data-ui="v2"][data-appearance="light"],
+:root[data-ui="v2"] .app-shell[data-appearance="light"] {
+  --focus-ring: color-mix(in srgb, var(--accent) 35%, #24332d);
+}
+
+:root[data-ui="v2"] .app-shell {
+  --app-safe-area-top: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui="v2"] {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}

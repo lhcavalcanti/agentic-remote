@@ -6629,6 +6629,39 @@ describe('App', () => {
     expect(screen.getByRole('checkbox', { name: 'Desktop rail' })).toBeChecked()
   })
 
+  it('applies UI v2 to the shell and portals only while the preview is enabled', async () => {
+    const { unmount } = render(<App />)
+    await screen.findAllByText('Project chat')
+    const root = document.documentElement
+    const shell = document.querySelector('.app-shell')
+    expect(shell).toBeInTheDocument()
+    expect(shell).not.toHaveAttribute('data-ui')
+    expect(root).not.toHaveAttribute('data-ui')
+
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
+    const toggle = screen.getByRole('checkbox', { name: 'UI v2' })
+    expect(toggle).not.toBeChecked()
+
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(shell).toHaveAttribute('data-ui', 'v2')
+      expect(root).toHaveAttribute('data-ui', 'v2')
+      expect(savedSetting('previewFeatures')).toEqual({ uiV2: true })
+    })
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(shell).not.toHaveAttribute('data-ui')
+      expect(root).not.toHaveAttribute('data-ui')
+      expect(savedSetting('previewFeatures')).toEqual({ uiV2: false })
+    })
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(root).toHaveAttribute('data-ui', 'v2'))
+    unmount()
+    expect(root).not.toHaveAttribute('data-ui')
+  })
+
   it('groups app settings by what they are about', async () => {
     vi.mocked(getManager).mockResolvedValue({
       available: true, status: 'idle', messages: [], queued: 0, managedSessions: [], settings: {},

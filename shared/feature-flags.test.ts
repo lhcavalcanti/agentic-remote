@@ -39,6 +39,14 @@ describe('hub feature flags', () => {
 })
 
 describe('preview feature authority', () => {
+  it('accepts UI v2 as an off-by-default profile opt-in without a hub flag', () => {
+    const settings = settingsValuesFrom({ previewFeatures: { uiV2: true, futurePreview: true } })
+    expect(settings.previewFeatures).toEqual({ uiV2: true })
+    expect(effectivePreviewFeatures(undefined, defaultHubFeatureFlags)).toHaveProperty('uiV2', false)
+    expect(effectivePreviewFeatures(settings.previewFeatures, defaultHubFeatureFlags))
+      .toHaveProperty('uiV2', true)
+  })
+
   it('retains known opt-ins and ignores unknown preview names without mutating the input', () => {
     const previews = { desktopRail: true, schedulerView: false, futurePreview: true, futureOptions: { enabled: true } }
     expect(parseSettingValue('previewFeatures', previews)).toEqual({
@@ -59,11 +67,11 @@ describe('preview feature authority', () => {
 
   it('allows independent previews but masks dependent preferences without changing them', () => {
     const preferences = {
-      desktopRail: true,
+      desktopRail: true, uiV2: false,
       notificationPanel: true, hostMonitorView: true, schedulerView: true,
     }
     expect(effectivePreviewFeatures(preferences, defaultHubFeatureFlags)).toEqual({
-      desktopRail: true,
+      desktopRail: true, uiV2: false,
       notificationPanel: false, hostMonitorView: false, schedulerView: false,
     })
     expect(preferences.notificationPanel).toBe(true)

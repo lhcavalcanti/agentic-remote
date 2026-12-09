@@ -37,7 +37,8 @@ default interface. The product exceptions are in
   non-text and focus contrast is at least 3:1.
 - **Evidence:** capture synthetic `v2-<surface>[-<state>]` scenes at desktop,
   foldable, and phone sizes. `v2-baseline` and its Light variant exercise
-  the flag and token loading. Verify new color pairings across both
+  the flag and token loading and lock just the Sessions navigation, not
+  the adjacent transcript or composer. Verify new color pairings across both
   appearances and all six accents. Do not refresh an existing baseline
   to accommodate v2, except the foundation's three Preview features
   captures that show the new switch.

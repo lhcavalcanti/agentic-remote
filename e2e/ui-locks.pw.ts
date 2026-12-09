@@ -615,6 +615,74 @@ test.describe('v2-dialogs on a narrow touch viewport', () => {
 test.describe('v2-dialogs modal refinements on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  test('Session files keeps search and folder navigation at 44px on a narrow phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 844 })
+    const fixture = await createUIScenes(baseURL, { uiV2: true })
+      .find(({ name }) => name === 'conversation')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'Browse current session folder', exact: true }).click()
+      const files = page.getByRole('dialog', { name: 'Session files', exact: true })
+      const search = files.getByRole('textbox', { name: 'Search workspace', exact: true })
+      await search.fill('review')
+      const submit = files.getByRole('button', { name: 'Search', exact: true })
+      await expect(submit).toBeEnabled()
+      const folderActions = ['Back folder', 'Forward folder', 'Parent folder']
+        .map((name) => files.getByRole('button', { name, exact: true }))
+      const breadcrumb = files.getByRole('navigation', { name: 'Folder breadcrumb' }).getByRole('button')
+      await expect(breadcrumb).toBeInViewport({ ratio: 1 })
+      const entries = files.locator('.workspace-tree > .workspace-entry')
+      await expect(entries.first()).toBeVisible()
+      const targets = [search, submit, ...folderActions, breadcrumb, ...await entries.all()]
+      const sizes = await Promise.all(targets.map(async (target) => {
+        const { width, height } = (await target.boundingBox())!
+        return { label: await target.getAttribute('aria-label') ?? await target.innerText(), width, height }
+      }))
+      expect(sizes.filter(({ width, height }) => Math.min(width, height) < 44)).toEqual([])
+      await assertNoHorizontalOverflow(page)
+
+      await search.press('Tab')
+      await expect(submit).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(breadcrumb).toBeFocused()
+      await expect(breadcrumb).toHaveCSS('outline-style', 'solid')
+      await expect(breadcrumb).toHaveCSS('outline-offset', '-2px')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('Session files keeps document navigation and preview actions at 44px', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 844 })
+    const fixture = await createUIScenes(baseURL, { uiV2: true })
+      .find(({ name }) => name === 'conversation')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'Browse current session folder', exact: true }).click()
+      const files = page.getByRole('dialog', { name: 'Session files', exact: true })
+      await files.getByRole('button', { name: 'handbook', exact: true }).click()
+      await files.getByRole('button', { name: /^agent-workspace\.md/ }).click()
+      await files.getByRole('link', { name: 'release checklist', exact: true }).click()
+      await expect(files.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
+      await expect(files.getByRole('button', { name: 'Previous document', exact: true })).toBeEnabled()
+      await expect(files.getByRole('button', { name: 'Insert path', exact: true })).toBeEnabled()
+      const controls = files.locator('.workspace-preview__header button, .workspace-preview__actions button')
+      await expectTouchTargets(await controls.filter({ visible: true }).all(), { width: 44, height: 44 })
+
+      const outlineToggle = files.getByRole('button', { name: 'Document outline', exact: true })
+      const previous = files.getByRole('button', { name: 'Previous document', exact: true })
+      expect((await outlineToggle.boundingBox())!.y).toBeGreaterThan((await previous.boundingBox())!.y)
+      await outlineToggle.click()
+      const outline = files.getByRole('navigation', { name: 'Document outline', exact: true })
+      const preview = (await files.locator('.workspace-preview').boundingBox())!
+      const popup = (await outline.boundingBox())!
+      expect(popup.x).toBeGreaterThanOrEqual(preview.x)
+      expect(popup.x + popup.width).toBeLessThanOrEqual(preview.x + preview.width)
+      await expect(outline.getByRole('button', { name: 'Before sharing', exact: true })).toBeInViewport({ ratio: 1 })
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('defers an update notice until the destructive confirmation closes', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-close-session-light')
     try {

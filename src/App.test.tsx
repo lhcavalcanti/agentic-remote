@@ -6682,10 +6682,32 @@ describe('App', () => {
     expect(within(completed).queryByText('Responding')).not.toBeInTheDocument()
   })
 
+  it.each([true, false])('preserves the reader’s place when UI v2 reflows the transcript (following: %s)', async (following) => {
+    render(<App />)
+    await screen.findByText('Ready.')
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, get: () => document.documentElement.dataset.ui === 'v2' ? 1080 : 1000 },
+      scrollTop: { configurable: true, writable: true, value: following ? 500 : 100 },
+    })
+    fireEvent.scroll(timeline)
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
+    const toggle = screen.getByRole('checkbox', { name: 'UI v2' })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    expect(timeline.scrollTop).toBe(following ? 1080 : 100)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-ui'))
+    expect(timeline.scrollTop).toBe(following ? 1000 : 100)
+  })
+
   it('shows a v2 permission receipt after the owning session accepts the allow reply', async () => {
     seedHubSettings({ previewFeatures: { uiV2: true } })
     const waiting: ManagedSession = {
       ...session,
+      revision: 1,
       status: 'waiting',
       pendingPermission: {
         requestId: 'fixture-read', title: 'Allow the document validation command?',
@@ -6702,8 +6724,39 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
     expect(replyPermission).toHaveBeenCalledExactlyOnceWith(computer.id, session.id, 'fixture-read', { optionId: 'allow-once' })
     expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
-    await act(async () => resolve({ ...waiting, pendingPermission: undefined, status: 'running' }))
+    const approved: ManagedSession = { ...waiting, revision: 2, pendingPermission: undefined, status: 'running' }
+    await act(async () => resolve(approved))
     expect(await screen.findByText('Approved by you')).toBeVisible()
+    const sameTurn: ManagedSession = {
+      ...approved,
+      revision: 3,
+      messages: [...approved.messages, {
+        id: 'fixture-result', role: 'assistant', content: 'Document validation passed.',
+        createdAt: '2026-07-22T00:00:03.000Z',
+      }],
+    }
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: sameTurn }),
+      } as MessageEvent)
+    })
+    await screen.findByText('Document validation passed.')
+    expect(screen.getByText('Approved by you')).toBeVisible()
+
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: {
+          ...sameTurn,
+          revision: 4,
+          messages: [...sameTurn.messages, {
+            id: 'fixture-next-turn', role: 'user', content: 'Review a different document.',
+            createdAt: '2026-07-22T00:00:04.000Z',
+          }],
+        } }),
+      } as MessageEvent)
+    })
+    await screen.findByText('Review a different document.')
+    expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
   })
 
   it.each([true, false])('keeps the late v2 permission receipt at the reader’s position (following: %s)', async (following) => {

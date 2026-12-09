@@ -5701,6 +5701,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : [],
     [pendingEchoes, selected],
   )
+  const selectedMessages = selected?.messages
+  const lastUserIndex = useMemo(() => uiV2
+    ? selectedMessages?.findLastIndex((message) => message.role === 'user' && !message.appGenerated) ?? -1
+    : -1, [selectedMessages, uiV2])
   const acceptKnowledgeRoot = useCallback((binding: SessionKnowledgeBinding) => {
     if (!binding.rootId) return
     if (!binding.available) {
@@ -8970,7 +8974,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -16031,6 +16035,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               onReceiptVisible={pinTimelineIfFollowing}
               onReply={replyToPermission}
               permission={selected.pendingPermission}
+              lastUserPosition={lastUserIndex < 0 ? undefined : (selected.messagesStart ?? 0) + lastUserIndex}
+              transcriptEnd={holdsTranscript(selected) ? (selected.messagesStart ?? 0) + selected.messages.length : undefined}
             />
           ) : selected?.pendingPermission && !selected.pendingPermission.stale ? (
             <PermissionCard

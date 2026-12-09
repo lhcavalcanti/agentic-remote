@@ -3,25 +3,33 @@ import { useLayoutEffect, useState } from 'react'
 import type { PendingPermission } from '../../../../shared/contracts'
 import { PermissionCard } from '../../../features/prompts/PromptCards'
 
-export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible }: {
+export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible, lastUserPosition, transcriptEnd }: {
   permission?: PendingPermission
   disabled: boolean
   onReply: (optionId: string) => Promise<boolean>
   onReceiptVisible?: () => void
+  lastUserPosition?: number
+  transcriptEnd: number | undefined
 }) {
   const [request, setRequest] = useState<{
     id: string
     active: boolean
     instance: symbol
+    transcriptEnd: number | undefined
     approvedTitle?: string
   }>()
-  if (permission && (!request?.active || request.id !== permission.requestId)) {
-    setRequest({ id: permission.requestId, active: true, instance: Symbol() })
-  } else if (!permission && request?.active) {
-    setRequest({ ...request, active: false })
+  // A prepended page changes the visible prompts, not their absolute positions.
+  const nextTurn = request?.transcriptEnd !== undefined && lastUserPosition !== undefined && lastUserPosition >= request.transcriptEnd
+  if (permission && (!request?.active || request.id !== permission.requestId || nextTurn)) {
+    setRequest({ id: permission.requestId, active: true, instance: Symbol(), transcriptEnd })
+  } else if (!permission && nextTurn) {
+    setRequest(undefined)
+  } else if (request && (request.active !== Boolean(permission) ||
+      (request.transcriptEnd === undefined && transcriptEnd !== undefined))) {
+    setRequest({ ...request, active: Boolean(permission), transcriptEnd: request.transcriptEnd ?? transcriptEnd })
   }
 
-  const approvedTitle = permission ? undefined : request?.approvedTitle
+  const approvedTitle = !permission && !nextTurn ? request?.approvedTitle : undefined
   useLayoutEffect(() => {
     if (approvedTitle) onReceiptVisible?.()
   }, [approvedTitle, onReceiptVisible])

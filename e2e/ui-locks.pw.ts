@@ -248,18 +248,6 @@ for (const viewport of uiViewports) {
             await expect(root).toHaveCSS('--duration-fast', /^0m?s$/)
             const sessions = page.getByRole('navigation', { name: 'Sessions', exact: true })
             await expect(sessions).toBeVisible()
-            // Foundation locks the Sessions pane at its original size. S1's
-            // separate locks use the standard viewports to cover the new frame.
-            if (viewport.viewport.width <= 960) {
-              const inset = await page.locator('.app-shell').evaluate((element) => {
-                const workspace = element.querySelector('.workspace')!
-                return element.clientHeight - workspace.clientHeight
-              })
-              await page.setViewportSize({ ...viewport.viewport, height: viewport.viewport.height + inset })
-              // The separate shell lock covers the bar, including its glass
-              // compositing. Don't let that layer rerasterize the pane text.
-              await page.addStyleTag({ content: '.v2-phone-nav { visibility: hidden; }' })
-            }
             await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             return
           }

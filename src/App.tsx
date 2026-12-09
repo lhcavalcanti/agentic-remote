@@ -14934,7 +14934,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const drawer = sidebarRef.current
     if (v2Phone && drawer && !drawer.hasAttribute('inert')) {
       if (!drawer.contains(document.activeElement)) {
-        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+        const trigger = phoneSessionsButtonRef.current
+        const destination = trigger?.getClientRects().length
+          ? trigger
+          : drawer.querySelector<HTMLElement>(sidebarView === 'knowledge'
+              ? '.mobile-knowledge-heading button'
+              : '.session-list__heading h2')
+        destination?.focus({ preventScroll: true })
       }
       return true
     }
@@ -16736,8 +16742,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         defaultSessionFolders={defaultSessionFolders}
         defaultBackend={newSessionBackend}
         onClose={closeNewSession}
-        onCreating={startSessionCreation}
-        onCreated={sessionReopened}
+        onCreating={v2Phone ? (creation, request) => {
+          setOracleOpen(false)
+          startSessionCreation(creation, request)
+        } : startSessionCreation}
+        onCreated={v2Phone ? (session) => {
+          setOracleOpen(false)
+          sessionReopened(session)
+        } : sessionReopened}
         open={newSessionOpen}
       />
       <StatuslineDialog

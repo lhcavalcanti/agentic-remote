@@ -6640,8 +6640,11 @@ describe('App', () => {
     if (uiV2) {
       expect(await online.findByText('Online', { exact: true })).toBeVisible()
       expect(online.getByLabelText('1 of 1 sessions')).toHaveTextContent('1')
+      expect(online.getByText('This hub', { exact: true })).toBeVisible()
+      expect(offline.getByText('Paired computer', { exact: true })).toBeVisible()
     } else {
       expect(online.queryByText('Online', { exact: true })).not.toBeInTheDocument()
+      expect(online.queryByText('This hub', { exact: true })).not.toBeInTheDocument()
     }
     expect(offline.getByText('Offline', { exact: true })).toBeVisible()
   })

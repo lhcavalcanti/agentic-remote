@@ -54,7 +54,7 @@
 }
 
 :root[data-ui="v2"] .session-filter[aria-pressed="true"] {
-  border-color: var(--border-strong);
+  border-color: var(--focus-ring);
   background: var(--panel-raised);
 }
 
@@ -75,6 +75,24 @@
 :root[data-ui="v2"] .computer-session-group__header strong {
   color: var(--text);
   font-size: var(--font-size-sm);
+}
+
+:root[data-ui="v2"] .computer-session-group__identity {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+}
+
+:root[data-ui="v2"] .computer-session-group__identity > strong {
+  flex: 0 1 auto;
+}
+
+:root[data-ui="v2"] .computer-session-group__role {
+  color: var(--muted);
+  font-size: var(--font-size-xs);
 }
 
 :root[data-ui="v2"] .computer-session-group__header small {
@@ -240,6 +258,10 @@
   align-self: center;
 }
 
+:root[data-ui="v2"] .session-item__action-toggle {
+  display: none;
+}
+
 :root[data-ui="v2"] .conversation-header {
   height: auto;
   min-height: 64px;
@@ -331,16 +353,38 @@
 }
 
 @media (max-width: 960px) {
-  :root[data-ui="v2"] .session-list .session-item:not(.session-item--active, :has(.session-item__controls > button:focus-visible)) {
+  :root[data-ui="v2"] .session-list .session-item:not(.session-item--active) {
     min-height: calc(var(--target-min) + 2 * var(--space-2));
     padding-block: var(--space-2);
   }
 
-  :root[data-ui="v2"] .session-item:not(.session-item--active, :has(.session-item__controls > button:focus-visible)) > .session-item__controls {
-    position: absolute;
-    inset-inline-end: var(--space-1);
-    opacity: 0;
-    pointer-events: none;
+  :root[data-ui="v2"] .session-item__action-toggle {
+    display: grid;
+    grid-area: 1 / 2;
+    width: var(--target-min);
+    height: var(--target-min);
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted-strong);
+  }
+
+  :root[data-ui="v2"] .session-item__action-toggle[aria-expanded="true"] {
+    background: var(--panel-raised);
+    color: var(--text);
+  }
+
+  :root[data-ui="v2"] .session-item:not(.session-item--active) > .session-item__controls {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .session-item[data-actions-open]:not(.session-item--active) > .session-item__controls {
+    display: flex;
+    grid-area: 2 / 1 / auto / -1;
+    flex-direction: row;
+    justify-content: flex-end;
   }
 
   :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {

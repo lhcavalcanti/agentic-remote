@@ -1366,7 +1366,7 @@ async function expectTouchTargets(controls: Locator[], minimum = { width: 40, he
 }
 
 /** WCAG contrast of an element's colour over the backgrounds painted behind it. */
-function paintedContrast(element: Element, foregroundProperty: 'color' | 'outline-color' | 'background-color' = 'color') {
+function paintedContrast(element: Element, foregroundProperty: 'color' | 'outline-color' | 'background-color' | 'border-top-color' = 'color') {
   const canvas = document.createElement('canvas')
   canvas.width = 1
   canvas.height = 1
@@ -1412,19 +1412,27 @@ test.describe('v2-sessions coarse targets', () => {
       const attention = list.getByRole('button', { name: 'Needs you' })
       const permission = list.getByRole('button', { name: /^Approve the document check,/ })
       const tasks = list.getByRole('button', { name: 'View background tasks for Check handbook links' })
-      const offlineClose = list.getByRole('button', { name: 'Close Sketch the next handoff' })
-      await expect(offlineClose).toBeDisabled()
       const otherSession = list.getByRole('button', { name: /^Review session recovery,/ })
-      const otherRow = list.locator('.session-item').filter({ has: page.getByRole('button', { name: /^Review session recovery,/ }) })
-      const otherControls = otherRow.locator('.session-item__controls')
-      const selectedControls = list.locator('.session-item--active .session-item__controls')
-      await expect(selectedControls).toHaveCSS('opacity', '1')
-      await expect(otherControls).toHaveCSS('opacity', '0')
-      await expect(otherControls).toHaveCSS('pointer-events', 'none')
+      const otherRow = list.locator('.session-item').filter({
+        has: page.getByRole('button', { name: /^Review session recovery,/ }),
+      })
+      const otherClose = otherRow.getByRole('button', { name: 'Close Review session recovery' })
+      const otherActions = list.getByRole('button', { name: 'Session actions for Review session recovery' })
+      const offlineActions = list.getByRole('button', { name: 'Session actions for Sketch the next handoff' })
+      await expectTouchTargets([otherActions, offlineActions], { width: 44, height: 44 })
+      await offlineActions.tap()
+      await expect(list.getByRole('button', { name: 'Close Sketch the next handoff' })).toBeDisabled()
+      await offlineActions.tap()
+      await expect(otherClose).toHaveCount(0)
       await otherSession.focus()
       await page.keyboard.press('Tab')
-      await expect(otherRow.getByRole('button', { name: 'Close Review session recovery' })).toBeFocused()
-      await expect(otherControls).toHaveCSS('opacity', '1')
+      await expect(otherActions).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(otherActions).toHaveAttribute('aria-expanded', 'true')
+      await page.keyboard.press('Tab')
+      await expect(otherClose).toBeFocused()
+      await expect(otherSession).not.toHaveAttribute('aria-current', 'page')
+      await expectTouchTargets([otherClose], { width: 44, height: 44 })
       await attention.click()
       await expect(attention).toHaveAttribute('aria-pressed', 'true')
       await expect(permission).toBeVisible()
@@ -1505,9 +1513,7 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
       const failed = { ...taskSession, status: 'error' as const, revision: (taskSession.revision ?? 0) + 1 }
       fixture.state.sessions[taskIndex] = failed
       fixture.emit({ type: 'session.upserted', session: failed })
-      await filter.focus()
-      await expect(filter).toBeFocused()
-      await expect(filter).toHaveCSS('outline-style', 'solid')
+      await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
       const labels = [
         activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
         list.locator('.computer-session-group__state--offline'),
@@ -1522,7 +1528,11 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
         await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
         const ratios = await Promise.all(labels.map((label) => label.evaluate(paintedContrast)))
         expect(Math.min(...ratios), `${name} ${accent}: ${ratios.join(', ')}`).toBeGreaterThanOrEqual(4.5)
+        expect(await filter.evaluate(paintedContrast, 'border-top-color' as const), accent).toBeGreaterThanOrEqual(3)
+        await filter.focus()
+        await expect(filter).toHaveCSS('outline-style', 'solid')
         expect(await filter.evaluate(paintedContrast, 'outline-color' as const), accent).toBeGreaterThanOrEqual(3)
+        await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
         const dot = list.locator('.computer-session-group__state--online .status-dot').first()
         expect(await dot.evaluate(paintedContrast, 'background-color' as const), accent).toBeGreaterThanOrEqual(3)
       }

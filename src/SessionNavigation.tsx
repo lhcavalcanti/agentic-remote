@@ -215,6 +215,9 @@ function SortableSessionItem({
   /** Names its computer, as a category's rows come from several. */
   showComputer?: boolean
 }) {
+  const uiV2 = usePreviewFeature('uiV2')
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const actionsId = useId()
   const {
     attributes,
     listeners,
@@ -252,6 +255,7 @@ function SortableSessionItem({
       } ${
         selected ? 'session-item--active' : ''
       } ${closing ? 'session-item--closing' : ''} ${isDragging ? 'sortable-dragging' : ''}`}
+      data-actions-open={uiV2 && actionsOpen ? '' : undefined}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...press}
@@ -286,7 +290,10 @@ function SortableSessionItem({
             shortPath(session.cwd),
           ].filter(Boolean).join(', ')}
           className="session-item__open"
-          onClick={() => onSelectSession(session)}
+          onClick={() => {
+            if (actionsOpen) setActionsOpen(false)
+            onSelectSession(session)
+          }}
           title={`${session.title}\n${computerName} · ${session.cwd}\n${presentation.description}`}
           type="button"
           {...dragsRow}
@@ -347,7 +354,19 @@ function SortableSessionItem({
         ) : null}
         <SessionOriginRunLink provenance={session.provenance} onOpenRun={onOpenScheduleRun} />
       </div>
-      <div className="session-item__controls">
+      {uiV2 && !selected ? (
+        <button
+          aria-controls={actionsId}
+          aria-expanded={actionsOpen}
+          aria-label={`Session actions for ${session.title}`}
+          className="session-item__action-toggle"
+          onClick={() => setActionsOpen((open) => !open)}
+          type="button"
+        >
+          <Ellipsis aria-hidden="true" size={16} />
+        </button>
+      ) : null}
+      <div className="session-item__controls" id={uiV2 ? actionsId : undefined}>
         <button
           aria-label={`Close ${session.title}`}
           className="session-item__close"
@@ -492,7 +511,12 @@ function SortableComputerGroup({
           title={computer.online ? 'Online' : 'Offline'}
         /> : null}
         <Monitor aria-hidden="true" className="computer-session-group__icon" size={14} />
-        <strong>{computer.name}</strong>
+        {uiV2 ? (
+          <span className="computer-session-group__identity">
+            <strong>{computer.name}</strong>
+            <span className="computer-session-group__role">{computer.isLocal ? 'This hub' : 'Paired computer'}</span>
+          </span>
+        ) : <strong>{computer.name}</strong>}
         {uiV2 ? (
           <span className={`computer-session-group__state computer-session-group__state--${computer.online ? 'online' : 'offline'}`}>
             <span aria-hidden="true" className="status-dot" />

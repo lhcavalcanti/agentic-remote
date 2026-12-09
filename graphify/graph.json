@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "b90f3eb99ff17e5a8908b8d01c4af95d65d72f53",
+  "built_at_commit": "831ba13b1e93c881668d0a8996b2f91586e36595",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -16420,7 +16420,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1079",
+      "source_location": "L1088",
       "target": "e2e_ui_locks_pw_bashrow",
       "weight": 1.0
     },
@@ -16431,7 +16431,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2109",
+      "source_location": "L2118",
       "target": "e2e_ui_locks_pw_chromebudget",
       "weight": 1.0
     },
@@ -16442,7 +16442,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2097",
+      "source_location": "L2106",
       "target": "e2e_ui_locks_pw_chrometargets",
       "weight": 1.0
     },
@@ -16453,7 +16453,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1621",
+      "source_location": "L1630",
       "target": "e2e_ui_locks_pw_composerpart",
       "weight": 1.0
     },
@@ -16464,7 +16464,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1693",
+      "source_location": "L1702",
       "target": "e2e_ui_locks_pw_composerparts",
       "weight": 1.0
     },
@@ -16475,7 +16475,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1713",
+      "source_location": "L1722",
       "target": "e2e_ui_locks_pw_expectcolumn",
       "weight": 1.0
     },
@@ -16486,7 +16486,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1661",
+      "source_location": "L1670",
       "target": "e2e_ui_locks_pw_expectruntimeinrow",
       "weight": 1.0
     },
@@ -16497,7 +16497,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1806",
+      "source_location": "L1815",
       "target": "e2e_ui_locks_pw_expecttouchtargets",
       "weight": 1.0
     },
@@ -16519,7 +16519,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1977",
+      "source_location": "L1986",
       "target": "e2e_ui_locks_pw_longtitles",
       "weight": 1.0
     },
@@ -16530,7 +16530,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L945",
+      "source_location": "L954",
       "target": "e2e_ui_locks_pw_message",
       "weight": 1.0
     },
@@ -16541,7 +16541,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1182",
+      "source_location": "L1191",
       "target": "e2e_ui_locks_pw_mockmicrophone",
       "weight": 1.0
     },
@@ -16552,7 +16552,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2498",
+      "source_location": "L2507",
       "target": "e2e_ui_locks_pw_open",
       "weight": 1.0
     },
@@ -16563,7 +16563,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1778",
+      "source_location": "L1787",
       "target": "e2e_ui_locks_pw_openscene",
       "weight": 1.0
     },
@@ -16574,7 +16574,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2066",
+      "source_location": "L2075",
       "target": "e2e_ui_locks_pw_opensessionrows",
       "weight": 1.0
     },
@@ -16585,7 +16585,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1065",
+      "source_location": "L1074",
       "target": "e2e_ui_locks_pw_opentoolcallfixture",
       "weight": 1.0
     },
@@ -16607,7 +16607,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1816",
+      "source_location": "L1825",
       "target": "e2e_ui_locks_pw_paintedcontrast",
       "weight": 1.0
     },
@@ -16618,7 +16618,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1081",
+      "source_location": "L1090",
       "target": "e2e_ui_locks_pw_panelof",
       "weight": 1.0
     },
@@ -16629,7 +16629,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1681",
+      "source_location": "L1690",
       "target": "e2e_ui_locks_pw_pasteimage",
       "weight": 1.0
     },
@@ -16640,7 +16640,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1624",
+      "source_location": "L1633",
       "target": "e2e_ui_locks_pw_runtimeinrow",
       "weight": 1.0
     },
@@ -16651,7 +16651,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1080",
+      "source_location": "L1089",
       "target": "e2e_ui_locks_pw_searchrow",
       "weight": 1.0
     },
@@ -16662,7 +16662,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2079",
+      "source_location": "L2088",
       "target": "e2e_ui_locks_pw_sessionlistchrome",
       "weight": 1.0
     },
@@ -16673,7 +16673,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2002",
+      "source_location": "L2011",
       "target": "e2e_ui_locks_pw_sessionrowlayout",
       "weight": 1.0
     },
@@ -16684,7 +16684,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1986",
+      "source_location": "L1995",
       "target": "e2e_ui_locks_pw_sessionrowsstate",
       "weight": 1.0
     },
@@ -16695,7 +16695,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2043",
+      "source_location": "L2052",
       "target": "e2e_ui_locks_pw_sessionrowtext",
       "weight": 1.0
     },
@@ -16706,7 +16706,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1743",
+      "source_location": "L1752",
       "target": "e2e_ui_locks_pw_startrecording",
       "weight": 1.0
     },
@@ -16728,7 +16728,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1078",
+      "source_location": "L1087",
       "target": "e2e_ui_locks_pw_toolrun",
       "weight": 1.0
     },
@@ -16739,7 +16739,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1786",
+      "source_location": "L1795",
       "target": "e2e_ui_locks_pw_touchextent",
       "weight": 1.0
     },
@@ -17075,7 +17075,7 @@
       "relation": "indirect_call",
       "source": "e2e_ui_locks_pw_expecttouchtargets",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1809",
+      "source_location": "L1818",
       "target": "e2e_ui_locks_pw_touchextent",
       "weight": 1.0
     },
@@ -17087,7 +17087,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_open",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1736",
+      "source_location": "L1745",
       "target": "e2e_ui_locks_pw_mockmicrophone",
       "weight": 1.0
     },
@@ -17099,7 +17099,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_open",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1738",
+      "source_location": "L1747",
       "target": "e2e_ui_scenes_assertmousepointer",
       "weight": 1.0
     },
@@ -17111,7 +17111,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_open",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1737",
+      "source_location": "L1746",
       "target": "e2e_ui_scenes_createuiscenes",
       "weight": 1.0
     },
@@ -17123,7 +17123,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_openscene",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1779",
+      "source_location": "L1788",
       "target": "e2e_ui_scenes_createuiscenes",
       "weight": 1.0
     },
@@ -17135,7 +17135,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opensessionrows",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2070",
+      "source_location": "L2079",
       "target": "e2e_ui_locks_pw_sessionrowsstate",
       "weight": 1.0
     },
@@ -17147,7 +17147,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opensessionrows",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2067",
+      "source_location": "L2076",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -17159,7 +17159,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opentoolcallfixture",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1073",
+      "source_location": "L1082",
       "target": "e2e_ui_locks_pw_message",
       "weight": 1.0
     },
@@ -17171,7 +17171,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opentoolcallfixture",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1066",
+      "source_location": "L1075",
       "target": "e2e_workspace_fixtures_createworkspacefixturestate",
       "weight": 1.0
     },
@@ -17183,7 +17183,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opentoolcallfixture",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1069",
+      "source_location": "L1078",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -17219,7 +17219,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_pasteimage",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1682",
+      "source_location": "L1691",
       "target": "e2e_ui_locks_pw_message",
       "weight": 1.0
     },
@@ -17231,7 +17231,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_sessionrowsstate",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1987",
+      "source_location": "L1996",
       "target": "e2e_workspace_fixtures_createworkspacefixturestate",
       "weight": 1.0
     },
@@ -384581,7 +384581,7 @@
       "label": "bashRow()",
       "norm_label": "bashrow()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1079"
+      "source_location": "L1088"
     },
     {
       "_origin": "ast",
@@ -384592,7 +384592,7 @@
       "label": "chromeBudget",
       "norm_label": "chromebudget",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2109"
+      "source_location": "L2118"
     },
     {
       "_origin": "ast",
@@ -384603,7 +384603,7 @@
       "label": "chromeTargets",
       "norm_label": "chrometargets",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2097"
+      "source_location": "L2106"
     },
     {
       "_callable": true,
@@ -384616,7 +384616,7 @@
       "label": "ComposerPart",
       "norm_label": "composerpart",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1621"
+      "source_location": "L1630"
     },
     {
       "_callable": true,
@@ -384628,7 +384628,7 @@
       "label": "composerParts()",
       "norm_label": "composerparts()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1693"
+      "source_location": "L1702"
     },
     {
       "_callable": true,
@@ -384640,7 +384640,7 @@
       "label": "expectColumn()",
       "norm_label": "expectcolumn()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1713"
+      "source_location": "L1722"
     },
     {
       "_callable": true,
@@ -384652,7 +384652,7 @@
       "label": "expectRuntimeInRow()",
       "norm_label": "expectruntimeinrow()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1661"
+      "source_location": "L1670"
     },
     {
       "_callable": true,
@@ -384664,7 +384664,7 @@
       "label": "expectTouchTargets()",
       "norm_label": "expecttouchtargets()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1806"
+      "source_location": "L1815"
     },
     {
       "_origin": "ast",
@@ -384686,7 +384686,7 @@
       "label": "longTitles",
       "norm_label": "longtitles",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1977"
+      "source_location": "L1986"
     },
     {
       "_callable": true,
@@ -384698,7 +384698,7 @@
       "label": "message()",
       "norm_label": "message()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L945"
+      "source_location": "L954"
     },
     {
       "_callable": true,
@@ -384710,7 +384710,7 @@
       "label": "mockMicrophone()",
       "norm_label": "mockmicrophone()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1182"
+      "source_location": "L1191"
     },
     {
       "_callable": true,
@@ -384722,7 +384722,7 @@
       "label": "open()",
       "norm_label": "open()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1735"
+      "source_location": "L1744"
     },
     {
       "_callable": true,
@@ -384734,7 +384734,7 @@
       "label": "openScene()",
       "norm_label": "openscene()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1778"
+      "source_location": "L1787"
     },
     {
       "_callable": true,
@@ -384746,7 +384746,7 @@
       "label": "openSessionRows()",
       "norm_label": "opensessionrows()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2066"
+      "source_location": "L2075"
     },
     {
       "_callable": true,
@@ -384758,7 +384758,7 @@
       "label": "openToolCallFixture()",
       "norm_label": "opentoolcallfixture()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1065"
+      "source_location": "L1074"
     },
     {
       "_callable": true,
@@ -384782,7 +384782,7 @@
       "label": "paintedContrast()",
       "norm_label": "paintedcontrast()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1816"
+      "source_location": "L1825"
     },
     {
       "_callable": true,
@@ -384794,7 +384794,7 @@
       "label": "panelOf()",
       "norm_label": "panelof()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1081"
+      "source_location": "L1090"
     },
     {
       "_callable": true,
@@ -384806,7 +384806,7 @@
       "label": "pasteImage()",
       "norm_label": "pasteimage()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1681"
+      "source_location": "L1690"
     },
     {
       "_callable": true,
@@ -384818,7 +384818,7 @@
       "label": "runtimeInRow()",
       "norm_label": "runtimeinrow()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1624"
+      "source_location": "L1633"
     },
     {
       "_callable": true,
@@ -384830,7 +384830,7 @@
       "label": "searchRow()",
       "norm_label": "searchrow()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1080"
+      "source_location": "L1089"
     },
     {
       "_callable": true,
@@ -384842,7 +384842,7 @@
       "label": "sessionListChrome()",
       "norm_label": "sessionlistchrome()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2079"
+      "source_location": "L2088"
     },
     {
       "_callable": true,
@@ -384854,7 +384854,7 @@
       "label": "sessionRowLayout()",
       "norm_label": "sessionrowlayout()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2002"
+      "source_location": "L2011"
     },
     {
       "_callable": true,
@@ -384866,7 +384866,7 @@
       "label": "sessionRowsState()",
       "norm_label": "sessionrowsstate()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1986"
+      "source_location": "L1995"
     },
     {
       "_callable": true,
@@ -384878,7 +384878,7 @@
       "label": "sessionRowText()",
       "norm_label": "sessionrowtext()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L2043"
+      "source_location": "L2052"
     },
     {
       "_callable": true,
@@ -384890,7 +384890,7 @@
       "label": "startRecording()",
       "norm_label": "startrecording()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1743"
+      "source_location": "L1752"
     },
     {
       "_callable": true,
@@ -384914,7 +384914,7 @@
       "label": "toolRun()",
       "norm_label": "toolrun()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1078"
+      "source_location": "L1087"
     },
     {
       "_callable": true,
@@ -384926,7 +384926,7 @@
       "label": "touchExtent()",
       "norm_label": "touchextent()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L1786"
+      "source_location": "L1795"
     },
     {
       "_origin": "ast",

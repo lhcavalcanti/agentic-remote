@@ -14902,7 +14902,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setSidebarOpen(false)
   }
   function togglePhoneSessions(keyboard: boolean) {
-    if (sidebarOpen && sidebarView === 'sessions') {
+    if (!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions') {
       dismissSidebar()
       return
     }
@@ -15706,7 +15706,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         <PhoneNavBar
           oracle={oracleIndicator}
           oracleOpen={oracleOpen}
-          sessionsOpen={sidebarOpen && sidebarView === 'sessions'}
+          sessionsOpen={!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions'}
           sessionsButtonRef={phoneSessionsButtonRef}
           onNewSession={openNewSession}
           onOracle={togglePhoneOracle}

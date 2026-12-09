@@ -480,9 +480,10 @@ test.describe('v2-shell phone geometry', () => {
       const drawer = page.locator('.sidebar')
       const search = drawer.getByRole('searchbox', { name: 'Search sessions' })
       const oracleTrigger = bar.getByRole('button', { name: 'Oracle', exact: true })
+      const sessionsTrigger = bar.getByRole('button', { name: 'Sessions', exact: true })
       await expect(oracleTrigger).toBeEnabled()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
-      await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
+      await sessionsTrigger.tap()
       await expect(search).toBeVisible()
       await page.keyboard.press('Control+Alt+o')
       await expect(oracle).toBeVisible()
@@ -501,6 +502,14 @@ test.describe('v2-shell phone geometry', () => {
       await expect(drawer).not.toHaveAttribute('inert')
       await search.focus()
       await expect(search).toBeFocused()
+
+      await oracleTrigger.focus()
+      await page.keyboard.press('Control+Alt+o')
+      await expect(oracle).toBeVisible()
+      await sessionsTrigger.tap()
+      await expect(oracle).toHaveCount(0)
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).not.toHaveAttribute('inert')
     } finally { fixture.assertHealthy() }
   })
 

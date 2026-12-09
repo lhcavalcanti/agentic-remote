@@ -66,6 +66,8 @@ export const uiSceneNames = [
   'session-list',
   'v2-baseline',
   'v2-baseline-light',
+  'v2-oracle-panel',
+  'v2-oracle-launcher-light',
   'session-categories',
   'session-actions',
   'app-settings',
@@ -106,6 +108,10 @@ export type UISceneHandle = WorkspaceFixture & { state: WorkspaceFixtureState }
 export interface UIScene {
   name: UISceneName
   setup: (page: Page) => Promise<UISceneHandle>
+}
+
+export function oracleLauncher(page: Page) {
+  return page.locator('.oracle-bubble:visible, .v2-phone-nav__action[aria-controls="oracle-panel"]:visible')
 }
 
 async function openSessions(page: Page) {
@@ -223,7 +229,8 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
-      if (v2Baseline) {
+      const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
+      if (v2Baseline || v2Oracle) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true } },
@@ -457,9 +464,9 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        manager: hostStatus?.manager ?? (v2Oracle || ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
-          status: 'idle',
+          status: name === 'v2-oracle-launcher-light' ? 'working' : 'idle',
           queued: 0,
           managedSessions: [],
           messages: [
@@ -761,6 +768,19 @@ export function createUIScenes(
         const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
+      } else if (name === 'v2-oracle-launcher-light') {
+        const launcher = oracleLauncher(page)
+        await expect(launcher).toHaveAccessibleName('Oracle, working')
+        await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
+        fixture.emit({ type: 'manager.message', message: {
+          id: 'fixture-oracle-latest-reply', role: 'assistant',
+          content: 'The fictional build review is ready.', createdAt: FIXTURE_NOW,
+        } })
+        await expect(launcher).toHaveAccessibleName('Oracle, working, new reply')
+      } else if (name === 'v2-oracle-panel') {
+        await oracleLauncher(page).click()
+        await expect(page.getByRole('dialog', { name: 'Oracle', exact: true }))
+          .toContainText('Review the recovery checklist on Studio')
       } else if (name === 'oracle-panel' || name === 'oracle-schedule-approval') {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
         await expect(page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle', exact: true })).toBeVisible()

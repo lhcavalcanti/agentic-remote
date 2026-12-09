@@ -3,6 +3,7 @@ import {
   assertMousePointer,
   assertNoHorizontalOverflow,
   createUIScenes,
+  oracleLauncher,
   uiContextOptions,
   uiSceneNames,
   uiViewports,
@@ -270,7 +271,33 @@ for (const viewport of uiViewports) {
               content: '.notification-scope-option:has(input[aria-label="UI v2"]) { display: none; }',
             })
           }
-          await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+          const snapshot = `${viewport.name}-${name}.png`
+          if (name === 'v2-oracle-panel') {
+            const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+            const header = panel.getByRole('img', { name: 'Oracle, idle', exact: true })
+            const reply = panel.getByRole('img', { name: 'Oracle, replied', exact: true })
+            for (const [face, size] of [[header, '48px'], [reply, '32px']] as const) {
+              await expect(face).toHaveCSS('width', size)
+              await expect(face).toHaveCSS('height', size)
+              expect(await face.evaluate((element) => element.getAnimations({ subtree: true }))).toHaveLength(0)
+            }
+            await expect(panel).toHaveScreenshot(snapshot, lockedScreenshot)
+          } else if (name === 'v2-oracle-launcher-light') {
+            const launcher = oracleLauncher(page)
+            await expect(launcher).toHaveAccessibleName('Oracle, working, new reply')
+            const unread = launcher.locator('.oracle-toggle__unread')
+            const dot = (await unread.boundingBox())!
+            const button = (await launcher.boundingBox())!
+            expect(dot.y).toBeGreaterThanOrEqual(button.y)
+            expect(dot.x + dot.width).toBeLessThanOrEqual(button.x + button.width)
+            const face = launcher.locator('svg[data-avatar="oracle"]')
+            await expect(face).toHaveCSS('width', '48px')
+            await expect(face).toHaveCSS('height', '48px')
+            expect(await launcher.evaluate((element) => element.getAnimations({ subtree: true }))).toHaveLength(0)
+            await expect(launcher).toHaveScreenshot(snapshot, lockedScreenshot)
+          } else {
+            await expect(page).toHaveScreenshot(snapshot, lockedScreenshot)
+          }
         } finally {
           fixture.assertHealthy()
         }
@@ -278,6 +305,40 @@ for (const viewport of uiViewports) {
     }
   })
 }
+
+test.describe('v2-oracle sprite contrast', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+  test('keeps the face legible in both appearances and all six accents', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const face = page.getByRole('img', { name: 'Oracle, idle', exact: true })
+      const probe = page.locator('#fixture-sprite-contrast')
+      for (const appearance of ['graphite', 'light'] as const) {
+        for (const theme of [page.locator('html'), shell]) {
+          await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+        }
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          for (const [color, ratio] of [['b', 3], ['e', 4.5]] as const) {
+            await face.evaluate((element, key) => {
+              const probe = document.createElement('span')
+              probe.id = 'fixture-sprite-contrast'
+              probe.hidden = true
+              probe.style.color = getComputedStyle(element.querySelector(`[data-pixel="${key}"]`)!).fill
+              probe.style.backgroundColor = getComputedStyle(element.querySelector('[data-pixel="v"]')!).fill
+              element.parentElement!.append(probe)
+            }, color)
+            expect(await probe.evaluate(paintedContrast), `${appearance}/${accent}/${color}`).toBeGreaterThanOrEqual(ratio)
+            await probe.evaluate((element) => element.remove())
+          }
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
 
 for (const name of ['v2-baseline', 'v2-baseline-light'] as const) {
   test(`${name} focus token contrasts with raised surfaces for every accent`, async ({ page, baseURL }) => {

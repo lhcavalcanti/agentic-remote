@@ -4526,6 +4526,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sidebarView, setSidebarView] = useState<'sessions' | 'knowledge'>('sessions')
   const sidebarRef = useRef<HTMLElement>(null)
   const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
+  const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
   const sidebarWidth = savedSidebarWidth ?? sidebarWidthDefault
@@ -4607,6 +4608,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [updatingApp, setUpdatingApp] = useState(false)
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  useEffect(() => {
+    if (!v2Phone || sidebarOpen) {
+      phoneSessionsFocusPending.current = false
+    } else if (!keyboardOpen && phoneSessionsFocusPending.current) {
+      phoneSessionsFocusPending.current = false
+      if (document.activeElement === document.body) {
+        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
+    }
+  }, [keyboardOpen, sidebarOpen, v2Phone])
   const keyboardOpenRef = useRef(false)
   const keyboardFocusGapUntilRef = useRef(0)
   // Escape put the command menu away. Kept until what is being typed changes,
@@ -14884,16 +14895,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
   function dismissSidebar() {
     if (v2Phone && sidebarRef.current?.contains(document.activeElement)) {
-      const trigger = phoneSessionsButtonRef.current
-      trigger?.focus({ preventScroll: true })
-      if (keyboardOpen && document.activeElement !== trigger) {
-        window.requestAnimationFrame(() => {
-          if (document.activeElement === document.body) {
-            const fallback = document.querySelector<HTMLButtonElement>('.conversation-header .mobile-menu')
-            ;(trigger?.checkVisibility?.() ? trigger : fallback)?.focus({ preventScroll: true })
-          }
-        })
-      }
+      if (keyboardOpen) phoneSessionsFocusPending.current = true
+      else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
     }
     setSidebarOpen(false)
   }

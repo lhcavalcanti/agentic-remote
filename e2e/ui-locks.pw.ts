@@ -622,8 +622,11 @@ test.describe('v2-shell phone geometry', () => {
       await list.getByRole('button', { name: 'More session list actions' }).tap()
       await list.getByRole('button', { name: 'Back to workspace' }).tap()
       await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/)
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      }))
       await resize(844)
-      await expect(bar).toBeVisible()
+      await expect(bar.getByRole('button', { name: 'Sessions', exact: true })).toBeFocused()
     } finally { fixture.assertHealthy() }
   })
 

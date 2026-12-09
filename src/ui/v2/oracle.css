@@ -23,6 +23,14 @@
 :root[data-ui="v2"] .v2-avatar [data-pixel="o"] { fill: light-dark(var(--text), var(--navigation)); }
 :root[data-ui="v2"] .v2-avatar [data-pixel="v"] { fill: light-dark(var(--text), var(--bg)); }
 
+:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"][data-size="16"] [data-pixel="o"] {
+  fill: var(--accent-foreground);
+}
+
+:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"][data-size="16"][data-state="offline"] [data-pixel="o"] {
+  fill: var(--muted-strong);
+}
+
 :root[data-ui="v2"] .v2-avatar:is([data-avatar="session"], [data-avatar="user"]) {
   display: inline-grid;
   place-items: center;
@@ -49,27 +57,19 @@
   font-size: calc(var(--avatar-size, 32px) * 0.46);
 }
 
-:root[data-ui="v2"] .oracle-toggle__mark > .v2-avatar {
-  display: none;
-}
-
-:root[data-ui="v2"] .oracle-toggle:is(.oracle-bubble, .v2-phone-nav__action) .oracle-toggle__mark {
-  inline-size: 48px;
-  block-size: 48px;
-}
-
-:root[data-ui="v2"] .oracle-toggle:is(.oracle-bubble, .v2-phone-nav__action) .oracle-toggle__mark > svg:not(.v2-avatar) {
-  display: none;
-}
-
-:root[data-ui="v2"] .oracle-toggle:is(.oracle-bubble, .v2-phone-nav__action) .oracle-toggle__mark > .v2-avatar {
-  display: block;
-}
-
-:root[data-ui="v2"] .oracle-toggle:is(.oracle-bubble, .v2-phone-nav__action) .oracle-toggle__unread {
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble .oracle-toggle__unread {
   inset-block-start: var(--space-1);
   inset-inline-end: var(--space-1);
   background: var(--accent-foreground);
+}
+
+:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar[data-size="16"]) {
+  align-self: center;
+}
+
+:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar[data-size="16"]) .oracle-toggle__unread {
+  inset-block-start: 0;
+  inset-inline-end: calc(-1 * var(--space-2));
 }
 
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble {
@@ -81,15 +81,8 @@
 }
 
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble::after,
-:root[data-ui="v2"] .oracle-toggle.v2-phone-nav__action .oracle-toggle__mark::after {
+:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar)::after {
   content: none;
-}
-
-:root[data-ui="v2"] .oracle-toggle.v2-phone-nav__action {
-  grid-template-rows: 48px auto;
-  gap: 0;
-  padding-block: 0;
-  line-height: 1;
 }
 
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble:focus-visible {

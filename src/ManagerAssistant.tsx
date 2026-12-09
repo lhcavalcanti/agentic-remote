@@ -696,22 +696,26 @@ export function OracleButton({
   shortcutLabel,
   compact = false,
   floating = false,
+  navigation = false,
   className = '',
   offscreen = false,
 }: {
   indicator: OracleIndicator
   open: boolean
-  onToggle: () => void
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void
   shortcutLabel?: string
   compact?: boolean
   /** The round bubble that sits with Scroll to latest. */
   floating?: boolean
+  /** The compact v2 glyph used in the shell's phone bar and desktop rail. */
+  navigation?: boolean
   className?: string
   /** In a layer that is out of view, such as a closed drawer; focus never returns here. */
   offscreen?: boolean
 }) {
   const preview = usePreviewFeature('uiV2')
   if (!indicator.available) return null
+  const faceSize = preview ? floating ? 48 : navigation ? 16 : undefined : undefined
   const working = indicator.status === 'working' || indicator.status === 'recovering'
   // Every state that holds at once is announced, not just the first.
   const state = preview
@@ -738,8 +742,8 @@ export function OracleButton({
       type="button"
     >
       <span className="oracle-toggle__mark">
-        <OracleIcon aria-hidden="true" size={floating ? 22 : 18} strokeWidth={1.8} />
-        {preview ? <Avatar decorative variant="oracle" size={48} state={indicator.status} /> : null}
+        {faceSize ? <Avatar decorative variant="oracle" size={faceSize} state={indicator.status} />
+          : <OracleIcon aria-hidden="true" size={floating ? 22 : 18} strokeWidth={1.8} />}
         {indicator.unread ? <span aria-hidden="true" className="oracle-toggle__unread" /> : null}
       </span>
       {compact || floating ? null : <span className="header-action-label">Oracle</span>}

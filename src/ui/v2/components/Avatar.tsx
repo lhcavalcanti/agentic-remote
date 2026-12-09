@@ -2,7 +2,7 @@ import { MessageSquareText, UserRound } from 'lucide-react'
 import { oracleFaceLabel, type OracleFaceState } from './oracle-face-state'
 
 type AvatarProps =
-  | { variant: 'oracle'; size: 32 | 48; state: OracleFaceState; decorative?: boolean }
+  | { variant: 'oracle'; size: 16 | 32 | 48; state: OracleFaceState; decorative?: boolean }
   | { variant: 'session' | 'user'; size: 20 | 32 | 48; label?: string; initials?: string; decorative?: boolean }
 
 // The vision demo's head and antenna, centered in a 16x16 grid.
@@ -69,6 +69,7 @@ export function Avatar(props: AvatarProps) {
         aria-label={decorative ? undefined : `Oracle, ${oracleFaceLabel[props.state].toLowerCase()}`}
         className="v2-avatar"
         data-avatar={variant}
+        data-size={size}
         data-state={props.state}
         height={size}
         role={decorative ? undefined : 'img'}

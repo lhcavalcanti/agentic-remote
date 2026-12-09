@@ -68,6 +68,8 @@ export const uiSceneNames = [
   'v2-baseline-light',
   'v2-oracle-panel',
   'v2-oracle-launcher-light',
+  'v2-shell-sessions',
+  'v2-shell-sessions-light',
   'session-categories',
   'session-actions',
   'app-settings',
@@ -115,7 +117,10 @@ export function oracleLauncher(page: Page) {
 }
 
 async function openSessions(page: Page) {
-  const toggle = page.getByRole('button', { name: 'Open sessions', exact: true })
+  const phoneNav = page.getByRole('navigation', { name: 'Phone navigation', exact: true })
+  const toggle = await phoneNav.isVisible()
+    ? phoneNav.getByRole('button', { name: 'Sessions', exact: true })
+    : page.getByRole('button', { name: 'Open sessions', exact: true })
   if (await toggle.isVisible()) await toggle.click()
   await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
 }
@@ -230,10 +235,11 @@ export function createUIScenes(
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
       const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
-      if (v2Baseline || v2Oracle) {
+      const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
+      if (v2Baseline || v2Oracle || v2Shell) {
         state.settings = {
           revision: 1,
-          values: { previewFeatures: { uiV2: true } },
+          values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
           keyRevisions: { previewFeatures: 1 },
         }
       }
@@ -464,7 +470,9 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (v2Oracle || ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        manager: hostStatus?.manager ?? (v2Shell ? {
+          available: true, status: 'idle', queued: 0, managedSessions: [], messages: [],
+        } : v2Oracle || ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
           status: name === 'v2-oracle-launcher-light' ? 'working' : 'idle',
           queued: 0,
@@ -590,7 +598,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (v2Baseline || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {

@@ -3,29 +3,32 @@ import { useLayoutEffect, useState } from 'react'
 import type { PendingPermission } from '../../../../shared/contracts'
 import { PermissionCard } from '../../../features/prompts/PromptCards'
 
-export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible, turnId }: {
+export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible, lastUserPosition, transcriptEnd }: {
   permission?: PendingPermission
   disabled: boolean
   onReply: (optionId: string) => Promise<boolean>
   onReceiptVisible?: () => void
-  turnId?: string
+  lastUserPosition?: number
+  transcriptEnd: number
 }) {
   const [request, setRequest] = useState<{
     id: string
     active: boolean
     instance: symbol
-    turnId?: string
+    transcriptEnd: number
     approvedTitle?: string
   }>()
-  if (permission && (!request?.active || request.id !== permission.requestId || request.turnId !== turnId)) {
-    setRequest({ id: permission.requestId, active: true, instance: Symbol(), turnId })
-  } else if (!permission && request && request.turnId !== turnId) {
+  // A prepended page changes the visible prompts, not their absolute positions.
+  const nextTurn = request !== undefined && lastUserPosition !== undefined && lastUserPosition >= request.transcriptEnd
+  if (permission && (!request?.active || request.id !== permission.requestId || nextTurn)) {
+    setRequest({ id: permission.requestId, active: true, instance: Symbol(), transcriptEnd })
+  } else if (!permission && nextTurn) {
     setRequest(undefined)
   } else if (!permission && request?.active) {
     setRequest({ ...request, active: false })
   }
 
-  const approvedTitle = !permission && request?.turnId === turnId ? request?.approvedTitle : undefined
+  const approvedTitle = !permission && !nextTurn ? request?.approvedTitle : undefined
   useLayoutEffect(() => {
     if (approvedTitle) onReceiptVisible?.()
   }, [approvedTitle, onReceiptVisible])

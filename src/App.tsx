@@ -5702,9 +5702,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [pendingEchoes, selected],
   )
   const selectedMessages = selected?.messages
-  const selectedTurnId = useMemo(() => uiV2
-    ? selectedMessages?.findLast((message) => message.role === 'user' && !message.appGenerated)?.id
-    : undefined, [selectedMessages, uiV2])
+  const lastUserIndex = useMemo(() => uiV2
+    ? selectedMessages?.findLastIndex((message) => message.role === 'user' && !message.appGenerated) ?? -1
+    : -1, [selectedMessages, uiV2])
   const acceptKnowledgeRoot = useCallback((binding: SessionKnowledgeBinding) => {
     if (!binding.rootId) return
     if (!binding.available) {
@@ -16035,7 +16035,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               onReceiptVisible={pinTimelineIfFollowing}
               onReply={replyToPermission}
               permission={selected.pendingPermission}
-              turnId={selectedTurnId}
+              lastUserPosition={lastUserIndex < 0 ? undefined : (selected.messagesStart ?? 0) + lastUserIndex}
+              transcriptEnd={(selected.messagesStart ?? 0) + selected.messages.length}
             />
           ) : selected?.pendingPermission && !selected.pendingPermission.stale ? (
             <PermissionCard

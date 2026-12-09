@@ -103,3 +103,14 @@ it('keeps an approval when paging reveals the original prompt before the held wi
   rerender(<ConversationPermission disabled={false} onReply={onReply} transcriptEnd={520} lastUserPosition={12} />)
   expect(screen.getByText('Approved by you')).toBeVisible()
 })
+
+it('anchors a receipt to the first loaded transcript rather than an unavailable one', async () => {
+  const onReply = vi.fn<(optionId: string) => Promise<boolean>>().mockResolvedValue(true)
+  const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission}
+    transcriptEnd={undefined} />)
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow once' })))
+  rerender(<ConversationPermission disabled={false} onReply={onReply} transcriptEnd={520} lastUserPosition={12} />)
+  expect(screen.getByText('Approved by you')).toBeVisible()
+  rerender(<ConversationPermission disabled={false} onReply={onReply} transcriptEnd={521} lastUserPosition={520} />)
+  expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+})

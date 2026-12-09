@@ -16036,7 +16036,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               onReply={replyToPermission}
               permission={selected.pendingPermission}
               lastUserPosition={lastUserIndex < 0 ? undefined : (selected.messagesStart ?? 0) + lastUserIndex}
-              transcriptEnd={(selected.messagesStart ?? 0) + selected.messages.length}
+              transcriptEnd={holdsTranscript(selected) ? (selected.messagesStart ?? 0) + selected.messages.length : undefined}
             />
           ) : selected?.pendingPermission && !selected.pendingPermission.stale ? (
             <PermissionCard

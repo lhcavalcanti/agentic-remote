@@ -16937,7 +16937,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onIndicatorChange={setOracleIndicator}
         onOpenChange={setOracleOpen}
         onOpenSession={openManagedSession}
-        onOpenSettings={() => {
+        onOpenSettings={(opener) => {
+          settingsOpener.current = opener
           setSettingsSection('settings-oracle-model')
           setSettingsOpen(true)
         }}

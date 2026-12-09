@@ -334,6 +334,34 @@ test.describe('v2-settings phone navigation', () => {
       fixture.assertHealthy()
     }
   })
+
+  test('returns focus to the Oracle model button when Settings is opened from Oracle', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values = { previewFeatures: { uiV2: true } }
+    state.settings.revision = 1
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl: baseURL!, knowledgeMode: 'hidden', state,
+      manager: { available: true, status: 'idle', queued: 0, managedSessions: [], messages: [] },
+    })
+    try {
+      await page.goto(fixture.url)
+      await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+      const oracleLaunch = { name: /^(Open )?Oracle(?:,|$)/ }
+      await page.getByRole('main').getByRole('button', oracleLaunch).or(
+        page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', oracleLaunch),
+      ).first().click()
+      const model = page.locator('#oracle-panel').getByRole('button', { name: /^Oracle model:/ })
+      await model.press('Enter')
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await expect(settings).toBeVisible()
+      await expect(model).toBeHidden()
+      await settings.getByRole('button', { name: 'Close settings' }).click()
+      await expect(settings).toBeHidden()
+      await expect(model).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 test.describe('v2-settings desktop navigation', () => {

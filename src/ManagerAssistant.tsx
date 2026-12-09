@@ -762,7 +762,7 @@ export function ManagerAssistant({
   onOpenChange: (open: boolean) => void
   onIndicatorChange: (indicator: OracleIndicator) => void
   onOpenSession: (ref: ManagerSessionRef) => boolean
-  onOpenSettings: () => void
+  onOpenSettings: (opener: HTMLButtonElement) => void
   controlRef?: MutableRefObject<OracleControl | undefined>
   /** Width taken on the left, such as the sessions list, that the panel may not reach into. */
   reservedLeft?: number
@@ -1981,7 +1981,7 @@ export function ManagerAssistant({
           <button
             aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
             className="oracle-runtime"
-            onClick={onOpenSettings}
+            onClick={(event) => onOpenSettings(event.currentTarget)}
             title="Change Oracle's model in App settings"
             type="button"
           >

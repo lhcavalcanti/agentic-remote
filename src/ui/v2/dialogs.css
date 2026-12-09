@@ -111,9 +111,14 @@
 
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
   .dialog-tab, .folder-picker__list > button, .tmux-session-option,
-  .category-choice, .notification-tabs > button, .host-tabs > button, .host-range > button
+  .category-choice, .host-tabs > button, .host-range > button
 ) {
   min-block-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .notification-panel :is(button, summary) {
+  min-block-size: var(--target-min);
+  min-inline-size: var(--target-min);
 }
 
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :where(

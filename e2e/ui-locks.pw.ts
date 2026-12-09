@@ -495,10 +495,10 @@ test.describe('v2-dialogs modal refinements on touch', () => {
     }
   })
 
-  for (const [name, title, controls] of [
-    ['notification-panel', 'Notifications', '.notification-tabs button'],
-    ['host-monitor', 'Host monitor', '.host-tabs button, .host-range button'],
-    ['v2-dialogs-new-session', 'Move to category', '.category-choice'],
+  for (const [name, title] of [
+    ['notification-panel', 'Notifications'],
+    ['host-monitor', 'Host monitor'],
+    ['v2-dialogs-new-session', 'Move to category'],
   ] as const) {
     test(`${title} gives touch controls a 44px target`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
@@ -508,9 +508,22 @@ test.describe('v2-dialogs modal refinements on touch', () => {
           await page.getByRole('button', { name: 'Session actions', exact: true }).click()
           await page.getByRole('button', { name: /^Move to category/ }).click()
         }
-        const targets = await page.getByRole('dialog', { name: title, exact: true }).locator(controls).all()
+        const dialog = page.getByRole('dialog', { name: title, exact: true })
+        if (name === 'notification-panel') {
+          const group = dialog.getByText(/^Session notifications \(/)
+          await group.click()
+          await expect(dialog.locator('.notification-group[open] .notification-link')).toBeVisible()
+        }
+        const targets = await dialog.locator('button, summary').filter({ visible: true }).all()
         expect(targets.length).toBeGreaterThan(0)
-        for (const target of targets) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        const undersized = []
+        for (const target of targets) {
+          const { width, height } = (await target.boundingBox())!
+          if (Math.min(width, height) < 44) {
+            undersized.push({ label: await target.getAttribute('aria-label') ?? await target.innerText(), width, height })
+          }
+        }
+        expect(undersized).toEqual([])
       } finally {
         fixture.assertHealthy()
       }

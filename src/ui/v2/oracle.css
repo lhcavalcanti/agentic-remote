@@ -1,1 +1,146 @@
-/* S6: Oracle panel and still face. */
+:root[data-ui="v2"] .v2-avatar {
+  display: block;
+  flex: none;
+}
+
+:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"] {
+  --oracle-face: var(--accent);
+  --oracle-antenna: var(--accent);
+}
+
+:root[data-ui="v2"] .v2-avatar:is([data-state="working"], [data-state="recovering"]) {
+  --oracle-antenna: var(--task);
+}
+
+:root[data-ui="v2"] .v2-avatar[data-state="offline"] {
+  --oracle-face: var(--muted);
+  --oracle-antenna: var(--border-strong);
+}
+
+:root[data-ui="v2"] .v2-avatar [data-pixel="a"] { fill: var(--oracle-antenna); }
+:root[data-ui="v2"] .v2-avatar [data-pixel="b"] { fill: var(--oracle-face); }
+:root[data-ui="v2"] .v2-avatar [data-pixel="e"] { fill: light-dark(var(--panel), var(--text)); }
+:root[data-ui="v2"] .v2-avatar [data-pixel="o"] { fill: light-dark(var(--text), var(--navigation)); }
+:root[data-ui="v2"] .v2-avatar [data-pixel="v"] { fill: light-dark(var(--text), var(--bg)); }
+
+:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"][data-size="16"] [data-pixel="o"] {
+  fill: var(--accent-foreground);
+}
+
+:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"][data-size="16"][data-state="offline"] [data-pixel="o"] {
+  fill: var(--muted-strong);
+}
+
+:root[data-ui="v2"] .v2-avatar:is([data-avatar="session"], [data-avatar="user"]) {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--avatar-size, 32px);
+  block-size: var(--avatar-size, 32px);
+  background: var(--panel-raised);
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .v2-avatar[data-size="20"] { --avatar-size: 20px; }
+:root[data-ui="v2"] .v2-avatar[data-size="48"] { --avatar-size: 48px; }
+
+:root[data-ui="v2"] .v2-avatar[data-avatar="session"] {
+  border: 1px solid var(--border-strong);
+  border-inline-start: 3px solid var(--muted);
+  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-sm) var(--radius-xs);
+}
+
+:root[data-ui="v2"] .v2-avatar[data-avatar="user"] {
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  font-size: calc(var(--avatar-size, 32px) * 0.46);
+}
+
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble .oracle-toggle__unread {
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  background: var(--accent-foreground);
+}
+
+:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar[data-size="16"]) {
+  align-self: center;
+}
+
+:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar[data-size="16"]) .oracle-toggle__unread {
+  inset-block-start: 0;
+  inset-inline-end: calc(-1 * var(--space-2));
+}
+
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble {
+  transition: none;
+}
+
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble:active {
+  transform: none;
+}
+
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble::after,
+:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar)::after {
+  content: none;
+}
+
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble:focus-visible {
+  outline-color: var(--focus-ring);
+}
+
+:root[data-ui="v2"] .manager-panel__header {
+  gap: var(--space-2);
+  padding: max(var(--space-3), var(--app-safe-area-top))
+    max(var(--space-3), var(--app-safe-area-right)) var(--space-3)
+    max(var(--space-4), var(--app-safe-area-left));
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .app-shell--signed-out .manager-panel__header {
+    padding-top: calc(var(--app-safe-area-top) + var(--sign-in-band));
+  }
+}
+
+:root[data-ui="v2"] .manager-panel__title h2 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .manager-panel__header > .icon-button {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  flex: none;
+}
+
+:root[data-ui="v2"] .manager-panel :is(
+  .manager-composer__actions > button, .oracle-mode > button, .oracle-runtime
+) {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .manager-composer__row:focus-within {
+  border-color: var(--focus-ring);
+}
+
+:root[data-ui="v2"] .manager-panel :where(button, a[href], summary, [role="separator"]):focus-visible,
+:root[data-ui="v2"] .manager-composer__row:has(textarea:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:root[data-ui="v2"] .oracle-queue__editor textarea:focus-visible {
+  outline-color: var(--focus-ring);
+}
+
+:root[data-ui="v2"] .manager-message--assistant:has(> .v2-avatar) {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: start;
+}
+
+:root[data-ui="v2"] .manager-message--assistant:has(> .v2-avatar) > :not(.v2-avatar) {
+  grid-column: 2;
+}

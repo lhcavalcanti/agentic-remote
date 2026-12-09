@@ -53,6 +53,7 @@ import {
 } from './session-navigation-view'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
+import { usePreviewFeature } from './preview-features'
 import { sessionOriginDescription } from './session-origin'
 import { dragsRow, splitRowListeners } from './session-list-sensors'
 import type { ScheduleLink } from './notifications/schedule-link'
@@ -217,6 +218,9 @@ function SortableSessionItem({
   /** Names its computer, as a category's rows come from several. */
   showComputer?: boolean
 }) {
+  const uiV2 = usePreviewFeature('uiV2')
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const actionsId = useId()
   const {
     attributes,
     listeners,
@@ -254,6 +258,7 @@ function SortableSessionItem({
       } ${
         selected ? 'session-item--active' : ''
       } ${closing ? 'session-item--closing' : ''} ${isDragging ? 'sortable-dragging' : ''}`}
+      data-actions-open={uiV2 && actionsOpen ? '' : undefined}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...press}
@@ -288,7 +293,10 @@ function SortableSessionItem({
             shortPath(session.cwd),
           ].filter(Boolean).join(', ')}
           className="session-item__open"
-          onClick={() => onSelectSession(session)}
+          onClick={() => {
+            if (actionsOpen) setActionsOpen(false)
+            onSelectSession(session)
+          }}
           title={`${session.title}\n${computerName} · ${session.cwd}\n${presentation.description}`}
           type="button"
           {...dragsRow}
@@ -349,7 +357,19 @@ function SortableSessionItem({
         ) : null}
         <SessionOriginRunLink provenance={session.provenance} onOpenRun={onOpenScheduleRun} />
       </div>
-      <div className="session-item__controls">
+      {uiV2 && !selected ? (
+        <button
+          aria-controls={actionsId}
+          aria-expanded={actionsOpen}
+          aria-label={`Session actions for ${session.title}`}
+          className="session-item__action-toggle"
+          onClick={() => setActionsOpen((open) => !open)}
+          type="button"
+        >
+          <Ellipsis aria-hidden="true" size={16} />
+        </button>
+      ) : null}
+      <div className="session-item__controls" id={uiV2 ? actionsId : undefined}>
         <button
           aria-label={`Close ${session.title}`}
           className="session-item__close"
@@ -443,6 +463,7 @@ function SortableComputerGroup({
   backgroundTasks: Record<string, BackgroundTaskSnapshot>
   selectedKey?: string
 }) {
+  const uiV2 = usePreviewFeature('uiV2')
   const {
     attributes,
     listeners,
@@ -485,16 +506,26 @@ function SortableComputerGroup({
         >
           <GripVertical size={14} />
         </span>
-        <span
+        {!uiV2 ? <span
           aria-label={computer.online ? 'Online' : 'Offline'}
           className={`computer-session-group__status ${
             computer.online ? 'computer-session-group__status--online' : ''
           }`}
           title={computer.online ? 'Online' : 'Offline'}
-        />
+        /> : null}
         <Monitor aria-hidden="true" className="computer-session-group__icon" size={14} />
-        <strong>{computer.name}</strong>
-        {!computer.online ? <span className="computer-offline">Offline</span> : null}
+        {uiV2 ? (
+          <span className="computer-session-group__identity">
+            <strong>{computer.name}</strong>
+            <span className="computer-session-group__role">{computer.isLocal ? 'This hub' : 'Paired computer'}</span>
+          </span>
+        ) : <strong>{computer.name}</strong>}
+        {uiV2 ? (
+          <span className={`computer-session-group__state computer-session-group__state--${computer.online ? 'online' : 'offline'}`}>
+            <span aria-hidden="true" className="status-dot" />
+            {computer.online ? 'Online' : 'Offline'}
+          </span>
+        ) : !computer.online ? <span className="computer-offline">Offline</span> : null}
         <small aria-label={`${sessions.length} of ${total} sessions`}>
           {filtering ? `${sessions.length}/${total}` : total}
         </small>
@@ -930,7 +961,7 @@ export function SessionNavigation({
   recentlyClosedCount?: number
   onOpenRecentlyClosed?: () => void
   compactHeading?: boolean
-  onManageComputers?: () => void
+  onManageComputers?: (opener: HTMLButtonElement) => void
   onBackToWorkspace?: () => void
   onQueryChange: (query: string) => void
   onFilterChange: (filter: SessionFilter) => void
@@ -1041,7 +1072,7 @@ export function SessionNavigation({
                 {refreshControl}
                 {closedControl}
                 {onManageComputers ? (
-                  <button className="session-action" onClick={onManageComputers} type="button">
+                  <button className="session-action" onClick={(event) => onManageComputers(event.currentTarget)} type="button">
                     <MonitorCog aria-hidden="true" size={15} />
                     <span>Manage computers</span>
                   </button>

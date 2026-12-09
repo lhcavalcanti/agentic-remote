@@ -6,7 +6,7 @@ export function SchedulerPermissionSettings({ allowed = false, onChange }: { all
   return (
     <section aria-label="Scheduler" className="app-settings-section">
       <h4>Scheduler</h4>
-      <label>
+      <label className="scheduler-permission-setting">
         <input checked={allowed} disabled={!onChange} onChange={(event) => onChange?.(event.target.checked)} type="checkbox" />
         Allow Oracle to propose allow-all schedules
       </label>

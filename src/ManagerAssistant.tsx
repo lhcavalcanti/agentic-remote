@@ -21,6 +21,9 @@ import {
   X,
 } from 'lucide-react'
 import { OracleIcon } from './oracle-icon'
+import { usePreviewFeature } from './preview-features'
+import { Avatar } from './ui/v2/components/Avatar'
+import { oracleFaceLabel, type OracleFaceState } from './ui/v2/components/oracle-face-state'
 import type {
   ManagerClientDefaults,
   ManagerAttachment,
@@ -479,12 +482,15 @@ const oracleRemarkPlugins = [remarkGfm, remarkSafeBreaks]
 const MarkdownMessage = memo(function MarkdownMessage({
   message,
   markdown,
+  preview,
 }: {
   message: ManagerMessage
   markdown: Components
+  preview: boolean
 }) {
   return (
     <li className={`manager-message manager-message--${message.role}`}>
+      {preview && message.role === 'assistant' ? <Avatar variant="oracle" size={32} state="replied" /> : null}
       <div className="manager-message__markdown message__content">
         <ReactMarkdown components={markdown} remarkPlugins={oracleRemarkPlugins}>
           {message.content}
@@ -496,9 +502,12 @@ const MarkdownMessage = memo(function MarkdownMessage({
   )
 })
 
-const StreamingReply = memo(function StreamingReply({ content, markdown }: { content: string; markdown: Components }) {
+const StreamingReply = memo(function StreamingReply({
+  content, markdown, preview,
+}: { content: string; markdown: Components; preview: boolean }) {
   return (
     <li aria-busy="true" className="manager-message manager-message--assistant manager-message--streaming">
+      {preview ? <Avatar variant="oracle" size={32} state="replying" /> : null}
       <div className="manager-message__markdown message__content">
         <ReactMarkdown components={markdown} remarkPlugins={oracleRemarkPlugins}>
           {content}
@@ -687,6 +696,7 @@ export function OracleButton({
   shortcutLabel,
   compact = false,
   floating = false,
+  navigation = false,
   className = '',
   offscreen = false,
 }: {
@@ -697,20 +707,28 @@ export function OracleButton({
   compact?: boolean
   /** The round bubble that sits with Scroll to latest. */
   floating?: boolean
+  /** The compact v2 glyph used in the shell's phone bar and desktop rail. */
+  navigation?: boolean
   className?: string
   /** In a layer that is out of view, such as a closed drawer; focus never returns here. */
   offscreen?: boolean
 }) {
+  const preview = usePreviewFeature('uiV2')
   if (!indicator.available) return null
+  const faceSize = preview ? floating ? 48 : navigation ? 16 : undefined : undefined
   const working = indicator.status === 'working' || indicator.status === 'recovering'
   // Every state that holds at once is announced, not just the first.
+  const state = preview
+    ? indicator.status === 'idle' ? undefined : oracleFaceLabel[indicator.status].toLowerCase()
+    : working ? 'working' : indicator.status === 'offline' ? "couldn't answer" : undefined
   const states = [
-    working ? 'working' : indicator.status === 'offline' ? "couldn't answer" : undefined,
+    state,
     indicator.unread ? 'new reply' : undefined,
   ].filter(Boolean)
   return (
     <button
       aria-controls="oracle-panel"
+      aria-description={preview && indicator.status === 'idle' ? oracleFaceLabel.idle : undefined}
       aria-expanded={open}
       aria-label={['Oracle', ...states].join(', ')}
       data-oracle-offscreen={offscreen ? '' : undefined}
@@ -724,7 +742,8 @@ export function OracleButton({
       type="button"
     >
       <span className="oracle-toggle__mark">
-        <OracleIcon aria-hidden="true" size={floating ? 22 : 18} strokeWidth={1.8} />
+        {faceSize ? <Avatar decorative variant="oracle" size={faceSize} state={indicator.status} />
+          : <OracleIcon aria-hidden="true" size={floating ? 22 : 18} strokeWidth={1.8} />}
         {indicator.unread ? <span aria-hidden="true" className="oracle-toggle__unread" /> : null}
       </span>
       {compact || floating ? null : <span className="header-action-label">Oracle</span>}
@@ -762,7 +781,7 @@ export function ManagerAssistant({
   onOpenChange: (open: boolean) => void
   onIndicatorChange: (indicator: OracleIndicator) => void
   onOpenSession: (ref: ManagerSessionRef) => boolean
-  onOpenSettings: () => void
+  onOpenSettings: (opener: HTMLButtonElement) => void
   controlRef?: MutableRefObject<OracleControl | undefined>
   /** Width taken on the left, such as the sessions list, that the panel may not reach into. */
   reservedLeft?: number
@@ -782,6 +801,7 @@ export function ManagerAssistant({
   onRequestSessionFocus?: () => boolean
   scheduleProposalEpoch?: number
 }) {
+  const preview = usePreviewFeature('uiV2')
   const [storedDraft] = useState(readStoredOracleDraft)
   const [snapshot, setSnapshot] = useState<ManagerSnapshot>()
   const snapshotRef = useRef<ManagerSnapshot | undefined>(undefined)
@@ -1442,6 +1462,13 @@ export function ManagerAssistant({
   const runtimeLabel = model
     ? `${model}${settings?.model ? settings.reasoningEffort ? ` · ${settings.reasoningEffort}` : '' : settings?.defaultReasoningEffort ? ` · ${settings.defaultReasoningEffort}` : ''}`
     : 'Copilot default model'
+  let faceState: OracleFaceState = snapshot.status
+  if (snapshot.status !== 'offline') {
+    if (conversation.state === 'reconnecting') faceState = 'recovering'
+    else if (conversation.state === 'listening' || conversation.state === 'speech') faceState = 'listening'
+    else if (conversation.state === 'thinking' || conversation.state === 'transcribing') faceState = 'thinking'
+    else if (conversation.state === 'speaking') faceState = 'speaking'
+  }
 
   return (
     <section
@@ -1461,9 +1488,9 @@ export function ManagerAssistant({
     >
       <div className="oracle-resizer" {...panelWidth.separator} />
       <header className="manager-panel__header">
-        <span aria-hidden="true" className={`manager-panel__mark${working ? ' manager-panel__mark--working' : ''}`}>
+        {preview ? <Avatar variant="oracle" size={48} state={faceState} /> : <span aria-hidden="true" className={`manager-panel__mark${working ? ' manager-panel__mark--working' : ''}`}>
           <OracleIcon size={18} strokeWidth={1.8} />
-        </span>
+        </span>}
         <div className="manager-panel__title">
           <h2>Oracle</h2>
           <p className={`manager-panel__status manager-panel__status--${snapshot.status}`} role="status">
@@ -1576,10 +1603,10 @@ export function ManagerAssistant({
               if (message.role === 'activity') {
                 return <ActivityRow key={message.id} message={message} onOpenSession={openSession} />
               }
-              return <MarkdownMessage key={message.id} markdown={markdown} message={message} />
+              return <MarkdownMessage key={message.id} markdown={markdown} message={message} preview={preview} />
             })}
             {streaming ? (
-              <StreamingReply content={streaming.content} markdown={markdown} />
+              <StreamingReply content={streaming.content} markdown={markdown} preview={preview} />
             ) : working ? (
               <li className="manager-message manager-message--thinking">
                 <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={14} />
@@ -1981,7 +2008,7 @@ export function ManagerAssistant({
           <button
             aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
             className="oracle-runtime"
-            onClick={onOpenSettings}
+            onClick={(event) => onOpenSettings(event.currentTarget)}
             title="Change Oracle's model in App settings"
             type="button"
           >

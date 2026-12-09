@@ -12,7 +12,7 @@ interface PhoneNavBarProps {
   sessionsButtonRef?: Ref<HTMLButtonElement>
   onOracle: (keyboard: boolean) => void
   onSessions: (keyboard: boolean) => void
-  onSettings: () => void
+  onSettings: (opener: HTMLButtonElement) => void
   onNewSession: () => void
 }
 
@@ -24,7 +24,7 @@ export function PhoneNavBar({
     <div className="v2-phone-nav">
       <nav aria-label="Phone navigation" className="v2-phone-nav__pill">
         {oracle.available ? (
-          <OracleButton className="v2-phone-nav__action" indicator={oracle} onToggle={(event) => onOracle(event.detail === 0)} open={oracleOpen} />
+          <OracleButton navigation className="v2-phone-nav__action" indicator={oracle} onToggle={(event) => onOracle(event.detail === 0)} open={oracleOpen} />
         ) : (
           <button aria-label="Oracle, unavailable" className="v2-phone-nav__action" disabled type="button">
             <OracleIcon aria-hidden="true" size={18} strokeWidth={1.8} />
@@ -43,7 +43,7 @@ export function PhoneNavBar({
           <List aria-hidden="true" size={21} />
           <span>Sessions</span>
         </button>
-        <button className="v2-phone-nav__action" onClick={onSettings} type="button">
+        <button className="v2-phone-nav__action" onClick={(event) => onSettings(event.currentTarget)} type="button">
           <Settings aria-hidden="true" size={20} />
           <span>Settings</span>
         </button>

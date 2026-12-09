@@ -1,1 +1,281 @@
 /* S7: Settings page. */
+:root[data-ui="v2"] .app-shell[data-settings-page] >
+  :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
+  visibility: hidden;
+}
+
+:root[data-ui="v2"] .v2-settings-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+}
+
+:root[data-ui="v2"] .v2-settings-page {
+  --settings-inline-start: max(var(--space-4), var(--app-safe-area-left));
+  --settings-inline-end: max(var(--space-4), var(--app-safe-area-right));
+  --settings-block-end: max(var(--space-4), var(--app-safe-area-bottom));
+  --settings-control-border: color-mix(in srgb, var(--text) 40%, var(--border-strong));
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+:root[data-ui="v2"] .v2-settings-page__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: calc(var(--space-2) + var(--app-content-safe-area-top, 0px))
+    var(--settings-inline-end) var(--space-2) var(--settings-inline-start);
+  border-bottom: 1px solid var(--border);
+  background: var(--navigation);
+}
+
+:root[data-ui="v2"] .app-shell--signed-out .v2-settings-page__header {
+  padding-top: calc(var(--space-2) + var(--app-safe-area-top));
+}
+
+:root[data-ui="v2"] .app-shell--keyboard-open .v2-settings-page__header {
+  padding-top: var(--space-2);
+}
+
+:root[data-ui="v2"] .v2-settings-page__header h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .v2-settings-page__header > button {
+  width: var(--target-min);
+  height: var(--target-min);
+  flex: none;
+  border-radius: var(--radius-sm);
+}
+
+:root[data-ui="v2"] .v2-settings-page > .sign-in-notice {
+  flex: none;
+  margin: var(--space-2) var(--settings-inline-end) 0 var(--settings-inline-start);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation {
+  grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+  gap: 0;
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__search {
+  grid-column: 1;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-3) var(--space-2) var(--settings-inline-start);
+  border-inline-end: 1px solid var(--border);
+  background: var(--navigation);
+  font-size: var(--font-size-sm);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(.dialog-input, .dialog-select, .settings-display-name-input) {
+  min-height: var(--target-min);
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+  border-color: var(--settings-control-border);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__categories {
+  min-height: 0;
+  padding: 0 var(--space-3) var(--settings-block-end) var(--settings-inline-start);
+  border-inline-end: 1px solid var(--border);
+  background: var(--navigation);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__categories > button {
+  min-height: var(--target-min);
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--muted-strong);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__categories > button > svg {
+  flex: none;
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__categories > button:is(:hover, [aria-current="page"]) {
+  color: var(--text);
+  background: var(--panel-raised);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__categories > button[aria-current="page"] {
+  border-color: var(--focus-ring);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(.settings-navigation__categories small, .settings-navigation__scope) {
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__content {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-6) var(--settings-inline-end) var(--settings-block-end) var(--space-7);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(.settings-navigation__categories, .settings-navigation__content) {
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-2);
+}
+
+:root[data-ui="v2"] .v2-settings-page .app-settings-group {
+  max-width: 55rem;
+  padding: 0;
+}
+
+:root[data-ui="v2"] .v2-settings-page .app-settings-group > h3 {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  line-height: var(--line-height-2xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-navigation__scope {
+  margin: var(--space-1) 0 var(--space-4);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(.app-settings-group__body, .app-settings-stack) {
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .v2-settings-page .app-settings-group .app-settings-section {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v2"] .v2-settings-page .app-settings-section h4 {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .v2-settings-page .settings-scope {
+  border-radius: var(--radius-xs);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(
+  button, summary, .appearance-option, .accent-theme-option, .notification-scope-option,
+  .statusline-toggle, .statusline-options label, .push-device__generic, .scheduler-permission-setting,
+  .sign-in-notice a
+) {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(.scheduler-permission-setting, .sign-in-notice a) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .v2-settings-page .accent-theme-option::after {
+  content: "";
+  display: block;
+  width: var(--space-2);
+  height: var(--space-3);
+  margin-inline-start: auto;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  visibility: hidden;
+}
+
+:root[data-ui="v2"] .v2-settings-page .accent-theme-option:has(input:checked)::after {
+  visibility: visible;
+}
+
+:root[data-ui="v2"] .v2-settings-page :is(button, .dialog-input, .dialog-select, summary):focus-visible,
+:root[data-ui="v2"] .v2-settings-page :is(
+  .appearance-option, .accent-theme-option, .notification-scope-option, .statusline-toggle, .statusline-options label
+):has(input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .v2-settings-page .primary-button:focus-visible {
+  outline-color: var(--accent-contrast);
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .v2-settings-page {
+    --settings-inline-start: max(var(--space-3), var(--app-safe-area-left));
+    --settings-inline-end: max(var(--space-3), var(--app-safe-area-right));
+  }
+
+  :root[data-ui="v2"] .v2-settings-page .settings-navigation {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :root[data-ui="v2"] .v2-settings-page :is(.settings-navigation__search, .settings-navigation__categories) {
+    padding-inline: var(--settings-inline-start) var(--settings-inline-end);
+    border-inline-end: 0;
+  }
+
+  :root[data-ui="v2"] .v2-settings-page .settings-navigation__categories {
+    flex: 1;
+  }
+
+  :root[data-ui="v2"] .v2-settings-page .settings-navigation__content {
+    display: none;
+    padding: var(--space-3) var(--settings-inline-end) var(--settings-block-end) var(--settings-inline-start);
+  }
+
+  :root[data-ui="v2"] .v2-settings-page .settings-navigation--page .settings-navigation__categories {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .v2-settings-page .settings-navigation--page .settings-navigation__content {
+    display: block;
+    flex: 1;
+  }
+
+  :root[data-ui="v2"] .v2-settings-page .settings-navigation__back {
+    display: inline-flex;
+    margin-bottom: var(--space-3);
+  }
+}
+
+@media (max-width: 480px) {
+  :root[data-ui="v2"] .v2-settings-page :is(.appearance-options, .accent-theme-list) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 961px) {
+  :root[data-ui="v2"] .app-shell[data-settings-page] > .sidebar > .shell-rail {
+    visibility: visible;
+    z-index: 29;
+    background: var(--navigation);
+  }
+
+  :root[data-ui="v2"] .v2-settings-surface {
+    inset-inline-start: var(--v2-rail-width);
+  }
+
+  :root[data-ui="v2"] .app-shell[data-settings-page] .shell-rail__entry[aria-current="page"] {
+    background: var(--panel-soft);
+  }
+}

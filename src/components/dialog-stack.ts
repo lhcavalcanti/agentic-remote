@@ -30,3 +30,41 @@ export function subscribeDialogFrames(listener: () => void): () => void {
     listeners.delete(listener)
   }
 }
+
+/** Leave the active frame and its ancestry operable, including a portaled backdrop. */
+export function isolateDialogBackground(dialog: HTMLElement, isActive: () => boolean): () => void {
+  const owned = new Set<HTMLElement>()
+  const branches = new Map<HTMLElement, HTMLElement>()
+  for (let node = dialog; node.parentElement; node = node.parentElement) {
+    branches.set(node.parentElement, node)
+    if (node.parentElement === document.body) break
+  }
+
+  function reconcile() {
+    if (!isActive()) return
+    const background = new Set<HTMLElement>()
+    for (const [parent, branch] of branches) {
+      for (const sibling of parent.children) {
+        if (sibling !== branch && sibling instanceof HTMLElement) background.add(sibling)
+      }
+    }
+    for (const element of owned) {
+      if (background.has(element)) continue
+      element.removeAttribute('inert')
+      owned.delete(element)
+    }
+    for (const element of background) {
+      if (element.hasAttribute('inert')) continue
+      element.setAttribute('inert', '')
+      owned.add(element)
+    }
+  }
+
+  reconcile()
+  const observer = new MutationObserver(reconcile)
+  for (const parent of branches.keys()) observer.observe(parent, { childList: true })
+  return () => {
+    observer.disconnect()
+    for (const element of owned) element.removeAttribute('inert')
+  }
+}

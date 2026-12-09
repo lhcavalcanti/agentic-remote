@@ -270,7 +270,30 @@ for (const viewport of uiViewports) {
               content: '.notification-scope-option:has(input[aria-label="UI v2"]) { display: none; }',
             })
           }
-          await expect(page).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+          const snapshot = `${viewport.name}-${name}.png`
+          if (name === 'v2-dialogs-new-session' || name === 'v2-dialogs-close-session-light') {
+            const dialog = page.getByRole('dialog')
+            const phoneLayout = viewport.viewport.width <= 960
+            await expect(dialog).toHaveCSS('border-top-left-radius', phoneLayout ? '16px' : '12px')
+            const panel = (await dialog.boundingBox())!
+            const shell = (await page.locator('.app-shell').boundingBox())!
+            if (phoneLayout) {
+              expect(panel.y + panel.height).toBeCloseTo(shell.y + shell.height, 0)
+              expect(panel.width).toBeCloseTo(shell.width, 0)
+            } else {
+              expect(panel.y + panel.height / 2).toBeCloseTo(shell.y + shell.height / 2, 0)
+            }
+            const min = viewport.hasTouch ? 44 : 32
+            for (const control of await dialog.locator(
+              '.primary-button, .secondary-button, .danger-button, .icon-button, .dialog-select, .dialog-tab',
+            ).all()) {
+              const box = (await control.boundingBox())!
+              expect(Math.min(box.width, box.height), await control.getAttribute('class') ?? '').toBeGreaterThanOrEqual(min)
+            }
+            await expect(dialog).toHaveScreenshot(snapshot, lockedScreenshot)
+          } else {
+            await expect(page).toHaveScreenshot(snapshot, lockedScreenshot)
+          }
         } finally {
           fixture.assertHealthy()
         }
@@ -310,6 +333,124 @@ test('v2-baseline preserves a platform-provided shell safe area', async ({ page,
   } finally {
     fixture.assertHealthy()
   }
+})
+
+test.describe('v2-dialogs keyboard and contrast', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+
+  for (const appearance of ['graphite', 'light'] as const) {
+    test(`${appearance} control and focus contrast across the six accents`, async ({ page, baseURL }) => {
+      const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
+      try {
+        const shell = page.locator('.app-shell[data-ui="v2"]')
+        for (const theme of [page.locator('html'), shell]) {
+          await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+        }
+        const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+        const field = dialog.getByRole('combobox', { name: 'Computer', exact: true })
+        const primary = dialog.getByRole('button', { name: 'Create session', exact: true })
+        const close = dialog.getByRole('button', { name: 'Close', exact: true })
+        await page.keyboard.press('Tab')
+        await expect(close).toBeFocused()
+        await expect(close).toHaveCSS('outline-width', '2px')
+        await expect(close).toHaveCSS('outline-style', 'solid')
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          await page.mouse.move(0, 0)
+          expect(await close.evaluate(paintedContrast, 'outlineColor' as const), `${accent} focus`).toBeGreaterThanOrEqual(3)
+          expect(await field.evaluate(paintedContrast, 'borderTopColor' as const), `${accent} field border`).toBeGreaterThanOrEqual(3)
+          expect(await field.evaluate(paintedContrast), `${accent} field text`).toBeGreaterThanOrEqual(4.5)
+          expect(await primary.evaluate(paintedContrast), `${accent} primary text`).toBeGreaterThanOrEqual(4.5)
+          await primary.hover()
+          expect(await primary.evaluate(paintedContrast), `${accent} primary hover text`).toBeGreaterThanOrEqual(4.5)
+        }
+        await close.click()
+        await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+        await page.getByRole('group', { name: 'Session actions', exact: true })
+          .getByRole('button', { name: 'Close session', exact: true }).click()
+        const confirmation = page.getByRole('dialog', { name: 'Close session', exact: true })
+        for (const label of ['Cancel', 'Delete permanently']) {
+          const action = confirmation.getByRole('button', { name: label, exact: true })
+          expect(await action.evaluate(paintedContrast), `${label} text`).toBeGreaterThanOrEqual(4.5)
+          expect(await action.evaluate(paintedContrast, 'borderTopColor' as const), `${label} border`).toBeGreaterThanOrEqual(3)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+
+  test('only the top dialog takes focus, then Escape restores the opening control', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
+    try {
+      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+      const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+      const background = (await composer.elementHandle())!
+      await page.getByRole('button', { name: 'Session knowledge', exact: true }).click()
+      await page.getByRole('button', { name: 'Choose Knowledge root', exact: true }).click()
+      const chooser = page.getByRole('dialog', { name: 'Choose a session root' })
+      await chooser.getByText('Manage shared folders', { exact: true }).click()
+      const review = chooser.getByRole('button', { name: /^Review removal of/ }).first()
+      await review.focus()
+      await page.keyboard.press('Enter')
+      const top = page.getByRole('dialog', { name: 'Remove Knowledge folder?' })
+      await expect(top).toBeVisible()
+      await expect(chooser.locator('xpath=ancestor::*[@inert][1]')).toHaveCount(1)
+      await background.evaluate((element) => element.focus())
+      await expect(top).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(top.getByRole('button', { name: 'Remove from Knowledge' })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(top.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(top).toHaveCount(0)
+      await expect(review).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('v2-dialogs on a narrow touch viewport', () => {
+  test.use({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('keeps the portaled picker keyboard quiet and text inputs reachable above the keyboard', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
+    try {
+      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+      const history = page.getByRole('button', { name: 'Sent messages', exact: true })
+      if (!await history.isVisible()) await page.getByRole('button', { name: 'Session panel', exact: true }).click()
+      await history.click()
+      const sent = page.locator('.app-shell').getByRole('dialog', { name: 'Sent messages', exact: true })
+      await expect(sent).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(sent).toHaveCount(0)
+
+      await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+      await page.getByRole('group', { name: 'Session actions', exact: true })
+        .getByRole('button', { name: 'Rename session', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Rename session', exact: true })
+      const field = dialog.getByRole('textbox', { name: 'Session name' })
+      await expect(field).toBeFocused()
+      await page.evaluate(() => {
+        const viewport = new EventTarget()
+        Object.defineProperties(viewport, { height: { value: 380 }, offsetTop: { value: 0 } })
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
+        window.dispatchEvent(new Event('resize'))
+      })
+      await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+      await expect(field).toHaveCSS('font-size', '16px')
+      const panel = (await dialog.boundingBox())!
+      expect(panel.y).toBeGreaterThanOrEqual(0)
+      expect(panel.y + panel.height).toBeLessThanOrEqual(380)
+      const submit = dialog.getByRole('button', { name: 'Rename session', exact: true })
+      await submit.scrollIntoViewIfNeeded()
+      await expect(submit).toBeInViewport({ ratio: 1 })
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 test.describe('speech-to-text models on a phone', () => {
@@ -1356,8 +1497,8 @@ async function expectTouchTargets(controls: Locator[], minimum = { width: 40, he
   }
 }
 
-/** WCAG contrast of an element's colour over the backgrounds painted behind it. */
-function paintedContrast(element: Element) {
+/** WCAG contrast of text or a control edge over the adjacent painted surface. */
+function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 'borderTopColor' = 'color') {
   const canvas = document.createElement('canvas')
   canvas.width = 1
   canvas.height = 1
@@ -1373,13 +1514,14 @@ function paintedContrast(element: Element) {
   const over = (top: number[], below: number[]) =>
     [0, 1, 2].map((channel) => top[channel] * top[3] + below[channel] * (1 - top[3])).concat(1)
   const layers: number[][] = []
-  for (let node: Element | null = element; node; node = node.parentElement) {
+  const start = property === 'outlineColor' ? element.parentElement : element
+  for (let node = start; node; node = node.parentElement) {
     const layer = rgba(getComputedStyle(node).backgroundColor)
     if (layer[3] > 0) layers.unshift(layer)
     if (layer[3] === 1) break
   }
   const background = layers.reduce((below, layer) => over(layer, below), [255, 255, 255, 1])
-  const foreground = over(rgba(getComputedStyle(element).color), background)
+  const foreground = over(rgba(getComputedStyle(element)[property]), background)
   const luminance = (color: number[]) => {
     const [red, green, blue] = color.slice(0, 3).map((value) => {
       const channel = value / 255

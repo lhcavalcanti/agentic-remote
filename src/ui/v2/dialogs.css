@@ -1,1 +1,146 @@
-/* S3: Dialogs, sheets and controls. */
+/* Settings owns its page chrome; Sent messages keeps its desktop popover. */
+:root[data-ui="v2"] .dialog-backdrop:not(:has(> :is(.app-settings-dialog, .composer-history))) {
+  background: rgb(0 0 0 / 45%);
+  backdrop-filter: none;
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) {
+  --dialog-control-border: color-mix(in srgb, var(--text) 40%, var(--border-strong));
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-3);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .dialog__header {
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .dialog__header > :first-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .dialog__header h2 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-lg);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .dialog__header .eyebrow {
+  margin-bottom: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(.primary-button, .secondary-button, .danger-button) {
+  min-block-size: max(var(--target-min), calc(var(--space-7) + var(--space-1)));
+  min-inline-size: var(--target-min);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-sm);
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .primary-button {
+  border: 1px solid var(--focus-ring);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .secondary-button {
+  border-color: var(--dialog-control-border);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .secondary-button:hover:not(:disabled) {
+  background: var(--panel-soft);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .danger-button {
+  border-color: var(--danger);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .icon-button {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(.field, .dialog-field) {
+  color: var(--muted-strong);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) .field__hint {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+  .dialog-input, .dialog-select, .composer-history__search, .notification-search input
+) {
+  block-size: auto;
+  min-block-size: max(var(--target-min), calc(var(--space-7) + var(--space-2)));
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border-color: var(--dialog-control-border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+  .dialog-input, .dialog-select, .composer-history__search, .notification-search input
+)[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+  .dialog-tab, .folder-picker__list > button, .tmux-session-option
+) {
+  min-block-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+  a[href], button, input, select, textarea, summary, [tabindex]
+):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Keep the focus ring inside the form's scrollport at its inline edges. */
+:root[data-ui="v2"] .new-session-dialog > form {
+  padding: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .dialog-backdrop:has(> .composer-history) {
+    background: rgb(0 0 0 / 45%);
+    backdrop-filter: none;
+  }
+
+  :root[data-ui="v2"] .dialog:not(.app-settings-dialog) {
+    width: 100%;
+    padding: var(--space-4) max(var(--space-4), var(--app-safe-area-right))
+      max(var(--space-4), var(--app-safe-area-bottom))
+      max(var(--space-4), var(--app-safe-area-left));
+    border-radius: calc(var(--radius-lg) + var(--radius-xs)) calc(var(--radius-lg) + var(--radius-xs)) 0 0;
+  }
+
+  :root[data-ui="v2"] .dialog:is(.session-root-dialog--chooser, .workspace-dialog) {
+    border-radius: 0;
+  }
+
+  :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+    .dialog-input, .dialog-select, .composer-history__search, .notification-search input
+  ) {
+    font-size: max(16px, var(--font-size-lg));
+  }
+}

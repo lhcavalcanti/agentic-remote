@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
 import { SignInExpiredNotice } from '../SignInExpiredNotice'
-import { innermostDialogFrame, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
+import { usePreviewFeature } from '../preview-features'
+import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
 
 const dialogFocusable =
   'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
@@ -35,6 +36,14 @@ export function DialogFrame({
   useLayoutEffect(() => openDialogFrame(frame), [frame])
   const innermost = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame) === frame
   const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
+  const uiV2 = usePreviewFeature('uiV2')
+  const titleId = useId()
+
+  useLayoutEffect(() => {
+    if (uiV2 && innermost && dialog.current) {
+      return isolateDialogBackground(dialog.current, () => innermostDialogFrame() === frame)
+    }
+  }, [frame, innermost, uiV2])
 
   useEffect(() => {
     // The frame says `aria-modal`, which tells a reader the page behind it is
@@ -137,7 +146,8 @@ export function DialogFrame({
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section
-        aria-label={title}
+        aria-label={uiV2 ? undefined : title}
+        aria-labelledby={uiV2 ? titleId : undefined}
         aria-modal="true"
         className={`dialog ${className || ''}`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -148,7 +158,7 @@ export function DialogFrame({
         <div className="dialog__header">
           <div>
             <p className="eyebrow">{eyebrow}</p>
-            <h2>{title}</h2>
+            <h2 id={uiV2 ? titleId : undefined}>{title}</h2>
           </div>
           <button
             aria-label="Close"

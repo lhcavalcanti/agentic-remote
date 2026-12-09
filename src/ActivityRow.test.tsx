@@ -60,7 +60,7 @@ function row(status: ActivityStatus = 'completed', overrides: Partial<ChatMessag
 }
 
 /** Owns which rows are open, as the conversation does: one stable toggle for every row. */
-function Transcript({ messages, sessionId }: { messages: ChatMessage[]; sessionId: string }) {
+function Transcript({ messages, sessionId, uiV2 }: { messages: ChatMessage[]; sessionId: string; uiV2?: boolean }) {
   const [open, setOpen] = useState<string[]>([])
   const toggle = useCallback((id: string) => {
     setOpen((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id])
@@ -76,6 +76,7 @@ function Transcript({ messages, sessionId }: { messages: ChatMessage[]; sessionI
           message={message}
           onToggle={toggle}
           sessionId={sessionId}
+          uiV2={uiV2}
         />
       ))}
     </>
@@ -83,16 +84,16 @@ function Transcript({ messages, sessionId }: { messages: ChatMessage[]; sessionI
 }
 
 /** Each transcript is a session of its own, so no test reads another's cached call. */
-function renderTranscript(messages: ChatMessage[], pauseFollowing = () => {}) {
+function renderTranscript(messages: ChatMessage[], pauseFollowing = () => {}, initialUiV2 = false) {
   session += 1
   const sessionId = `session-${session}`
-  const tree = (next: ChatMessage[]) => (
+  const tree = (next: ChatMessage[], uiV2: boolean) => (
     <PauseFollowingContext.Provider value={pauseFollowing}>
-      <Transcript messages={next} sessionId={sessionId} />
+      <Transcript messages={next} sessionId={sessionId} uiV2={uiV2} />
     </PauseFollowingContext.Provider>
   )
-  const view = render(tree(messages))
-  return { sessionId, rerender: (next: ChatMessage[]) => view.rerender(tree(next)) }
+  const view = render(tree(messages, initialUiV2))
+  return { sessionId, rerender: (next: ChatMessage[], uiV2 = initialUiV2) => view.rerender(tree(next, uiV2)) }
 }
 
 const toggleFor = (name: RegExp) => screen.getByRole('button', { name })
@@ -107,6 +108,21 @@ describe('ActivityRow', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView
     delete (navigator as Partial<Navigator> & { clipboard?: Clipboard }).clipboard
     delete (document as Partial<Document>).execCommand
+  })
+
+  it('shows a text status on existing activity when the v2 preview is enabled', async () => {
+    const message = row()
+    const { rerender } = renderTranscript([message])
+    const toggle = toggleFor(/^Completed: Bash · Run the activity tests/)
+    expect(within(toggle).queryByText('Completed')).not.toBeInTheDocument()
+
+    rerender([message], true)
+    expect(within(toggle).getByText('Completed')).toBeVisible()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText(output, raw)).toBeVisible()
   })
 
   it('opens a tool row onto its complete call and closes it again, reading the call once', async () => {

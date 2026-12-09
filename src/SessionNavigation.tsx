@@ -8,6 +8,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Ellipsis,
@@ -18,6 +19,7 @@ import {
   Mail,
   MailOpen,
   Monitor,
+  MonitorCog,
   LayersPlus,
   Plus,
   RefreshCw,
@@ -30,6 +32,7 @@ import type {
   ManagedSession,
 } from '../shared/contracts'
 import { CLOSED_SESSION_RETENTION_DAYS } from '../shared/closed-sessions'
+import { SessionActions as ActionDisclosure } from './SessionActions'
 import {
   computerTone,
   executionModeName,
@@ -892,6 +895,9 @@ export function SessionNavigation({
   signInExpired,
   recentlyClosedCount,
   onOpenRecentlyClosed,
+  compactHeading,
+  onManageComputers,
+  onBackToWorkspace,
   categoryActions,
   ...actions
 }: SessionActions & {
@@ -923,6 +929,9 @@ export function SessionNavigation({
   /** How many closed sessions can still be reopened, once known. */
   recentlyClosedCount?: number
   onOpenRecentlyClosed?: () => void
+  compactHeading?: boolean
+  onManageComputers?: (opener: HTMLButtonElement) => void
+  onBackToWorkspace?: () => void
   onQueryChange: (query: string) => void
   onFilterChange: (filter: SessionFilter) => void
   onShowHiddenChange: (show: boolean) => void
@@ -951,12 +960,65 @@ export function SessionNavigation({
     }
   }, [counts.all, loading])
 
+  const orderControl = (
+    <label className="session-sort">
+      <select
+        aria-label="Session order"
+        onChange={(event) => onSortChange(sessionSortFrom(event.target.value))}
+        value={sort}
+      >
+        <option value="custom">Custom order</option>
+        <option value="recent">Recent activity</option>
+        <option value="attention">Attention first</option>
+        <option value="name">Name (A-Z)</option>
+      </select>
+      <ChevronDown aria-hidden="true" size={13} />
+    </label>
+  )
+  const refreshLabel = refreshState === 'stale'
+    ? 'Retry refreshing sessions and Oracle'
+    : 'Refresh sessions and Oracle'
+  const refreshControl = onRefresh ? (
+    <button
+      aria-busy={refreshState === 'refreshing'}
+      aria-label={refreshLabel}
+      className={compactHeading ? 'session-action' : 'icon-button session-list__refresh'}
+      disabled={refreshState === 'refreshing'}
+      onClick={onRefresh}
+      title="Reload sessions, Oracle and review state"
+      type="button"
+    >
+      <RefreshCw aria-hidden="true" size={15} />
+      {compactHeading ? <span>{refreshLabel}</span> : null}
+    </button>
+  ) : null
+  const closedControl = onOpenRecentlyClosed ? (
+    <button
+      aria-label={recentlyClosedCount
+        ? `Recently closed, ${recentlyClosedCount} session${recentlyClosedCount === 1 ? '' : 's'}`
+        : 'Recently closed'}
+      className={compactHeading ? 'session-action' : 'icon-button session-list__recently-closed'}
+      onClick={onOpenRecentlyClosed}
+      title={`Reopen a session closed in the last ${CLOSED_SESSION_RETENTION_DAYS} days`}
+      type="button"
+    >
+      <History aria-hidden="true" size={15} />
+      {compactHeading ? (
+        <span>Recently closed{recentlyClosedCount ? ` (${recentlyClosedCount})` : ''}</span>
+      ) : recentlyClosedCount ? (
+        <span aria-hidden="true" className="session-list__recently-closed-count">
+          {recentlyClosedCount > 99 ? '99+' : recentlyClosedCount}
+        </span>
+      ) : null}
+    </button>
+  ) : null
+
   return (
     <nav aria-label="Sessions" className="session-list">
       <div className="session-list__controls">
-        <div className="session-list__heading">
+        <div className={`session-list__heading${compactHeading ? ' session-list__heading--compact' : ''}`}>
           <div className="session-list__title">
-            <h2>Sessions <span>{counts.all}</span></h2>
+            <h2 tabIndex={compactHeading ? -1 : undefined}>Sessions <span>{counts.all}</span></h2>
             <small>
             {signInExpired
               ? 'Sign-in expired'
@@ -967,53 +1029,34 @@ export function SessionNavigation({
               : `${groups.filter(({ computer }) => computer.online).length}/${groups.length} online`}
             </small>
           </div>
-          <label className="session-sort">
-            <select
-              aria-label="Session order"
-              onChange={(event) => onSortChange(sessionSortFrom(event.target.value))}
-              value={sort}
-            >
-              <option value="custom">Custom order</option>
-              <option value="recent">Recent activity</option>
-              <option value="attention">Attention first</option>
-              <option value="name">Name (A-Z)</option>
-            </select>
-            <ChevronDown aria-hidden="true" size={13} />
-          </label>
+          {compactHeading ? null : orderControl}
           <div className="session-list__actions">
-            {onRefresh ? (
-              <button
-                aria-busy={refreshState === 'refreshing'}
-                aria-label={refreshState === 'stale'
-                  ? 'Retry refreshing sessions and Oracle'
-                  : 'Refresh sessions and Oracle'}
-                className="icon-button session-list__refresh"
-                disabled={refreshState === 'refreshing'}
-                onClick={onRefresh}
-                title="Reload sessions, Oracle and review state"
-                type="button"
+            {compactHeading ? (
+              <ActionDisclosure
+                className="v2-sessions-actions"
+                description="Sort and manage the Sessions list"
+                label="More session list actions"
               >
-                <RefreshCw aria-hidden="true" size={15} />
-              </button>
-            ) : null}
-            {onOpenRecentlyClosed ? (
-              <button
-                aria-label={recentlyClosedCount
-                  ? `Recently closed, ${recentlyClosedCount} session${recentlyClosedCount === 1 ? '' : 's'}`
-                  : 'Recently closed'}
-                className="icon-button session-list__recently-closed"
-                onClick={onOpenRecentlyClosed}
-                title={`Reopen a session closed in the last ${CLOSED_SESSION_RETENTION_DAYS} days`}
-                type="button"
-              >
-                <History aria-hidden="true" size={15} />
-                {recentlyClosedCount ? (
-                  <span aria-hidden="true" className="session-list__recently-closed-count">
-                    {recentlyClosedCount > 99 ? '99+' : recentlyClosedCount}
-                  </span>
+                {orderControl}
+                {refreshControl}
+                {closedControl}
+                {onManageComputers ? (
+                  <button className="session-action" onClick={(event) => onManageComputers(event.currentTarget)} type="button">
+                    <MonitorCog aria-hidden="true" size={15} />
+                    <span>Manage computers</span>
+                  </button>
                 ) : null}
-              </button>
-            ) : null}
+                {onBackToWorkspace ? (
+                  <button className="session-action" onClick={(event) => {
+                    event.preventDefault()
+                    onBackToWorkspace()
+                  }} type="button">
+                    <ArrowLeft aria-hidden="true" size={15} />
+                    <span>Back to workspace</span>
+                  </button>
+                ) : null}
+              </ActionDisclosure>
+            ) : <>{refreshControl}{closedControl}</>}
             <button
               aria-label="New session"
               className="icon-button session-list__new"

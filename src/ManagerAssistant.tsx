@@ -692,7 +692,7 @@ export function OracleButton({
 }: {
   indicator: OracleIndicator
   open: boolean
-  onToggle: () => void
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void
   shortcutLabel?: string
   compact?: boolean
   /** The round bubble that sits with Scroll to latest. */

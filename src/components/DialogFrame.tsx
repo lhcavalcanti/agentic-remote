@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
 import { SignInExpiredNotice } from '../SignInExpiredNotice'
-import { innermostDialogFrame, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
+import { usePreviewFeature } from '../preview-features'
+import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
 
 const dialogFocusable =
   'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
@@ -42,6 +43,14 @@ export function DialogFrame({
   const topFrame = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame)
   const innermost = topFrame === frame
   const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
+  const uiV2 = usePreviewFeature('uiV2')
+  const labelByTitle = page || uiV2
+
+  useLayoutEffect(() => {
+    if (!page && uiV2 && innermost && dialog.current) {
+      return isolateDialogBackground(dialog.current, () => innermostDialogFrame() === frame)
+    }
+  }, [frame, innermost, page, uiV2])
 
   useEffect(() => {
     if (!page) return
@@ -155,8 +164,8 @@ export function DialogFrame({
   return (
     <div className={page ? 'v2-settings-surface' : 'dialog-backdrop'} role="presentation" onMouseDown={page ? undefined : onClose}>
       <section
-        aria-label={page ? undefined : title}
-        aria-labelledby={page ? titleId : undefined}
+        aria-label={labelByTitle ? undefined : title}
+        aria-labelledby={labelByTitle ? titleId : undefined}
         aria-modal={page ? undefined : true}
         className={page ? className : `dialog ${className || ''}`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -167,7 +176,7 @@ export function DialogFrame({
         <div className={page ? 'v2-settings-page__header' : 'dialog__header'}>
           <div>
             {page ? null : <p className="eyebrow">{eyebrow}</p>}
-            <h2 id={page ? titleId : undefined} ref={pageTitle} tabIndex={page ? -1 : undefined}>{title}</h2>
+            <h2 id={labelByTitle ? titleId : undefined} ref={pageTitle} tabIndex={page ? -1 : undefined}>{title}</h2>
           </div>
           <button
             aria-label={page ? 'Close settings' : 'Close'}

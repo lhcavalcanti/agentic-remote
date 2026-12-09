@@ -948,7 +948,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "41f09f4c00adc97d53ba68c868cc0b7c7000195440d8649f0acf27715d335b7c",
+    "e2e/ui-locks.pw.ts": "2e61bb129fdfa9d8f474f03529e0322164c367a06a810b06344eb8f7480891c7",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -2273,16 +2273,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a9b294e96af81d0dd58493f6b3dd8e1e384d837ff88d41b4145332032eef0907",
+    "GRAPH_REPORT.md": "a4b51ed88773e817b76a3d0dac8bdb9f5add021610cc13de607f4299f61d7af7",
     "communities.json": "a3dd854180ef1cbe0d038156121032ae3ebb9fc66f9eda6eb02236803cd3e3a1",
-    "graph.html": "58091b06f0f64205a13f381ebc16538b59991b9eefccbc89c3a573272b99b9a0",
-    "graph.json": "80dbde5e62b282e185af660a2ae09a469e9a531f16ad6ac5927d4b54df92df0c"
+    "graph.html": "c982a0f3718ece8a9cf3f60d77a649997ec99a85543dbb2707370666890c285d",
+    "graph.json": "960177dfa0acf2b83b053942a83123b85cb6eb5bbd03e5fffcb308feafdc819d"
   },
   "schema_version": 1,
-  "source_commit": "3df3ec3056f17b7fd679fb1da0b67b332549ebf4",
-  "source_fingerprint": "0e69c98fb64ea03f391f19c375673efe0214f4a6111f6ce9e504ab181f6dac6e",
+  "source_commit": "86004845f892daa4de8eed3ff91492594261f530",
+  "source_fingerprint": "5ca744c773367e125972c97cc3f1adfaf458641d63151713028f6c8325eaab2d",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "src/App.tsx"
+    "e2e/ui-locks.pw.ts"
   ]
 }

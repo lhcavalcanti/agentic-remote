@@ -574,7 +574,13 @@ test.describe('v2-shell phone geometry', () => {
 
   test('reveals the new session after creating it over phone Oracle, but keeps Oracle on cancel', async ({ page, baseURL }) => {
     const fixture = await openV2Shell(page, baseURL!)
+    let finishCreation!: () => void
+    const creationReady = new Promise<void>((resolve) => { finishCreation = resolve })
     try {
+      await page.route((url) => /^\/api\/computers\/[^/]+\/sessions$/.test(url.pathname), async (route) => {
+        if (route.request().method() === 'POST') await creationReady
+        await route.fallback()
+      })
       const bar = page.locator('.v2-phone-nav')
       await bar.getByRole('button', { name: 'Oracle', exact: true }).tap()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
@@ -588,8 +594,15 @@ test.describe('v2-shell phone geometry', () => {
       await expect(dialog).toHaveCount(0)
       await expect(oracle).toHaveCount(0)
       await expect(page.locator('.workspace')).not.toHaveAttribute('inert')
+      const starting = page.getByRole('status', { name: 'Starting session' })
+      await expect(starting).toBeVisible()
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeFocused()
-    } finally { fixture.assertHealthy() }
+      finishCreation()
+      await expect(starting).toHaveCount(0)
+    } finally {
+      finishCreation()
+      fixture.assertHealthy()
+    }
   })
 
   test('keeps Tab in both directions out of a conversation covered by Sessions', async ({ page, baseURL }) => {

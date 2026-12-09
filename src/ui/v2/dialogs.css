@@ -123,13 +123,14 @@
 
 :root[data-ui="v2"] .workspace-dialog :is(
   .workspace-search > input, .workspace-search > button, .workspace-tree__path button,
-  .workspace-tree > .workspace-entry, .workspace-preview__back
+  .workspace-tree > .workspace-entry, .workspace-preview__header button,
+  .workspace-preview__actions > button, .pdf-viewer__controls > button
 ) {
   min-block-size: var(--target-min);
   min-inline-size: var(--target-min);
 }
 
-:root[data-ui="v2"] .workspace-dialog .workspace-tree__navigation {
+:root[data-ui="v2"] .workspace-dialog :is(.workspace-tree__navigation, .workspace-preview__actions) {
   flex-wrap: wrap;
 }
 
@@ -140,7 +141,10 @@
   outline-offset: 2px;
 }
 
-:root[data-ui="v2"] .dialog.composer-history .composer-history__message:focus-visible {
+:root[data-ui="v2"] :is(
+  .dialog.composer-history .composer-history__message,
+  .dialog.workspace-dialog .workspace-crumbs button
+):focus-visible {
   outline-offset: -2px;
 }
 

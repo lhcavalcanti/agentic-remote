@@ -481,6 +481,34 @@ test.describe('v2-dialogs modal refinements on touch', () => {
       }))
       expect(sizes.filter(({ width, height }) => Math.min(width, height) < 44)).toEqual([])
       await assertNoHorizontalOverflow(page)
+
+      await search.press('Tab')
+      await expect(submit).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(breadcrumb).toBeFocused()
+      await expect(breadcrumb).toHaveCSS('outline-style', 'solid')
+      await expect(breadcrumb).toHaveCSS('outline-offset', '-2px')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('Session files keeps document navigation and preview actions at 44px', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 844 })
+    const fixture = await createUIScenes(baseURL, { uiV2: true })
+      .find(({ name }) => name === 'conversation')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'Browse current session folder', exact: true }).click()
+      const files = page.getByRole('dialog', { name: 'Session files', exact: true })
+      await files.getByRole('button', { name: 'handbook', exact: true }).click()
+      await files.getByRole('button', { name: /^agent-workspace\.md/ }).click()
+      await files.getByRole('link', { name: 'release checklist', exact: true }).click()
+      await expect(files.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
+      await expect(files.getByRole('button', { name: 'Previous document', exact: true })).toBeEnabled()
+      await expect(files.getByRole('button', { name: 'Insert path', exact: true })).toBeEnabled()
+      const controls = files.locator('.workspace-preview__header button, .workspace-preview__actions button')
+      await expectTouchTargets(await controls.filter({ visible: true }).all(), { width: 44, height: 44 })
+      await assertNoHorizontalOverflow(page)
     } finally {
       fixture.assertHealthy()
     }

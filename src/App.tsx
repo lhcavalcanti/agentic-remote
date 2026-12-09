@@ -67,6 +67,8 @@ import {
 import type { ShortcutBinding, ShortcutId } from './app-shortcuts'
 import { AppSettingsDialog } from './settings/AppSettingsDialog'
 import { ShellNavigation } from './rail/ShellNavigation'
+import { DesktopRail } from './ui/v2/components/DesktopRail'
+import { PhoneNavBar, phoneSessionsId } from './ui/v2/components/PhoneNavBar'
 import { publishFeatureEvent } from './features/events'
 import { NotificationPanel } from './notifications/NotificationPanel'
 import { useNotifications } from './notifications/use-notifications'
@@ -668,14 +670,14 @@ function clampSidebarWidth(value: number): number {
   return Math.min(Math.max(Math.round(value), SIDEBAR_WIDTH_MIN), SIDEBAR_WIDTH_MAX)
 }
 
-function readStoredSidebarWidth(): number {
+function readStoredSidebarWidth(): number | undefined {
   try {
     const stored = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
     return Number.isFinite(stored) && stored > 0
       ? clampSidebarWidth(stored)
-      : SIDEBAR_WIDTH_DEFAULT
+      : undefined
   } catch {
-    return SIDEBAR_WIDTH_DEFAULT
+    return undefined
   }
 }
 
@@ -4027,6 +4029,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [oracleFocusRequest, setOracleFocusRequest] = useState(0)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   const desktopLayout = viewportWidth > 960
+  const v2Desktop = uiV2 && desktopLayout
+  const v2Phone = uiV2 && !desktopLayout
+  const railWidth = desktopLayout ? (v2Desktop ? 56 : desktopRail ? 64 : 0) : 0
   // The open Oracle panel's width; the timeline dock moves beside it.
   const [oraclePanelWidth, setOraclePanelWidth] = useState<number>()
   const [oracleIndicator, setOracleIndicator] = useState<OracleIndicator>({
@@ -4536,7 +4541,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [eventSocketOpen, setEventSocketOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarView, setSidebarView] = useState<'sessions' | 'knowledge'>('sessions')
-  const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
+  const phoneSessionsFocusPending = useRef(false)
+  const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
+  const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
+  const sidebarWidth = savedSidebarWidth ?? sidebarWidthDefault
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
@@ -4552,7 +4562,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const heldQueuesRef = useRef(heldQueues)
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const navigationWidth = sidebarWidth + (desktopRail && desktopLayout ? 64 : 0)
+  const navigationWidth = sidebarWidth + railWidth
   const oracleDockReservedLeft =
     navigationWidth + (knowledgeMode === 'docked' ? READER_WIDTH_MIN : 0)
   const oracleDockAvailable =
@@ -4615,6 +4625,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [updatingApp, setUpdatingApp] = useState(false)
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  useEffect(() => {
+    if (!v2Phone || sidebarOpen) {
+      phoneSessionsFocusPending.current = false
+    } else if (!keyboardOpen && phoneSessionsFocusPending.current) {
+      phoneSessionsFocusPending.current = false
+      if (document.activeElement === document.body) {
+        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
+    }
+  }, [keyboardOpen, sidebarOpen, v2Phone])
   const keyboardOpenRef = useRef(false)
   const keyboardFocusGapUntilRef = useRef(0)
   // Escape put the command menu away. Kept until what is being typed changes,
@@ -5459,6 +5479,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     writeStored(SIDEBAR_WIDTH_KEY, String(next))
   }
 
+  function resetSidebarWidth() {
+    if (v2Desktop) {
+      setSidebarWidth(undefined)
+      clearStored(SIDEBAR_WIDTH_KEY)
+    } else {
+      commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
+    }
+  }
+
   function sidebarResizeStart(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault()
     sidebarResizeRef.current = {
@@ -5511,7 +5540,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       commitSidebarWidth(sidebarWidth + step)
     } else if (event.key === 'Home') {
       event.preventDefault()
-      commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
+      resetSidebarWidth()
     }
   }
 
@@ -10493,7 +10522,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // the sidebar is simply part of the layout, and Escape then spent the
     // press on something invisible instead of closing what was in front.
     if (sidebarOpen && drawerIsOverlay()) {
-      setSidebarOpen(false)
+      dismissSidebar()
       return true
     }
     // The side-question dock belongs to the conversation, so it goes before
@@ -11577,7 +11606,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function sidebarTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
-    if (event.touches.length !== 1) {
+    if (event.touches.length !== 1 || (v2Phone && !sidebarOpen)) {
       sidebarGestureRef.current = undefined
       return
     }
@@ -11616,10 +11645,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (vertical > 60 || Math.abs(horizontal) < 72) {
       return
     }
-    if (gesture.action === 'open' && horizontal > 0) {
+    if (gesture.action === 'open' && horizontal > 0 && !v2Phone) {
       openSidebar(knowledgeMode === 'hidden' ? 'sessions' : 'knowledge')
     } else if (gesture.action === 'close' && horizontal < 0) {
-      setSidebarOpen(false)
+      dismissSidebar()
     }
   }
 
@@ -14887,11 +14916,67 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setShellView(undefined)
     if (!desktopLayout) setSidebarOpen(true)
   }
-  const shellNavigation = <ShellNavigation displayName={profile.displayName} onNewSession={openNewSession}
+  function dismissSidebar() {
+    if (v2Phone && sidebarRef.current?.contains(document.activeElement)) {
+      if (keyboardOpen) phoneSessionsFocusPending.current = true
+      else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+    }
+    setSidebarOpen(false)
+  }
+  function togglePhoneSessions(keyboard: boolean) {
+    if (sidebarOpen && sidebarView === 'sessions') {
+      dismissSidebar()
+      return
+    }
+    setOracleOpen(false)
+    openSidebar('sessions')
+    if (keyboard) window.requestAnimationFrame(() => {
+      if (document.activeElement === phoneSessionsButtonRef.current && !sidebarRef.current?.inert) {
+        sidebarRef.current?.querySelector<HTMLElement>('.session-list__heading h2')?.focus({ preventScroll: true })
+      }
+    })
+  }
+  function togglePhoneOracle(keyboard: boolean) {
+    setSidebarOpen(false)
+    toggleOracle()
+    if (!oracleOpen && keyboard) {
+      const opener = document.activeElement
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === opener) {
+          document.querySelector<HTMLButtonElement>('#oracle-panel button[aria-label="Close Oracle"]')?.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
+  function restoreSessionFocusFromOracle() {
+    const drawer = sidebarRef.current
+    if (v2Phone && drawer && !drawer.hasAttribute('inert')) {
+      if (!drawer.contains(document.activeElement)) {
+        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
+      return true
+    }
+    return focusActiveSessionComposer()
+  }
+  function openShellSettings() {
+    setSidebarOpen(false)
+    setSettingsSection(undefined)
+    setSettingsOpen(true)
+  }
+  function openManageComputers() {
+    setSettingsSection('settings-computers')
+    setSettingsOpen(true)
+  }
+  function openShellFeature(id: string) {
+    if (id === 'scheduler') setScheduleLink(undefined)
+    setSidebarOpen(false)
+    setShellView(id)
+  }
+  const shellNavigation = <ShellNavigation displayName={profile.displayName} layout={v2Phone ? 'v2-inline' : 'legacy'} onNewSession={openNewSession}
     oracleAvailable={oracleIndicator.available}
     unreadCount={notifications.unreadCount} offscreen={!desktopLayout && !sidebarOpen}
-    onSettings={() => { setSidebarOpen(false); setSettingsSection(undefined); setSettingsOpen(true) }}
-    onOpen={(id) => { if (id === 'scheduler') setScheduleLink(undefined); setSidebarOpen(false); setShellView(id) }}
+    onSettings={openShellSettings}
+    onOpen={openShellFeature}
     onOracle={() => { setSidebarOpen(false); setOracleFocusRequest((request) => request + 1); setOracleOpen(true) }} />
 
   function computerAdded(computer: ComputerSummary) {
@@ -15169,7 +15254,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   return (
     <div
-      className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
+      className={`app-shell ${v2Desktop || (desktopRail && !v2Phone) ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
       } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
         signInExpired ? 'app-shell--signed-out' : ''
@@ -15201,6 +15286,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 '--visual-viewport-top': `${viewportOffsetTop}px`,
               }),
           '--sidebar-width': `${sidebarWidth}px`,
+          ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
         } as CSSProperties
       }
@@ -15213,7 +15299,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         aria-valuenow={sidebarWidth}
         className="sidebar-resizer"
         data-resizing={resizingSidebar ? 'true' : 'false'}
-        onDoubleClick={() => commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)}
+        onDoubleClick={resetSidebarWidth}
         onKeyDown={sidebarResizeKeyDown}
         onLostPointerCapture={sidebarResizeEnd}
         onPointerDown={sidebarResizeStart}
@@ -15222,8 +15308,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         role="separator"
         tabIndex={0}
       />
-      <aside className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}>
-        {desktopRail && desktopLayout ? shellNavigation : null}
+      <aside
+        className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
+        id={v2Phone ? phoneSessionsId : undefined}
+        inert={v2Phone && !sidebarOpen}
+        ref={sidebarRef}
+      >
+        {v2Desktop ? (
+          <DesktopRail
+            brandIcon={brandIcon}
+            knowledgeOpen={knowledgeMode !== 'hidden'}
+            oracle={oracleIndicator}
+            oracleOpen={oracleOpen}
+            unreadCount={notifications.unreadCount}
+            onKnowledge={toggleKnowledgePanel}
+            onManageComputers={openManageComputers}
+            onNewSession={openNewSession}
+            onOpen={openShellFeature}
+            onOracle={toggleOracle}
+            onRecentlyClosed={openRecentlyClosed}
+            onSessions={() => sidebarRef.current?.querySelector<HTMLInputElement>('.session-search input')?.focus()}
+            onSettings={openShellSettings}
+          />
+        ) : desktopRail && desktopLayout ? shellNavigation : null}
         <div className="mobile-knowledge-heading" hidden={sidebarView !== 'knowledge'}>
           <button
             aria-label="Back to sessions"
@@ -15248,7 +15355,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close files"
             className="icon-button"
-            onClick={() => setSidebarOpen(false)}
+            onClick={dismissSidebar}
             type="button"
           >
             <X aria-hidden="true" size={19} />
@@ -15269,7 +15376,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close sessions"
             className="icon-button sidebar__close"
-            onClick={() => setSidebarOpen(false)}
+            onClick={dismissSidebar}
             type="button"
           >
             <X size={20} />
@@ -15292,6 +15399,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               sensors={sessionListSensors}
             >
               <SessionNavigation
+                compactHeading={uiV2}
+                onBackToWorkspace={v2Phone ? dismissSidebar : undefined}
+                onManageComputers={v2Phone ? openManageComputers : undefined}
                 onOpenScheduleRun={(target) => {
                   setScheduleLink(target); setSidebarOpen(false); setShellView('scheduler')
                 }}
@@ -15557,14 +15667,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
         ) : null}
         <div className="sidebar-settings">
-          {!desktopRail && <button
+          {!desktopRail && !uiV2 && <button
             aria-label="App settings"
             className="sidebar-settings__button"
-            onClick={() => {
-              setSidebarOpen(false)
-              setSettingsSection(undefined)
-              setSettingsOpen(true)
-            }}
+            onClick={openShellSettings}
             title="App settings"
             type="button"
           >
@@ -15575,7 +15681,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </span>
           </button>}
           {/* Without the rail, feature views open from icons beside App settings. */}
-          {!desktopRail ? shellNavigation : null}
+          {v2Phone || (!desktopRail && !v2Desktop) ? shellNavigation : null}
           {/* On a phone the session list covers the conversation and its
               Oracle bubble, so Oracle is offered here too; CSS shows this
               copy only there. */}
@@ -15588,19 +15694,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             open={oracleOpen}
             shortcutLabel={shortcutKeys('toggleOracle')}
           />
-          <button
+          {!uiV2 && <button
             aria-label="Manage computers"
             className="icon-button manage-computers-button"
-            onClick={() => {
-              setSettingsSection('settings-computers')
-              setSettingsOpen(true)
-            }}
+            onClick={openManageComputers}
             type="button"
           >
             <MonitorCog aria-hidden="true" size={18} />
-          </button>
+          </button>}
         </div>
-        {desktopRail && !desktopLayout ? shellNavigation : null}
+        {desktopRail && !desktopLayout && !v2Phone ? shellNavigation : null}
       </aside>
 
       {/* Outside the sidebar, which a phone hides while its drawer shows
@@ -15611,15 +15714,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {sidebarOpen ? (
         <button
+          aria-hidden={v2Phone || undefined}
           aria-label="Close sessions"
           className="sidebar-scrim"
-          onClick={() => setSidebarOpen(false)}
+          onClick={dismissSidebar}
+          tabIndex={v2Phone ? -1 : undefined}
           type="button"
         />
       ) : null}
 
 
-      <ReaderWorkspace mode={knowledgeMode}>
+      {v2Phone ? (
+        <PhoneNavBar
+          oracle={oracleIndicator}
+          oracleOpen={oracleOpen}
+          sessionsOpen={sidebarOpen && sidebarView === 'sessions'}
+          sessionsButtonRef={phoneSessionsButtonRef}
+          onNewSession={openNewSession}
+          onOracle={togglePhoneOracle}
+          onSessions={togglePhoneSessions}
+          onSettings={openShellSettings}
+        />
+      ) : null}
+
+      <ReaderWorkspace inert={v2Phone && (sidebarOpen || (oracleOpen && oracleIndicator.available))} mode={knowledgeMode}>
       <main className="conversation" hidden={knowledgeMode === 'expanded'}>
         <header className="conversation-header">
           <button
@@ -16099,13 +16217,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <ChevronDown size={18} />
             </button>
           ) : null}
-          <OracleButton
+          {v2Phone ? null : <OracleButton
             floating
             indicator={oracleIndicator}
             onToggle={toggleOracle}
             open={oracleOpen}
             shortcutLabel={shortcutKeys('toggleOracle')}
-          />
+          />}
         </div>
 
         {selected && statusline.enabled ? (
@@ -16892,7 +17010,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onWidthChange={setOraclePanelWidth}
         open={oracleOpen}
         focusRequest={oracleFocusRequest}
-        onRequestSessionFocus={focusActiveSessionComposer}
+        onRequestSessionFocus={v2Phone ? restoreSessionFocusFromOracle : focusActiveSessionComposer}
         onPlacementChange={changeOraclePlacement}
         placement={effectiveOraclePlacement}
         placementShortcutLabel={shortcutKeys('toggleOracleDock')}

@@ -74,6 +74,8 @@ export const uiSceneNames = [
   'session-list',
   'v2-baseline',
   'v2-baseline-light',
+  'v2-shell-sessions',
+  'v2-shell-sessions-light',
   'v2-dialogs-new-session',
   'v2-dialogs-close-session-light',
   'session-categories',
@@ -119,7 +121,10 @@ export interface UIScene {
 }
 
 async function openSessions(page: Page) {
-  const toggle = page.getByRole('button', { name: 'Open sessions', exact: true })
+  const phoneNav = page.getByRole('navigation', { name: 'Phone navigation', exact: true })
+  const toggle = await phoneNav.isVisible()
+    ? phoneNav.getByRole('button', { name: 'Sessions', exact: true })
+    : page.getByRole('button', { name: 'Open sessions', exact: true })
   if (await toggle.isVisible()) await toggle.click()
   await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
 }
@@ -236,10 +241,11 @@ export function createUIScenes(
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
       const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
-      if (v2Baseline || name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
+      const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
+      if (v2Baseline || v2Shell || name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
-          values: { previewFeatures: { uiV2: true } },
+          values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
           keyRevisions: { previewFeatures: 1 },
         }
       }
@@ -475,7 +481,9 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        manager: hostStatus?.manager ?? (v2Shell ? {
+          available: true, status: 'idle', queued: 0, managedSessions: [], messages: [],
+        } : ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
           status: 'idle',
           queued: 0,
@@ -636,7 +644,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (v2Baseline || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {

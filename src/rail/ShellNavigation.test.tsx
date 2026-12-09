@@ -74,6 +74,26 @@ it('renders navigation when only the desktop rail preview is enabled', () => {
   expect(screen.queryByRole('button', { name: 'Scheduler' })).toBeNull()
 })
 
+it('keeps v2 desktop actions and v2 phone feature entries independent of the legacy rail preview', () => {
+  const preferences = { desktopRail: false, notificationPanel: true }
+  const hubFlags = { ...defaultHubFeatureFlags, notificationCenter: true }
+  const actions = { onNewSession: vi.fn(), onSettings: vi.fn(), onOracle: vi.fn() }
+  const shell = (layout: 'v2-desktop' | 'v2-inline') => <PreviewFeaturesContext value={{
+    preferences, hubFlags, effective: effectivePreviewFeatures(preferences, hubFlags), set: vi.fn(),
+  }}>
+    <ShellNavigation {...actions} layout={layout} primary={<button type="button">Sessions</button>} />
+  </PreviewFeaturesContext>
+  const { rerender } = render(shell('v2-desktop'))
+  expect(screen.getByRole('button', { name: 'Sessions' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+  expect(actions.onSettings).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
+  rerender(shell('v2-inline'))
+  expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'App settings' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
+})
+
 it('keeps Notifications reachable when it is the only enabled preview', () => {
   const preferences = { notificationPanel: true }
   const hubFlags = { ...defaultHubFeatureFlags, notificationCenter: true }

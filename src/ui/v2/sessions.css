@@ -283,6 +283,15 @@
   overflow: visible;
 }
 
+:root[data-ui="v2"] .conversation-header__title .conversation-header__identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  overflow: visible;
+}
+
 :root[data-ui="v2"] .conversation-header__title .conversation-header__computer {
   min-width: 0;
   font-size: var(--font-size-xs);
@@ -324,7 +333,7 @@
   top: calc(100% + var(--space-1));
   right: max(var(--space-2), var(--app-safe-area-right));
   max-height: max(0px, calc(var(--visual-viewport-height, 100dvh) - 100% -
-    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom))));
+    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px))));
 }
 
 :root[data-ui="v2"] :is(.session-list, .conversation-header) :is(button, select, .drag-handle):focus-visible,
@@ -395,11 +404,27 @@
 @container conversation (max-width: 440px) {
   :root[data-ui="v2"] .conversation-header {
     flex-wrap: wrap;
-    row-gap: var(--space-1);
+    gap: 0 var(--space-1);
+    padding-block: var(--app-content-safe-area-top) 0;
   }
 
-  :root[data-ui="v2"] .conversation-header__title {
-    flex: 1 0 calc(100% - var(--target-min) - var(--space-2));
+  :root[data-ui="v2"] .conversation-header__title,
+  :root[data-ui="v2"] .conversation-header__title .conversation-header__meta {
+    display: contents;
+  }
+
+  :root[data-ui="v2"] .conversation-header__title > strong,
+  :root[data-ui="v2"] .conversation-header__title .conversation-header__identity {
+    flex: 1 0 100%;
+  }
+
+  :root[data-ui="v2"] .app-shell--keyboard-open .conversation-header__title > strong {
+    flex-basis: calc(100% - var(--target-min) - var(--space-1));
+  }
+
+  :root[data-ui="v2"] .conversation-header .conversation-header__meta .conversation-header__cwd {
+    flex: 1 1 0;
+    text-align: start;
   }
 
   :root[data-ui="v2"] .conversation-header > .knowledge-toggle {

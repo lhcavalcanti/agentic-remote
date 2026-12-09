@@ -42,10 +42,17 @@ export const uiContextOptions = {
 export const uiSceneNames = [
   'conversation',
   'conversation-tool-rows',
+  'v2-conversation',
+  'v2-conversation-light',
+  'v2-conversation-permission',
+  'v2-conversation-approved',
   'activity-runs',
   'activity-runs-open',
   'composer-busy-queue',
   'composer-busy-queue-light',
+  'v2-composer',
+  'v2-composer-light',
+  'v2-composer-queue',
   'composer-family-claude',
   'composer-family-openai',
   'composer-status-busy',
@@ -71,6 +78,10 @@ export const uiSceneNames = [
   'v2-sessions-list',
   'v2-sessions-list-light',
   'v2-sessions-header',
+  'v2-shell-sessions',
+  'v2-shell-sessions-light',
+  'v2-dialogs-new-session',
+  'v2-dialogs-close-session-light',
   'session-categories',
   'session-actions',
   'app-settings',
@@ -114,7 +125,10 @@ export interface UIScene {
 }
 
 async function openSessions(page: Page) {
-  const toggle = page.getByRole('button', { name: 'Open sessions', exact: true })
+  const phoneNav = page.getByRole('navigation', { name: 'Phone navigation', exact: true })
+  const toggle = await phoneNav.isVisible()
+    ? phoneNav.getByRole('button', { name: 'Sessions', exact: true })
+    : page.getByRole('button', { name: 'Open sessions', exact: true })
   if (await toggle.isVisible()) await toggle.click()
   await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
 }
@@ -220,7 +234,7 @@ export function recentlyClosedFixture(): ManagedSession[] {
 /** The same fixed-clock, fail-closed scenes drive both locks and PR captures. */
 export function createUIScenes(
   baseUrl = 'http://127.0.0.1:4395',
-  options: { oracleHostStatus?: boolean } = {},
+  options: { oracleHostStatus?: boolean; uiV2?: boolean } = {},
 ): UIScene[] {
   const origin = fixtureBaseUrl(baseUrl).origin
   return uiSceneNames.map((name) => ({
@@ -230,10 +244,15 @@ export function createUIScenes(
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
       const v2SessionsList = name === 'v2-sessions-list' || name === 'v2-sessions-list-light'
       const v2SessionsHeader = name === 'v2-sessions-header'
-      if (v2Baseline || v2SessionsList || v2SessionsHeader) {
+      const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
+      const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
+      const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
+      const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
+      if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell ||
+          name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
-          values: { previewFeatures: { uiV2: true } },
+          values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
           keyRevisions: { previewFeatures: 1 },
         }
       }
@@ -256,10 +275,15 @@ export function createUIScenes(
       // Tool rows are the most numerous rows in a real transcript; this scene
       // opens the run they fold into and keeps their collapsed density locked
       // on every viewport.
-      const toolRows = name === 'conversation-tool-rows'
+      const toolRows = name === 'conversation-tool-rows' || v2Conversation
       if (toolRows) {
-        state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
-          .messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        if (v2Conversation) {
+          const reply = session.messages[1]!
+          reply.content = 'Group sessions by computer.'
+          reply.streaming = true
+        }
+        session.messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
       }
       // Calls in runs and inside an agent, the last run still going: what a
       // busy session looks like, folded.
@@ -434,7 +458,7 @@ export function createUIScenes(
           }],
         }
       }
-      const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light'
+      const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light' || name === 'v2-composer-queue'
       if (busyQueue) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         session.status = 'running'
@@ -445,12 +469,16 @@ export function createUIScenes(
         ]
         session.queuedCount = session.queuedPrompts.length
       }
+      if (options.uiV2) {
+        state.settings.values.previewFeatures = { ...state.settings.values.previewFeatures, uiV2: true }
+      }
       // Knowledge docks beside the conversation only where both fit.
       const docked = name === 'workspace-overview' && page.viewportSize()!.width > 960
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: origin,
         knowledgeMode: docked ? 'docked' : 'hidden',
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
+        selectedSessionId: v2Permission ? PERMISSION_SESSION_ID : undefined,
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
         activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
@@ -466,7 +494,7 @@ export function createUIScenes(
             runs: fixtureScheduleRuns, proposals: name === 'notification-panel' ? [] : fixtureScheduleProposals,
           }
           : origins ? { schedules: structuredClone(provenanceSchedules), runs: structuredClone(provenanceRuns) } : undefined,
-        taskSnapshots: backgroundTasks ? {
+        taskSnapshots: backgroundTasks || v2Composer ? {
           [`fixture-studio:${SELECTED_SESSION_ID}`]: backgroundTasksFixture(name === 'background-tasks-expanded'),
         } : name === 'session-subagents' || originTasks ? {
           [`fixture-studio:${SELECTED_SESSION_ID}`]: {
@@ -476,7 +504,9 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        manager: hostStatus?.manager ?? (v2Shell ? {
+          available: true, status: 'idle', queued: 0, managedSessions: [], messages: [],
+        } : ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
           status: 'idle',
           queued: 0,
@@ -487,12 +517,49 @@ export function createUIScenes(
           ],
         } : undefined),
       })
+      if (name === 'v2-conversation-approved') {
+        const session = state.sessions.find((item) => item.id === PERMISSION_SESSION_ID)!
+        const permission = session.pendingPermission!
+        await page.route(`**/sessions/${session.id}/permissions/${permission.requestId}`, async (route) => {
+          expect(route.request().method()).toBe('POST')
+          expect(route.request().postDataJSON()).toEqual({ optionId: 'allow-once' })
+          session.pendingPermission = undefined
+          session.status = 'idle'
+          session.revision = (session.revision ?? 0) + 1
+          await route.fulfill({ json: { session } })
+        })
+      }
       await page.goto(fixture.url)
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
-      await expect(page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+      if (v2Permission) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
+      } else {
+        await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+        await expect(v2Conversation
+          ? page.locator('.message--assistant .message__content')
+          : page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+      }
       await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
-      if (busyQueue) {
+      if (v2Composer) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+        await editor.fill('Check the recovery notes before the next review.')
+        if (!busyQueue) {
+          const files = page.waitForEvent('filechooser')
+          await page.getByRole('button', { name: 'Attach file or audio recording' }).click()
+          await (await files).setFiles({
+            name: 'fixture-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Fictional review notes'),
+          })
+          await expect(page.getByRole('listitem', { name: 'fixture-notes.md attachment' })).toContainText('Attached')
+          await expect(editor).toBeFocused()
+        }
+        await editor.blur()
+      }
+      if (name === 'v2-conversation-approved') {
+        await page.getByRole('button', { name: 'Allow once' }).click()
+        await expect(page.locator('.conversation-approval')).toContainText('Approved by you')
+      } else if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
       } else if (activityRuns) {
         await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()
@@ -602,7 +669,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (v2Baseline || v2SessionsList || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || v2SessionsList || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {
@@ -617,6 +684,13 @@ export function createUIScenes(
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         const actions = page.getByRole('group', { name: 'Session actions', exact: true })
         await expect(actions.getByRole('button', { name: 'Restart session', exact: true })).toBeVisible()
+      } else if (name === 'v2-dialogs-close-session-light') {
+        await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+        await page.getByRole('group', { name: 'Session actions', exact: true })
+          .getByRole('button', { name: 'Close session', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+        await expect(dialog.getByRole('button', { name: 'Close session', exact: true })).toBeFocused()
+        await expect(dialog.getByRole('button', { name: 'Delete permanently', exact: true })).toBeVisible()
       } else if (name === 'settings-skills' || name === 'settings-skill-confirmation' || name === 'settings-invalid-skill') {
         await openSessions(page)
         await page.getByRole('button', { name: 'App settings', exact: true }).click()
@@ -775,7 +849,7 @@ export function createUIScenes(
       } else if (name === 'runtime-dialog' || name === 'composer-session-setup') {
         await page.getByRole('button', { name: 'Configure model, effort, and context', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
-      } else if (name === 'new-session-dialog') {
+      } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
         await page.getByRole('main').getByRole('button', { name: 'New session', exact: true }).click()
         const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()

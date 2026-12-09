@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../../shared/feature-flags'
+import { PreviewFeaturesContext } from '../preview-features'
+import { DialogFrame } from './DialogFrame'
+
+afterEach(cleanup)
+
+function Workspace({ preview = true, extra = false }: { preview?: boolean; extra?: boolean }) {
+  const [outer, setOuter] = useState(false)
+  const [inner, setInner] = useState(false)
+  const preferences = { uiV2: preview }
+  return (
+    <PreviewFeaturesContext.Provider value={{
+      hubFlags: defaultHubFeatureFlags,
+      preferences,
+      effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+      set: () => undefined,
+    }}>
+      <main><button type="button" onClick={() => setOuter(true)}>Choose folder</button></main>
+      <div inert data-testid="already-inert" />
+      {extra && <aside>Background update</aside>}
+      {outer && (
+        <DialogFrame title="Folder chooser" eyebrow="Knowledge" onClose={() => setOuter(false)}>
+          <button type="button" onClick={() => setInner(true)}>Remove folder</button>
+        </DialogFrame>
+      )}
+      {inner && <div style={{ display: 'contents' }}>
+        <DialogFrame title="Confirm removal" eyebrow="Knowledge" onClose={() => setInner(false)}>
+          <p>This removes the reference, not the files.</p>
+        </DialogFrame>
+      </div>}
+    </PreviewFeaturesContext.Provider>
+  )
+}
+
+describe('DialogFrame', () => {
+  it('preserves the phone drawer’s own inert state when create closes it and the modal together', async () => {
+    function SessionSetup({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: () => void }) {
+      return open ? (
+        <DialogFrame title="Choose a folder" eyebrow="Session" onClose={onClose}>
+          <button type="button" onClick={onCreate}>Create session</button>
+        </DialogFrame>
+      ) : null
+    }
+
+    function PhoneWorkspace() {
+      const [drawerOpen, setDrawerOpen] = useState(true)
+      const [dialogOpen, setDialogOpen] = useState(false)
+      const preferences = { uiV2: true }
+      return (
+        <PreviewFeaturesContext.Provider value={{
+          hubFlags: defaultHubFeatureFlags,
+          preferences,
+          effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+          set: () => undefined,
+        }}>
+          <aside inert={!drawerOpen} aria-label="Sessions">
+            <button type="button" onClick={() => setDialogOpen(true)}>New session</button>
+          </aside>
+          <main inert={drawerOpen}>Conversation</main>
+          <SessionSetup open={dialogOpen} onClose={() => setDialogOpen(false)} onCreate={() => {
+            setDrawerOpen(false)
+            setDialogOpen(false)
+          }} />
+        </PreviewFeaturesContext.Provider>
+      )
+    }
+
+    const user = userEvent.setup()
+    render(<PhoneWorkspace />)
+    const drawer = screen.getByRole('complementary', { name: 'Sessions' })
+    const conversation = screen.getByText('Conversation')
+    expect(drawer).not.toHaveAttribute('inert')
+    await user.click(within(drawer).getByRole('button', { name: 'New session' }))
+    expect(drawer).toHaveAttribute('inert')
+    await user.click(screen.getByRole('button', { name: 'Create session' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(drawer).toHaveAttribute('inert')
+    expect(conversation).not.toHaveAttribute('inert')
+  })
+
+  it('isolates the active v2 frame and restores the opener at each level', async () => {
+    const user = userEvent.setup()
+    render(<Workspace />)
+    const firstOpener = screen.getByRole('button', { name: 'Choose folder' })
+    await user.click(firstOpener)
+    const chooser = screen.getByRole('dialog', { name: 'Folder chooser' })
+    const heading = within(chooser).getByRole('heading', { name: 'Folder chooser' })
+    expect(chooser).toHaveAttribute('aria-labelledby', heading.id)
+    expect(firstOpener.closest('[inert]')).not.toBeNull()
+
+    const nestedOpener = within(chooser).getByRole('button', { name: 'Remove folder' })
+    await user.click(nestedOpener)
+    const confirm = screen.getByRole('dialog', { name: 'Confirm removal' })
+    expect(chooser.closest('[inert]')).not.toBeNull()
+    expect(confirm.closest('[inert]')).toBeNull()
+
+    await user.click(within(confirm).getByRole('button', { name: 'Close' }))
+    expect(chooser.closest('[inert]')).toBeNull()
+    expect(nestedOpener).toHaveFocus()
+    expect(firstOpener.closest('[inert]')).not.toBeNull()
+
+    await user.click(within(chooser).getByRole('button', { name: 'Close' }))
+    expect(firstOpener.closest('[inert]')).toBeNull()
+    expect(firstOpener).toHaveFocus()
+    expect(screen.getByTestId('already-inert')).toHaveAttribute('inert')
+  })
+
+  it('isolates newly added siblings and releases them if the preview is turned off', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Workspace />)
+    await user.click(screen.getByRole('button', { name: 'Choose folder' }))
+    const chooser = screen.getByRole('dialog', { name: 'Folder chooser' })
+
+    rerender(<Workspace extra />)
+    await waitFor(() => {
+      expect(screen.getByText('Background update').closest('[inert]')).not.toBeNull()
+    })
+    rerender(<Workspace extra preview={false} />)
+    expect(screen.getByText('Background update').closest('[inert]')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Folder chooser' })).toBe(chooser)
+    expect(chooser).toHaveAttribute('aria-label', 'Folder chooser')
+    expect(chooser).not.toHaveAttribute('aria-labelledby')
+  })
+
+  it('keeps the existing naming and does not mark the background inert with the preview off', async () => {
+    const user = userEvent.setup()
+    render(<Workspace preview={false} />)
+    const opener = screen.getByRole('button', { name: 'Choose folder' })
+    await user.click(opener)
+    expect(screen.getByRole('dialog', { name: 'Folder chooser' })).toHaveAttribute('aria-label', 'Folder chooser')
+    expect(opener.closest('[inert]')).toBeNull()
+  })
+})

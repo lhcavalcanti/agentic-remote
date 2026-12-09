@@ -4,6 +4,11 @@
   backdrop-filter: none;
 }
 
+/* An inert toast must not visually cover a live action beneath it. */
+:root[data-ui="v2"] .update-toast:is([inert], [inert] *) {
+  visibility: hidden;
+}
+
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) {
   --dialog-control-border: color-mix(in srgb, var(--text) 40%, var(--border-strong));
   padding: var(--space-5);
@@ -83,7 +88,6 @@
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
   .dialog-input, .dialog-select, .composer-history__search, .notification-search input
 ) {
-  block-size: auto;
   min-block-size: max(var(--target-min), calc(var(--space-7) + var(--space-2)));
   padding-block: var(--space-2);
   padding-inline: var(--space-3);
@@ -95,6 +99,10 @@
   line-height: var(--line-height-sm);
 }
 
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(input.dialog-input, .dialog-select) {
+  block-size: auto;
+}
+
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
   .dialog-input, .dialog-select, .composer-history__search, .notification-search input
 )[aria-invalid="true"] {
@@ -102,22 +110,36 @@
 }
 
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
-  .dialog-tab, .folder-picker__list > button, .tmux-session-option
+  .dialog-tab, .folder-picker__list > button, .tmux-session-option,
+  .category-choice, .notification-tabs > button, .host-tabs > button, .host-range > button
 ) {
   min-block-size: var(--target-min);
 }
 
-:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+:root[data-ui="v2"] .dialog:not(.app-settings-dialog) :where(
   a[href], button, input, select, textarea, summary, [tabindex]
 ):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
+:root[data-ui="v2"] .dialog.composer-history .composer-history__message:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Keep the focus ring inside the form's scrollport at its inline edges. */
 :root[data-ui="v2"] .new-session-dialog > form {
   padding: var(--space-1);
   margin-inline: calc(-1 * var(--space-1));
+}
+
+@media (min-width: 961px) {
+  :root[data-ui="v2"] .dialog-backdrop:has(> .notification-panel) {
+    place-items: center;
+    place-content: center;
+    padding-inline: max(var(--space-5), var(--app-safe-area-left))
+      max(var(--space-5), var(--app-safe-area-right));
+  }
 }
 
 @media (max-width: 960px) {

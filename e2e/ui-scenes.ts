@@ -217,7 +217,7 @@ export function recentlyClosedFixture(): ManagedSession[] {
 /** The same fixed-clock, fail-closed scenes drive both locks and PR captures. */
 export function createUIScenes(
   baseUrl = 'http://127.0.0.1:4395',
-  options: { oracleHostStatus?: boolean } = {},
+  options: { oracleHostStatus?: boolean; uiV2?: boolean } = {},
 ): UIScene[] {
   const origin = fixtureBaseUrl(baseUrl).origin
   return uiSceneNames.map((name) => ({
@@ -427,6 +427,9 @@ export function createUIScenes(
           { id: 'fixture-queue-second', content: 'Then summarize the remaining checks.', createdAt: FIXTURE_NOW },
         ]
         session.queuedCount = session.queuedPrompts.length
+      }
+      if (options.uiV2) {
+        state.settings.values.previewFeatures = { ...state.settings.values.previewFeatures, uiV2: true }
       }
       // Knowledge docks beside the conversation only where both fit.
       const docked = name === 'workspace-overview' && page.viewportSize()!.width > 960

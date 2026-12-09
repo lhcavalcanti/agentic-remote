@@ -25,6 +25,7 @@ import {
 } from './workspace-fixtures'
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
 import { accentSettings } from '../shared/settings-profile'
+import { PWA_UPDATE_EVENT } from '../src/pwa'
 
 test.use(uiContextOptions)
 
@@ -451,6 +452,93 @@ test.describe('v2-dialogs on a narrow touch viewport', () => {
       fixture.assertHealthy()
     }
   })
+})
+
+test.describe('v2-dialogs modal refinements on touch', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('defers an update notice until the destructive confirmation closes', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-dialogs-close-session-light')
+    try {
+      const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+      const toast = page.getByText('An Agentic Remote update is ready.')
+      await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+      await expect(toast).toHaveCount(1)
+      await expect(toast).toBeHidden()
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(toast).toBeVisible()
+      expect(fixture.requests.some(({ method }) => method === 'DELETE')).toBe(false)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('Sent messages shows the whole focus ring on its only match', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL, { uiV2: true })
+      .find(({ name }) => name === 'composer-sent-messages')!.setup(page)
+    try {
+      const history = page.getByRole('dialog', { name: 'Sent messages', exact: true })
+      const search = history.getByRole('combobox', { name: 'Search sent messages' })
+      await search.fill('remaining checks')
+      const result = history.getByRole('option')
+      await expect(result).toHaveCount(1)
+      await page.keyboard.press('Tab')
+      await expect(result).toBeFocused()
+      const outline = await result.evaluate((row) => {
+        const style = getComputedStyle(row)
+        return { width: parseFloat(style.outlineWidth), extent: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) }
+      })
+      expect(outline.width).toBeGreaterThanOrEqual(2)
+      expect(outline.extent).toBeLessThanOrEqual(0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  for (const [name, title, controls] of [
+    ['notification-panel', 'Notifications', '.notification-tabs button'],
+    ['host-monitor', 'Host monitor', '.host-tabs button, .host-range button'],
+    ['v2-dialogs-new-session', 'Move to category', '.category-choice'],
+  ] as const) {
+    test(`${title} gives touch controls a 44px target`, async ({ page, baseURL }) => {
+      const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
+      try {
+        if (name === 'v2-dialogs-new-session') {
+          await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: /^Move to category/ }).click()
+        }
+        const targets = await page.getByRole('dialog', { name: title, exact: true }).locator(controls).all()
+        expect(targets.length).toBeGreaterThan(0)
+        for (const target of targets) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+})
+
+test.describe('v2-dialogs desktop sibling layouts', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+
+  for (const name of ['notification-panel', 'scheduler-form'] as const) {
+    test(`${name} respects the frame layout without shrinking the prompt editor`, async ({ page, baseURL }) => {
+      const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
+      try {
+        if (name === 'scheduler-form') {
+          const editor = page.getByRole('textbox', { name: 'Prompt', exact: true })
+          expect((await editor.boundingBox())!.height).toBeGreaterThanOrEqual(110)
+        } else {
+          const panel = (await page.getByRole('dialog', { name: 'Notifications', exact: true }).boundingBox())!
+          const shell = (await page.locator('.app-shell').boundingBox())!
+          expect(panel.x + panel.width / 2).toBeCloseTo(shell.x + shell.width / 2, 0)
+          expect(panel.y + panel.height / 2).toBeCloseTo(shell.y + shell.height / 2, 0)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
 })
 
 test.describe('speech-to-text models on a phone', () => {

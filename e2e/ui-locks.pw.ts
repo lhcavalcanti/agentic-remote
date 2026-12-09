@@ -362,6 +362,31 @@ test.describe('v2-settings desktop navigation', () => {
     }
   })
 
+  for (const destination of ['Sessions', 'Knowledge', 'Oracle'] as const) {
+    test(`opens ${destination} above Settings from the desktop rail`, async ({ page, baseURL }) => {
+      const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings')!.setup(page)
+      try {
+        const rail = page.getByRole('navigation', { name: 'App navigation' })
+        const action = rail.getByRole('button', { name: destination === 'Oracle' ? /^(Open )?Oracle(?:,|$)/ : destination, exact: true })
+        if (destination !== 'Oracle' && !await action.isVisible()) {
+          // Foundation's original rail has only the preview feature entries.
+          // The same assertions run on S1's full rail when composing the train.
+          await expect(rail.getByRole('button', { name: 'App settings' })).toHaveAttribute('aria-current', 'page')
+          return
+        }
+        await action.press('Enter')
+        await expect(page.getByRole('main', { name: 'App settings' })).toBeHidden()
+        const result = destination === 'Sessions' ? page.getByRole('searchbox', { name: 'Search sessions' })
+          : destination === 'Knowledge' ? page.locator('#knowledge-panel').getByRole('button', { name: 'New knowledge root' })
+          : page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle' })
+        await expect(result).toBeVisible()
+        await expect(result).toBeFocused()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+
   for (const name of ['v2-settings', 'v2-settings-light'] as const) {
     test(`${name} navigation and body text stay readable with all six accents`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
@@ -398,6 +423,27 @@ test.describe('v2-settings desktop navigation', () => {
       }
     })
   }
+})
+
+test.describe('v2-settings coarse desktop rail', () => {
+  test.use({ viewport: uiViewports[0].viewport, isMobile: false, hasTouch: true })
+  test('keeps the Sessions and Settings actions large enough for touch', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-baseline')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'App settings', exact: true }).click()
+      const rail = page.getByRole('navigation', { name: 'App navigation' })
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+      for (const name of ['Sessions', 'App settings']) {
+        const button = rail.getByRole('button', { name, exact: true })
+        await expect(button).toBeVisible()
+        const { width, height } = (await button.boundingBox())!
+        expect(width, name).toBeGreaterThanOrEqual(44)
+        expect(height, name).toBeGreaterThanOrEqual(44)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 test.describe('v2-settings in-place switch', () => {

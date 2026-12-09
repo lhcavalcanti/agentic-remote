@@ -233,6 +233,9 @@ export function createUIScenes(
           values: { previewFeatures: { uiV2: true } },
           keyRevisions: { previewFeatures: 1 },
         }
+        if (v2Settings) {
+          state.settings.values.previewFeatures = { uiV2: true, desktopRail: true }
+        }
       }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus
         ? await oracleHostStatusFixture() : undefined
@@ -461,7 +464,7 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        manager: hostStatus?.manager ?? (v2Settings || ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
           status: 'idle',
           queued: 0,
@@ -666,10 +669,10 @@ export function createUIScenes(
         const phoneSettings = page.getByRole('navigation', { name: 'Phone navigation' })
           .getByRole('button', { name: 'Settings', exact: true })
         if (await phoneSettings.isVisible()) {
-          await phoneSettings.click()
+          await phoneSettings.press('Enter')
         } else {
           await openSessions(page)
-          await page.getByRole('button', { name: 'App settings', exact: true }).click()
+          await page.getByRole('button', { name: 'App settings', exact: true }).press('Enter')
         }
         const settings = page.getByRole('main', { name: 'App settings' })
         await expect(settings).toBeVisible()

@@ -1,11 +1,13 @@
 import { Bell, CalendarClock, Monitor, Plus, Settings } from 'lucide-react'
+import { useContext } from 'react'
 import { OracleIcon } from '../oracle-icon'
 import { railEntries, type ClientFeature } from '../features/registry'
 import { usePreviewFeatures } from '../preview-features'
 import { initials, useDisplayName } from './display-name'
+import { SettingsPageNavigationContext } from '../settings/settings-page-navigation'
 import './rail.css'
 
-export function ShellNavigation({ displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false, settingsCurrent = false }: {
+export function ShellNavigation({ displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false }: {
   displayName?: string
   onNewSession(): void
   onSettings(): void
@@ -14,9 +16,9 @@ export function ShellNavigation({ displayName, onNewSession, onSettings, onOracl
   unreadCount?: number
   offscreen?: boolean
   oracleAvailable?: boolean
-  settingsCurrent?: boolean
 }) {
   const { effective } = usePreviewFeatures()
+  const settingsCurrent = useContext(SettingsPageNavigationContext)
   const name = useDisplayName(displayName, effective.desktopRail) || 'User'
   const features: ClientFeature[] = [
     ...(effective.hostMonitorView ? [{ id: 'host', label: 'Host monitor', icon: Monitor, railEntry: { order: 10 }, open: () => onOpen?.('host') }] : []),

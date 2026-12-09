@@ -1,5 +1,5 @@
 /* S7: Settings page. */
-:root[data-ui="v2"] .app-shell:has(> .v2-settings-surface) >
+:root[data-ui="v2"] .app-shell[data-settings-page] >
   :not(.v2-settings-surface, .v2-settings-fallback-rail, .dialog-backdrop, .update-toast) {
   visibility: hidden;
 }
@@ -283,17 +283,22 @@
     background: var(--panel-soft);
   }
 
+  :root[data-ui="v2"] .v2-settings-fallback-rail > button {
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+  }
+
   :root[data-ui="v2"] .app-shell:has(> .v2-settings-fallback-rail:not([hidden])) > .v2-settings-surface {
     inset-inline-start: 56px;
   }
 
-  :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface) > .sidebar > .shell-rail:not(.shell-rail--inline) {
+  :root[data-ui="v2"] .app-shell[data-settings-page] > .sidebar > .shell-rail:not(.shell-rail--inline) {
     visibility: visible;
     z-index: 29;
     background: var(--navigation);
   }
 
-  :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface):has(> .sidebar > .shell-rail:not(.shell-rail--inline)) > .v2-settings-surface {
+  :root[data-ui="v2"] .app-shell[data-settings-page]:has(> .sidebar > .shell-rail:not(.shell-rail--inline)) > .v2-settings-surface {
     inset-inline-start: var(--v2-rail-width, 64px);
   }
 
@@ -301,7 +306,7 @@
     display: none;
   }
 
-  :root[data-ui="v2"] .app-shell:has(> .v2-settings-surface) .shell-rail__entry[title="App settings"] {
+  :root[data-ui="v2"] .app-shell[data-settings-page] .shell-rail__entry[title="App settings"] {
     background: var(--panel-soft);
   }
 }

@@ -15,7 +15,6 @@ export function DialogFrame({
   children,
   className,
   page = false,
-  onRestorePageFocus,
 }: {
   title: string
   eyebrow: string
@@ -23,7 +22,6 @@ export function DialogFrame({
   children: ReactNode
   className?: string
   page?: boolean
-  onRestorePageFocus?: (opener: HTMLElement | null) => void
 }) {
   const dialog = useRef<HTMLElement>(null)
   const pageTitle = useRef<HTMLHeadingElement>(null)
@@ -51,12 +49,7 @@ export function DialogFrame({
     if (!surface?.contains(document.activeElement) && !innermostDialogFrame()) {
       pageTitle.current?.focus({ preventScroll: true })
     }
-    return () => {
-      requestAnimationFrame(() => {
-        if (!surface?.isConnected && !innermostDialogFrame()) onRestorePageFocus?.(opener)
-      })
-    }
-  }, [onRestorePageFocus, opener, page])
+  }, [page])
 
   useEffect(() => {
     if (page) return

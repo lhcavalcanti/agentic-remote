@@ -548,7 +548,6 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       className={uiV2 ? 'v2-settings-page' : 'app-settings-dialog app-settings-dialog--navigation'}
       eyebrow="Application"
       onClose={onClose}
-      onRestorePageFocus={props.onRestorePageFocus}
       page={uiV2}
       title="App settings"
     >

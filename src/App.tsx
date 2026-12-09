@@ -66,6 +66,7 @@ import {
 } from './app-shortcuts'
 import type { ShortcutBinding, ShortcutId } from './app-shortcuts'
 import { AppSettingsDialog } from './settings/AppSettingsDialog'
+import { SettingsPageNavigationContext } from './settings/settings-page-navigation'
 import { ShellNavigation } from './rail/ShellNavigation'
 import { publishFeatureEvent } from './features/events'
 import { NotificationPanel } from './notifications/NotificationPanel'
@@ -4535,21 +4536,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const heldQueuesRef = useRef(heldQueues)
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const restoreSettingsPageFocus = useCallback((opener: HTMLElement | null) => {
+  const settingsOpener = useRef<HTMLElement | null>(null)
+  const settingsExitFocus = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (settingsOpen || !settingsExitFocus.current) return
+    const target = settingsExitFocus.current
+    settingsExitFocus.current = undefined
+    const active = document.activeElement
+    const opener = settingsOpener.current
     const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
-    const visible = (element: HTMLElement) => element.getClientRects().length > 0 &&
-      getComputedStyle(element).visibility === 'visible' && !element.closest('[inert]') &&
-      (!drawerIsOverlay() || !element.closest('.sidebar:not(.sidebar--open)'))
-    if (opener && opener !== document.body && visible(opener)) {
-      opener.focus({ preventScroll: true })
-      if (document.activeElement === opener) return
+    const deadline = performance.now() + 250
+    let frame = 0
+    function restoreFocus() {
+      if (document.activeElement !== active && document.activeElement !== document.body) return
+      if (document.querySelector('[data-settings-page], .dialog[aria-modal="true"]')) return
+      const candidates = target === 'opener'
+        ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+          '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
+        ) ?? []).filter((button) => !button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings')]
+        : [shell?.querySelector<HTMLElement>(target)]
+      for (const element of candidates) {
+        if (!element || !element.getClientRects().length || element.closest('[inert]') ||
+          (drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)'))) continue
+        if (getComputedStyle(element).visibility !== 'visible') {
+          // Reduced motion still transitions inherited visibility for a few frames.
+          if (performance.now() < deadline) {
+            frame = requestAnimationFrame(restoreFocus)
+            return
+          }
+          continue
+        }
+        element.focus({ preventScroll: true })
+        if (document.activeElement === element) return
+      }
     }
-    const fallback = Array.from(shell?.querySelectorAll<HTMLButtonElement>(
-      '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
-    ) ?? []).find((button) => visible(button) &&
-      (!button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings'))
-    fallback?.focus({ preventScroll: true })
-  }, [])
+    restoreFocus()
+    return () => cancelAnimationFrame(frame)
+  }, [settingsOpen])
+  function closeAppSettings() {
+    if (uiV2) settingsExitFocus.current = 'opener'
+    setSettingsOpen(false)
+  }
   const navigationWidth = sidebarWidth + (desktopRail && desktopLayout ? 64 : 0)
   const oracleDockReservedLeft =
     navigationWidth + (knowledgeMode === 'docked' ? READER_WIDTH_MIN : 0)
@@ -10466,7 +10493,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       [Boolean(closeRequestSession), () => setCloseRequest(undefined)],
       [recentlyClosedOpen, () => setRecentlyClosedOpen(false)],
       [newSessionOpen, closeNewSession],
-      [settingsOpen, () => setSettingsOpen(false)],
+      [settingsOpen, closeAppSettings],
       [statuslineOpen, () => setStatuslineOpen(false)],
       [runtimeOpen, () => setRuntimeOpen(false)],
       [retentionOpen, () => setRetentionOpen(false)],
@@ -14879,10 +14906,41 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setShellView(undefined)
     if (!desktopLayout) setSidebarOpen(true)
   }
+  function leaveSettingsForRail(destination: 'sessions' | 'knowledge' | 'oracle') {
+    setSettingsOpen(false)
+    if (destination === 'sessions') {
+      setSidebarView('sessions')
+      settingsExitFocus.current = '.session-search input'
+    } else if (destination === 'knowledge') {
+      if (knowledgeMode === 'hidden') setKnowledgeMode(knowledgeOpenModeRef.current)
+      settingsExitFocus.current = '#knowledge-panel [aria-label="New knowledge root"]'
+    } else {
+      setOracleFocusRequest((request) => request + 1)
+      setOracleOpen(true)
+    }
+  }
+  function settingsRailClick(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!uiV2 || !(event.target instanceof Element)) return
+    const button = event.target.closest('button')
+    const label = button?.getAttribute('aria-label') ?? button?.textContent?.trim()
+    if (!settingsOpen && button && (label === 'App settings' || label === 'Manage computers' || label === 'Settings')) {
+      settingsOpener.current = button
+    }
+    if (!settingsOpen || !desktopLayout) return
+    if (!button?.closest('.sidebar > .shell-rail, .v2-settings-fallback-rail')) return
+    if (label === 'App settings' || label === 'Manage computers') return
+    const destination = label === 'Sessions' ? 'sessions' : label === 'Knowledge' ? 'knowledge'
+      : label === 'Open Oracle' || button.matches('.oracle-toggle') ? 'oracle' : undefined
+    if (destination) {
+      event.stopPropagation()
+      leaveSettingsForRail(destination)
+    } else {
+      setSettingsOpen(false)
+    }
+  }
   const shellNavigation = <ShellNavigation displayName={profile.displayName} onNewSession={openNewSession}
     oracleAvailable={oracleIndicator.available}
     unreadCount={notifications.unreadCount} offscreen={!desktopLayout && !sidebarOpen}
-    settingsCurrent={uiV2 && settingsOpen}
     onSettings={() => { setSidebarOpen(false); setSettingsSection(undefined); setSettingsOpen(true) }}
     onOpen={(id) => { if (id === 'scheduler') setScheduleLink(undefined); setSidebarOpen(false); setShellView(id) }}
     onOracle={() => { setSidebarOpen(false); setOracleFocusRequest((request) => request + 1); setOracleOpen(true) }} />
@@ -15161,6 +15219,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   return (
+    <SettingsPageNavigationContext.Provider value={uiV2 && settingsOpen}>
     <div
       className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
@@ -15176,7 +15235,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       data-accent-theme={accentTheme}
       data-appearance={appearance}
       data-ui={uiV2 ? 'v2' : undefined}
+      data-settings-page={uiV2 && settingsOpen ? '' : undefined}
       data-sidebar-view={sidebarView}
+      onClickCapture={settingsRailClick}
       onKeyDown={appKeyDown}
       onTouchCancel={() => {
         sidebarGestureRef.current = undefined
@@ -15217,7 +15278,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       />
       {uiV2 && desktopLayout && !desktopRail ? (
         <nav aria-label="App navigation" className="v2-settings-fallback-rail" hidden={!settingsOpen}>
-          <button aria-label="Sessions" className="icon-button" onClick={() => setSettingsOpen(false)} type="button">
+          <button aria-label="Sessions" className="icon-button" type="button">
             <Menu aria-hidden="true" size={20} />
           </button>
           <button aria-label="App settings" aria-current="page" className="icon-button" type="button">
@@ -16704,8 +16765,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onConversationOwnerChange={(next) => saveSetting('conversationOwner', next)}
         schedulerAllowAllForOracle={profile.schedulerAllowAllForOracle === true}
         onSchedulerAllowAllForOracleChange={(next) => saveSetting('schedulerAllowAllForOracle', next)}
-        onClose={() => setSettingsOpen(false)}
-        onRestorePageFocus={restoreSettingsPageFocus}
+        onClose={closeAppSettings}
         computers={computers}
         defaultRuntimes={defaultRuntimes}
         defaultSessionFolders={defaultSessionFolders}
@@ -16899,6 +16959,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       />
       <DreamerRefreshOwner />
     </div>
+    </SettingsPageNavigationContext.Provider>
   )
 }
 

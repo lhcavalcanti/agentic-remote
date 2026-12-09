@@ -277,6 +277,25 @@ for (const viewport of uiViewports) {
             }
             return
           }
+          if (name.startsWith('v2-composer')) {
+            const area = page.locator('.app-shell[data-ui="v2"] .composer-area')
+            await expect(area.locator('.composer')).toHaveCSS('background-color',
+              name.endsWith('-light') ? 'rgb(255, 255, 255)' : 'rgb(32, 39, 49)')
+            if (name !== 'v2-composer-queue') {
+              await expect(area.getByRole('listitem', { name: 'fixture-notes.md attachment' })).toBeVisible()
+            }
+            const tasks = page.getByTestId('web-statusline').getByTitle('View background tasks', { exact: true })
+            expect((await tasks.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
+            await expect(tasks).toBeInViewport({ ratio: 1 })
+            const footer = (await area.boundingBox())!
+            const status = (await page.getByTestId('web-statusline').boundingBox())!
+            const capture = await page.screenshot({
+              animations: 'disabled', caret: 'hide',
+              clip: { x: footer.x, y: status.y, width: footer.width, height: footer.y + footer.height - status.y },
+            })
+            expect(capture).toMatchSnapshot(`${viewport.name}-${name}.png`, { maxDiffPixels: 0, threshold: 0.01 })
+            return
+          }
           if (viewport.name === 'desktop' && (
             name === 'session-origin-tasks' || name === 'session-origin-tasks-short' || name === 'session-subagents'
           )) {
@@ -324,6 +343,120 @@ for (const viewport of uiViewports) {
           fixture.assertHealthy()
         }
       })
+    }
+  })
+}
+
+test.describe('v2-composer at 320px', () => {
+  test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
+  test('keeps busy controls reachable and preserves explicit queue and stop', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer-queue')!.setup(page)
+    try {
+      const actions = page.locator('.composer-actions--refresh')
+      for (const button of await actions.getByRole('button').filter({ visible: true }).all()) {
+        const bounds = (await button.boundingBox())!
+        expect(Math.min(bounds.height, bounds.width), await button.getAttribute('aria-label') ?? '').toBeGreaterThanOrEqual(44)
+        await expect(button).toBeInViewport({ ratio: 1 })
+      }
+      const status = page.getByTestId('web-statusline')
+      for (const label of ['running', '2 queued']) {
+        await expect(status.getByText(label, { exact: true })).toBeInViewport({ ratio: 1 })
+      }
+      const send = page.getByRole('button', { name: 'Send message', exact: true })
+      await send.click()
+      await expect(page.getByRole('menuitem', { name: /^Steer/ })).toBeVisible()
+      const posted = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
+      await page.getByRole('menuitem', { name: /^Queue/ }).click()
+      expect((await posted).postDataJSON()).toMatchObject({ content: 'Check the recovery notes before the next review.', enqueue: true })
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEmpty()
+      await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the recovery notes before the next review.')
+      await page.getByRole('button', { name: 'Edit queued prompt 1', exact: true }).click()
+      const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+      await expect(editor).toHaveValue('Check the release notes next.')
+      await editor.fill('Check the revised release notes next.')
+      await page.getByRole('button', { name: 'Save to queue', exact: true }).click()
+      await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the revised release notes next.')
+      await page.getByRole('button', { name: 'Stop response', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeHidden()
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('foreground controls fit when the action row gains controls at adjacent widths', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer-queue')!.setup(page)
+    try {
+      for (const viewportWidth of [497, 547, 577]) {
+        await page.setViewportSize({ width: viewportWidth, height: 640 })
+        const stop = page.getByRole('button', { name: 'Stop response', exact: true })
+        const composer = (await page.locator('.composer').boundingBox())!
+        const button = (await stop.boundingBox())!
+        expect(button.x + button.width, `Stop at ${viewportWidth}px`).toBeLessThanOrEqual(composer.x + composer.width)
+        await expect(stop).toBeInViewport({ ratio: 1 })
+        await assertNoHorizontalOverflow(page)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('recording buttons contain their labels at 320 and 390px', async ({ page, baseURL }) => {
+    await mockMicrophone(page)
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
+      const panel = page.locator('.composer > .recording-panel')
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 640 })
+        for (const name of ['Cancel', 'Stop & transcribe']) {
+          const button = panel.getByRole('button', { name, exact: true })
+          await expect(button).toBeVisible()
+          const bounds = (await button.boundingBox())!
+          expect(Math.min(bounds.width, bounds.height), `${name} at ${width}px`).toBeGreaterThanOrEqual(44)
+          expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth), name).toBe(true)
+          await expect(button).toBeInViewport({ ratio: 1 })
+        }
+        await assertNoHorizontalOverflow(page)
+      }
+      await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(panel).toHaveCount(0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const name of ['v2-composer', 'v2-composer-light'] as const) {
+  test(`${name} keeps status, attachments and send readable across accents`, async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
+    try {
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const area = shell.locator('.composer-area')
+      const send = area.getByRole('button', { name: 'Send message', exact: true })
+      const status = shell.getByTestId('web-statusline')
+      for (const accent of accentSettings) {
+        await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+        const samples = [
+          area.getByRole('textbox', { name: 'Message', exact: true }),
+          area.getByRole('listitem', { name: 'fixture-notes.md attachment' }).locator('strong'),
+          send,
+          status.locator('.web-statusline__status'),
+          status.locator('.web-statusline__tasks'),
+        ]
+        for (const sample of samples) {
+          expect(await sample.evaluate(paintedContrast), `${accent}: ${await sample.textContent()}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+      const posted = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
+      await send.click()
+      const payload = (await posted).postDataJSON()
+      expect(payload.content).toContain('Check the recovery notes before the next review.')
+      expect(payload.content).toContain('/home/demo/field-notes/.agentic-remote/uploads/fixture-notes.md')
+      expect(payload.enqueue ?? false).toBe(false)
+      await expect(area.getByRole('textbox', { name: 'Message', exact: true })).toBeEmpty()
+    } finally {
+      fixture.assertHealthy()
     }
   })
 }

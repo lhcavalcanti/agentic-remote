@@ -935,7 +935,7 @@ describe('session navigation', () => {
       if (more.getAttribute('aria-expanded') === 'false') fireEvent.click(more)
       fireEvent.click(list.getByRole('button', { name }))
       expect(action).toHaveBeenCalledOnce()
-      expect(more).toHaveFocus()
+      if (action !== onBackToWorkspace) expect(more).toHaveFocus()
     }
   })
 

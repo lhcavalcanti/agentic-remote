@@ -1047,7 +1047,10 @@ export function SessionNavigation({
                   </button>
                 ) : null}
                 {onBackToWorkspace ? (
-                  <button className="session-action" onClick={onBackToWorkspace} type="button">
+                  <button className="session-action" onClick={(event) => {
+                    event.preventDefault()
+                    onBackToWorkspace()
+                  }} type="button">
                     <ArrowLeft aria-hidden="true" size={15} />
                     <span>Back to workspace</span>
                   </button>

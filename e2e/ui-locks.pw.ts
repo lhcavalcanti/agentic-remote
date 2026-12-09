@@ -361,6 +361,15 @@ test.describe('v2-shell desktop rail', () => {
         await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
         expect(await mark.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
       }
+      fixture.emit({ type: 'manager.message', message: {
+        id: 'synthetic-desktop-oracle-reply', role: 'assistant', content: 'The review is ready.', createdAt: FIXTURE_NOW,
+      } })
+      const unread = rail.getByRole('button', { name: 'Oracle, new reply', exact: true }).locator('.oracle-toggle__unread')
+      await expect(unread).toBeVisible()
+      for (const accent of accentSettings) {
+        await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+        expect(await unread.evaluate(paintedContrast, 'fill-and-border' as const), `${accent}: unread dot`).toBeGreaterThanOrEqual(3)
+      }
     } finally { fixture.assertHealthy() }
   })
 
@@ -534,6 +543,10 @@ test.describe('v2-shell phone geometry', () => {
       await expect(settings).toBeVisible()
       await settings.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(more).toBeFocused()
+      await page.keyboard.press('Enter')
+      await disclosure.getByRole('button', { name: 'Back to workspace' }).focus()
+      await page.keyboard.press('Enter')
+      await expect(bar.getByRole('button', { name: 'Sessions', exact: true })).toBeFocused()
     } finally { fixture.assertHealthy() }
   })
 
@@ -1725,7 +1738,7 @@ async function expectTouchTargets(controls: Locator[], minimum = { width: 40, he
 }
 
 /** WCAG contrast of an element's colour over the backgrounds painted behind it. */
-function paintedContrast(element: Element) {
+function paintedContrast(element: Element, pairing?: 'fill-and-border') {
   const canvas = document.createElement('canvas')
   canvas.width = 1
   canvas.height = 1
@@ -1733,6 +1746,7 @@ function paintedContrast(element: Element) {
   // The canvas resolves any computed colour, color-mix() included, to sRGB.
   const rgba = (color: string) => {
     context.clearRect(0, 0, 1, 1)
+    context.fillStyle = 'transparent'
     context.fillStyle = color
     context.fillRect(0, 0, 1, 1)
     const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data
@@ -1746,8 +1760,11 @@ function paintedContrast(element: Element) {
     if (layer[3] > 0) layers.unshift(layer)
     if (layer[3] === 1) break
   }
-  const background = layers.reduce((below, layer) => over(layer, below), [255, 255, 255, 1])
-  const foreground = over(rgba(getComputedStyle(element).color), background)
+  const styles = getComputedStyle(element)
+  const background = pairing === 'fill-and-border'
+    ? rgba(styles.borderTopColor)
+    : layers.reduce((below, layer) => over(layer, below), [255, 255, 255, 1])
+  const foreground = over(rgba(pairing === 'fill-and-border' ? styles.backgroundColor : styles.color), background)
   const luminance = (color: number[]) => {
     const [red, green, blue] = color.slice(0, 3).map((value) => {
       const channel = value / 255

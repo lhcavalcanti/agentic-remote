@@ -14884,7 +14884,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
   function dismissSidebar() {
     if (v2Phone && sidebarRef.current?.contains(document.activeElement)) {
-      phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      const trigger = phoneSessionsButtonRef.current
+      trigger?.focus({ preventScroll: true })
+      if (keyboardOpen && document.activeElement !== trigger) {
+        window.requestAnimationFrame(() => {
+          if (document.activeElement === document.body) {
+            const fallback = document.querySelector<HTMLButtonElement>('.conversation-header .mobile-menu')
+            ;(trigger?.checkVisibility?.() ? trigger : fallback)?.focus({ preventScroll: true })
+          }
+        })
+      }
     }
     setSidebarOpen(false)
   }

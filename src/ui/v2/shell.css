@@ -99,6 +99,10 @@
     border-top-color: var(--accent-foreground);
   }
 
+  :root[data-ui="v2"] .shell-rail .oracle-toggle__unread {
+    background-color: var(--accent-foreground);
+  }
+
   :root[data-ui="v2"] .shell-rail button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;

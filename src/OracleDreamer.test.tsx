@@ -95,6 +95,62 @@ describe('Dreamer settings and morning review', () => {
     vi.mocked(updateDreamerPlan).mockReset()
   })
 
+  it('lets readers retry a stalled first read without flashing Morning plan', async () => {
+    let resolveStalled!: (snapshot: typeof ready) => void
+    vi.mocked(getDreamer)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStalled = resolve }))
+      .mockResolvedValue(initial)
+    render(<DreamerMorningPlan />)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading Dreamer')
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' })) })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    await act(async () => { resolveStalled(ready) })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+  })
+
+  it('hides Morning plan after saving disabled settings even if a refresh fails', async () => {
+    const retained = { ...ready, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(retained)
+    vi.mocked(saveDreamerSettings).mockResolvedValue({
+      ...retained,
+      revision: 4,
+      settings: { ...retained.settings, enabled: false },
+    })
+    render(<><DreamerSettings /><DreamerMorningPlan /></>)
+    await openMorningPlan()
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Enable Dreamer' }))
+    vi.mocked(getDreamer).mockRejectedValue(new Error('Hub offline.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Dreamer' }))
+
+    expect(await screen.findByText('Dreamer settings saved.')).toBeVisible()
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+  })
+
+  it('hides retained work while Dreamer is disabled and shows it again when enabled', async () => {
+    const retained = { ...initial, plan: { ...plan, items: [] }, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(retained)
+    render(<DreamerMorningPlan />)
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+
+    vi.mocked(getDreamer).mockResolvedValue({
+      ...retained,
+      revision: 4,
+      settings: { ...retained.settings, enabled: true },
+    })
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+
+    fireEvent.click(screen.getByText('Morning plan'))
+    expect(screen.getByText(`${plan.localDate} (${plan.timeZone})`)).toBeVisible()
+    expect(screen.getByText(dispatchableTask.title)).toBeVisible()
+
+    vi.mocked(getDreamer).mockResolvedValue({ ...retained, revision: 5 })
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+  })
+
   it('distinguishes journal suggestions from durable follow-up work', async () => {
     const journalPlan = {
       ...plan,
@@ -238,7 +294,7 @@ describe('Dreamer settings and morning review', () => {
       createdAt: '2026-10-29T04:00:00.000Z',
       updatedAt: '2026-10-29T04:10:00.000Z',
     }
-    vi.mocked(getDreamer).mockResolvedValue({ ...initial, tasks: [task] })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, plan: undefined, tasks: [task] })
     vi.mocked(completeDreamerTask).mockResolvedValue({
       ...ready,
       tasks: [{ ...task, revision: 7, status: 'completed' as const }],

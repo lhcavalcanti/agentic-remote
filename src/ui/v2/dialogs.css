@@ -121,6 +121,18 @@
   min-inline-size: var(--target-min);
 }
 
+:root[data-ui="v2"] .workspace-dialog :is(
+  .workspace-search > input, .workspace-search > button, .workspace-tree__path button,
+  .workspace-tree > .workspace-entry, .workspace-preview__back
+) {
+  min-block-size: var(--target-min);
+  min-inline-size: var(--target-min);
+}
+
+:root[data-ui="v2"] .workspace-dialog .workspace-tree__navigation {
+  flex-wrap: wrap;
+}
+
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :where(
   a[href], button, input, select, textarea, summary, [tabindex]
 ):focus-visible {

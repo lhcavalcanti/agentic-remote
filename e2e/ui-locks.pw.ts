@@ -457,6 +457,35 @@ test.describe('v2-dialogs on a narrow touch viewport', () => {
 test.describe('v2-dialogs modal refinements on touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  test('Session files keeps search and folder navigation at 44px on a narrow phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 844 })
+    const fixture = await createUIScenes(baseURL, { uiV2: true })
+      .find(({ name }) => name === 'conversation')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'Browse current session folder', exact: true }).click()
+      const files = page.getByRole('dialog', { name: 'Session files', exact: true })
+      const search = files.getByRole('textbox', { name: 'Search workspace', exact: true })
+      await search.fill('review')
+      const submit = files.getByRole('button', { name: 'Search', exact: true })
+      await expect(submit).toBeEnabled()
+      const folderActions = ['Back folder', 'Forward folder', 'Parent folder']
+        .map((name) => files.getByRole('button', { name, exact: true }))
+      const breadcrumb = files.getByRole('navigation', { name: 'Folder breadcrumb' }).getByRole('button')
+      await expect(breadcrumb).toBeInViewport({ ratio: 1 })
+      const entries = files.locator('.workspace-tree > .workspace-entry')
+      await expect(entries.first()).toBeVisible()
+      const targets = [search, submit, ...folderActions, breadcrumb, ...await entries.all()]
+      const sizes = await Promise.all(targets.map(async (target) => {
+        const { width, height } = (await target.boundingBox())!
+        return { label: await target.getAttribute('aria-label') ?? await target.innerText(), width, height }
+      }))
+      expect(sizes.filter(({ width, height }) => Math.min(width, height) < 44)).toEqual([])
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('defers an update notice until the destructive confirmation closes', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-close-session-light')
     try {

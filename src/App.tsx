@@ -14893,7 +14893,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     openSidebar('sessions')
     if (keyboard) window.requestAnimationFrame(() => {
       if (document.activeElement === phoneSessionsButtonRef.current && !sidebarRef.current?.inert) {
-        sidebarRef.current?.querySelector<HTMLButtonElement>('.sidebar__close')?.focus({ preventScroll: true })
+        sidebarRef.current?.querySelector<HTMLElement>('.session-list__heading h2')?.focus({ preventScroll: true })
       }
     })
   }
@@ -14922,6 +14922,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function openShellSettings() {
     setSidebarOpen(false)
     setSettingsSection(undefined)
+    setSettingsOpen(true)
+  }
+  function openManageComputers() {
+    setSettingsSection('settings-computers')
     setSettingsOpen(true)
   }
   function openShellFeature(id: string) {
@@ -15279,6 +15283,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             oracleOpen={oracleOpen}
             unreadCount={notifications.unreadCount}
             onKnowledge={toggleKnowledgePanel}
+            onManageComputers={openManageComputers}
             onNewSession={openNewSession}
             onOpen={openShellFeature}
             onOracle={toggleOracle}
@@ -15355,6 +15360,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               sensors={sessionListSensors}
             >
               <SessionNavigation
+                compactHeading={uiV2}
+                onManageComputers={v2Phone ? openManageComputers : undefined}
                 onOpenScheduleRun={(target) => {
                   setScheduleLink(target); setSidebarOpen(false); setShellView('scheduler')
                 }}
@@ -15647,17 +15654,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             open={oracleOpen}
             shortcutLabel={shortcutKeys('toggleOracle')}
           />
-          <button
+          {!uiV2 && <button
             aria-label="Manage computers"
             className="icon-button manage-computers-button"
-            onClick={() => {
-              setSettingsSection('settings-computers')
-              setSettingsOpen(true)
-            }}
+            onClick={openManageComputers}
             type="button"
           >
             <MonitorCog aria-hidden="true" size={18} />
-          </button>
+          </button>}
         </div>
         {desktopRail && !desktopLayout && !v2Phone ? shellNavigation : null}
       </aside>

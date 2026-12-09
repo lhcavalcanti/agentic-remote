@@ -6,10 +6,10 @@ import { usePreviewFeatures } from '../preview-features'
 import { initials, useDisplayName } from './display-name'
 import './rail.css'
 
-export function ShellNavigation({ layout = 'legacy', primary, oracle, displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false }: {
+export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false }: {
   layout?: 'legacy' | 'v2-desktop' | 'v2-inline'
   primary?: ReactNode
-  oracle?: ReactNode
+  desktopFooter?: ReactNode
   displayName?: string
   onNewSession(): void
   onSettings(): void
@@ -46,7 +46,7 @@ export function ShellNavigation({ layout = 'legacy', primary, oracle, displayNam
       </div>}
       {/* Icons only, named on hover and to assistive technology. */}
       <div className="shell-rail__entries">
-        {layout === 'v2-desktop' ? oracle : null}
+        {layout === 'v2-desktop' ? desktopFooter : null}
         {entries.map(({ id, label, icon: Icon, railEntry, open }) =>
           <button key={id} type="button" className="shell-rail__entry" aria-label={railEntry?.badge ? `${label}, ${railEntry.badge} unread` : label}
             title={label} onClick={open}>

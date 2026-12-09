@@ -1,4 +1,4 @@
-import { BookOpen, History, List, Plus } from 'lucide-react'
+import { BookOpen, History, List, MonitorCog, Plus } from 'lucide-react'
 import { OracleButton, type OracleIndicator } from '../../../ManagerAssistant'
 import { ShellNavigation } from '../../../rail/ShellNavigation'
 
@@ -11,6 +11,7 @@ interface DesktopRailProps {
   onSessions: () => void
   onKnowledge: () => void
   onRecentlyClosed: () => void
+  onManageComputers: () => void
   onOracle: () => void
   onNewSession: () => void
   onSettings: () => void
@@ -19,7 +20,7 @@ interface DesktopRailProps {
 
 export function DesktopRail({
   brandIcon, knowledgeOpen, oracle, oracleOpen, unreadCount,
-  onSessions, onKnowledge, onRecentlyClosed, onOracle, onNewSession, onSettings, onOpen,
+  onSessions, onKnowledge, onRecentlyClosed, onManageComputers, onOracle, onNewSession, onSettings, onOpen,
 }: DesktopRailProps) {
   return (
     <ShellNavigation
@@ -28,7 +29,14 @@ export function DesktopRail({
       onOpen={onOpen}
       onOracle={onOracle}
       onSettings={onSettings}
-      oracle={<OracleButton compact indicator={oracle} onToggle={onOracle} open={oracleOpen} />}
+      desktopFooter={(
+        <>
+          <button aria-label="Manage computers" className="shell-rail__entry" onClick={onManageComputers} title="Manage computers" type="button">
+            <MonitorCog aria-hidden="true" size={20} />
+          </button>
+          <OracleButton compact indicator={oracle} onToggle={onOracle} open={oracleOpen} />
+        </>
+      )}
       primary={(
         <div className="v2-rail__primary">
           <img alt="" className="v2-rail__mark" height={30} src={brandIcon} width={30} />

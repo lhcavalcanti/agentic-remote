@@ -1,5 +1,46 @@
 /* S1: Shell and navigation. */
 
+:root[data-ui="v2"] .app-shell > .sidebar > .brand,
+:root[data-ui="v2"] .sidebar-settings:not(:has(.shell-rail)) {
+  display: none;
+}
+
+:root[data-ui="v2"] .session-list__heading--compact {
+  position: relative;
+  padding-block: var(--space-2);
+}
+
+:root[data-ui="v2"] .session-list__heading.session-list__heading--compact h2 {
+  font-size: var(--font-size-lg);
+}
+
+:root[data-ui="v2"] .session-list__heading--compact :is(.session-list__new, .v2-sessions-actions > button) {
+  width: var(--target-min);
+  height: var(--target-min);
+}
+
+:root[data-ui="v2"] .v2-sessions-actions {
+  position: static;
+}
+
+:root[data-ui="v2"] .v2-sessions-actions .session-actions__panel {
+  max-width: 100%;
+}
+
+:root[data-ui="v2"] .v2-sessions-actions .session-sort {
+  display: block;
+  max-width: none;
+}
+
+:root[data-ui="v2"] .v2-sessions-actions :is(.session-sort select, .session-action) {
+  min-height: var(--target-min);
+}
+
+:root[data-ui="v2"] :is(.session-list__heading--compact h2, .v2-sessions-actions > button, .session-list__heading--compact .session-list__new):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 @media (min-width: 961px) {
   :root[data-ui="v2"] .app-shell--rail {
     --v2-navigation-width: calc(var(--sidebar-width) + var(--v2-rail-width));
@@ -65,6 +106,18 @@
 
   :root[data-ui="v2"] .app-shell--keyboard-open {
     --v2-phone-nav-inset: 0px;
+  }
+
+  :root[data-ui="v2"] .app-shell[data-sidebar-view="sessions"] > .sidebar {
+    transition: none;
+  }
+
+  :root[data-ui="v2"] .app-shell[data-sidebar-view="sessions"] .sidebar__body {
+    padding-top: var(--app-content-safe-area-top);
+  }
+
+  :root[data-ui="v2"] .session-list__heading.session-list__heading--compact h2 {
+    font-size: var(--font-size-xl);
   }
 
   :root[data-ui="v2"] .app-shell > .workspace {

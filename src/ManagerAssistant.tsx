@@ -1460,7 +1460,8 @@ export function ManagerAssistant({
     : 'Copilot default model'
   let faceState: OracleFaceState = snapshot.status
   if (snapshot.status !== 'offline') {
-    if (conversation.state === 'listening' || conversation.state === 'speech') faceState = 'listening'
+    if (conversation.state === 'reconnecting') faceState = 'recovering'
+    else if (conversation.state === 'listening' || conversation.state === 'speech') faceState = 'listening'
     else if (conversation.state === 'thinking' || conversation.state === 'transcribing') faceState = 'thinking'
     else if (conversation.state === 'speaking') faceState = 'speaking'
   }

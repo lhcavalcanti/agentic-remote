@@ -103,6 +103,12 @@
     max(var(--space-4), var(--app-safe-area-left));
 }
 
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .app-shell--signed-out .manager-panel__header {
+    padding-top: calc(var(--app-safe-area-top) + var(--sign-in-band));
+  }
+}
+
 :root[data-ui="v2"] .manager-panel__title h2 {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
@@ -112,6 +118,16 @@
   min-inline-size: var(--target-min);
   min-block-size: var(--target-min);
   flex: none;
+}
+
+:root[data-ui="v2"] .manager-composer__row:focus-within {
+  border-color: var(--focus-ring);
+}
+
+:root[data-ui="v2"] .manager-panel :where(button, a[href], summary, [role="separator"]):focus-visible,
+:root[data-ui="v2"] .manager-composer__row:has(textarea:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 :root[data-ui="v2"] .manager-message--assistant:has(> .v2-avatar) {

@@ -340,6 +340,71 @@ test.describe('v2-oracle sprite contrast', () => {
   })
 })
 
+test.describe('v2-oracle keyboard focus', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+  test('shows contrast-safe keyboard focus on the editor, send, and model controls', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const editor = panel.getByRole('textbox', { name: 'Message Oracle', exact: true })
+      await editor.fill('Synthetic keyboard focus check')
+      const controls = [
+        [editor, panel.locator('.manager-composer__row')],
+        [panel.getByRole('button', { name: 'Send message', exact: true })],
+        [panel.getByRole('button', { name: /^Oracle model:/ })],
+      ] as const
+      for (const [control, wrapper] of controls) {
+        for (let step = 0; step < 12 && !await control.evaluate((element) => element === document.activeElement); step += 1) {
+          await page.keyboard.press('Tab')
+        }
+        await expect(control).toBeFocused()
+        const outline = wrapper ?? control
+        await expect(outline).toHaveCSS('outline-width', '2px')
+        await expect(outline).toHaveCSS('outline-style', 'solid')
+        for (const appearance of ['light', 'graphite'] as const) {
+          for (const theme of [page.locator('html'), shell]) {
+            await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
+          }
+          for (const accent of accentSettings) {
+            await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+            await expect.poll(
+              () => outline.evaluate(paintedContrast, true),
+              { message: `Oracle keyboard focus on ${appearance}/${accent}` },
+            ).toBeGreaterThanOrEqual(3)
+          }
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('v2-oracle with expired sign-in on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  test('keeps the header and close control outside the sign-in notice', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+    try {
+      await page.route('**/api/manager/messages', (route) => route.fulfill({
+        status: 401, headers: { 'www-authenticate': 'Bearer' },
+      }))
+      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await panel.getByRole('textbox', { name: 'Message Oracle', exact: true }).fill('Synthetic sign-in check')
+      await panel.getByRole('button', { name: 'Send message', exact: true }).click()
+      const notice = page.locator('.sign-in-notice--floating')
+      await expect(notice).toBeVisible()
+      const close = panel.getByRole('button', { name: 'Close Oracle', exact: true })
+      const band = (await notice.boundingBox())!
+      expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height)
+      await close.click()
+      await expect(panel).toHaveCount(0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 for (const name of ['v2-baseline', 'v2-baseline-light'] as const) {
   test(`${name} focus token contrasts with raised surfaces for every accent`, async ({ page, baseURL }) => {
     const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
@@ -1417,8 +1482,8 @@ async function expectTouchTargets(controls: Locator[], minimum = { width: 40, he
   }
 }
 
-/** WCAG contrast of an element's colour over the backgrounds painted behind it. */
-function paintedContrast(element: Element) {
+/** WCAG contrast of text or an outward focus outline against its painted background. */
+function paintedContrast(element: Element, outline = false) {
   const canvas = document.createElement('canvas')
   canvas.width = 1
   canvas.height = 1
@@ -1434,13 +1499,14 @@ function paintedContrast(element: Element) {
   const over = (top: number[], below: number[]) =>
     [0, 1, 2].map((channel) => top[channel] * top[3] + below[channel] * (1 - top[3])).concat(1)
   const layers: number[][] = []
-  for (let node: Element | null = element; node; node = node.parentElement) {
+  for (let node = outline ? element.parentElement : element; node; node = node.parentElement) {
     const layer = rgba(getComputedStyle(node).backgroundColor)
     if (layer[3] > 0) layers.unshift(layer)
     if (layer[3] === 1) break
   }
   const background = layers.reduce((below, layer) => over(layer, below), [255, 255, 255, 1])
-  const foreground = over(rgba(getComputedStyle(element).color), background)
+  const style = getComputedStyle(element)
+  const foreground = over(rgba(outline ? style.outlineColor : style.color), background)
   const luminance = (color: number[]) => {
     const [red, green, blue] = color.slice(0, 3).map((value) => {
       const channel = value / 255

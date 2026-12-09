@@ -983,6 +983,13 @@ describe('ManagerAssistant', () => {
     expect(launcher.querySelector('.oracle-toggle__unread')).toBeInTheDocument()
   })
 
+  it('labels the v2 face as reconnecting while the voice connection recovers', async () => {
+    vi.mocked(useOracleConversation).mockReturnValue(conversationState('reconnecting'))
+    setup(empty, {}, true)
+    const panel = await openPanel()
+    expect(within(panel).getByRole('img', { name: 'Oracle, reconnecting' })).toBeInTheDocument()
+  })
+
   it('keeps rows and their session links current when the app re-renders', async () => {
     const view = setup({
       ...empty,

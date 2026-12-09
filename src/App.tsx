@@ -14888,7 +14888,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     setSidebarOpen(false)
   }
-  function openPhoneSessions(keyboard: boolean) {
+  function togglePhoneSessions(keyboard: boolean) {
+    if (sidebarOpen && sidebarView === 'sessions') {
+      dismissSidebar()
+      return
+    }
     setOracleOpen(false)
     openSidebar('sessions')
     if (keyboard) window.requestAnimationFrame(() => {
@@ -15361,6 +15365,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             >
               <SessionNavigation
                 compactHeading={uiV2}
+                onBackToWorkspace={v2Phone ? dismissSidebar : undefined}
                 onManageComputers={v2Phone ? openManageComputers : undefined}
                 onOpenScheduleRun={(target) => {
                   setScheduleLink(target); setSidebarOpen(false); setShellView('scheduler')
@@ -15692,7 +15697,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           sessionsButtonRef={phoneSessionsButtonRef}
           onNewSession={openNewSession}
           onOracle={togglePhoneOracle}
-          onSessions={openPhoneSessions}
+          onSessions={togglePhoneSessions}
           onSettings={openShellSettings}
         />
       ) : null}

@@ -351,6 +351,19 @@ async function openV2Shell(page: Page, baseURL: string, {
 test.describe('v2-shell desktop rail', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
 
+  test('keeps the Oracle rail icon legible across Light accents', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!, { appearance: 'light' })
+    try {
+      const rail = page.getByRole('navigation', { name: 'App navigation' })
+      const mark = rail.getByRole('button', { name: 'Oracle', exact: true }).locator('svg')
+      await expect(mark).toBeVisible()
+      for (const accent of accentSettings) {
+        await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+        expect(await mark.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
+      }
+    } finally { fixture.assertHealthy() }
+  })
+
   test('reserves space and stays reachable independently of desktopRail', async ({ page, baseURL }) => {
     const fixture = await openV2Shell(page, baseURL!)
     try {
@@ -438,6 +451,9 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
         await expect(page.locator('.oracle-bubble')).toHaveCount(0)
         await sessions.tap()
         await expect(page.locator('.sidebar')).toHaveClass(/sidebar--open/)
+        await sessions.tap()
+        await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/)
+        await sessions.tap()
         await bar.getByRole('button', { name: /^Oracle(?:,|$)/ }).tap()
         const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
         await expect(oracle).toBeVisible()
@@ -583,6 +599,16 @@ test.describe('v2-shell phone geometry', () => {
       await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
       await expect(bar).toBeHidden()
       expect(await page.locator('.composer-area').evaluate((el) => el.getBoundingClientRect().bottom)).toBeGreaterThan(370)
+      await resize(844)
+      await expect(bar).toBeVisible()
+      await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+      await resize(400)
+      await expect(bar).toBeHidden()
+      await list.getByRole('button', { name: 'More session list actions' }).tap()
+      await list.getByRole('button', { name: 'Back to workspace' }).tap()
+      await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/)
       await resize(844)
       await expect(bar).toBeVisible()
     } finally { fixture.assertHealthy() }

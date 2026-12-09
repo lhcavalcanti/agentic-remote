@@ -91,6 +91,14 @@
     background: var(--panel-soft);
   }
 
+  :root[data-ui="v2"] .shell-rail .oracle-toggle:not(.oracle-toggle--offline) .oracle-toggle__mark {
+    color: var(--accent-foreground);
+  }
+
+  :root[data-ui="v2"] .shell-rail .oracle-toggle--working .oracle-toggle__mark::after {
+    border-top-color: var(--accent-foreground);
+  }
+
   :root[data-ui="v2"] .shell-rail button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;

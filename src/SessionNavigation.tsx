@@ -8,6 +8,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Ellipsis,
@@ -896,6 +897,7 @@ export function SessionNavigation({
   onOpenRecentlyClosed,
   compactHeading,
   onManageComputers,
+  onBackToWorkspace,
   categoryActions,
   ...actions
 }: SessionActions & {
@@ -929,6 +931,7 @@ export function SessionNavigation({
   onOpenRecentlyClosed?: () => void
   compactHeading?: boolean
   onManageComputers?: () => void
+  onBackToWorkspace?: () => void
   onQueryChange: (query: string) => void
   onFilterChange: (filter: SessionFilter) => void
   onShowHiddenChange: (show: boolean) => void
@@ -1041,6 +1044,12 @@ export function SessionNavigation({
                   <button className="session-action" onClick={onManageComputers} type="button">
                     <MonitorCog aria-hidden="true" size={15} />
                     <span>Manage computers</span>
+                  </button>
+                ) : null}
+                {onBackToWorkspace ? (
+                  <button className="session-action" onClick={onBackToWorkspace} type="button">
+                    <ArrowLeft aria-hidden="true" size={15} />
+                    <span>Back to workspace</span>
                   </button>
                 ) : null}
               </ActionDisclosure>

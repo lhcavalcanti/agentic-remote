@@ -1,9 +1,11 @@
 import { Bell, CalendarClock, Monitor, Plus, Settings } from 'lucide-react'
+import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { OracleIcon } from '../oracle-icon'
 import { railEntries, type ClientFeature } from '../features/registry'
 import { usePreviewFeatures } from '../preview-features'
 import { initials, useDisplayName } from './display-name'
+import { SettingsPageNavigationContext } from '../settings/settings-page-navigation'
 import './rail.css'
 
 export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, displayName, onNewSession, onSettings, onOracle, onOpen, unreadCount = 0, offscreen = false, oracleAvailable = false }: {
@@ -12,7 +14,7 @@ export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, dis
   desktopFooter?: ReactNode
   displayName?: string
   onNewSession(): void
-  onSettings(): void
+  onSettings(opener: HTMLButtonElement): void
   onOracle(): void
   onOpen?(id: string): void
   unreadCount?: number
@@ -20,6 +22,7 @@ export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, dis
   oracleAvailable?: boolean
 }) {
   const { effective } = usePreviewFeatures()
+  const settingsCurrent = useContext(SettingsPageNavigationContext)
   const legacyRail = layout === 'legacy' && effective.desktopRail
   const rail = legacyRail || layout === 'v2-desktop'
   const name = useDisplayName(displayName, legacyRail) || 'User'
@@ -49,7 +52,7 @@ export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, dis
         {layout === 'v2-desktop' ? desktopFooter : null}
         {entries.map(({ id, label, icon: Icon, railEntry, open }) =>
           <button key={id} type="button" className="shell-rail__entry" aria-label={railEntry?.badge ? `${label}, ${railEntry.badge} unread` : label}
-            title={label} onClick={open}>
+            aria-current={settingsCurrent && id === 'settings' ? 'page' : undefined} title={label} onClick={(event) => open(event.currentTarget)}>
             <Icon aria-hidden="true" size={20} />
             {!!railEntry?.badge && <span className="shell-badge" aria-hidden="true">{railEntry.badge > 99 ? '99+' : railEntry.badge}</span>}
           </button>)}

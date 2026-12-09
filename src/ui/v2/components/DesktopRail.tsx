@@ -11,10 +11,10 @@ interface DesktopRailProps {
   onSessions: () => void
   onKnowledge: () => void
   onRecentlyClosed: () => void
-  onManageComputers: () => void
+  onManageComputers: (opener: HTMLButtonElement) => void
   onOracle: () => void
   onNewSession: () => void
-  onSettings: () => void
+  onSettings: (opener: HTMLButtonElement) => void
   onOpen: (id: string) => void
 }
 
@@ -31,7 +31,7 @@ export function DesktopRail({
       onSettings={onSettings}
       desktopFooter={(
         <>
-          <button aria-label="Manage computers" className="shell-rail__entry" onClick={onManageComputers} title="Manage computers" type="button">
+          <button aria-label="Manage computers" className="shell-rail__entry" onClick={(event) => onManageComputers(event.currentTarget)} title="Manage computers" type="button">
             <MonitorCog aria-hidden="true" size={20} />
           </button>
           <OracleButton compact indicator={oracle} onToggle={onOracle} open={oracleOpen} />

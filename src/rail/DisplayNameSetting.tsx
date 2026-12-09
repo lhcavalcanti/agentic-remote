@@ -21,7 +21,7 @@ export function DisplayNameSetting({ value, onChange }: { value?: string; onChan
       setDraft(undefined)
       setError(undefined)
     }}>
-      <label>Display name<input maxLength={60} value={draft ?? name}
+      <label>Display name<input className="settings-display-name-input" maxLength={60} value={draft ?? name}
         onChange={(event) => setDraft(event.target.value)} /></label>
       <button className="secondary-button" type="submit" disabled={draft === undefined && !name}>Save display name</button>
       {error && <p role="alert">{error}</p>}

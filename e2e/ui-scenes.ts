@@ -85,6 +85,9 @@ export const uiSceneNames = [
   'session-categories',
   'session-actions',
   'app-settings',
+  'v2-settings',
+  'v2-settings-categories',
+  'v2-settings-light',
   'preview-features',
   'settings-navigation',
   'settings-search',
@@ -244,11 +247,12 @@ export function createUIScenes(
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
       const v2SessionsList = name === 'v2-sessions-list' || name === 'v2-sessions-list-light'
       const v2SessionsHeader = name === 'v2-sessions-header'
+      const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
       const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
-      if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell ||
+      if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell || v2Settings ||
           name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
@@ -504,7 +508,7 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (v2Shell ? {
+        manager: hostStatus?.manager ?? (v2Shell || v2Settings ? {
           available: true, status: 'idle', queued: 0, managedSessions: [], messages: [],
         } : ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
@@ -750,6 +754,20 @@ export function createUIScenes(
         const health = dialog.getByRole('region', { name: 'Health', exact: true })
         await expect(health).toContainText('fixture-release-2026-09-04')
         await health.scrollIntoViewIfNeeded()
+      } else if (v2Settings) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const settingsButton = page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Settings', exact: true })
+          .or(page.getByRole('navigation', { name: 'App navigation' }).getByRole('button', { name: 'App settings', exact: true }))
+        await settingsButton.press('Enter')
+        const settings = page.getByRole('main', { name: 'App settings' })
+        await expect(settings).toBeVisible()
+        if (name !== 'v2-settings-categories') {
+          await settings.getByRole('button', { name: name.endsWith('-light') ? /^Interface/ : /^Models/ }).click()
+          await expect(name.endsWith('-light')
+            ? settings.getByRole('radiogroup', { name: 'Accent color' })
+            : settings.getByRole('combobox', { name: 'GitHub Copilot default model' })).toBeVisible()
+        }
       } else if (name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-search' || name === 'settings-health-search') {
         await openSessions(page)
         await page.getByRole('button', { name: name === 'settings-remote-machines' ? 'Manage computers' : 'App settings', exact: true }).click()

@@ -961,7 +961,7 @@ export function SessionNavigation({
   recentlyClosedCount?: number
   onOpenRecentlyClosed?: () => void
   compactHeading?: boolean
-  onManageComputers?: () => void
+  onManageComputers?: (opener: HTMLButtonElement) => void
   onBackToWorkspace?: () => void
   onQueryChange: (query: string) => void
   onFilterChange: (filter: SessionFilter) => void
@@ -1072,7 +1072,7 @@ export function SessionNavigation({
                 {refreshControl}
                 {closedControl}
                 {onManageComputers ? (
-                  <button className="session-action" onClick={onManageComputers} type="button">
+                  <button className="session-action" onClick={(event) => onManageComputers(event.currentTarget)} type="button">
                     <MonitorCog aria-hidden="true" size={15} />
                     <span>Manage computers</span>
                   </button>

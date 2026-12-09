@@ -511,6 +511,45 @@ test.describe('v2-shell phone geometry', () => {
     } finally { fixture.assertHealthy() }
   })
 
+  test('keeps Sessions inert when Create session closes the page and dialog together', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.locator('.v2-phone-nav')
+      const drawer = page.locator('.sidebar')
+      const workspace = page.locator('.workspace')
+      const sessions = bar.getByRole('button', { name: 'Sessions', exact: true })
+      const plus = bar.getByRole('button', { name: 'New session', exact: true })
+      await sessions.tap()
+      await expect(workspace).toHaveAttribute('inert')
+      await plus.tap()
+      const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(drawer).not.toHaveAttribute('inert')
+      await expect(workspace).toHaveAttribute('inert')
+
+      await plus.tap()
+      await dialog.getByRole('button', { name: 'Create session', exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(drawer).not.toHaveClass(/sidebar--open/)
+      await expect(drawer).toHaveAttribute('inert')
+      await expect(workspace).not.toHaveAttribute('inert')
+      expect(await drawer.locator('input[type="search"]').evaluate((input) => {
+        input.focus()
+        return document.activeElement === input
+      })).toBe(false)
+      await expect.poll(() => fixture.requests.filter(({ method, path }) =>
+        method === 'POST' && /^\/api\/computers\/[^/]+\/sessions$/.test(path)).length).toBe(1)
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await sessions.focus()
+        for (let step = 0; step < 4; step += 1) {
+          await page.keyboard.press(key)
+          expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(false)
+        }
+      }
+    } finally { fixture.assertHealthy() }
+  })
+
   test('uses a Sessions page header with keyboard access to its secondary actions', async ({ page, baseURL }) => {
     const fixture = await openV2Shell(page, baseURL!)
     try {

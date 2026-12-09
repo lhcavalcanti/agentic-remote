@@ -252,6 +252,31 @@ for (const viewport of uiViewports) {
             await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             return
           }
+          if (name.startsWith('v2-conversation')) {
+            const timeline = page.locator('html[data-ui="v2"] .timeline')
+            if (name === 'v2-conversation' || name === 'v2-conversation-light') {
+              const user = timeline.locator('.message--user')
+              await expect(user).toHaveCSS('background-color',
+                name.endsWith('-light') ? 'rgb(232, 237, 243)' : 'rgb(48, 59, 73)')
+              const response = timeline.locator('.message--assistant')
+              await expect(response.getByText('Responding')).toBeVisible()
+              await page.emulateMedia({ reducedMotion: 'no-preference' })
+              await expect(response.locator('.message__content')).toHaveCSS('animation-name', 'none')
+              await page.emulateMedia({ reducedMotion: 'reduce' })
+              const row = timeline.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+              await expect(row.getByText('Completed')).toBeVisible()
+              expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
+              const fold = timeline.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
+              await expect(fold.locator('.conversation-status')).toHaveText('1 failed')
+              await expect(fold.locator('.activity-fold__failed')).toHaveCount(0)
+              expect((await fold.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
+              await expect(timeline.locator('.message-stack')).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+            } else {
+              const card = timeline.locator(name === 'v2-conversation-permission' ? '.permission-card' : '.conversation-approval')
+              await expect(card).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
+            }
+            return
+          }
           if (viewport.name === 'desktop' && (
             name === 'session-origin-tasks' || name === 'session-origin-tasks-short' || name === 'session-subagents'
           )) {
@@ -553,6 +578,97 @@ test.describe('v2-dialogs desktop sibling layouts', () => {
     })
   }
 })
+
+test.describe('v2-conversation detail actions', () => {
+  test.use({ viewport: uiViewports[0].viewport, isMobile: false, hasTouch: false })
+  test('meet the desktop target and keyboard focus contracts', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation')!.setup(page)
+    try {
+      await assertMousePointer(page)
+      await page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ }).click()
+      const copy = page.getByRole('button', { name: 'Copy output' })
+      await expect(copy).toBeVisible()
+      await page.route('**/activities/fixture-call-missing', (route) =>
+        route.fulfill({ status: 500, json: { error: 'Synthetic detail read failed' } }))
+      await page.getByRole('button', { name: /^Failed: View/ }).click()
+      const retry = page.getByRole('button', { name: 'Try again' })
+      await page.keyboard.press('Tab')
+      for (const button of [copy, retry]) {
+        await expect(button).toBeVisible()
+        const { width, height } = (await button.boundingBox())!
+        expect(Math.min(width, height)).toBeGreaterThanOrEqual(32)
+        await button.focus()
+        await expect(button).toHaveCSS('outline-style', 'solid')
+        await expect(button).toHaveCSS('outline-offset', '-2px')
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const name of ['v2-conversation', 'v2-conversation-light'] as const) {
+  test(`${name} keeps bylines, activity, and keyboard focus readable with every accent`, async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
+    try {
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      const transcript = shell.locator('.timeline')
+      const row = transcript.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+      await page.keyboard.press('Tab')
+      await row.focus()
+      await expect(row).toHaveCSS('outline-style', 'solid')
+      for (const accent of accentSettings) {
+        await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+        const samples = [
+          transcript.locator('.message--user .message__content'),
+          transcript.locator('.message--user .conversation-byline'),
+          transcript.locator('.message--assistant .message__content'),
+          transcript.getByText('Responding'),
+          row.getByText('Completed'),
+          row.locator('.activity-message__summary'),
+        ]
+        for (const sample of samples) {
+          expect(await sample.evaluate(paintedContrast), `${accent}: ${await sample.textContent()}`).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(await row.evaluate(paintedContrast, 'outlineColor' as const), `${accent}: focus ring`).toBeGreaterThanOrEqual(3)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+}
+
+for (const name of ['v2-conversation-permission', 'v2-conversation-approved'] as const) {
+  test(`${name} keeps approval colors readable in both appearances`, async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((entry) => entry.name === name)!.setup(page)
+    try {
+      const shell = page.locator('.app-shell[data-ui="v2"]')
+      for (const appearance of ['graphite', 'light'] as const) {
+        await shell.evaluate((element, value) => {
+          document.documentElement.dataset.appearance = value
+          element.setAttribute('data-appearance', value)
+        }, appearance)
+        if (name === 'v2-conversation-approved') {
+          const receipt = shell.locator('.conversation-approval')
+          expect(await receipt.locator('span').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(4.5)
+          expect(await receipt.locator('svg').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(3)
+        } else {
+          const allow = shell.getByRole('button', { name: 'Allow once' })
+          await page.keyboard.press('Tab')
+          await allow.focus()
+          await expect(allow).toHaveCSS('outline-style', 'solid')
+          for (const accent of accentSettings) {
+            await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+            expect(await allow.evaluate(paintedContrast), `${appearance} ${accent}: allow text`).toBeGreaterThanOrEqual(4.5)
+            expect(await allow.evaluate(paintedContrast, 'outlineColor' as const), `${appearance} ${accent}: allow focus`).toBeGreaterThanOrEqual(3)
+          }
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+}
 
 test.describe('speech-to-text models on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
@@ -1614,15 +1730,17 @@ function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 
   }
   const over = (top: number[], below: number[]) =>
     [0, 1, 2].map((channel) => top[channel] * top[3] + below[channel] * (1 - top[3])).concat(1)
+  const style = getComputedStyle(element)
+  // An outline drawn outside the element paints over its parent; an inset one over the element itself.
+  const externalOutline = property === 'outlineColor' && Number.parseFloat(style.outlineOffset) > 0
   const layers: number[][] = []
-  const start = property === 'outlineColor' ? element.parentElement : element
-  for (let node = start; node; node = node.parentElement) {
+  for (let node = externalOutline ? element.parentElement : element; node; node = node.parentElement) {
     const layer = rgba(getComputedStyle(node).backgroundColor)
     if (layer[3] > 0) layers.unshift(layer)
     if (layer[3] === 1) break
   }
   const background = layers.reduce((below, layer) => over(layer, below), [255, 255, 255, 1])
-  const foreground = over(rgba(getComputedStyle(element)[property]), background)
+  const foreground = over(rgba(style[property]), background)
   const luminance = (color: number[]) => {
     const [red, green, blue] = color.slice(0, 3).map((value) => {
       const channel = value / 255

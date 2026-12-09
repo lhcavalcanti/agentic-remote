@@ -8,6 +8,7 @@ import {
   FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
   KNOWLEDGE_DOCUMENT_TITLE,
+  PERMISSION_SESSION_ID,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
@@ -40,6 +41,10 @@ export const uiContextOptions = {
 export const uiSceneNames = [
   'conversation',
   'conversation-tool-rows',
+  'v2-conversation',
+  'v2-conversation-light',
+  'v2-conversation-permission',
+  'v2-conversation-approved',
   'activity-runs',
   'activity-runs-open',
   'composer-busy-queue',
@@ -225,7 +230,9 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
-      if (v2Baseline || name.startsWith('v2-dialogs-')) {
+      const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
+      const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
+      if (v2Baseline || name.startsWith('v2-dialogs-') || v2Conversation || v2Permission) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true } },
@@ -239,10 +246,11 @@ export function createUIScenes(
       // Tool rows are the most numerous rows in a real transcript; this scene
       // opens the run they fold into and keeps their collapsed density locked
       // on every viewport.
-      const toolRows = name === 'conversation-tool-rows'
+      const toolRows = name === 'conversation-tool-rows' || v2Conversation
       if (toolRows) {
-        state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
-          .messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        if (v2Conversation) session.messages[1]!.streaming = true
+        session.messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
       }
       // Calls in runs and inside an agent, the last run still going: what a
       // busy session looks like, folded.
@@ -437,6 +445,7 @@ export function createUIScenes(
         baseUrl: origin,
         knowledgeMode: docked ? 'docked' : 'hidden',
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
+        selectedSessionId: v2Permission ? PERMISSION_SESSION_ID : undefined,
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
         activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
@@ -473,12 +482,32 @@ export function createUIScenes(
           ],
         } : undefined),
       })
+      if (name === 'v2-conversation-approved') {
+        const session = state.sessions.find((item) => item.id === PERMISSION_SESSION_ID)!
+        const permission = session.pendingPermission!
+        await page.route(`**/sessions/${session.id}/permissions/${permission.requestId}`, async (route) => {
+          expect(route.request().method()).toBe('POST')
+          expect(route.request().postDataJSON()).toEqual({ optionId: 'allow-once' })
+          session.pendingPermission = undefined
+          session.status = 'idle'
+          session.revision = (session.revision ?? 0) + 1
+          await route.fulfill({ json: { session } })
+        })
+      }
       await page.goto(fixture.url)
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
-      await expect(page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+      if (v2Permission) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
+      } else {
+        await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+        await expect(page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+      }
       await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
-      if (busyQueue) {
+      if (name === 'v2-conversation-approved') {
+        await page.getByRole('button', { name: 'Allow once' }).click()
+        await expect(page.locator('.conversation-approval')).toContainText('Approved by you')
+      } else if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
       } else if (activityRuns) {
         await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()

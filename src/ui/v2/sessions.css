@@ -1,1 +1,433 @@
 /* S2: Sessions list and session header. */
+
+:root[data-ui="v2"] .session-list__controls {
+  padding-block: var(--space-2);
+}
+
+:root[data-ui="v2"] .session-list__heading {
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+:root[data-ui="v2"] .session-list__heading h2 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .session-search {
+  min-height: var(--target-min);
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--navigation);
+}
+
+:root[data-ui="v2"] .session-search input {
+  height: var(--target-min);
+  font-size: var(--font-size-sm);
+}
+
+:root[data-ui="v2"] .session-search button,
+:root[data-ui="v2"] .session-list__actions > .icon-button,
+:root[data-ui="v2"] .session-item__controls > button,
+:root[data-ui="v2"] .session-list .session-category__menu-button,
+:root[data-ui="v2"] .session-list .session-origin-run-link {
+  width: var(--target-min);
+  height: var(--target-min);
+}
+
+:root[data-ui="v2"] .session-list :is(.session-sort select, .session-filter, .session-list__results button,
+  .session-item__open, .session-item__tasks, .session-category__toggle, .session-category__more,
+  .session-category__menu-item, .session-categories__new) {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+}
+
+:root[data-ui="v2"] .session-filters {
+  margin-top: var(--space-2);
+}
+
+:root[data-ui="v2"] .session-filter {
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .session-filter[aria-pressed="true"] {
+  border-color: var(--focus-ring);
+  background: var(--panel-raised);
+}
+
+:root[data-ui="v2"] .session-filter--attention[aria-pressed="true"] {
+  color: var(--text);
+}
+
+:root[data-ui="v2"] .computer-session-groups {
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .computer-session-group__header {
+  min-height: var(--target-min);
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+}
+
+:root[data-ui="v2"] .computer-session-group__header strong {
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+
+:root[data-ui="v2"] .computer-session-group__identity {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+}
+
+:root[data-ui="v2"] .computer-session-group__identity > strong {
+  flex: 0 1 auto;
+}
+
+:root[data-ui="v2"] .computer-session-group__role {
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .computer-session-group__header small {
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .computer-session-group__state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+:root[data-ui="v2"] .computer-session-group__state--online {
+  color: var(--success);
+}
+
+:root[data-ui="v2"] :is(.session-list .session-state, .conversation-header .session-state, .computer-session-group__state) > .status-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  background: currentColor;
+  color: inherit;
+  box-shadow: none;
+}
+
+:root[data-ui="v2"] .session-list .session-item {
+  --session-computer-edge: light-dark(var(--computer-accent), color-mix(in srgb, var(--computer-accent), var(--text)));
+  min-height: calc(2 * var(--target-min) + var(--space-2));
+  padding-block: var(--space-1);
+  padding-inline-end: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--computer-tint);
+  box-shadow: inset 3px 0 var(--session-computer-edge);
+}
+
+:root[data-ui="v2"] .session-list .session-item:not(.session-item--active):hover {
+  background: color-mix(in srgb, var(--computer-accent) 11%, var(--navigation));
+}
+
+:root[data-ui="v2"] .session-list .session-item--active {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  box-shadow: inset 3px 0 var(--session-computer-edge), inset 0 0 0 1px var(--accent-border-strong);
+}
+
+:root[data-ui="v2"] .session-list .session-item--closing {
+  opacity: 1;
+}
+
+:root[data-ui="v2"] .session-item__text > strong {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .session-item--unread .session-item__text > strong {
+  font-weight: 700;
+}
+
+:root[data-ui="v2"] .session-item__badges {
+  gap: var(--space-1);
+}
+
+:root[data-ui="v2"] .session-item__badges > .provider-badge,
+:root[data-ui="v2"] .conversation-header__title .conversation-header__provider {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--panel);
+  color: var(--muted-strong);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+}
+
+:root[data-ui="v2"] .session-item__where,
+:root[data-ui="v2"] .session-item__time,
+:root[data-ui="v2"] .session-list .session-state,
+:root[data-ui="v2"] .conversation-header .session-state {
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .session-item__cwd,
+:root[data-ui="v2"] .conversation-header__cwd {
+  font-family: "SFMono-Regular", Consolas, monospace;
+}
+
+:root[data-ui="v2"] :is(.session-list, .conversation-header) .session-state--offline {
+  color: var(--muted);
+}
+
+:root[data-ui="v2"] .conversation-header :is(.session-state--question, .session-state--permission,
+  .session-state--unconfirmed, .session-state--waiting) {
+  color: var(--warning);
+}
+
+:root[data-ui="v2"] .app-shell[data-appearance="light"] :is(.session-list, .conversation-header)
+  :is(.session-state--question, .session-state--permission, .session-state--unconfirmed, .session-state--waiting) {
+  color: color-mix(in srgb, var(--warning) 78%, var(--text));
+}
+
+:root[data-ui="v2"] .conversation-header .session-state--error {
+  color: var(--danger);
+}
+
+:root[data-ui="v2"] .app-shell[data-appearance="light"] :is(.session-list, .conversation-header) .session-state--error {
+  color: color-mix(in srgb, var(--danger) 78%, var(--text));
+}
+
+:root[data-ui="v2"] .conversation-header .session-state--tasks {
+  color: var(--task);
+}
+
+:root[data-ui="v2"] :is(.session-list, .conversation-header) :is(.session-state--running, .session-state--recovering) {
+  color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
+}
+
+:root[data-ui="v2"] .session-list .session-item__body:is(.session-item__body--task-status, :has(> .session-origin-run-link)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 0 var(--space-1);
+  min-height: 0;
+}
+
+:root[data-ui="v2"] .session-list .session-item__body > .session-item__open {
+  grid-area: 1 / 1 / span 2;
+  align-self: center;
+  padding: 0;
+}
+
+:root[data-ui="v2"] .session-list .session-item__body :is(.session-item__badges, .session-item__text > strong) {
+  padding-right: 0;
+}
+
+:root[data-ui="v2"] .session-list .session-item__body > .session-item__tasks {
+  position: static;
+  grid-area: 1 / 2;
+  align-self: start;
+  justify-self: end;
+  padding: 0 var(--space-1);
+  transform: none;
+}
+
+:root[data-ui="v2"] .session-item__controls {
+  display: grid;
+  height: auto;
+  gap: var(--space-1);
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+}
+
+:root[data-ui="v2"] .session-item__controls > button {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+:root[data-ui="v2"] .session-item__controls > .session-item__close {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+:root[data-ui="v2"] .session-item__action-toggle {
+  display: none;
+}
+
+:root[data-ui="v2"] .conversation-header {
+  height: auto;
+  min-height: 64px;
+  gap: var(--space-2);
+  padding: var(--space-2) max(var(--space-4), var(--app-safe-area-right))
+    var(--space-2) max(var(--space-4), var(--app-safe-area-left));
+  backdrop-filter: none;
+}
+
+:root[data-ui="v2"] .conversation-header__title > strong {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .conversation-header__title .conversation-header__meta {
+  gap: 0 var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+  overflow: visible;
+}
+
+:root[data-ui="v2"] .conversation-header__title .conversation-header__identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  overflow: visible;
+}
+
+:root[data-ui="v2"] .conversation-header__title .conversation-header__computer {
+  min-width: 0;
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .conversation-header__title .session-state {
+  margin-inline-start: 0;
+}
+
+:root[data-ui="v2"] .conversation-header .conversation-header__cwd {
+  overflow: hidden;
+  max-width: 100%;
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+}
+
+:root[data-ui="v2"] .conversation-header button.conversation-header__cwd {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+}
+
+:root[data-ui="v2"] .conversation-header__cwd::before {
+  content: none;
+}
+
+:root[data-ui="v2"] .conversation-header :is(.icon-button, .session-origin-run-link) {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+}
+
+:root[data-ui="v2"] .conversation-header > .session-actions {
+  position: static;
+}
+
+:root[data-ui="v2"] .conversation-header .session-actions__panel {
+  /* Percentages measure the wrapped header, not the trigger. */
+  top: calc(100% + var(--space-1));
+  right: max(var(--space-2), var(--app-safe-area-right));
+  max-height: max(0px, calc(var(--visual-viewport-height, 100dvh) - 100% -
+    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px))));
+}
+
+:root[data-ui="v2"] :is(.session-list, .conversation-header) :is(button, select, .drag-handle):focus-visible,
+:root[data-ui="v2"] .session-search:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .session-search input {
+    font-size: max(1rem, 16px);
+  }
+
+  :root[data-ui="v2"] .conversation-header {
+    padding: calc(var(--app-content-safe-area-top) + var(--space-1))
+      max(var(--space-2), var(--app-safe-area-right))
+      var(--space-1) max(var(--space-2), var(--app-safe-area-left));
+  }
+}
+
+@media (min-width: 961px) and (hover: hover) {
+  :root[data-ui="v2"] .session-item:not(:hover, :focus-within) > .session-item__controls {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 960px), (hover: none) {
+  :root[data-ui="v2"] .session-list .session-item:not(.session-item--active) {
+    min-height: calc(var(--target-min) + 2 * var(--space-2));
+    padding-block: var(--space-2);
+  }
+
+  :root[data-ui="v2"] .session-item__action-toggle {
+    display: grid;
+    grid-area: 1 / 2;
+    width: var(--target-min);
+    height: var(--target-min);
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted-strong);
+  }
+
+  :root[data-ui="v2"] .session-item__action-toggle[aria-expanded="true"] {
+    background: var(--panel-raised);
+    color: var(--text);
+  }
+
+  :root[data-ui="v2"] .session-item:not(.session-item--active) > .session-item__controls {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .session-item[data-actions-open]:not(.session-item--active) > .session-item__controls {
+    display: flex;
+    grid-area: 2 / 1 / auto / -1;
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+
+  :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {
+    opacity: 1;
+  }
+}
+
+@container conversation (max-width: 440px) {
+  :root[data-ui="v2"] .conversation-header {
+    flex-wrap: wrap;
+    gap: 0 var(--space-1);
+    padding-block: var(--app-content-safe-area-top) 0;
+  }
+
+  :root[data-ui="v2"] .conversation-header__title,
+  :root[data-ui="v2"] .conversation-header__title .conversation-header__meta {
+    display: contents;
+  }
+
+  :root[data-ui="v2"] .conversation-header__title > strong,
+  :root[data-ui="v2"] .conversation-header__title .conversation-header__identity {
+    flex: 1 0 100%;
+  }
+
+  :root[data-ui="v2"] .app-shell--keyboard-open .conversation-header__title > strong {
+    flex-basis: calc(100% - var(--target-min) - var(--space-1));
+  }
+
+  :root[data-ui="v2"] .conversation-header .conversation-header__meta .conversation-header__cwd {
+    flex: 1 1 0;
+    text-align: start;
+  }
+
+  :root[data-ui="v2"] .conversation-header > .knowledge-toggle {
+    margin-inline-start: auto;
+  }
+}

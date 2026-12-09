@@ -202,6 +202,7 @@ import {
 } from './session-resource-commands'
 import {
   SessionNavigation,
+  SessionState,
   type PendingSessionCreation,
   type SessionCategoryActions,
 } from './SessionNavigation'
@@ -236,6 +237,7 @@ import {
   providerName,
   retainedSessionNotice,
   sessionKey,
+  sessionPresentation,
   shortPath,
   taskSnapshot,
 } from './session-presentation'
@@ -15263,6 +15265,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return computersRef.current
   }
 
+  const headerSession = uiV2 ? selected ?? selectedStart : undefined
+  const headerIdentity = headerSession ? (
+    <span className="conversation-header__identity">
+      <span className="conversation-header__provider">
+        {[providerName(headerSession.provider), executionModeName(headerSession.executionMode)].filter(Boolean).join(' · ')}
+      </span>
+      <span className="conversation-header__computer" title={headerSession.computerName}>
+        on {headerSession.computerName}
+      </span>
+      {selected?.archivedAt && selectedComputerOnline ? (
+        <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
+          <span aria-hidden="true" className="status-dot" />
+          Archived
+        </span>
+      ) : selected ? (
+        <SessionState presentation={sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)} />
+      ) : (
+        <span className={`session-state session-state--${selectedStart?.failure ? 'error' : 'running'}`}>
+          <span aria-hidden="true" className="status-dot" />
+          {selectedStart?.failure ? 'Failed' : 'Creating'}
+        </span>
+      )}
+    </span>
+  ) : null
+
   return (
     <div
       className={`app-shell ${v2Desktop || (desktopRail && !v2Phone) ? 'app-shell--rail' : ''} ${
@@ -15777,13 +15804,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                     the icons leave little room, and letting this prefix take
                     what it likes clipped the folder away entirely -- which is
                     the only way into the workspace by touch. */}
-                <span className="conversation-header__describes">
+                {headerIdentity ?? <span className="conversation-header__describes">
                   {`${providerName(selected.provider)}${
                     executionModeName(selected.executionMode)
                       ? ` · ${executionModeName(selected.executionMode)}`
                       : ''
                   } · ${selected.computerName} · `}
-                </span>
+                </span>}
                 {/* The folder the session is in is also the way into it, so it
                     does not need a button of its own in the header. */}
                 <button
@@ -15802,13 +15829,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               </span>
             ) : selectedStart ? (
               <span className="conversation-header__meta">
-                <span className="conversation-header__describes">
+                {headerIdentity ?? <span className="conversation-header__describes">
                   {`${providerName(selectedStart.provider)}${
                     executionModeName(selectedStart.executionMode)
                       ? ` · ${executionModeName(selectedStart.executionMode)}`
                       : ''
                   } · ${selectedStart.computerName} · `}
-                </span>
+                </span>}
                 {/* Its folder opens once it is a session. */}
                 <span className="conversation-header__cwd conversation-header__cwd--pending">
                   {shortPath(selectedStart.cwd)}

@@ -7,6 +7,7 @@ import {
   ACTIVITY_RUNS_REPLY,
   FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
+  IDLE_SESSION_ID,
   KNOWLEDGE_DOCUMENT_TITLE,
   PERMISSION_SESSION_ID,
   SELECTED_SESSION_ID,
@@ -74,6 +75,9 @@ export const uiSceneNames = [
   'session-list',
   'v2-baseline',
   'v2-baseline-light',
+  'v2-sessions-list',
+  'v2-sessions-list-light',
+  'v2-sessions-header',
   'v2-shell-sessions',
   'v2-shell-sessions-light',
   'v2-dialogs-new-session',
@@ -238,16 +242,31 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
+      const v2SessionsList = name === 'v2-sessions-list' || name === 'v2-sessions-list-light'
+      const v2SessionsHeader = name === 'v2-sessions-header'
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
       const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
-      if (v2Baseline || v2Shell || name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
+      if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell ||
+          name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
           keyRevisions: { previewFeatures: 1 },
         }
+      }
+      if (v2SessionsList) {
+        const unread = `fixture-studio:${IDLE_SESSION_ID}`
+        state.sessionOrder.unread = [unread]
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: false, sessions: [unread] }],
+        }
+      }
+      if (v2SessionsHeader) {
+        const selected = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        selected.pendingPermission = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!.pendingPermission
       }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus
         ? await oracleHostStatusFixture() : undefined
@@ -650,7 +669,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (v2Baseline || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || v2SessionsList || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {

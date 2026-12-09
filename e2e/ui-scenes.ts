@@ -247,7 +247,11 @@ export function createUIScenes(
       const toolRows = name === 'conversation-tool-rows' || v2Conversation
       if (toolRows) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
-        if (v2Conversation) session.messages[1]!.streaming = true
+        if (v2Conversation) {
+          const reply = session.messages[1]!
+          reply.content = 'Keep sessions grouped by computer and make permission requests easy to spot. The field guide stays open beside the conversation.'
+          reply.streaming = true
+        }
         session.messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
       }
       // Calls in runs and inside an agent, the last run still going: what a
@@ -495,7 +499,9 @@ export function createUIScenes(
         await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
       } else {
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
-        await expect(page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+        await expect(v2Conversation
+          ? page.locator('.message--assistant .message__content')
+          : page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
       }
       await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)

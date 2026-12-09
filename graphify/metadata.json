@@ -792,9 +792,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 290,
+  "communities": 300,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32112,
+  "edges": 32117,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1702,9 +1702,9 @@
     "src/appearance.test.ts": "17ec4730181601cdd2aa09d03e4771f5d6529801e18312a9912cb94830406f12",
     "src/appearance.ts": "1d51e22ecf822496820c2fdcdb9d51ecbe6bec204368c3c1ad3bbd353c08bcfb",
     "src/browser-uuid.ts": "367cc59bad249d444e6688af80b4a377cc7e742a018ac8f093f2dc7bb4942577",
-    "src/components/DialogFrame.test.tsx": "a76936850dbcd0bb7e1905d1fad6ba80b8b4f1fd26422d93186b52a3bea37634",
+    "src/components/DialogFrame.test.tsx": "182c6dd2b3d15b001a02bacfb330b09148d9deda6063a9e85297242a3d5895df",
     "src/components/DialogFrame.tsx": "356d586f7f47d0301ab1d55c75ed09fd5d231acebdbd47574f9f2c8eaf58f62e",
-    "src/components/dialog-stack.ts": "44d93defcbf7f608c528780051aa40a7971ed88d65aef488cf2adc3921ee17b0",
+    "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
     "src/composer/Composer.test.tsx": "23c3cb0efcbfa8d09bb84858157e2cfe71d5821aa0bf108b1e44f244e1824045",
@@ -1928,7 +1928,7 @@
     "vite.config.ts": "7ed3c63ecf18b9ad960d7987885fd86f11742dfc3971c7d72ee135a8a1359e82"
   },
   "mode": "local-ast-only",
-  "nodes": 11068,
+  "nodes": 11071,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2269,16 +2269,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "29318b71a2b09bb102841fae686b5b9812ca42e88044a43b4ff9a5a8133412d4",
-    "communities.json": "ec7095936a460bfd5798d3c1c52d11031c5412704a95a6270336d710f8bf1523",
-    "graph.html": "e9ba49a0767790f9fd5267b14deb53da2c5df3c191a28d1430cb53ebdc1442c1",
-    "graph.json": "8eb2fa6ce5496063153ac9264f7e5f2a7bf70263222d5df32652b38f24d04baf"
+    "GRAPH_REPORT.md": "8e0ce643789f823f543c2046a5a6abe6bb1f948053a1ce0d54adba6de7b81b23",
+    "communities.json": "03a7c47588bab07b13cc3f8f2c8d79a0aca64b27573e36117edaecd42c7cd40d",
+    "graph.html": "4a44acec32ccd628e0c49a9b7f23ed9798e6c43bfd387cabf0b7d12d943ed8aa",
+    "graph.json": "f90b765e3c31d470c0bb638a2e8228c1fdd872ad83b97d05ef69e6015b9d18dc"
   },
   "schema_version": 1,
-  "source_commit": "974acb2cab71c8b7de9790f82400ad2043ae2b67",
-  "source_fingerprint": "a855a50e060734cc9cb7e3419c57006db75cd244fe366382f7319df2277b17c4",
+  "source_commit": "00a13196934366339606ee94275611e0557b1a6d",
+  "source_fingerprint": "98df0172002a63dbf66710e0776005ba81ea6c6b5c58f24d83fcb2ff22a8a20d",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "src/ui/v2/dialogs.css"
+    "src/components/DialogFrame.test.tsx",
+    "src/components/dialog-stack.ts"
   ]
 }

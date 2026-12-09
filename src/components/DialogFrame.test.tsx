@@ -39,6 +39,51 @@ function Workspace({ preview = true, extra = false }: { preview?: boolean; extra
 }
 
 describe('DialogFrame', () => {
+  it('preserves the phone drawer’s own inert state when create closes it and the modal together', async () => {
+    function SessionSetup({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: () => void }) {
+      return open ? (
+        <DialogFrame title="Choose a folder" eyebrow="Session" onClose={onClose}>
+          <button type="button" onClick={onCreate}>Create session</button>
+        </DialogFrame>
+      ) : null
+    }
+
+    function PhoneWorkspace() {
+      const [drawerOpen, setDrawerOpen] = useState(true)
+      const [dialogOpen, setDialogOpen] = useState(false)
+      const preferences = { uiV2: true }
+      return (
+        <PreviewFeaturesContext.Provider value={{
+          hubFlags: defaultHubFeatureFlags,
+          preferences,
+          effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+          set: () => undefined,
+        }}>
+          <aside inert={!drawerOpen} aria-label="Sessions">
+            <button type="button" onClick={() => setDialogOpen(true)}>New session</button>
+          </aside>
+          <main inert={drawerOpen}>Conversation</main>
+          <SessionSetup open={dialogOpen} onClose={() => setDialogOpen(false)} onCreate={() => {
+            setDrawerOpen(false)
+            setDialogOpen(false)
+          }} />
+        </PreviewFeaturesContext.Provider>
+      )
+    }
+
+    const user = userEvent.setup()
+    render(<PhoneWorkspace />)
+    const drawer = screen.getByRole('complementary', { name: 'Sessions' })
+    const conversation = screen.getByText('Conversation')
+    expect(drawer).not.toHaveAttribute('inert')
+    await user.click(within(drawer).getByRole('button', { name: 'New session' }))
+    expect(drawer).toHaveAttribute('inert')
+    await user.click(screen.getByRole('button', { name: 'Create session' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(drawer).toHaveAttribute('inert')
+    expect(conversation).not.toHaveAttribute('inert')
+  })
+
   it('isolates the active v2 frame and restores the opener at each level', async () => {
     const user = userEvent.setup()
     render(<Workspace />)

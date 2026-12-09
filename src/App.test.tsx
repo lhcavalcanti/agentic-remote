@@ -6675,6 +6675,24 @@ describe('App', () => {
     expect(header.getByRole('button', { name: 'Browse current session folder' })).toBeVisible()
   })
 
+  it('replaces Idle with Archived in the UI v2 Sessions header when the open session is archived', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const { container } = render(<App />)
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    expect(await header.findByText('Idle', { exact: true })).toBeVisible()
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: { ...session, isOpen: false, archivedAt: '2026-10-19T06:52:00Z' },
+        }),
+      } as MessageEvent)
+    })
+    expect(await header.findByText('Archived', { exact: true })).toBeVisible()
+    expect(header.queryByText('Idle', { exact: true })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeDisabled()
+  })
+
   it('applies UI v2 to the shell and portals only while the preview is enabled', async () => {
     const { unmount } = render(<App />)
     await screen.findAllByText('Project chat')

@@ -15155,7 +15155,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <span className="conversation-header__computer" title={headerSession.computerName}>
         on {headerSession.computerName}
       </span>
-      {selected ? (
+      {selected?.archivedAt && selectedComputerOnline ? (
+        <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
+          <span aria-hidden="true" className="status-dot" />
+          Archived
+        </span>
+      ) : selected ? (
         <SessionState presentation={sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)} />
       ) : (
         <span className={`session-state session-state--${selectedStart?.failure ? 'error' : 'running'}`}>

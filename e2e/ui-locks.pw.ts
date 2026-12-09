@@ -16,6 +16,7 @@ import {
   IDLE_SESSION_ID,
   KNOWLEDGE_DOCUMENT_TITLE,
   KNOWLEDGE_ROOT_ID,
+  OFFLINE_SESSION_ID,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
@@ -1413,6 +1414,17 @@ test.describe('v2-sessions coarse targets', () => {
       const tasks = list.getByRole('button', { name: 'View background tasks for Check handbook links' })
       const offlineClose = list.getByRole('button', { name: 'Close Sketch the next handoff' })
       await expect(offlineClose).toBeDisabled()
+      const otherSession = list.getByRole('button', { name: /^Review session recovery,/ })
+      const otherRow = list.locator('.session-item').filter({ has: page.getByRole('button', { name: /^Review session recovery,/ }) })
+      const otherControls = otherRow.locator('.session-item__controls')
+      const selectedControls = list.locator('.session-item--active .session-item__controls')
+      await expect(selectedControls).toHaveCSS('opacity', '1')
+      await expect(otherControls).toHaveCSS('opacity', '0')
+      await expect(otherControls).toHaveCSS('pointer-events', 'none')
+      await otherSession.focus()
+      await page.keyboard.press('Tab')
+      await expect(otherRow.getByRole('button', { name: 'Close Review session recovery' })).toBeFocused()
+      await expect(otherControls).toHaveCSS('opacity', '1')
       await attention.click()
       await expect(attention).toHaveAttribute('aria-pressed', 'true')
       await expect(permission).toBeVisible()
@@ -1423,11 +1435,40 @@ test.describe('v2-sessions coarse targets', () => {
       await expect(search).toBeFocused()
       await expect(permission).toBeVisible()
       await list.getByRole('button', { name: 'Clear filters' }).click()
+      const category = list.getByRole('region', { name: 'Category Reviews' })
+      const categoryMenu = category.getByRole('button', { name: 'Category actions for Reviews' })
+      const previous = fixture.state.sessionCategories
+      fixture.emit({ type: 'session.categories.updated', categories: {
+        ...previous, revision: previous.revision + 1,
+        categories: previous.categories.map((entry) => ({
+          ...entry, collapsed: true, sessions: [...entry.sessions, `fixture-travel:${OFFLINE_SESSION_ID}`],
+        })),
+      } })
+      const more = category.getByRole('button', { name: 'Show 1 more session in Reviews' })
+      await expectTouchTargets([categoryMenu, more], { width: 44, height: 44 })
+      await categoryMenu.click()
+      await expectTouchTargets([category.getByRole('menuitem', { name: 'Rename…' })], { width: 44, height: 44 })
+      await page.keyboard.press('Escape')
       await expectTouchTargets([attention, tasks], { width: 44, height: 44 })
       await tasks.click()
       await expect(page.getByRole('dialog', { name: /^Background tasks · Check handbook links/ })).toBeVisible()
       await expect(page.locator('.conversation-header')).toContainText('Check handbook links')
       await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('keeps the last session menu action visible after scrolling on a short phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 420 })
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    try {
+      const header = page.locator('.conversation-header')
+      await header.getByRole('button', { name: 'Session actions', exact: true }).click()
+      const menu = header.getByRole('group', { name: 'Session actions', exact: true })
+      await menu.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      const lastAction = menu.getByRole('button').last()
+      await expect(lastAction).toBeInViewport({ ratio: 1 })
     } finally {
       fixture.assertHealthy()
     }
@@ -1459,6 +1500,11 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
       const header = page.locator('.conversation-header')
       const activeRow = list.locator('.session-item--active')
       const filter = list.getByRole('button', { name: 'All' })
+      const taskIndex = fixture.state.sessions.findIndex((entry) => entry.id === BACKGROUND_SESSION_ID)
+      const taskSession = fixture.state.sessions[taskIndex]!
+      const failed = { ...taskSession, status: 'error' as const, revision: (taskSession.revision ?? 0) + 1 }
+      fixture.state.sessions[taskIndex] = failed
+      fixture.emit({ type: 'session.upserted', session: failed })
       await filter.focus()
       await expect(filter).toBeFocused()
       await expect(filter).toHaveCSS('outline-style', 'solid')
@@ -1466,6 +1512,7 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
         activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
         list.locator('.computer-session-group__state--offline'),
         list.getByText('Permission', { exact: true }),
+        list.getByText('Error', { exact: true }),
         list.getByRole('button', { name: 'View background tasks for Check handbook links' }),
         header.locator('.conversation-header__provider'),
         header.getByRole('button', { name: 'Browse current session folder' }),
@@ -1479,6 +1526,13 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
         const dot = list.locator('.computer-session-group__state--online .status-dot').first()
         expect(await dot.evaluate(paintedContrast, 'background-color' as const), accent).toBeGreaterThanOrEqual(3)
       }
+      const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
+      const actions = activeRow.locator('.session-item__controls')
+      await expect(actions).toHaveCSS('opacity', '0')
+      await activeRow.hover()
+      await expect(actions).toHaveCSS('opacity', '1')
+      await expect(activeRow.locator('.session-item__hide')).toHaveCSS('opacity', '1')
+      await expect(activeRow).toHaveCSS('background-color', selectedTint)
     } finally {
       fixture.assertHealthy()
     }

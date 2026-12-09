@@ -30,13 +30,15 @@
 :root[data-ui="v2"] .session-search button,
 :root[data-ui="v2"] .session-list__actions > .icon-button,
 :root[data-ui="v2"] .session-item__controls > button,
+:root[data-ui="v2"] .session-list .session-category__menu-button,
 :root[data-ui="v2"] .session-list .session-origin-run-link {
   width: var(--target-min);
   height: var(--target-min);
 }
 
 :root[data-ui="v2"] .session-list :is(.session-sort select, .session-filter, .session-list__results button,
-  .session-item__open, .session-item__tasks, .session-category__toggle, .session-categories__new) {
+  .session-item__open, .session-item__tasks, .session-category__toggle, .session-category__more,
+  .session-category__menu-item, .session-categories__new) {
   min-width: var(--target-min);
   min-height: var(--target-min);
 }
@@ -115,7 +117,7 @@
   box-shadow: inset 3px 0 var(--session-computer-edge);
 }
 
-:root[data-ui="v2"] .session-list .session-item:hover {
+:root[data-ui="v2"] .session-list .session-item:not(.session-item--active):hover {
   background: color-mix(in srgb, var(--computer-accent) 11%, var(--navigation));
 }
 
@@ -180,6 +182,10 @@
 
 :root[data-ui="v2"] .conversation-header .session-state--error {
   color: var(--danger);
+}
+
+:root[data-ui="v2"] .app-shell[data-appearance="light"] :is(.session-list, .conversation-header) .session-state--error {
+  color: color-mix(in srgb, var(--danger) 78%, var(--text));
 }
 
 :root[data-ui="v2"] .conversation-header .session-state--tasks {
@@ -287,6 +293,18 @@
   min-height: var(--target-min);
 }
 
+:root[data-ui="v2"] .conversation-header > .session-actions {
+  position: static;
+}
+
+:root[data-ui="v2"] .conversation-header .session-actions__panel {
+  /* Percentages measure the wrapped header, not the trigger. */
+  top: calc(100% + var(--space-1));
+  right: max(var(--space-2), var(--app-safe-area-right));
+  max-height: max(0px, calc(var(--visual-viewport-height, 100dvh) - 100% -
+    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom))));
+}
+
 :root[data-ui="v2"] :is(.session-list, .conversation-header) :is(button, select, .drag-handle):focus-visible,
 :root[data-ui="v2"] .session-search:focus-within {
   outline: 2px solid var(--focus-ring);
@@ -302,6 +320,31 @@
     padding: calc(var(--app-content-safe-area-top) + var(--space-1))
       max(var(--space-2), var(--app-safe-area-right))
       var(--space-1) max(var(--space-2), var(--app-safe-area-left));
+  }
+}
+
+@media (min-width: 961px) {
+  :root[data-ui="v2"] .session-item:not(:hover, :focus-within) > .session-item__controls {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .session-list .session-item:not(.session-item--active, :has(.session-item__controls > button:focus-visible)) {
+    min-height: calc(var(--target-min) + 2 * var(--space-2));
+    padding-block: var(--space-2);
+  }
+
+  :root[data-ui="v2"] .session-item:not(.session-item--active, :has(.session-item__controls > button:focus-visible)) > .session-item__controls {
+    position: absolute;
+    inset-inline-end: var(--space-1);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {
+    opacity: 1;
   }
 }
 

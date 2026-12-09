@@ -549,14 +549,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
       setActiveTask(undefined)
     }
   }
-  if (
-    snapshot &&
-    !snapshot.settings.enabled &&
-    !plan &&
-    !snapshot.tasks?.length &&
-    !snapshot.lastError &&
-    !loadError
-  ) return null
+  if (snapshot?.settings.enabled === false) return null
 
   return (
     <details className="dreamer-morning">

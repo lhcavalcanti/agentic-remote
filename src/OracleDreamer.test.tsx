@@ -95,6 +95,29 @@ describe('Dreamer settings and morning review', () => {
     vi.mocked(updateDreamerPlan).mockReset()
   })
 
+  it('hides retained work while Dreamer is disabled and shows it again when enabled', async () => {
+    const retained = { ...initial, plan: { ...plan, items: [] }, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(retained)
+    render(<DreamerMorningPlan />)
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+
+    vi.mocked(getDreamer).mockResolvedValue({
+      ...retained,
+      revision: 4,
+      settings: { ...retained.settings, enabled: true },
+    })
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+
+    fireEvent.click(screen.getByText('Morning plan'))
+    expect(screen.getByText(`${plan.localDate} (${plan.timeZone})`)).toBeVisible()
+    expect(screen.getByText(dispatchableTask.title)).toBeVisible()
+
+    vi.mocked(getDreamer).mockResolvedValue({ ...retained, revision: 5 })
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+  })
+
   it('distinguishes journal suggestions from durable follow-up work', async () => {
     const journalPlan = {
       ...plan,
@@ -238,7 +261,7 @@ describe('Dreamer settings and morning review', () => {
       createdAt: '2026-10-29T04:00:00.000Z',
       updatedAt: '2026-10-29T04:10:00.000Z',
     }
-    vi.mocked(getDreamer).mockResolvedValue({ ...initial, tasks: [task] })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, plan: undefined, tasks: [task] })
     vi.mocked(completeDreamerTask).mockResolvedValue({
       ...ready,
       tasks: [{ ...task, revision: 7, status: 'completed' as const }],

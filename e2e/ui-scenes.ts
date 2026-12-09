@@ -66,6 +66,8 @@ export const uiSceneNames = [
   'session-list',
   'v2-baseline',
   'v2-baseline-light',
+  'v2-dialogs-new-session',
+  'v2-dialogs-close-session-light',
   'session-categories',
   'session-actions',
   'app-settings',
@@ -215,7 +217,7 @@ export function recentlyClosedFixture(): ManagedSession[] {
 /** The same fixed-clock, fail-closed scenes drive both locks and PR captures. */
 export function createUIScenes(
   baseUrl = 'http://127.0.0.1:4395',
-  options: { oracleHostStatus?: boolean } = {},
+  options: { oracleHostStatus?: boolean; uiV2?: boolean } = {},
 ): UIScene[] {
   const origin = fixtureBaseUrl(baseUrl).origin
   return uiSceneNames.map((name) => ({
@@ -223,7 +225,7 @@ export function createUIScenes(
     async setup(page) {
       const state = createWorkspaceFixtureState()
       const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
-      if (v2Baseline) {
+      if (v2Baseline || name.startsWith('v2-dialogs-')) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true } },
@@ -426,6 +428,9 @@ export function createUIScenes(
         ]
         session.queuedCount = session.queuedPrompts.length
       }
+      if (options.uiV2) {
+        state.settings.values.previewFeatures = { ...state.settings.values.previewFeatures, uiV2: true }
+      }
       // Knowledge docks beside the conversation only where both fit.
       const docked = name === 'workspace-overview' && page.viewportSize()!.width > 960
       const fixture = await setupWorkspaceFixture(page, {
@@ -598,6 +603,13 @@ export function createUIScenes(
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         const actions = page.getByRole('group', { name: 'Session actions', exact: true })
         await expect(actions.getByRole('button', { name: 'Restart session', exact: true })).toBeVisible()
+      } else if (name === 'v2-dialogs-close-session-light') {
+        await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+        await page.getByRole('group', { name: 'Session actions', exact: true })
+          .getByRole('button', { name: 'Close session', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+        await expect(dialog.getByRole('button', { name: 'Close session', exact: true })).toBeFocused()
+        await expect(dialog.getByRole('button', { name: 'Delete permanently', exact: true })).toBeVisible()
       } else if (name === 'settings-skills' || name === 'settings-skill-confirmation' || name === 'settings-invalid-skill') {
         await openSessions(page)
         await page.getByRole('button', { name: 'App settings', exact: true }).click()
@@ -756,7 +768,7 @@ export function createUIScenes(
       } else if (name === 'runtime-dialog' || name === 'composer-session-setup') {
         await page.getByRole('button', { name: 'Configure model, effort, and context', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
-      } else if (name === 'new-session-dialog') {
+      } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
         await page.getByRole('main').getByRole('button', { name: 'New session', exact: true }).click()
         const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()

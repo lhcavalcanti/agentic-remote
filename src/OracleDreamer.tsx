@@ -564,7 +564,20 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
       setActiveTask(undefined)
     }
   }
-  if (snapshot?.settings.enabled === false || (!snapshot && !loadError)) return null
+  if (!snapshot) {
+    if (!active) return null
+    return (
+      <div className="dreamer-morning__body">
+        {loadError && !refreshing ? (
+          <p className="form-error" role="alert">{loadError}</p>
+        ) : (
+          <p className="dialog-message" role="status">Loading Dreamer...</p>
+        )}
+        <button className="secondary-button" onClick={() => void refresh()} type="button">Retry Dreamer</button>
+      </div>
+    )
+  }
+  if (!snapshot.settings.enabled) return null
 
   return (
     <details className="dreamer-morning">
@@ -892,7 +905,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
               </>
             ) : <p>No morning suggestions yet.</p>}
           </>
-        ) : snapshot ? <p>No morning plan yet. When enabled, Dreamer runs at 02:00 in its saved timezone; same-day catch-up ends at 08:00.</p> : !loadError ? <p>Loading Dreamer...</p> : null}
+        ) : <p>No morning plan yet. Dreamer runs at 02:00 in its saved timezone; same-day catch-up ends at 08:00.</p>}
         <button className="secondary-button" disabled={saving} onClick={() => {
           setSaved(false)
           void refresh()

@@ -95,14 +95,18 @@ describe('Dreamer settings and morning review', () => {
     vi.mocked(updateDreamerPlan).mockReset()
   })
 
-  it('does not flash Morning plan before the first Dreamer snapshot', async () => {
-    let resolve!: (snapshot: typeof initial) => void
-    vi.mocked(getDreamer).mockImplementation(() => new Promise((done) => { resolve = done }))
+  it('lets readers retry a stalled first read without flashing Morning plan', async () => {
+    let resolveStalled!: (snapshot: typeof ready) => void
+    vi.mocked(getDreamer)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStalled = resolve }))
+      .mockResolvedValue(initial)
     render(<DreamerMorningPlan />)
-    await act(async () => undefined)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading Dreamer')
     expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
 
-    await act(async () => { resolve(initial) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' })) })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    await act(async () => { resolveStalled(ready) })
     expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
   })
 

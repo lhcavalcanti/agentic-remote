@@ -86,10 +86,24 @@
   font-weight: var(--font-weight-semibold);
 }
 
-:root[data-ui="v2"] .composer-area :is(.composer-attachment__action, .recording-panel button) {
+:root[data-ui="v2"] .composer-area .composer-attachment__action {
   inline-size: var(--target-min);
   block-size: var(--target-min);
   flex: 0 0 var(--target-min);
+}
+
+:root[data-ui="v2"] .composer-area .recording-panel button {
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  flex: 0 0 auto;
+}
+
+:root[data-ui="v2"] .composer-area .composer--dictating > .composer-actions--refresh {
+  flex-wrap: wrap;
+}
+
+:root[data-ui="v2"] .composer-area .composer-dictation-status {
+  min-inline-size: max-content;
 }
 
 :root[data-ui="v2"] .composer-area .queued-prompts {
@@ -161,14 +175,30 @@
 :root[data-ui="v2"] .web-statusline > span {
   flex: none;
   padding: var(--space-1) var(--space-2);
-  color: var(--muted-strong);
+  color: var(--status-chip-text, var(--muted-strong));
   border-radius: var(--radius-pill);
   background: var(--panel);
   font-variant-numeric: tabular-nums;
 }
 
-:root[data-ui="v2"] .web-statusline > :is(.web-statusline__status, .web-statusline__update) {
-  color: var(--text);
+:root[data-ui="v2"] .web-statusline > .web-statusline__computer {
+  --status-chip-text: var(--computer-accent);
+}
+
+:root[data-ui="v2"] .app-shell[data-appearance="light"] .web-statusline > .web-statusline__computer {
+  --status-chip-text: color-mix(in srgb, var(--computer-accent) 50%, var(--text));
+}
+
+:root[data-ui="v2"] .web-statusline > :is(.web-statusline__status--waiting, .web-statusline__update) {
+  --status-chip-text: var(--warning);
+}
+
+:root[data-ui="v2"] .web-statusline > .web-statusline__status--running {
+  --status-chip-text: var(--accent-foreground);
+}
+
+:root[data-ui="v2"] .web-statusline > .web-statusline__status--error {
+  --status-chip-text: var(--danger);
 }
 
 :root[data-ui="v2"] .web-statusline__tasks {
@@ -177,8 +207,8 @@
   min-block-size: var(--target-min);
   margin: 0;
   padding-inline: var(--space-3);
-  color: var(--text);
-  border-color: var(--border-strong);
+  color: var(--task);
+  border-color: color-mix(in srgb, var(--task) 55%, var(--border));
   background: var(--panel);
   font-weight: var(--font-weight-semibold);
 }
@@ -196,8 +226,21 @@
   outline-offset: -2px;
 }
 
-:root[data-ui="v2"] .composer-area .send-button:has(.send-button__label):focus-visible {
+:root[data-ui="v2"] .composer-area :is(.send-button:has(.send-button__label), .composer-record-button--dictating):focus-visible {
   outline-color: var(--accent-contrast);
+}
+
+@container conversation (max-width: 960px) {
+  :root[data-ui="v2"] .web-statusline {
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow-x: clip;
+  }
+
+  :root[data-ui="v2"] .web-statusline > span {
+    max-inline-size: 100%;
+  }
 }
 
 @media (max-width: 960px) {
@@ -206,10 +249,17 @@
   }
 
   :root[data-ui="v2"] .composer-area .queued-prompts:not(.held-messages) {
-    max-block-size: calc(2 * var(--target-min) + var(--space-8));
+    display: flex;
+    flex-direction: column;
+    max-block-size: calc(2 * var(--target-min) + var(--space-4) + 2.5rem);
+  }
+
+  :root[data-ui="v2"] .composer-area .queued-prompts > header {
+    flex: none;
   }
 
   :root[data-ui="v2"] .composer-area .queued-prompts__list {
+    min-block-size: 0;
     max-block-size: calc(2 * var(--target-min) + var(--space-3));
   }
 }
@@ -224,5 +274,23 @@
 @container composer (max-width: 336px) {
   :root[data-ui="v2"] .composer-area .composer-actions--refresh > .composer-send-options {
     display: none;
+  }
+
+  @media (pointer: coarse) {
+    @container composer (480px < width <= 520px) {
+      :root[data-ui="v2"] .composer-area .composer-secondary-tools {
+        display: none;
+      }
+
+      :root[data-ui="v2"] .composer-area .composer-secondary-overflow {
+        display: flex;
+      }
+    }
+
+    @container composer (530px < width <= 560px) {
+      :root[data-ui="v2"] .composer-area .composer-actions--refresh > .composer-send-options {
+        display: none;
+      }
+    }
   }
 }

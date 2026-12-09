@@ -309,6 +309,10 @@ test.describe('v2-composer at 320px', () => {
         expect(Math.min(bounds.height, bounds.width), await button.getAttribute('aria-label') ?? '').toBeGreaterThanOrEqual(44)
         await expect(button).toBeInViewport({ ratio: 1 })
       }
+      const status = page.getByTestId('web-statusline')
+      for (const label of ['running', '2 queued']) {
+        await expect(status.getByText(label, { exact: true })).toBeInViewport({ ratio: 1 })
+      }
       const send = page.getByRole('button', { name: 'Send message', exact: true })
       await send.click()
       await expect(page.getByRole('menuitem', { name: /^Steer/ })).toBeVisible()
@@ -326,6 +330,44 @@ test.describe('v2-composer at 320px', () => {
       await page.getByRole('button', { name: 'Stop response', exact: true }).click()
       await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeHidden()
       await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('foreground controls fit when the action row gains controls at adjacent widths', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer-queue')!.setup(page)
+    try {
+      for (const viewportWidth of [497, 547, 577]) {
+        await page.setViewportSize({ width: viewportWidth, height: 640 })
+        await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeInViewport({ ratio: 1 })
+        await assertNoHorizontalOverflow(page)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('recording buttons contain their labels at 320 and 390px', async ({ page, baseURL }) => {
+    await mockMicrophone(page)
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer')!.setup(page)
+    try {
+      await page.getByRole('button', { name: 'Start microphone recording', exact: true }).click()
+      const panel = page.locator('.composer > .recording-panel')
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 640 })
+        for (const name of ['Cancel', 'Stop & transcribe']) {
+          const button = panel.getByRole('button', { name, exact: true })
+          await expect(button).toBeVisible()
+          const bounds = (await button.boundingBox())!
+          expect(Math.min(bounds.width, bounds.height), `${name} at ${width}px`).toBeGreaterThanOrEqual(44)
+          expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth), name).toBe(true)
+          await expect(button).toBeInViewport({ ratio: 1 })
+        }
+        await assertNoHorizontalOverflow(page)
+      }
+      await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(panel).toHaveCount(0)
     } finally {
       fixture.assertHealthy()
     }
@@ -357,6 +399,7 @@ for (const name of ['v2-composer', 'v2-composer-light'] as const) {
       await send.click()
       const payload = (await posted).postDataJSON()
       expect(payload.content).toContain('Check the recovery notes before the next review.')
+      expect(payload.content).toContain('/home/demo/field-notes/.agentic-remote/uploads/fixture-notes.md')
       expect(payload.enqueue ?? false).toBe(false)
       await expect(area.getByRole('textbox', { name: 'Message', exact: true })).toBeEmpty()
     } finally {

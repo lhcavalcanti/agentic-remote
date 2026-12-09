@@ -488,6 +488,7 @@ export function createUIScenes(
             name: 'fixture-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Fictional review notes'),
           })
           await expect(page.getByRole('listitem', { name: 'fixture-notes.md attachment' })).toContainText('Attached')
+          await expect(editor).toBeFocused()
         }
         await editor.blur()
       }

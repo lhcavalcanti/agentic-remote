@@ -18,7 +18,7 @@ import {
 } from './dreamer-api'
 import type { DreamerPlanEdit } from './dreamer-api'
 import { createBrowserUuid } from './browser-uuid'
-import { isHubReadUnavailable, preferredRefreshFailure, withinHubSnapshotTimeout } from './hub-reachability'
+import { preferredRefreshFailure, withinHubSnapshotTimeout } from './hub-reachability'
 import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
@@ -125,7 +125,7 @@ export function DreamerRefreshOwner() {
 
 function useDreamer(active: boolean, onRefreshed?: () => void) {
   const [snapshot, publishSnapshot] = useState<DreamerSnapshot>()
-  const [readFailure, setReadFailure] = useState<{ message: string; unavailableOnHub: boolean }>()
+  const [readFailure, setReadFailure] = useState<{ message: string; notOffered: boolean }>()
   const [unavailable, setUnavailable] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [stale, setStale] = useState(false)
@@ -165,7 +165,7 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
       if (request === current.current && !retryable?.(caught)) {
         setReadFailure({
           message: reason(caught),
-          unavailableOnHub: caught instanceof DreamerApiError && caught.status === 503 && !isHubReadUnavailable(caught),
+          notOffered: caught instanceof DreamerApiError && caught.notOffered,
         })
         setStale(Boolean(latest.current))
         if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
@@ -208,7 +208,7 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     }
   }, [acceptSnapshot, active, onRefreshed, refresh])
   return {
-    snapshot, setSnapshot, error: readFailure?.message, initialUnavailable: !snapshot && readFailure?.unavailableOnHub,
+    snapshot, setSnapshot, error: readFailure?.message, notOffered: readFailure?.notOffered,
     unavailable, refreshing, stale, failMutation, refresh,
   }
 }
@@ -398,7 +398,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     snapshot,
     setSnapshot,
     error: loadError,
-    initialUnavailable,
+    notOffered,
     unavailable,
     refreshing,
     stale,
@@ -572,7 +572,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     }
   }
   if (!snapshot) {
-    if (!active || initialUnavailable) return null
+    if (!active || notOffered) return null
     return (
       <div className="dreamer-morning__body">
         {loadError && !refreshing ? (

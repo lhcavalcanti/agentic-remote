@@ -30,9 +30,11 @@ vi.mock('./dreamer-api', () => ({
   updateDreamerPlan: vi.fn(),
   DreamerApiError: class extends Error {
     readonly status: number
-    constructor(message: string, status: number) {
+    readonly notOffered: boolean
+    constructor(message: string, status: number, notOffered = false) {
       super(message)
       this.status = status
+      this.notOffered = notOffered
     }
   },
 }))
@@ -112,7 +114,7 @@ describe('Dreamer settings and morning review', () => {
 
   it('keeps initial Dreamer unavailability out of Oracle on a hub that does not offer it', async () => {
     const message = 'Dreamer is unavailable. Try refreshing later.'
-    vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503))
+    vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503, true))
     render(<DreamerMorningPlan />)
     await act(async () => { await dispatchAuthoritativeRefresh() })
 
@@ -131,6 +133,16 @@ describe('Dreamer settings and morning review', () => {
     vi.mocked(getDreamer).mockResolvedValue(ready)
     fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' }))
     await screen.findByText('Morning plan')
+  })
+
+  it('keeps an initial storage failure visible and retryable in Oracle', async () => {
+    const message = 'Dreamer is unavailable. Try refreshing later.'
+    vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503))
+    render(<DreamerMorningPlan />)
+
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry Dreamer' })).toBeEnabled()
   })
 
   it('hides Morning plan after saving disabled settings even if a refresh fails', async () => {

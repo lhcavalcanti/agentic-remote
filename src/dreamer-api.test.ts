@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HUB_ERROR_RESPONSE_HEADER } from '../shared/hub-read-failure'
 import {
   completeDreamerTask,
   dispatchDreamerTask,
@@ -83,8 +84,19 @@ describe('Dreamer API', () => {
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Dreamer is unavailable on this hub.' }, { status: 503 })))
     const failure = await getDreamer().catch((error: unknown) => error)
-    expect(failure).toMatchObject({ status: 503 })
+    expect(failure).toMatchObject({ status: 503, notOffered: true })
     expect(failure).not.toHaveProperty('hubReadUnavailable')
+  })
+
+  it.each([
+    ['Dreamer is unavailable because Oracle is not running on this hub.', true],
+    ['Dreamer storage is unavailable on this hub.', false],
+  ])('classifies the hub’s 503 reply without suppressing storage failures: %s', async (message, notOffered) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(
+      { error: 'Service Unavailable', message },
+      { status: 503, headers: { [HUB_ERROR_RESPONSE_HEADER]: '1' } },
+    )))
+    await expect(getDreamer()).rejects.toMatchObject({ status: 503, notOffered })
   })
 
   it('reports a sign-in gateway challenge as an expired sign-in, not an unavailable Dreamer', async () => {

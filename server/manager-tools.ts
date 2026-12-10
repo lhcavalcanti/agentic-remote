@@ -1784,7 +1784,7 @@ export function createManagerTools(
     ),
     define(
       'answer_session',
-      "Answer what a session is waiting on, so it can carry on without the user: a permission request, including Copilot's folder-trust prompt, or a question or form. Read it first with get_session. For a permission, response names an option or says approve or deny. For a question, response is one of its choices or your own answer where it allows one; responses picks several; values fills a form; dismiss cancels a question.",
+      "Answer what a session is waiting on: a permission request, including Copilot's folder-trust prompt, or a question or form. Read it first with get_session. For a permission, response names an option or says approve or deny. Permanent folder trust can only be chosen by the user in the permission card. For a question, response is one of its choices or your own answer where it allows one; responses picks several; values fills a form; dismiss cancels a question.",
       z.object({
         sessionId: sessionIdField,
         computer: computerField.optional(),
@@ -1809,6 +1809,9 @@ export function createManagerTools(
         }
         if (permission) {
           const option = response ? permissionOption(permission, response) : undefined
+          if (option?.optionId === 'terminal:trust-always') {
+            throw new ToolFailure('Permanent folder trust must be chosen by the reader in the permission card.')
+          }
           if (!option) {
             throw new ToolFailure(`Choose one of: ${permission.options.map((candidate) => `"${candidate.name}"`).join(', ')}.`)
           }

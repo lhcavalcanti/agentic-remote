@@ -13234,11 +13234,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * Starts Copilot in a disposable tmux session to see whether this version
    * still starts in a way the app can drive, then removes it and its files.
    */
-  async probeTerminalStartup(cwd: string, signal?: AbortSignal): Promise<void> {
+  async probeTerminalStartup(cwd: string, signal?: AbortSignal, id = randomUUID()): Promise<void> {
     if (!this.terminalController.probeStartup) {
       throw new Error('This computer cannot start terminal sessions')
     }
-    const id = randomUUID()
     // Never offered as a session: discovery ignores it from the start, and it
     // stays retired should the service stop before it is removed.
     this.deletedSessionIds.add(id)

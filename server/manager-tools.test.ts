@@ -948,6 +948,7 @@ describe('manager tools', () => {
       choiceCount: 3,
       options: [
         { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
+        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
         { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
       ],
     } })
@@ -960,6 +961,11 @@ describe('manager tools', () => {
     })
     await call('answer_session', { sessionId: 'abc12345', response: 'stop' })
     expect(host.replyPermission).toHaveBeenLastCalledWith('hub', 'abc12345-aaaa', 'trust-1', 'terminal:stop')
+    for (const response of ['Always trust this folder', 'terminal:trust-always']) {
+      const refused = await call('answer_session', { sessionId: 'abc12345', response })
+      expect(refused).toMatchObject({ resultType: 'failure' })
+      expect(JSON.stringify(refused)).toContain('permission card')
+    }
     const unknown = await call('answer_session', { sessionId: 'abc12345', response: 'maybe' })
     expect(JSON.stringify(unknown)).toContain('Trust for this session')
     expect(unknown).toMatchObject({ resultType: 'failure' })

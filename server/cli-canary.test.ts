@@ -1,3 +1,5 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -306,6 +308,41 @@ describe('createCliCanary', () => {
     expect(retireLeftovers).toHaveBeenCalledOnce()
     expect(probe).not.toHaveBeenCalled()
     await expect(stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('does not remove an abandoned workspace while the probe still runs without a pane', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const directory = await temporaryDirectory()
+    const copilotBin = await fakeExecutables(directory)
+    let child: ChildProcess | undefined
+    let workspace: string | undefined
+    const probe = vi.fn(async (cwd: string, _signal: AbortSignal, sessionId: string) => {
+      if (!child) {
+        workspace = cwd
+        child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', '--session-id', sessionId], {
+          cwd, stdio: 'ignore',
+        })
+        await once(child, 'spawn')
+      }
+      throw new Error('Canary pane ended, but Copilot did not exit')
+    })
+    const subject = createCliCanary({
+      dataDirectory: directory, copilotBin, probe, retireLeftovers: async () => {}, alert: vi.fn(),
+    })
+
+    try {
+      await expect(subject.check()).resolves.toBe('failed')
+      expect(probe).toHaveBeenCalledOnce()
+      expect(await stat(workspace!)).toBeDefined()
+    } finally {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit')
+        child.kill()
+        await exited
+      }
+    }
+    await expect(subject.check()).resolves.toBe('unchanged')
+    await expect(stat(workspace!)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('gives every attempt a fresh empty folder and removes it afterwards', async () => {

@@ -278,24 +278,28 @@
     outline-offset: -2px;
   }
 
-  :root[data-ui="v2"] .phone-statusline:not(:has(:focus-visible))::before,
-  :root[data-ui="v2"] .phone-statusline:not(:has(:focus-visible))::after {
+  :root[data-ui="v2"] .phone-statusline:has(> .web-statusline--phone:focus-visible) {
+    --statusline-focus-inset: 2px;
+  }
+
+  :root[data-ui="v2"] .phone-statusline::before,
+  :root[data-ui="v2"] .phone-statusline::after {
     position: absolute;
     z-index: 1;
-    inset-block: 0;
+    inset-block: var(--statusline-focus-inset, 0);
     inline-size: var(--space-4);
     pointer-events: none;
   }
 
-  :root[data-ui="v2"] .phone-statusline:is([data-overflow="start"], [data-overflow="both"]):not(:has(:focus-visible))::before {
+  :root[data-ui="v2"] .phone-statusline:is([data-overflow="start"], [data-overflow="both"]):not(:has(.web-statusline__row :focus-visible))::before {
     content: "";
-    inset-inline-start: 0;
+    inset-inline-start: var(--statusline-focus-inset, 0);
     background: linear-gradient(to right, var(--bg), transparent);
   }
 
-  :root[data-ui="v2"] .phone-statusline:is([data-overflow="end"], [data-overflow="both"]):not(:has(:focus-visible))::after {
+  :root[data-ui="v2"] .phone-statusline:is([data-overflow="end"], [data-overflow="both"]):not(:has(.web-statusline__row :focus-visible))::after {
     content: "";
-    inset-inline-end: 0;
+    inset-inline-end: var(--statusline-focus-inset, 0);
     background: linear-gradient(to left, var(--bg), transparent);
   }
 

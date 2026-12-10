@@ -1,6 +1,6 @@
 import type { BackgroundTaskSnapshot, ManagedSession } from '../../shared/contracts'
 import { BackgroundTasksStatus } from '../features/background-tasks/BackgroundTasksStatus'
-import { computerTone, executionModeName, providerName, shortPath } from '../session-presentation'
+import { computerTone, executionModeName, providerName, sessionKey, shortPath } from '../session-presentation'
 import type { StatuslineSettings } from '../settings/types'
 import { PhoneStatusline } from '../ui/v2/components/PhoneStatusline'
 
@@ -45,6 +45,6 @@ export function SessionStatusline({ session, settings, phone, tasks, onOpenTasks
     </>
   )
 
-  return phone ? <PhoneStatusline>{pills}</PhoneStatusline>
+  return phone ? <PhoneStatusline key={sessionKey(session)}>{pills}</PhoneStatusline>
     : <div className="web-statusline" data-testid="web-statusline">{pills}</div>
 }

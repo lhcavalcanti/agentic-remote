@@ -806,9 +806,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 296,
+  "communities": 315,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32292,
+  "edges": 32294,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -960,7 +960,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "d7669e547f7a547f0a5d88a7881bfd6ce7c359d111a62a6666a74671f038150f",
+    "e2e/ui-locks.pw.ts": "5ae54e756cd9338f0eead902404c3228dcffb3f09492708eb648bd3d233a04c3",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1785,7 +1785,7 @@
     "src/composer/SendControl.tsx": "f100f373f83a97b44f4fea75a4208daae4528dba9bf004f2d36f486fe0af3e3f",
     "src/composer/SentMessages.test.tsx": "2f3e66d65268316c309889338a03067e7096c04d4eec97799be12ddeb1180c06",
     "src/composer/SentMessages.tsx": "3eb1d89e2a4e052b4518bec8bb1bdf3a0fc7a2959e4538f0f303a5a43d4e1646",
-    "src/composer/SessionStatusline.tsx": "bdc2233dab99cbaf407f8a9738cff089b924f5eaa9b895ab53e173fbedff3463",
+    "src/composer/SessionStatusline.tsx": "be13e1b2710fb983c6b81a3583f85ae6c872359707affa36a5e1398986bbd88f",
     "src/composer/SlashCommandMenu.tsx": "c7000859b8e7b076ff1a791a5783f0d5ec5863bb9aa6a25ca77dcd69d8762911",
     "src/composer/composer-state.test.ts": "b50cab0d02d0bc1121b3aa39ca1fe0e39ea545c5d6aef9dfd918c2940c7d916d",
     "src/composer/composer-state.ts": "d9b9d2b0aa6260e3c1898da05bf50ee168d002e557484f7c732f29da078e54da",
@@ -1979,7 +1979,7 @@
     "src/ui/v2/components/PhoneNavBar.tsx": "09054e4f0ce1d523fee3ebeef4f211d88699150a8ff59c95de8be0141d0458b0",
     "src/ui/v2/components/PhoneStatusline.tsx": "5d50462e2822b7683aaed64b6a265ab439a45603410e21b3f7007e6f1f7ae73e",
     "src/ui/v2/components/oracle-face-state.ts": "abb0345190a412c25a585871c26986021a2dcf2ab1d1d13184534fbb578a7beb",
-    "src/ui/v2/composer.css": "d5a3eac069a9c2edb8a94fc032d6fc4a8beb53fa18d2ff04f46d39456dcf148a",
+    "src/ui/v2/composer.css": "17dbd9fe17d5389bde651205dc56629fda2339c0212f38ad87ecadae472fc00e",
     "src/ui/v2/conversation.css": "070305a9ad067321fff4d0ecb7b7cc2119a2db7db6f38235f7df65f06d0bcc4e",
     "src/ui/v2/dialogs.css": "0a89b9cad9389cd250cefa2a385e8ceb13c9757a6934a73d98bc26fb589afa50",
     "src/ui/v2/index.css": "80b5b2f23a5e73dda58768018fc21b5fad682e701661f95cd1f6360e30da6bb6",
@@ -2399,30 +2399,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "9c9c0f27f253367f5f4584cddb03cc0dc075d5d506acd0a3d3a62f737d64a760",
-    "communities.json": "510a961fe4bf8b117978808946f99fac63b7418ceb42d8ffc6a68f2ad4ce874c",
-    "graph.html": "99b3be1f3eedc77443e2ab3e559772ed8941310ed52ed2ffb4c365f3f042d594",
-    "graph.json": "bdd88217e1f7e249400b58daa841a9888ce29456be560ef4eb5ecf2082e697b2"
+    "GRAPH_REPORT.md": "cd535db2f5a5c325d26f2c7b11e576c09c07a20867a0fda2ba67db6a93705723",
+    "communities.json": "522420d76b38666df6991ae22af270127d4c1f8db16823e89370872e1d4d2514",
+    "graph.html": "39c0e2ad9841fb630796259987aacaca5bbe5b1fce398835ee78325f14fc252f",
+    "graph.json": "edec6f54ee5f45febff7e4981e8d113f2a6cdee688b5add11a3124d43785bc73"
   },
   "schema_version": 1,
-  "source_commit": "2d79dbbbe7dc8453b00b9d249d4d2d7c59b73803",
-  "source_fingerprint": "1bcfccfad15bace11b6ba43a766c80b0468cf39177239267ac2641cce7031195",
+  "source_commit": "0b9df12f1c4d9534469ec41d31a24a5db6072555",
+  "source_fingerprint": "2bf6e579877fd63c55cce343f85b52812149fd192e25b8189b0caa5930d7d309",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-composer-queue-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-queue-chromium-linux.png",
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.tsx",
     "src/composer/SessionStatusline.tsx",
-    "src/ui/v2/components/PhoneStatusline.tsx",
     "src/ui/v2/composer.css"
   ]
 }

@@ -474,8 +474,15 @@ test.describe('v2-phone status line', () => {
       await expect(scroller).toHaveAttribute('tabindex', '0')
       await scroller.focus()
       await expect(scroller).toHaveCSS('outline-style', 'solid')
+      const overflowFade = (edge: 'before' | 'after') => scroller.evaluate(
+        (element, side) => getComputedStyle(element.parentElement!, `::${side}`).content !== 'none',
+        edge,
+      )
+      await expect.poll(() => overflowFade('after')).toBe(true)
       for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
       await expect(scroller.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => overflowFade('before')).toBe(true)
+      await expect.poll(() => overflowFade('after')).toBe(false)
       await page.keyboard.press('Tab')
       await expect(tasks).toBeFocused()
       await expect(tasks).toBeInViewport({ ratio: 1 })
@@ -485,6 +492,25 @@ test.describe('v2-phone status line', () => {
       await page.keyboard.press('Escape')
       await expect(tasks).toBeFocused()
       await expect(tasks).toBeInViewport({ ratio: 1 })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('starts at the priority pills after switching sessions', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByRole('region', { name: 'Session status' })
+      await status.focus()
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
+      await expect(status.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Sessions', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Sessions', exact: true })
+        .getByRole('button', { name: /^Draft the weekly summary,/ }).click()
+      await expect(status.getByText('0 queued', { exact: true })).toBeInViewport({ ratio: 1 })
+      expect(await status.evaluate((element) => element.scrollLeft)).toBe(0)
+      await expect(status.getByText('idle', { exact: true })).toBeInViewport({ ratio: 1 })
     } finally {
       fixture.assertHealthy()
     }

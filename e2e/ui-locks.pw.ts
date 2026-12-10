@@ -3884,6 +3884,14 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
               await page.keyboard.press('Enter')
               await expect(collapse).toBeDisabled()
               await expect.poll(() => page.evaluate(() => window.document.activeElement === window.document.body)).toBe(true)
+            } else if (uiV2) {
+              await page.getByRole('navigation', { name: 'Phone navigation' })
+                .getByRole('button', { name: 'Sessions', exact: true }).press('Enter')
+              await expect(shell).toHaveAttribute('data-sidebar-view', 'sessions')
+              await expect(drawer.getByRole('heading', { name: /^Sessions \d+/ })).toBeFocused()
+              const search = drawer.getByRole('searchbox', { name: 'Search sessions' })
+              await search.focus()
+              await expect(search).toBeFocused()
             } else {
               await page.keyboard.press('Tab')
               expect(await drawer.evaluate((element) => element.contains(window.document.activeElement))).toBe(true)

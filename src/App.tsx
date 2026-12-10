@@ -11174,7 +11174,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
       const origin = document.activeElement
-      if (!desktopLayout && keyboardSelection && filesDrawerOwnsFocus(origin)) {
+      if (!desktopLayout && keyboardSelection && drawerOwnsFocus(origin)) {
         knowledgeFocusRequest.current = { opening: true, origin }
       }
       setSidebarOpen(false)
@@ -15065,16 +15065,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setOracleOpen(true)
     }
   }
-  function filesDrawerOwnsFocus(origin: Element | null): boolean {
+  function drawerOwnsFocus(origin: Element | null): boolean {
     const drawer = sidebarRef.current
     // An open drawer can already have lost focus when one of its controls becomes disabled.
-    return Boolean(drawer?.matches('[data-sidebar-view="knowledge"] > .sidebar--open') &&
+    return Boolean(drawer?.classList.contains('sidebar--open') &&
       (origin === document.body || drawer.contains(origin) || origin === sidebarScrimRef.current))
   }
   function dismissSidebar() {
     const origin = document.activeElement
     if (!desktopLayout) {
-      if (knowledgeMode !== 'hidden' && filesDrawerOwnsFocus(origin)) {
+      if (sidebarView === 'knowledge' && knowledgeMode !== 'hidden' && drawerOwnsFocus(origin)) {
         knowledgeFocusRequest.current = { opening: true, origin }
       } else if (v2Phone && sidebarRef.current?.contains(origin)) {
         if (keyboardOpen) phoneSessionsFocusPending.current = true

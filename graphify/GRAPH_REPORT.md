@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `6130bccdf84c2e02a32e4a483cc2a004241c6a3284fb2113f1751a648dd899a3`
+Snapshot: `5b8285f8a317f96d98290e312ccf18071ef07ab4afad9e166d6e879092140942`
 
-Source checkout: `cef47023189b9a104be48d24dcf79e410743e892`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `b82e9fbc5c9cf0290e4120721235607ba9afa12e`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 803 files · ~1,419,772 words
+- 803 files · ~1,419,816 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -337,7 +337,7 @@ Nodes (21): agentMode(), AgentService, commandShortcut(), foregroundTurnOpen(), 
 
 ### Community 1 - "AppWorkspace"
 Cohesion: 0.03
-Nodes (218): terminalSendOptions(), newSessionCategoryId(), sessionCategoryOf(), sessionFileValidationError(), askSession(), deleteSession(), saveSessionOrderLane(), AppWorkspace() (+210 more)
+Nodes (216): terminalSendOptions(), newSessionCategoryId(), sessionCategoryOf(), sessionFileValidationError(), askSession(), deleteSession(), saveSessionOrderLane(), AppWorkspace() (+208 more)
 
 ### Community 2 - "api.ts"
 Cohesion: 0.02
@@ -361,7 +361,7 @@ Nodes (15): ClaudeAgentService, isMissingClaudeSessionError(), claudeOwner(), ob
 
 ### Community 7 - "App.tsx"
 Cohesion: 0.02
-Nodes (119): hasForegroundTurn(), hasRunningBackgroundAgent(), eventReconnectDelay(), isManagerEvent(), notificationAllowed(), turnEnded(), executeCommand(), listWorkspace() (+111 more)
+Nodes (121): hasForegroundTurn(), hasRunningBackgroundAgent(), eventReconnectDelay(), isManagerEvent(), notificationAllowed(), turnEnded(), executeCommand(), listWorkspace() (+113 more)
 
 ### Community 8 - "transcription-service.ts"
 Cohesion: 0.03
@@ -765,7 +765,7 @@ Nodes (29): ManagerStructuredMemoryCapacityError, ManagerStructuredMemoryStoreOp
 
 ### Community 109 - "knowledge-tree.ts"
 Cohesion: 0.10
-Nodes (32): WorkspaceEntry, applyRootChoice(), cancelKnowledgeRestore(), collapseKnowledgeTree(), createRoot(), filesDrawerOwnsFocus(), knowledgeBasePathFor(), knowledgeTreeKeyDown() (+24 more)
+Nodes (32): WorkspaceEntry, applyRootChoice(), cancelKnowledgeRestore(), collapseKnowledgeTree(), createRoot(), drawerOwnsFocus(), knowledgeBasePathFor(), knowledgeTreeKeyDown() (+24 more)
 
 ### Community 110 - "ScheduleForm.tsx"
 Cohesion: 0.13
@@ -1364,7 +1364,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `AgentService` be split into smaller, more focused modules?**
   _Cohesion score 0.02673989840385756 - nodes in this community are weakly interconnected._
 - **Should `AppWorkspace` be split into smaller, more focused modules?**
-  _Cohesion score 0.025210084033613446 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.02549585286693112 - nodes in this community are weakly interconnected._
 ## Non-code inventory (not semantically extracted)
 
 - `.github/CODEOWNERS`

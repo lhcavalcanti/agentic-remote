@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "cef47023189b9a104be48d24dcf79e410743e892",
+  "built_at_commit": "b82e9fbc5c9cf0290e4120721235607ba9afa12e",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -16588,7 +16588,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3910",
+      "source_location": "L3918",
       "target": "e2e_ui_locks_pw_open",
       "weight": 1.0
     },
@@ -302725,6 +302725,17 @@
       "relation": "contains",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
+      "source_location": "L15068",
+      "target": "src_app_appworkspace_drawerownsfocus",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "relation": "contains",
+      "source": "src_app_appworkspace",
+      "source_file": "src/App.tsx",
       "source_location": "L14871",
       "target": "src_app_appworkspace_dropsessionincategory",
       "weight": 1.0
@@ -302785,17 +302796,6 @@
       "source_file": "src/App.tsx",
       "source_location": "L11361",
       "target": "src_app_appworkspace_fencesessionsnapshot",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "relation": "contains",
-      "source": "src_app_appworkspace",
-      "source_file": "src/App.tsx",
-      "source_location": "L15068",
-      "target": "src_app_appworkspace_filesdrawerownsfocus",
       "weight": 1.0
     },
     {
@@ -308537,7 +308537,7 @@
       "source": "src_app_appworkspace_dismisssidebar",
       "source_file": "src/App.tsx",
       "source_location": "L15077",
-      "target": "src_app_appworkspace_filesdrawerownsfocus",
+      "target": "src_app_appworkspace_drawerownsfocus",
       "weight": 1.0
     },
     {
@@ -309773,7 +309773,7 @@
       "source": "src_app_appworkspace_openknowledgefile",
       "source_file": "src/App.tsx",
       "source_location": "L11177",
-      "target": "src_app_appworkspace_filesdrawerownsfocus",
+      "target": "src_app_appworkspace_drawerownsfocus",
       "weight": 1.0
     },
     {
@@ -483359,6 +483359,18 @@
     {
       "_callable": true,
       "_origin": "ast",
+      "community": 109,
+      "community_name": "knowledge-tree.ts",
+      "file_type": "code",
+      "id": "src_app_appworkspace_drawerownsfocus",
+      "label": "drawerOwnsFocus()",
+      "norm_label": "drawerownsfocus()",
+      "source_file": "src/App.tsx",
+      "source_location": "L15068"
+    },
+    {
+      "_callable": true,
+      "_origin": "ast",
       "community": 1,
       "community_name": "AppWorkspace",
       "file_type": "code",
@@ -483427,18 +483439,6 @@
       "norm_label": "fencesessionsnapshot()",
       "source_file": "src/App.tsx",
       "source_location": "L11361"
-    },
-    {
-      "_callable": true,
-      "_origin": "ast",
-      "community": 109,
-      "community_name": "knowledge-tree.ts",
-      "file_type": "code",
-      "id": "src_app_appworkspace_filesdrawerownsfocus",
-      "label": "filesDrawerOwnsFocus()",
-      "norm_label": "filesdrawerownsfocus()",
-      "source_file": "src/App.tsx",
-      "source_location": "L15068"
     },
     {
       "_callable": true,
@@ -485364,8 +485364,8 @@
     {
       "_callable": true,
       "_origin": "ast",
-      "community": 1,
-      "community_name": "AppWorkspace",
+      "community": 7,
+      "community_name": "App.tsx",
       "file_type": "code",
       "id": "src_app_clearstored",
       "label": "clearStored()",
@@ -486124,8 +486124,8 @@
     {
       "_callable": true,
       "_origin": "ast",
-      "community": 1,
-      "community_name": "AppWorkspace",
+      "community": 7,
+      "community_name": "App.tsx",
       "file_type": "code",
       "id": "src_app_readoracleplacement",
       "label": "readOraclePlacement()",

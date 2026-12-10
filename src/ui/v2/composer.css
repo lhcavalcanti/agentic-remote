@@ -172,7 +172,7 @@
   scroll-padding-inline: var(--space-2);
 }
 
-:root[data-ui="v2"] .web-statusline > span {
+:root[data-ui="v2"] :is(.web-statusline, .web-statusline__row) > span {
   flex: none;
   padding: var(--space-1) var(--space-2);
   color: var(--status-chip-text, var(--muted-strong));
@@ -181,23 +181,23 @@
   font-variant-numeric: tabular-nums;
 }
 
-:root[data-ui="v2"] .web-statusline > .web-statusline__computer {
+:root[data-ui="v2"] :is(.web-statusline, .web-statusline__row) > .web-statusline__computer {
   --status-chip-text: var(--computer-accent);
 }
 
-:root[data-ui="v2"] .app-shell[data-appearance="light"] .web-statusline > .web-statusline__computer {
+:root[data-ui="v2"] .app-shell[data-appearance="light"] :is(.web-statusline, .web-statusline__row) > .web-statusline__computer {
   --status-chip-text: color-mix(in srgb, var(--computer-accent) 50%, var(--text));
 }
 
-:root[data-ui="v2"] .web-statusline > :is(.web-statusline__status--waiting, .web-statusline__update) {
+:root[data-ui="v2"] :is(.web-statusline, .web-statusline__row) > :is(.web-statusline__status--waiting, .web-statusline__update) {
   --status-chip-text: var(--warning);
 }
 
-:root[data-ui="v2"] .web-statusline > .web-statusline__status--running {
+:root[data-ui="v2"] :is(.web-statusline, .web-statusline__row) > .web-statusline__status--running {
   --status-chip-text: var(--accent-foreground);
 }
 
-:root[data-ui="v2"] .web-statusline > .web-statusline__status--error {
+:root[data-ui="v2"] :is(.web-statusline, .web-statusline__row) > .web-statusline__status--error {
   --status-chip-text: var(--danger);
 }
 
@@ -249,6 +249,54 @@
 @media (max-width: 960px) {
   :root[data-ui="v2"] :is(.composer-area, .web-statusline) {
     --composer-gutter: var(--space-2);
+  }
+
+  :root[data-ui="v2"] .phone-statusline {
+    grid-area: statusline;
+    position: relative;
+    min-inline-size: 0;
+  }
+
+  :root[data-ui="v2"] .web-statusline--phone {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+  }
+
+  :root[data-ui="v2"] .web-statusline__row {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: inherit;
+  }
+
+  :root[data-ui="v2"] .web-statusline--phone:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  :root[data-ui="v2"] .phone-statusline:not(:has(:focus-visible))::before,
+  :root[data-ui="v2"] .phone-statusline:not(:has(:focus-visible))::after {
+    position: absolute;
+    z-index: 1;
+    inset-block: 0;
+    inline-size: var(--space-4);
+    pointer-events: none;
+  }
+
+  :root[data-ui="v2"] .phone-statusline:is([data-overflow="start"], [data-overflow="both"]):not(:has(:focus-visible))::before {
+    content: "";
+    inset-inline-start: 0;
+    background: linear-gradient(to right, var(--bg), transparent);
+  }
+
+  :root[data-ui="v2"] .phone-statusline:is([data-overflow="end"], [data-overflow="both"]):not(:has(:focus-visible))::after {
+    content: "";
+    inset-inline-end: 0;
+    background: linear-gradient(to left, var(--bg), transparent);
   }
 
   :root[data-ui="v2"] .composer-area .queued-prompts:not(.held-messages) {

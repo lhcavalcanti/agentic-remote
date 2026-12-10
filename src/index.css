@@ -9150,8 +9150,8 @@ button {
     height: var(--visual-viewport-height, 100dvh);
   }
 
-  /* An installed app with the keyboard closed fills its window from both
-     edges, not from a height the window reports (see appViewportGeometry). */
+  /* Closed installed layouts ignore the reported height. Compact phones
+     override these fixed edges with the large viewport below. */
   .app-shell--fills-window {
     top: 0;
     bottom: 0;
@@ -9189,6 +9189,11 @@ button {
     padding: max(8px, var(--app-content-safe-area-top)) 0 0;
     align-items: end;
     justify-items: stretch;
+  }
+
+  .display-diagnostics > summary {
+    min-height: max(40px, var(--target-min, 40px));
+    padding-block: 10px;
   }
 
   .dialog {
@@ -9889,6 +9894,34 @@ button {
       --app-safe-area-top: max(env(safe-area-inset-top, 0px), 59px);
       --app-content-safe-area-top: calc(var(--app-safe-area-top) - 9px);
     }
+  }
+}
+
+@media (max-width: 500px) {
+  :is(html, body, #root):has(.app-shell--fills-screen) {
+    /* A viewport-sized ancestor with overflow hidden clips the shell too. */
+    height: auto;
+    min-height: 0;
+  }
+
+  .app-shell--fills-screen {
+    /* A fixed containing block can be shorter than this unit on iOS. */
+    --app-screen-height: 100vh;
+    --visual-viewport-height: var(--app-screen-height);
+    --app-content-safe-area-top: var(--app-safe-area-top);
+    position: relative;
+    bottom: auto;
+    height: var(--app-screen-height);
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    .app-shell--fills-screen {
+      --app-safe-area-top: max(env(safe-area-inset-top, 0px), 59px);
+    }
+  }
+
+  .app-shell--fills-screen > :is(.manager-panel, .update-toast) {
+    position: absolute;
   }
 }
 

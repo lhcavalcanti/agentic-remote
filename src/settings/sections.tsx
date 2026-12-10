@@ -25,6 +25,7 @@ import type { AppSettingsDialogProps } from './types'
 import { DisplayNameSetting } from '../rail/DisplayNameSetting'
 import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
+import { DisplayDiagnostics } from './DisplayDiagnostics'
 import { SkillsSettings } from './SkillsSettings'
 import { TranscriptionSettings } from './TranscriptionSettings'
 import { PushDeviceInventory } from './PushDeviceInventory'
@@ -666,6 +667,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               Version {runningAppVersion()?.version ?? 'unknown'}. Updates are checked automatically when the
               app opens and returns to the foreground.
             </p>
+            <DisplayDiagnostics />
             {updateRegistration ? (
               <p className="dialog-message">
                 A new Agentic Remote version is ready.

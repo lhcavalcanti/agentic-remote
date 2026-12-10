@@ -3037,15 +3037,22 @@ Priority order:
 - In browser and split-size modes, the entire mobile shell MUST follow the
   current visual viewport height and offset even when the keyboard is closed;
   it MUST NOT assume full-screen dimensions.
-- In installed standalone mode with the keyboard closed, the shell and the
-  phone Oracle panel MUST fill the window by pinning to its top and bottom
-  edges, not take a height from `innerHeight` or `visualViewport`. iOS can
-  report a standalone window shorter by a safe area until it settles, and a
-  height read at launch or before a resume can be stale; either left an empty
-  band below the composer or pushed it off the screen.
+- With the keyboard closed at compact phone widths (500px or narrower), an
+  installed standalone shell MUST stay in normal flow and use the large
+  viewport (`100vh`). Its overlays MUST anchor to that shell. iOS can report
+  a short fixed viewport even when the large viewport spans the screen.
+  Wider installed layouts keep their fixed edges. Neither closed installed
+  layout sizes itself from a snapshot of `innerHeight` or `visualViewport`.
 - Showing the page again (`pageshow`, `visibilitychange`) and an orientation
   change MUST re-evaluate keyboard state and viewport geometry, because the
   window can change across them without a resize event.
+- The compact installed shell MUST reset document scroll after closing the
+  keyboard, leaving a focused control, resuming, or rotating. Retry the
+  reset as the viewport settles without moving the open-keyboard layout.
+- Installed apps MUST expose a read-only Display diagnostic next to the
+  version in Settings, including reported and CSS viewport heights, measured
+  safe-area insets, viewport offset and document scroll. Browser tabs do not
+  show this diagnostic.
 - Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon, and
   manifest icon. App settings MUST NOT expose icon style or icon color
   controls.

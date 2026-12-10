@@ -810,9 +810,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 300,
+  "communities": 309,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32441,
+  "edges": 32442,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -964,7 +964,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "7fd3b40599915e22a137ad59dea31a97dff75391ba6902d4b311eea43d680347",
+    "e2e/ui-locks.pw.ts": "d6143a660bcbe57ad74a7648ba47af0101f5a8d677ee1e7aabb1455ca43f14f4",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1042,6 +1042,8 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-header-chromium-linux.png": "60029473ef7b6a8d9cc0acda70140d29370a3c3a379be303b006b08bed2f2094",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-chromium-linux.png": "141657d9084c8af38ac278309830b55ba89ef2dccd162cdc3f013c7fa1eab2ab",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-light-chromium-linux.png": "a7ef7dbfcf362be1c5168375a8fdc27c2b9c4e60ce429af755bba850fde2f305",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png": "a4f4653aed0e525b851a7b366164bfe303e57f60302928ac0c0bd32aa94eb6fe",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png": "4c7173f6714210bb5a918053b3475117da811232caf67d0a5f4f7ce5eb924612",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-categories-chromium-linux.png": "58b96e4d511e4de8cd38b73cc3e8c7d3497cbf53a3a872eaf5a0fd4839908276",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-chromium-linux.png": "8a472a628182e4932ec2886552fda5922a7b468842e2dc73ad30ca2c0eba4a77",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png": "081b2d8ae64f39aaada83948ab0c0eb31ce5d2089c144d230b5aeb48dbfc739d",
@@ -1996,7 +1998,7 @@
     "src/ui/v2/dialogs.css": "e21de80ee4f9c102178d29b8c05aa91f66053eb44ed83fe45c7eca475b974cbf",
     "src/ui/v2/index.css": "80b5b2f23a5e73dda58768018fc21b5fad682e701661f95cd1f6360e30da6bb6",
     "src/ui/v2/oracle.css": "9f00dba289b9956613566fe8dcee0521be699a9fe9ea3b95db703b694569389b",
-    "src/ui/v2/sessions.css": "f4e7de7087db53fd3262ce51dfde80d3e3f6b3e3616aa45facaae913a82eb5ea",
+    "src/ui/v2/sessions.css": "4dd96fde95c900a9c3fb10d2d5400085d178b0f0210e29d9cdf30524b29982ed",
     "src/ui/v2/settings.css": "b1c2afb12ef77eb4f4e610e2441ff9a7ffd759da7f6589726f099be5308d1467",
     "src/ui/v2/shell.css": "e6113fc4530b636486d2bd52e778d45a651422e7c4ea9cadf8eef78ffe0ad0ed",
     "src/use-oracle-attachments.ts": "ce185bc9944cd83bc7fcbb7f8f8c49d01877e4c58e3384685e5c8170baa04873",
@@ -2019,7 +2021,7 @@
     "vite.config.ts": "93bf06f4ab0e8896b8d25388477b57b96a35f983953ba6ef4c8b08bea4eb876a"
   },
   "mode": "local-ast-only",
-  "nodes": 11176,
+  "nodes": 11177,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2193,6 +2195,8 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-header-chromium-linux.png",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-chromium-linux.png",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-light-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-categories-chromium-linux.png",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-chromium-linux.png",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png",
@@ -2415,13 +2419,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "73fe7baeb9b5cab601b30db5abeeed2280b813fddced5677f002c6f18d74df5d",
-    "communities.json": "9b687421973fa5f8ade76d1912cf487336efa603857b17f713411b03ba00b82b",
-    "graph.html": "437aab980bbf8968c3465db9eb9061a50883020112d14243eb05971557d530c7",
-    "graph.json": "d9c88755f9d423e728080e84598bb4746e7e675a384edd3c0ee68571fbfb668d"
+    "GRAPH_REPORT.md": "e5a1c4ef962ca43a4ea852c4ba9d09c2938497abc407fd880b3b326db0cbf819",
+    "communities.json": "008a7eef9d877a4dfcfe948b910a7772a3f5dd0537d072fa86be65c0387abd9a",
+    "graph.html": "35efdc385f7f00eefa55e6429863b5ad66dbafdcc08ee435ea01d609cdd92643",
+    "graph.json": "389e409e3ecd03a8d1ab19ae8b89dd0dc70744c77412d5b2d067315fe0d77ed0"
   },
   "schema_version": 1,
-  "source_commit": "93e89b03ebc4310a458e9394dfc203c6324d2d64",
-  "source_fingerprint": "d1bbe259c1efca773bdc098d44c3a63c68fe97743b892eea5c0c0c2f8b34f7a1",
-  "working_tree_changes": []
+  "source_commit": "b38ea0179be2a2e2817d7e7f0c6eff3e7f7663e3",
+  "source_fingerprint": "50ecfeb3cf75bf76ad471a7d1683bed990399d5301c6ae403c57b678a9c27ad8",
+  "working_tree_changes": [
+    "e2e/ui-locks.pw.ts",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png",
+    "src/ui/v2/sessions.css"
+  ]
 }

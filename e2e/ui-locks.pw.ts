@@ -24,6 +24,7 @@ import {
   fixtureActivityDetails,
   fixtureActivityMessages,
   fixtureBackgroundTasks,
+  fixtureComputers,
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
@@ -3886,6 +3887,32 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
+  test('keeps the folder visible beside a long computer name in a category', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+    try {
+      const computerName = 'Studio computer for the complete field guide recovery review'
+      await page.route('**/api/computers', (route) => route.fulfill({
+        json: { computers: fixtureComputers.map((computer) =>
+          computer.id === 'fixture-studio' ? { ...computer, name: computerName } : computer) },
+      }))
+      await page.reload()
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+      await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+      const row = page.locator('.session-category__sessions .session-item').filter({
+        has: page.getByText('Draft the weekly summary', { exact: true }),
+      })
+      await expect(row.locator('.session-item__computer')).toHaveText(computerName)
+      const folder = row.locator('.session-item__cwd')
+      await expect(folder).toBeVisible()
+      expect((await folder.boundingBox())!.width).toBeGreaterThanOrEqual(24)
+      await row.locator('.session-item__open').focus()
+      await expectRowActionPlacement(row)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('opens the row from its center even after hover controls appear', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')
     try {
@@ -3901,7 +3928,15 @@ test.describe('v2-sessions narrow desktop', () => {
       const close = actions.getByRole('button', { name: 'Close Review session recovery' })
       const hide = actions.getByRole('button', { name: 'Hide Review session recovery from the list' })
       const unread = actions.getByRole('button', { name: /^Mark Review session recovery as (unread|read)$/ })
-      await expect(row.locator('time')).toHaveAttribute('title', /^Last activity:/)
+      const time = row.locator('time')
+      await expect(time).toHaveAttribute('title', /^Last activity:/)
+      const lastActivity = await time.getAttribute('title')
+      const state = row.locator('.session-state')
+      await state.hover()
+      expect(await state.evaluate((element) => element.matches(':hover'))).toBe(true)
+      await expect(actions).toHaveCSS('opacity', '1')
+      expect((await state.getAttribute('title'))?.split('\n')).toContain(lastActivity)
+      await expect(row.locator('.session-item__open')).not.toHaveAccessibleName(/Last activity:/)
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await expectRowActionPlacement(row)
       await expectTouchTargets([close, hide, unread], { width: 32, height: 32 })

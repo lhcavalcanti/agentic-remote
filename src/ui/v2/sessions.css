@@ -160,7 +160,8 @@
 
 :root[data-ui="v2"] .session-list .session-item--active {
   --v2-row-fill: color-mix(in srgb, var(--accent) 11%, var(--panel));
-  box-shadow: inset 3px 0 var(--session-computer-edge), inset 0 0 0 1px var(--accent-border-strong);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 :root[data-ui="v2"] .session-list .session-item--active::before {
@@ -305,10 +306,16 @@
 
 :root[data-ui="v2"] .session-item__top {
   display: flex;
+  flex-wrap: wrap;
   grid-row: 1;
   min-height: max(19px, 1.2rem);
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px var(--space-2);
+}
+
+:root[data-ui="v2"] .session-item__top > .session-item__badges {
+  flex: 0 0 auto;
+  max-width: 100%;
 }
 
 :root[data-ui="v2"] .session-item__top > .session-state {
@@ -320,13 +327,18 @@
   padding-inline: 0;
 }
 
-:root[data-ui="v2"] .session-item__body:has(> .session-origin-run-link) :is(.session-item__top, .session-item__where) {
+:root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link)
+  :is(.session-item__text > strong, .session-item__where) {
   padding-inline-end: calc(var(--target-min) + var(--space-1));
+}
+
+:root[data-ui="v2"] .session-item__body:has(> .session-origin-run-link) .session-item__where {
+  min-height: calc(var(--target-min) - var(--space-2));
 }
 
 :root[data-ui="v2"] .session-list .session-item__body > .session-origin-run-link {
   position: absolute;
-  inset: auto 0 0 auto;
+  inset: auto 0 calc(-1 * var(--space-2)) auto;
   min-width: var(--target-min);
 }
 
@@ -453,13 +465,16 @@
 }
 
 @media (min-width: 961px) and (hover: hover) {
+  :root[data-ui="v2"] .session-item:has(> .session-item__controls) .session-item__where {
+    min-height: calc(var(--target-min) - var(--space-2));
+  }
+
   :root[data-ui="v2"] .session-item > .session-item__controls {
     position: absolute;
     z-index: 1;
-    inset: 50% var(--space-2) auto auto;
+    inset: auto var(--space-2) 0 auto;
     padding-inline-start: var(--space-4);
     background: linear-gradient(to right, transparent, var(--v2-row-fill) var(--space-4));
-    transform: translateY(-50%);
     transition: opacity var(--duration-fast) var(--ease-standard);
   }
 
@@ -532,6 +547,10 @@
 
   :root[data-ui="v2"] .conversation-header__title .conversation-header__identity {
     grid-area: 2 / 1 / auto / -1;
+  }
+
+  :root[data-ui="v2"] .conversation-header__title > span:not(.conversation-header__meta) {
+    grid-area: 2 / 2 / auto / -1;
   }
 
   :root[data-ui="v2"] .conversation-header__state {

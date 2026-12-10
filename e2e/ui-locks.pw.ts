@@ -3408,13 +3408,37 @@ for (const viewport of [uiViewports[0], phone]) {
         .find((scene) => scene.name === 'session-origins')!.setup(page)
       try {
         const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        if (!viewport.hasTouch) {
+          const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+          for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+          await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+        }
         const row = list.locator('.session-item').filter({
           has: page.getByRole('link', { name: 'View run from schedule Morning field guide review' }),
         })
-        await expect(row.getByRole('img', { name: /^Started by schedule/ })).toBeVisible()
-        await expect(row.locator('.session-state')).toHaveText('Idle')
+        const scheduled = fixture.state.sessions[0]!
+        const failed = {
+          ...scheduled,
+          title: 'Review the complete field guide and the scheduled recovery checklist',
+          status: 'error' as const,
+          restartRecovery: { state: 'failed' as const, detectedAt: FIXTURE_NOW },
+          revision: (scheduled.revision ?? 0) + 1,
+        }
+        fixture.state.sessions[0] = failed
+        fixture.emit({ type: 'session.upserted', session: failed })
+        await expect(row.locator('.session-state')).toHaveText('Recovery failed')
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
+        const badge = row.locator('.session-item__badges')
+        const origin = row.getByRole('img', { name: /^Started by schedule/ })
+        await expect(badge.getByText('Copilot', { exact: true })).toBeVisible()
+        await expect(origin).toBeVisible()
+        const badgeBox = (await badge.boundingBox())!
+        const originBox = (await origin.boundingBox())!
+        expect(originBox.x + originBox.width).toBeLessThanOrEqual(badgeBox.x + badgeBox.width)
         const run = row.getByRole('link', { name: 'View run from schedule Morning field guide review' })
+        const title = (await row.locator('.session-item__text > strong').boundingBox())!
+        const runBox = (await run.boundingBox())!
+        expect(title.y + title.height <= runBox.y || title.x + title.width <= runBox.x).toBe(true)
         const minimum = viewport.hasTouch ? 44 : 32
         if (!viewport.hasTouch) await row.hover()
         await expectTouchTargets([run], { width: minimum, height: minimum })
@@ -3427,6 +3451,47 @@ for (const viewport of [uiViewports[0], phone]) {
   })
 }
 
+test.describe('v2-sessions narrow desktop', () => {
+  test.use({ hasTouch: false })
+
+  test('opens the row from its center even after hover controls appear', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+    try {
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+      await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+      const title = page.getByRole('navigation', { name: 'Sessions', exact: true }).getByText('Review session recovery', { exact: true })
+      const box = (await title.boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(page.locator('.conversation-header')).toContainText('Review session recovery')
+      await expect(page.getByRole('dialog', { name: /^Close session/ })).toHaveCount(0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('v2-sessions without a selection', () => {
+  test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
+
+  test('keeps the empty header message in a readable column', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    try {
+      for (const { computerId, id } of fixture.state.sessions.splice(0)) {
+        fixture.emit({ type: 'session.removed', computerId, sessionId: id })
+      }
+      const message = page.locator('.conversation-header').getByText('Ready when you are', { exact: true })
+      await expect(message).toBeVisible()
+      expect(await message.evaluate((element) => element.clientWidth)).toBeGreaterThanOrEqual(
+        await message.evaluate((element) => element.scrollWidth),
+      )
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
   test.describe(`${name} on a fine pointer`, () => {
     test.use({ hasTouch: false })
@@ -3437,6 +3502,8 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
         const shell = page.locator('.app-shell[data-ui="v2"]')
         const header = page.locator('.conversation-header')
         const activeRow = list.locator('.session-item--active')
+        await expect(activeRow).toHaveCSS('outline-style', 'solid')
+        await expect(activeRow).toHaveCSS('outline-offset', '-2px')
         const filter = list.getByRole('button', { name: 'All' })
         await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
         const working = list.getByText('Working', { exact: true }).and(list.locator('.session-state'))
@@ -3463,6 +3530,7 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
           await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
           const ratios = await Promise.all(labels.map((label) => label.evaluate(paintedContrast)))
           expect(Math.min(...ratios), `${name} ${accent}: ${ratios.join(', ')}`).toBeGreaterThanOrEqual(4.5)
+          expect(await activeRow.evaluate(paintedContrast, 'outlineColor' as const), `${accent}: selected row edge`).toBeGreaterThanOrEqual(3)
           expect(await filter.evaluate(paintedContrast, 'borderTopColor' as const), accent).toBeGreaterThanOrEqual(3)
           await filter.focus()
           await expect(filter).toHaveCSS('outline-style', 'solid')

@@ -2348,25 +2348,14 @@ export class SessionStore {
     sessionId: string,
     prompt: QueuedPrompt,
     prepend = false,
-    folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
       if (session.launchStopping) {
         throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409 })
       }
-      if (folderTrust) {
-        if (session.pendingUserInput ||
-            (session.pendingPermission && session.pendingPermission.requestId !== folderTrust.requestId)) {
-          throw Object.assign(new Error('The terminal permission changed before queueing the message.'), { statusCode: 409 })
-        }
-        session.pendingPermission = folderTrust
-        session.status = 'waiting'
-        session.activity = folderTrust.title
-      }
       const queue = session.queuedPrompts || []
-      const entry = folderTrust ? { ...prompt, folderTrustRequestId: folderTrust.requestId } : prompt
-      session.queuedPrompts = prepend ? [entry, ...queue] : [...queue, entry]
+      session.queuedPrompts = prepend ? [prompt, ...queue] : [...queue, prompt]
       session.queuedCount = session.queuedPrompts.length
     })
   }
@@ -2900,7 +2889,7 @@ export class SessionStore {
         stored.terminalQueueDispatch || stored.failedPrompt ||
         (stored.queueState?.state === 'error' && stored.queueState.promptId === head?.id) ||
         stored.recoverySeed ||
-        !head || head.folderTrustRequestId || head.id !== expected.id || head.content !== expected.content ||
+        !head || head.id !== expected.id || head.content !== expected.content ||
         head.createdAt !== expected.createdAt || head.command !== expected.command ||
         head.steer !== expected.steer
       ) {
@@ -3671,23 +3660,10 @@ export class SessionStore {
     continuation?:
       | { status: SessionStatus; activity?: string }
       | ((session: Readonly<SessionDetail>) => { status: SessionStatus; activity?: string }),
-    folderTrust?: 'allow' | 'deny',
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       const ownsCard = session[kind]?.requestId === requestId
       if (ownsCard) session[kind] = undefined
-      if (folderTrust && session.queuedPrompts) {
-        session.queuedPrompts = session.queuedPrompts.flatMap((prompt) => {
-          if (prompt.folderTrustRequestId !== requestId) return [prompt]
-          if (folderTrust === 'deny') {
-            if (session.queueState?.promptId === prompt.id) session.queueState = undefined
-            return []
-          }
-          const { folderTrustRequestId: _, ...released } = prompt
-          return [released]
-        })
-        session.queuedCount = session.queuedPrompts.length
-      }
       if (session.sdkAcceptedReply?.generation === 0 &&
           session.sdkAcceptedReply.requestId === requestId) {
         session.sdkAcceptedReply = undefined
@@ -3702,7 +3678,6 @@ export class SessionStore {
           next.activity
       }
     }, (session) => session[kind]?.requestId === requestId ||
-      (folderTrust !== undefined && !!session.queuedPrompts?.some((prompt) => prompt.folderTrustRequestId === requestId)) ||
       (session.sdkAcceptedReply?.generation === 0 &&
         session.sdkAcceptedReply.requestId === requestId))
   }

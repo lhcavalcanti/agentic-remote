@@ -229,8 +229,6 @@ export interface QueuedPrompt {
   id: string
   content: string
   createdAt: string
-  // A first message held until this particular folder-trust card is answered.
-  folderTrustRequestId?: string
   // A slash command reports what it printed rather than starting a turn, so
   // draining it has to follow the command path and not the prompt one.
   command?: boolean

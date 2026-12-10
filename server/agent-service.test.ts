@@ -38,7 +38,6 @@ import {
 } from './background-task-adapter.js'
 import { SessionStore } from './session-store.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
-import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
@@ -13074,85 +13073,6 @@ describe('AgentService deletion', () => {
     // choose from it, with nothing to say the prompt never arrived.
     expect(terminal.send).not.toHaveBeenCalled()
     await service.stop()
-  })
-
-  it.each([
-    ['terminal:allow', true],
-    ['terminal:trust-always', true],
-    ['terminal:stop', false],
-    [undefined, false],
-  ] as const)('handles the first message waiting for folder trust with decision %s', async (optionId, accepted) => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-folder-trust-'))
-    directories.push(directory)
-    const client = new FakeCopilotClient()
-    client.models = [configurableModel()]
-    const sessionId = client.session.sessionId
-    const content = 'Synthetic folder trust check'
-    let pane = clippedFolderTrustPane.replace('/home/user/tmp-trust-858-project', directory)
-    const send = vi.fn(async () => true)
-    const terminal = {
-      has: async () => true,
-      send,
-      sendWhenIdle: send,
-      cancel: async () => true,
-      capture: async () => pane,
-      pendingPermission: async () => parseTerminalPermission(pane),
-      replyPermission: async () => {
-        pane = readyComposer()
-        await service.refreshTranscripts()
-        return true
-      },
-    }
-    const service = new AgentService(
-      new SessionStore(path.join(directory, 'state')),
-      client,
-      async () => [{ id: sessionId, cwd: directory, title: 'New terminal session', updatedAt: new Date().toISOString() }],
-      async () => undefined,
-      async () => [],
-      async () => undefined,
-      terminal,
-    )
-    await service.start()
-    try {
-      const waiting = await service.sendMessage(sessionId, content)
-      expect(waiting).toMatchObject({ status: 'waiting', queuedPrompts: [{ content }] })
-      const permission = waiting.pendingPermission
-      expect(permission?.options.map((option) => option.optionId))
-        .toEqual(['terminal:allow', 'terminal:trust-always', 'terminal:stop'])
-      expect(send).not.toHaveBeenCalled()
-
-      if (optionId === undefined) {
-        // A redraw can remove the card, but doesn't establish that trust was granted.
-        pane = readyComposer()
-        await service.refreshTranscripts()
-        await service.store.updateStatus(sessionId, 'idle')
-        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
-        expect(service.getSession(sessionId)?.queueState).toMatchObject({
-          state: 'waiting',
-          promptId: waiting.queuedPrompts![0].id,
-          message: expect.stringContaining('Folder trust'),
-        })
-        await expect(service.dispatchQueuedPrompt(sessionId, waiting.queuedPrompts![0].id, content))
-          .rejects.toMatchObject({ statusCode: 409 })
-        expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content }])
-        expect(send).not.toHaveBeenCalled()
-        return
-      }
-      const answered = await service.replyPermission(sessionId, permission!.requestId, optionId)
-      expect(answered.pendingPermission).toBeUndefined()
-      if (accepted) {
-        await vi.waitFor(() => {
-          expect(send).toHaveBeenCalledWith(sessionId, content)
-          expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
-        })
-      } else {
-        expect(answered.queuedPrompts).toEqual([])
-      }
-      await service.refreshTranscripts()
-      expect(send).toHaveBeenCalledTimes(accepted ? 1 : 0)
-    } finally {
-      await service.stop()
-    }
   })
 
   it.each(['external', 'owned-message', 'owned-command'] as const)('requires explicit session-use consent for %s admission', async (mode) => {

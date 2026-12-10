@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -248,21 +248,20 @@ describe('createCliCanary', () => {
     await writeFile(bin, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n")
     await chmod(bin, 0o755)
     const seen: string[][] = []
-    const paths: string[] = []
     const probe = vi.fn(async (cwd: string) => {
-      paths.push(cwd)
       seen.push(await readdir(cwd))
       await writeFile(path.join(cwd, 'left-by-a-hook.txt'), 'x')
       throw new Error('Copilot did not become ready for terminal input')
     })
     const subject = createCliCanary({ dataDirectory: directory, copilotBin: bin, probe, alert: vi.fn() })
+    // Left by a service that stopped in the middle of a probe.
+    await mkdir(path.join(directory, 'cli-canary'))
+    await writeFile(path.join(directory, 'cli-canary', 'stale.txt'), 'x')
+
     await expect(subject.check()).resolves.toBe('failed')
 
     expect(seen).toEqual([[], []])
-    expect(new Set(paths).size).toBe(2)
-    for (const cwd of paths) {
-      await expect(stat(cwd)).rejects.toMatchObject({ code: 'ENOENT' })
-    }
+    await expect(stat(path.join(directory, 'cli-canary'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(error).toHaveBeenCalled()
   })
 
@@ -272,16 +271,14 @@ describe('createCliCanary', () => {
     const bin = path.join(directory, 'copilot')
     await writeFile(bin, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n")
     await chmod(bin, 0o755)
-    const probe = vi.fn(async (_cwd: string, _signal: AbortSignal) => undefined)
+    const probe = vi.fn(async (_cwd: string) => undefined)
     const alert = vi.fn()
     const subject = createCliCanary({ dataDirectory: directory, copilotBin: bin, probe, alert })
 
     await expect(subject.check()).resolves.toBe('passed')
 
-    const [[cwd, signal]] = probe.mock.calls
-    expect(path.dirname(cwd)).toBe(directory)
-    expect(signal).toBeInstanceOf(AbortSignal)
-    await expect(stat(cwd)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(probe).toHaveBeenCalledWith(path.join(directory, 'cli-canary'), expect.any(AbortSignal))
+    await expect(stat(path.join(directory, 'cli-canary'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(JSON.parse(await readFile(path.join(directory, 'cli-canary.json'), 'utf8')))
       .toEqual({ verifiedVersion: '1.0.99' })
     await expect(subject.check()).resolves.toBe('unchanged')

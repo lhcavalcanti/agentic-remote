@@ -13105,19 +13105,42 @@ describe('AgentService deletion', () => {
   })
 
   it.each([
-    ['terminal:allow', true],
-    ['terminal:trust-always', true],
-    ['terminal:stop', false],
-    [undefined, false],
-  ] as const)('handles the first message waiting for folder trust with decision %s', async (optionId, accepted) => {
+    ['terminal:allow', 'composer'],
+    ['terminal:trust-always', 'composer'],
+    ['terminal:stop', 'composer'],
+    [undefined, 'composer'],
+    ['terminal:allow', 'owned desktop install'],
+    ['terminal:allow', 'external desktop install'],
+    ['terminal:allow', 'unknown owned overlay'],
+  ] as const)('handles the first message waiting for folder trust with decision %s and %s', async (optionId, nextView) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-folder-trust-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
     client.models = [configurableModel()]
     const sessionId = client.session.sessionId
     const content = 'Synthetic folder trust check'
+    const composer = readyComposer()
+    const desktopInstall = [
+      '╭───────────────────────────────────────────────╮',
+      'THE GITHUB COPILOT APP',
+      'Now generally available!',
+      'Install it now?',
+      '❯ Yes, install      No, thanks',
+      '←/→ to choose · Enter to select · Y / N',
+      '╰───────────────────────────────────────────────╯',
+    ].join('\n')
+    const unknownOverlay = 'Settings\n❯ allowedUrls\n↑/↓ navigate · enter edit · esc close'
     let pane = clippedFolderTrustPane.replace('/home/user/tmp-trust-858-project', directory)
-    const send = vi.fn(async () => true)
+    const send = vi.fn(async () => {
+      expect(pane).toBe(composer)
+      return true
+    })
+    const owned = nextView === 'owned desktop install' || nextView === 'unknown owned overlay'
+    const resolveStartupPrompt = vi.fn(async () => {
+      expect(pane).toBe(desktopInstall)
+      pane = composer
+      return true
+    })
     const terminal = {
       has: async () => true,
       send,
@@ -13125,8 +13148,12 @@ describe('AgentService deletion', () => {
       cancel: async () => true,
       capture: async () => pane,
       pendingPermission: async () => parseTerminalPermission(pane),
+      ownsStartupPrompt: () => owned && pane !== composer,
+      canHandleStartupPrompt: async (_id: string, captured: string) => owned && captured === desktopInstall,
+      resolveStartupPrompt,
       replyPermission: async () => {
-        pane = readyComposer()
+        pane = nextView === 'composer' ? composer
+          : nextView === 'unknown owned overlay' ? unknownOverlay : desktopInstall
         await service.refreshTranscripts()
         return true
       },
@@ -13168,7 +13195,16 @@ describe('AgentService deletion', () => {
       }
       const answered = await service.replyPermission(sessionId, permission!.requestId, optionId)
       expect(answered.pendingPermission).toBeUndefined()
-      if (accepted) {
+      if (nextView === 'external desktop install' || nextView === 'unknown owned overlay') {
+        await vi.waitFor(() => {
+          expect(service.getSession(sessionId)?.queueState?.message).toContain('full-screen view')
+        })
+        expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content }])
+        expect(resolveStartupPrompt).not.toHaveBeenCalled()
+        expect(send).not.toHaveBeenCalled()
+        return
+      }
+      if (optionId !== 'terminal:stop') {
         await vi.waitFor(() => {
           expect(send).toHaveBeenCalledWith(sessionId, content)
           expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
@@ -13177,7 +13213,8 @@ describe('AgentService deletion', () => {
         expect(answered.queuedPrompts).toEqual([])
       }
       await service.refreshTranscripts()
-      expect(send).toHaveBeenCalledTimes(accepted ? 1 : 0)
+      expect(send).toHaveBeenCalledTimes(optionId === 'terminal:stop' ? 0 : 1)
+      expect(resolveStartupPrompt).toHaveBeenCalledTimes(nextView === 'owned desktop install' ? 1 : 0)
     } finally {
       await service.stop()
     }

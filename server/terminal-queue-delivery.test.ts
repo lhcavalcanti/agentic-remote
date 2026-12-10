@@ -22,9 +22,13 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await stopIsolatedTmuxServer(tmuxRoot)
-  vi.unstubAllEnvs()
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+  try {
+    if (tmuxRoot) await stopIsolatedTmuxServer(tmuxRoot)
+  } finally {
+    tmuxRoot = ''
+    vi.unstubAllEnvs()
+    await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+  }
 })
 
 describe('Idle-only native queue delivery', () => {

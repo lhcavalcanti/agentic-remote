@@ -391,8 +391,9 @@ beforeEach(async () => {
 afterEach(async () => {
   tmuxSessions.splice(0)
   try {
-    await stopIsolatedTmuxServer(tmuxRoot)
+    if (tmuxRoot) await stopIsolatedTmuxServer(tmuxRoot)
   } finally {
+    tmuxRoot = ''
     vi.unstubAllEnvs()
     await Promise.all(
       directories.splice(0).map((directory) =>
@@ -408,8 +409,8 @@ describe('tmux test isolation', () => {
     // developer's own server, because a client reads its socket out of `TMUX`
     // before it looks at the temporary directory. The teardown kills whatever
     // it reaches, so that was every session they had open.
-    const env = isolatedTmuxEnv('/tmp/example-root')
-    expect(env.TMUX_TMPDIR).toBe('/tmp/example-root')
+    const env = isolatedTmuxEnv(tmuxRoot)
+    expect(env.TMUX_TMPDIR).toBe(tmuxRoot)
     expect(env.TMUX).toBe('')
   })
 

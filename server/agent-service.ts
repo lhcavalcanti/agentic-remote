@@ -163,6 +163,7 @@ import { readCopilotResource, type CopilotResourceClient } from './session-resou
 import {
   composerHoldsText,
   isTerminalAgentWorking,
+  isTerminalDesktopInstallPrompt,
   isTerminalOverlay,
   isTerminalFolderTrustPermission,
   isTerminalSessionInUseConflict,
@@ -12291,7 +12292,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.retryTerminalQueueClaim(sessionId, true)
         return false
       }
-      const before = await this.terminalController.capture?.(sessionId)
+      let before = await this.terminalController.capture?.(sessionId)
+      // The desktop offer can follow folder trust. If we leave it to the
+      // send routine, the queue's overlay check never lets that routine run.
+      if (before && isTerminalDesktopInstallPrompt(before) &&
+          await this.terminalController.canHandleStartupPrompt?.(sessionId, before)) {
+        const resolved = await this.terminalController.resolveStartupPrompt?.(sessionId)
+        before = await this.terminalController.capture?.(sessionId)
+        if (!resolved || !before?.trim()) {
+          this.waitForTerminalQueueComposer(sessionId, stored, next.id, before)
+          return false
+        }
+      }
       if (before && isTerminalSessionInUseConflict(before)) {
         if (this.retryTerminalQueueClaim(sessionId)) {
           this.terminalQueueUnreadable.delete(sessionId)

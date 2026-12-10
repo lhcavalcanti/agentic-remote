@@ -148,6 +148,7 @@ const slowTests = [
   'server/submission-error-http.test.ts',
   'server/terminal-send-uncertainty.test.ts',
   'server/tmux-errors.test.ts',
+  'server/tmux-fixture-root.test.ts',
   'server/transcription-app.test.ts',
   'server/transcription-media-digests.test.ts',
   'server/transcription-model-routes.test.ts',

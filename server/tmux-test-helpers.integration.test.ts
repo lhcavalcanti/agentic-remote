@@ -12,12 +12,14 @@ import {
   createIsolatedTmuxRoot,
   eventually,
   isolatedTmuxEnv,
+  retireAbandonedTmuxRoot,
   stopIsolatedTmuxServer,
+  tmuxFixtureOwnerFile,
 } from './tmux-test-helpers.js'
 
 const execute = promisify(execFile)
 const roots = new Set<string>()
-const abandoned = new Set<string>()
+const abandoned = new Map<string, string>()
 
 async function fixture(): Promise<string> {
   const root = await createIsolatedTmuxRoot()
@@ -64,7 +66,13 @@ async function expectRetired(pid: number): Promise<void> {
 }
 
 async function removed(file: string): Promise<boolean> {
-  return access(file).then(() => false, () => true)
+  try {
+    await access(file)
+    return false
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
+    throw error
+  }
 }
 
 async function processesReferencing(root: string): Promise<number[]> {
@@ -103,12 +111,14 @@ async function reportOf<T>(creator: ChildProcessByStdio<null, Readable, null>): 
 async function abandonFixture(ending: 'exit' | 'SIGKILL', tmuxClient: string) {
   const script = `
     import { execFileSync } from 'node:child_process'
-    const { createIsolatedTmuxRoot, isolatedTmuxEnv } = await import(${JSON.stringify(helpers)})
+    import { readFile } from 'node:fs/promises'
+    const { createIsolatedTmuxRoot, isolatedTmuxEnv, tmuxFixtureOwnerFile } = await import(${JSON.stringify(helpers)})
     const root = await createIsolatedTmuxRoot()
+    const token = await readFile(root + '/' + tmuxFixtureOwnerFile, 'utf8')
     const tmux = (args) => execFileSync('tmux', args, { env: isolatedTmuxEnv(root), encoding: 'utf8' }).trim()
     tmux(['new-session', '-d', '-s', 'abandoned', 'trap "" HUP; exec sleep 60'])
     console.log(JSON.stringify({
-      root,
+      root, token,
       server: Number(tmux(['display-message', '-p', '#{pid}'])),
       pane: Number(tmux(['display-message', '-p', '-t', '=abandoned:', '#{pane_pid}'])),
     }))
@@ -126,8 +136,8 @@ async function abandonFixture(ending: 'exit' | 'SIGKILL', tmuxClient: string) {
       ended.then(() => undefined),
     ])
     if (!reported) throw new Error('The creating process ended before reporting its fixture')
-    const fixture = JSON.parse(String(reported[0])) as { root: string, server: number, pane: number }
-    abandoned.add(fixture.root)
+    const fixture = JSON.parse(String(reported[0])) as { root: string, token: string, server: number, pane: number }
+    abandoned.set(fixture.root, fixture.token)
     if (!(fixture.server > 0 && fixture.pane > 0)) {
       throw new Error(`The creating process reported no live server or pane: ${String(reported[0])}`)
     }
@@ -151,9 +161,9 @@ afterEach(async () => {
       failures.push(new Error(`Unable to clean up owned tmux fixture ${root}`, { cause: error }))
     }
   }
-  for (const root of abandoned) {
+  for (const [root, token] of abandoned) {
     try {
-      if (!(await removed(root))) await stopIsolatedTmuxServer(root)
+      await retireAbandonedTmuxRoot(root, token, undefined)
     } catch (error) {
       failures.push(new Error(`Unable to clean up abandoned tmux fixture ${root}`, { cause: error }))
     }
@@ -267,10 +277,12 @@ describe('abandoned tmux fixture retirement', () => {
   it('retires the fixture of a creator that has ended but is never reaped', async () => {
     const script = `
       import { execFileSync } from 'node:child_process'
-      const { createIsolatedTmuxRoot, isolatedTmuxEnv } = await import(${JSON.stringify(helpers)})
+      import { readFile } from 'node:fs/promises'
+      const { createIsolatedTmuxRoot, isolatedTmuxEnv, tmuxFixtureOwnerFile } = await import(${JSON.stringify(helpers)})
       const root = await createIsolatedTmuxRoot()
+      const token = await readFile(root + '/' + tmuxFixtureOwnerFile, 'utf8')
       const server = execFileSync('tmux', ['display-message', '-p', '#{pid}'], { env: isolatedTmuxEnv(root), encoding: 'utf8' })
-      console.log(JSON.stringify({ root, server: Number(server), creator: process.pid }))
+      console.log(JSON.stringify({ root, token, server: Number(server), creator: process.pid }))
       process.exit(0)
     `
     // `exec sleep` replaces the shell that started the creator, and never reaps it.
@@ -278,8 +290,8 @@ describe('abandoned tmux fixture retirement', () => {
       stdio: ['ignore', 'pipe', 'inherit'],
     })
     try {
-      const { root, server, creator } = await reportOf<{ root: string, server: number, creator: number }>(parent)
-      abandoned.add(root)
+      const { root, token, server, creator } = await reportOf<{ root: string, token: string, server: number, creator: number }>(parent)
+      abandoned.set(root, token)
       expect(await eventually(() => processState(creator), (state) => state === 'Z', 5_000)).toBe('Z')
 
       const retirement = async () => ({ server: await isRetired(server), root: await removed(root) })
@@ -298,8 +310,11 @@ describe('abandoned tmux fixture retirement', () => {
     await writeFile(path.join(bin, 'tmux'), [
       '#!/bin/sh',
       'case " $* " in *" start-server "*)',
-      `  '${real}' "$@" > /dev/null || exit`,
-      `  echo "$$ $TMUX_TMPDIR" > '${started}'`,
+      `  token=$(cat "$TMUX_TMPDIR/${tmuxFixtureOwnerFile}") || exit`,
+      `  report=$('${real}' "$@") || exit`,
+      `  pid=$(printf '%s\\n' "$report" | awk 'NR == 1 {print $1; exit}')`,
+      `  printf '%s\\n%s\\n%s\\n%s\\n' "$$" "$TMUX_TMPDIR" "$pid" "$token" > '${started}.tmp'`,
+      `  mv '${started}.tmp' '${started}'`,
       '  exec sleep 30 ;;',
       'esac',
       `exec '${real}' "$@"`,
@@ -317,10 +332,11 @@ describe('abandoned tmux fixture retirement', () => {
     try {
       const marker = await eventually(() => readFile(started, 'utf8').catch(() => ''), Boolean, 10_000)
       if (!marker) throw new Error('The creating process never started its server')
-      const [held, root] = marker.trim().split(' ')
+      const [held, root, reportedPid, token] = marker.trim().split('\n')
       holder = Number(held)
-      abandoned.add(root)
-      const server = await serverPid(root)
+      abandoned.set(root, token)
+      const server = Number(reportedPid)
+      expect(server).toBeGreaterThan(0)
       creator.kill('SIGKILL')
       await ended
 
@@ -338,22 +354,23 @@ describe('abandoned tmux fixture retirement', () => {
     const script = `
       import { execFileSync } from 'node:child_process'
       import { readFile } from 'node:fs/promises'
-      const { createIsolatedTmuxRoot, eventually, isolatedTmuxEnv } = await import(${JSON.stringify(helpers)})
+      const { createIsolatedTmuxRoot, eventually, isolatedTmuxEnv, tmuxFixtureOwnerFile } = await import(${JSON.stringify(helpers)})
       const root = await createIsolatedTmuxRoot()
+      const token = await readFile(root + '/' + tmuxFixtureOwnerFile, 'utf8')
       const tmux = (args) => execFileSync('tmux', args, { env: isolatedTmuxEnv(root), encoding: 'utf8' }).trim()
       const reported = tmux(['display-message', '-p', '#{pid}'])
       tmux(['kill-server'])
       const exited = () => readFile('/proc/' + reported + '/stat', 'utf8').then((stat) => /\\) [ZX] /.test(stat), () => true)
       if (!(await eventually(exited, Boolean, 5_000))) throw new Error('The reported server did not exit')
       tmux(['-f', '/dev/null', 'new-session', '-d', '-s', 'replacement', 'exec sleep 60'])
-      console.log(JSON.stringify({ root, replacement: Number(tmux(['display-message', '-p', '#{pid}'])) }))
+      console.log(JSON.stringify({ root, token, replacement: Number(tmux(['display-message', '-p', '#{pid}'])) }))
       process.exit(0)
     `
     const [command, ...args] = creatorCommand(script)
     const creator = spawn(command, args, { stdio: ['ignore', 'pipe', 'inherit'] })
     try {
-      const { root, replacement } = await reportOf<{ root: string, replacement: number }>(creator)
-      abandoned.add(root)
+      const { root, token, replacement } = await reportOf<{ root: string, token: string, replacement: number }>(creator)
+      abandoned.set(root, token)
 
       const reason = path.join(root, 'abandoned-retirement-failed')
       expect(await eventually(() => readFile(reason, 'utf8').catch(() => ''), Boolean, 5_000))

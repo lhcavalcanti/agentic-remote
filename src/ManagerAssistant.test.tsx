@@ -208,7 +208,7 @@ function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<
   vi.mocked(getManager).mockResolvedValue(snapshot)
   const listeners = new Set<(event: ManagerEvent) => void>()
   const onOpenSession = vi.fn(() => true)
-  const onOpenSettings = vi.fn()
+  const onOpenSettings = vi.fn<Props['onOpenSettings']>()
   const props = {
     connectionEpoch: 1,
     subscribe: (listener: (event: ManagerEvent) => void) => {
@@ -761,7 +761,7 @@ describe('ManagerAssistant', () => {
     const box = editor.closest('.manager-composer__row')
     expect(box?.contains(model)).toBe(preview)
     fireEvent.click(model)
-    expect(onOpenSettings).toHaveBeenCalledWith(model)
+    expect(onOpenSettings.mock.lastCall?.[0]()).toBe(model)
   })
 
   it('says when the chosen model could not start', async () => {

@@ -57,7 +57,7 @@ async function openDockedOracle(page: Page) {
   await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
 }
 
-test('returns focus to the Oracle model button after turning off UI v2 in Settings', async ({ page, baseURL }) => {
+test('returns focus to the Oracle model button after switching UI versions in Settings', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const state = createWorkspaceFixtureState()
   state.settings.values.previewFeatures = { uiV2: true }
@@ -82,6 +82,14 @@ test('returns focus to the Oracle model button after turning off UI v2 in Settin
     const legacy = page.getByRole('dialog', { name: 'App settings' })
     await legacy.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(legacy).toBeHidden()
+    await expect(model).toBeFocused()
+
+    await model.press('Enter')
+    await legacy.getByRole('searchbox', { name: 'Search settings' }).fill('UI v2')
+    await legacy.getByRole('button', { name: /^Interface/ }).press('Enter')
+    await legacy.getByRole('checkbox', { name: 'UI v2' }).press('Space')
+    await settings.getByRole('button', { name: 'Close settings', exact: true }).press('Enter')
+    await expect(settings).toBeHidden()
     await expect(model).toBeFocused()
   } finally {
     fixture.assertHealthy()

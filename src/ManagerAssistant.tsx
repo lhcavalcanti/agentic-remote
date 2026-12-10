@@ -792,7 +792,7 @@ export function ManagerAssistant({
   onOpenChange: (open: boolean) => void
   onIndicatorChange: (indicator: OracleIndicator) => void
   onOpenSession: (ref: ManagerSessionRef) => boolean
-  onOpenSettings: (opener: HTMLButtonElement) => void
+  onOpenSettings: (getOpener: () => HTMLButtonElement | null) => void
   controlRef?: MutableRefObject<OracleControl | undefined>
   /** Width taken on the left, such as the sessions list, that the panel may not reach into. */
   reservedLeft?: number
@@ -904,6 +904,7 @@ export function ManagerAssistant({
     if (list) followLatest()
   }, [followLatest])
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const modelButtonRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const focusRequestRef = useRef(focusRequest)
   const sessionFocusRef = useRef(onRequestSessionFocus)
@@ -1903,7 +1904,8 @@ export function ManagerAssistant({
               <button
                 aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
                 className="oracle-runtime"
-                onClick={(event) => onOpenSettings(event.currentTarget)}
+                onClick={() => onOpenSettings(() => modelButtonRef.current)}
+                ref={modelButtonRef}
                 title={preview ? `${runtimeLabel}. Change Oracle's model in App settings` : "Change Oracle's model in App settings"}
                 type="button"
               >

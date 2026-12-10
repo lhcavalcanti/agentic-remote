@@ -4585,7 +4585,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const settingsOpener = useRef<HTMLElement | null>(null)
+  const settingsOpener = useRef<HTMLElement | (() => HTMLElement | null) | null>(null)
   const settingsExitFocus = useRef<{ target: string; from: Element | null } | undefined>(undefined)
   const settingsUsedV2 = useRef(false)
   useLayoutEffect(() => {
@@ -4598,7 +4598,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = settingsExitFocus.current
     if (!request) return
     const { target, from } = request
-    const opener = settingsOpener.current
+    // Switching UI versions can remount Oracle's model button while Settings is open.
+    const source = settingsOpener.current
+    const getOpener = () => typeof source === 'function' ? source() : source
+    const opener = getOpener()
     let frame = 0
     const stop = () => {
       cancelAnimationFrame(frame)
@@ -4627,7 +4630,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       const candidates = target === 'opener'
-        ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+        ? [getOpener(), ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
           [
             '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
             legacyKnowledgeFallback,
@@ -17224,8 +17227,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onIndicatorChange={setOracleIndicator}
         onOpenChange={setOracleOpen}
         onOpenSession={openManagedSession}
-        onOpenSettings={(opener) => {
-          settingsOpener.current = opener
+        onOpenSettings={(getOpener) => {
+          settingsOpener.current = getOpener
           setSettingsSection('settings-oracle-model')
           setSettingsOpen(true)
         }}

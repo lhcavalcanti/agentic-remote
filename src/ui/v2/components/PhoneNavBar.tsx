@@ -1,5 +1,6 @@
-import { List, Plus, Settings } from 'lucide-react'
+import { useId } from 'react'
 import type { Ref } from 'react'
+import { List, Plus, SlidersVertical } from 'lucide-react'
 import { OracleButton, type OracleIndicator } from '../../../ManagerAssistant'
 import { OracleIcon } from '../../../oracle-icon'
 
@@ -9,6 +10,7 @@ interface PhoneNavBarProps {
   oracle: OracleIndicator
   oracleOpen: boolean
   sessionsOpen: boolean
+  needsCount: number
   sessionsButtonRef?: Ref<HTMLButtonElement>
   onOracle: (keyboard: boolean) => void
   onSessions: (keyboard: boolean) => void
@@ -17,9 +19,10 @@ interface PhoneNavBarProps {
 }
 
 export function PhoneNavBar({
-  oracle, oracleOpen, sessionsOpen, sessionsButtonRef,
+  oracle, oracleOpen, sessionsOpen, needsCount, sessionsButtonRef,
   onOracle, onSessions, onSettings, onNewSession,
 }: PhoneNavBarProps) {
+  const needsDescription = useId()
   return (
     <div className="v2-phone-nav">
       <nav aria-label="Phone navigation" className="v2-phone-nav__pill">
@@ -27,30 +30,37 @@ export function PhoneNavBar({
           <OracleButton navigation className="v2-phone-nav__action" indicator={oracle} onToggle={(event) => onOracle(event.detail === 0)} open={oracleOpen} />
         ) : (
           <button aria-label="Oracle, unavailable" className="v2-phone-nav__action" disabled type="button">
-            <OracleIcon aria-hidden="true" size={18} strokeWidth={1.8} />
+            <OracleIcon aria-hidden="true" size={22} strokeWidth={2} />
             <span>Oracle</span>
           </button>
         )}
         <button
           aria-controls={phoneSessionsId}
           aria-current={!oracleOpen ? 'page' : undefined}
+          aria-describedby={needsCount > 0 ? needsDescription : undefined}
           aria-expanded={sessionsOpen}
           className="v2-phone-nav__action"
           onClick={(event) => onSessions(event.detail === 0)}
           ref={sessionsButtonRef}
           type="button"
         >
-          <List aria-hidden="true" size={21} />
+          <span className="v2-phone-nav__icon" aria-hidden="true">
+            <List size={22} />
+            {needsCount > 0 ? <span aria-hidden="true" className="v2-phone-nav__count">{needsCount > 99 ? '99+' : needsCount}</span> : null}
+          </span>
           <span>Sessions</span>
         </button>
         <button className="v2-phone-nav__action" onClick={(event) => onSettings(event.currentTarget)} type="button">
-          <Settings aria-hidden="true" size={20} />
+          <SlidersVertical aria-hidden="true" size={22} />
           <span>Settings</span>
         </button>
       </nav>
       <button aria-label="New session" className="v2-phone-nav__plus" onClick={onNewSession} type="button">
-        <Plus aria-hidden="true" size={24} />
+        <Plus aria-hidden="true" size={26} />
       </button>
+      {needsCount > 0 ? <span className="visually-hidden" id={needsDescription}>
+        {needsCount === 1 ? '1 session needs you' : `${needsCount} sessions need you`}
+      </span> : null}
     </div>
   )
 }

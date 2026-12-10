@@ -15940,6 +15940,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {v2Phone ? (
         <PhoneNavBar
+          needsCount={navigationView.counts.attention}
           oracle={oracleIndicator}
           oracleOpen={oracleOpen}
           sessionsOpen={!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions'}

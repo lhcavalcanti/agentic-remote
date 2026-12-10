@@ -705,6 +705,7 @@ test.describe('v2-settings phone navigation', () => {
   })
 
   test('returns focus to the Oracle model button when Settings is opened from Oracle', async ({ page, baseURL }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     const state = createWorkspaceFixtureState()
     state.settings.values = { previewFeatures: { uiV2: true } }
     state.settings.revision = 1
@@ -751,6 +752,98 @@ test.describe('v2-settings phone navigation', () => {
     }
   })
 })
+
+for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
+  test.describe(`v2-settings Oracle focus with reduced motion (${viewport.name})`, () => {
+    test.use({
+      viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch,
+      reducedMotion: 'reduce',
+    })
+
+    for (const dismiss of ['Close settings', 'Escape'] as const) {
+      test(`returns keyboard focus to the model after ${dismiss}`, async ({ page, baseURL }) => {
+        const fixture = await openV2Shell(page, baseURL!)
+        try {
+          const launch = page.getByRole('navigation', { name: 'Phone navigation' })
+            .getByRole('button', { name: /^Oracle(?:,|$)/ })
+          await launch.press('Enter')
+          const oracle = page.getByRole('dialog', { name: 'Oracle' })
+          await expect(oracle.getByRole('button', { name: 'Close Oracle' })).toBeFocused()
+          const model = oracle.getByRole('button', { name: /^Oracle model:/ })
+          await model.press('Enter')
+
+          const settings = page.getByRole('main', { name: 'App settings' })
+          await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+          await expect(model).toBeHidden()
+          if (dismiss === 'Escape') await page.keyboard.press('Escape')
+          else await settings.getByRole('button', { name: dismiss }).press('Enter')
+
+          await expect(settings).toBeHidden()
+          await expect(model).toBeFocused()
+          await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+
+    if (viewport.name === 'phone') {
+      test('restores the model opener beside an inline Oracle confirmation', async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+        try {
+          const oracle = page.getByRole('dialog', { name: 'Oracle' })
+          await oracle.getByRole('button', { name: 'Start a new conversation', exact: true }).press('Enter')
+          const confirmation = oracle.getByRole('alertdialog', { name: 'Start a new conversation' })
+          await expect(confirmation).toBeVisible()
+          const model = oracle.getByRole('button', { name: /^Oracle model:/ })
+          await model.press('Enter')
+          const settings = page.getByRole('main', { name: 'App settings' })
+          await settings.getByRole('button', { name: 'Close settings' }).press('Enter')
+          await expect(settings).toBeHidden()
+          await expect(confirmation).toBeVisible()
+          await expect(model).toBeFocused()
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      for (const moveFocus of [false, true]) {
+        test(moveFocus ? 'does not take newer focus after a delayed paint'
+          : 'keeps the model opener pending through a delayed paint', async ({ page, baseURL }) => {
+          await page.clock.install()
+          const fixture = await openV2Shell(page, baseURL!)
+          try {
+            await page.getByRole('navigation', { name: 'Phone navigation' })
+              .getByRole('button', { name: /^Oracle(?:,|$)/ }).press('Enter')
+            const model = page.locator('#oracle-panel').getByRole('button', { name: /^Oracle model:/ })
+            const modelButton = await model.elementHandle()
+            await model.press('Enter')
+            const settings = page.getByRole('main', { name: 'App settings' })
+            await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+
+            // Hold the inherited visibility until the delayed paint catches up.
+            await modelButton.evaluate((button) => { button.style.visibility = 'hidden' })
+            await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+            await page.keyboard.press('Escape')
+            await expect(settings).toBeHidden()
+            await page.clock.fastForward(350)
+            await page.clock.runFor(32)
+            const closeOracle = page.getByRole('button', { name: 'Close Oracle' })
+            if (moveFocus) await closeOracle.focus()
+            await modelButton.evaluate((button) => { button.style.visibility = '' })
+            await page.clock.runFor(48)
+            await page.clock.resume()
+
+            await expect(model).toBeVisible()
+            await expect(moveFocus ? closeOracle : model).toBeFocused()
+          } finally {
+            fixture.assertHealthy()
+          }
+        })
+      }
+    }
+  })
+}
 
 test.describe('v2-settings desktop navigation', () => {
   test.use({ viewport: uiViewports[0].viewport, isMobile: false, hasTouch: false })

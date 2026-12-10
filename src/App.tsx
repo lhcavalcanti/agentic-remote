@@ -4572,33 +4572,46 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const settingsOpener = useRef<HTMLElement | null>(null)
-  const settingsExitFocus = useRef<string | undefined>(undefined)
+  const settingsExitFocus = useRef<{ target: string; from: Element | null } | undefined>(undefined)
   const settingsUsedV2 = useRef(false)
   useLayoutEffect(() => {
     if (settingsOpen) {
       if (uiV2) settingsUsedV2.current = true
+      settingsExitFocus.current = undefined
       return
     }
     settingsUsedV2.current = false
-    const target = settingsExitFocus.current
-    if (!target) return
+    const request = settingsExitFocus.current
+    if (!request) return
+    const { target, from } = request
     const opener = settingsOpener.current
-    if (target === 'opener' && v2Phone && keyboardOpen && opener?.closest('.v2-phone-nav')) {
-      const cancel = () => { settingsExitFocus.current = undefined }
-      document.addEventListener('focusin', cancel, { once: true })
-      return () => document.removeEventListener('focusin', cancel)
+    let frame = 0
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('focusin', onFocusIn)
     }
-    settingsExitFocus.current = undefined
-    const active = document.activeElement
+    const cancel = () => {
+      if (settingsExitFocus.current === request) settingsExitFocus.current = undefined
+      stop()
+    }
+    const focusMoved = () => document.activeElement !== from && document.activeElement !== document.body
+    const onFocusIn = () => {
+      if (focusMoved()) cancel()
+    }
+    document.addEventListener('focusin', onFocusIn)
+    if (target === 'opener' && v2Phone && keyboardOpen && opener?.closest('.v2-phone-nav')) {
+      return stop
+    }
     const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
-    const deadline = performance.now() + 250
     const legacyKnowledgeFallback = !uiV2 && drawerIsOverlay()
       ? '#knowledge-panel .knowledge-reader__back, #knowledge-panel .knowledge-panel__files'
       : ''
-    let frame = 0
     const restoreFocus = () => {
-      if (document.activeElement !== active && document.activeElement !== document.body) return
-      if (document.querySelector('[data-settings-page], .dialog[aria-modal="true"]')) return
+      if (settingsExitFocus.current !== request) return
+      if (focusMoved() || document.querySelector('[aria-modal="true"]')) {
+        cancel()
+        return
+      }
       const candidates = target === 'opener'
         ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
           [
@@ -4608,25 +4621,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ) ?? []).filter((button) => !button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings')]
         : [shell?.querySelector<HTMLElement>(target)]
       for (const element of candidates) {
-        if (!element || !element.getClientRects().length || element.closest('[inert]') ||
+        if (!element?.isConnected || !element.getClientRects().length || element.closest('[inert]') ||
           (drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)'))) continue
         if (getComputedStyle(element).visibility !== 'visible') {
-          // Reduced motion still transitions inherited visibility for a few frames.
-          if (performance.now() < deadline) {
-            frame = requestAnimationFrame(restoreFocus)
-            return
-          }
-          continue
+          frame = requestAnimationFrame(restoreFocus)
+          return
         }
         element.focus({ preventScroll: true })
-        if (document.activeElement === element) return
+        if (document.activeElement === element) break
       }
+      cancel()
     }
-    restoreFocus()
-    return () => cancelAnimationFrame(frame)
+    // The opener can still have the Settings page's inherited visibility
+    // until the browser paints the exposed workspace.
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restoreFocus) })
+    return stop
   }, [keyboardOpen, settingsOpen, uiV2, v2Phone])
+  function requestSettingsExitFocus(target: string) {
+    settingsExitFocus.current = { target, from: document.activeElement }
+  }
   function closeAppSettings() {
-    if (settingsUsedV2.current) settingsExitFocus.current = 'opener'
+    if (settingsUsedV2.current) requestSettingsExitFocus('opener')
     setSettingsOpen(false)
   }
   const navigationWidth = sidebarWidth + railWidth
@@ -15053,10 +15068,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setSettingsOpen(false)
     if (destination === 'sessions') {
       setSidebarView('sessions')
-      settingsExitFocus.current = '.session-search input'
+      requestSettingsExitFocus('.session-search input')
     } else if (destination === 'knowledge') {
       if (knowledgeMode === 'hidden') setKnowledgeMode(knowledgeOpenModeRef.current)
-      settingsExitFocus.current = '#knowledge-panel [aria-label="New knowledge root"]'
+      requestSettingsExitFocus('#knowledge-panel [aria-label="New knowledge root"]')
     } else {
       setOracleFocusRequest((request) => request + 1)
       setOracleOpen(true)

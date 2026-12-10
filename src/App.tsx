@@ -80,6 +80,7 @@ import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
 import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
 import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
+import { remarkConversationAttachmentLines } from './ui/v2/conversation-attachments'
 import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
@@ -1862,7 +1863,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   const body = message.content ? (
     <ReactMarkdown
       components={compactPrompt ? conversationPromptMarkdownComponents : mermaidComponents}
-      remarkPlugins={[remarkGfm, remarkSafeBreaks]}
+      remarkPlugins={compactPrompt ? conversationPromptMarkdownPlugins : [remarkGfm, remarkSafeBreaks]}
     >
       {message.content}
     </ReactMarkdown>
@@ -1925,7 +1926,7 @@ const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: {
       <SentMessageContent className={uiV2 ? 'message__content' : 'message__content message__content--plain'}
         content={content} compact={uiV2}>
         {uiV2 ? (
-          <ReactMarkdown components={conversationPromptMarkdownComponents} remarkPlugins={[remarkGfm, remarkSafeBreaks]}>
+          <ReactMarkdown components={conversationPromptMarkdownComponents} remarkPlugins={conversationPromptMarkdownPlugins}>
             {content}
           </ReactMarkdown>
         ) : content}
@@ -2965,6 +2966,7 @@ const mermaidComponents = {
 }
 
 const conversationPromptMarkdownComponents = { ...mermaidComponents, p: ConversationAttachmentParagraph }
+const conversationPromptMarkdownPlugins = [remarkGfm, remarkConversationAttachmentLines, remarkSafeBreaks]
 
 /** The text of a fenced mermaid block, or nothing if that is not what it is. */
 function codeFenceProps(children: ReactNode) {

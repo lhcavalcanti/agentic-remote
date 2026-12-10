@@ -5348,7 +5348,11 @@ describe('App', () => {
   it.each([true, false])('uses compact prompt metadata and attachment paths only in UI v2 (%s)', async (uiV2) => {
     seedHubSettings({ previewFeatures: { uiV2 } })
     const path = '/home/demo/uploads/fixture-session/00000000-0000-4000-8000-000000000000-notes.md'
-    const transmitted = `Check the notes.\n\nAttached file: \`${path}\`\n\n> Attached file: \`/home/demo/example.md\`\n\nKeep \`/home/demo/guide.md\` as inline code.`
+    const transmitted = [
+      `Check the notes.\nAttached file: \`${path}\`\nReview **the links** next.`,
+      '> Attached file: `/home/demo/example.md`',
+      'Keep `/home/demo/guide.md` as inline code.',
+    ].join('\n\n')
     const fixture = {
       ...session,
       messages: [{ id: 'compact-prompt', role: 'user' as const, content: transmitted, createdAt: '2026-07-22T00:00:00.000Z' }],
@@ -5360,16 +5364,18 @@ describe('App', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     try {
       render(<App />)
-      const prompt = (await screen.findByText('Check the notes.')).closest('article')!
+      const prompt = (await screen.findByText(/^Check the notes\./)).closest('article')!
       expect(within(prompt).getByText('You')).toBeInTheDocument()
       expect(prompt.querySelector('time')).toHaveAttribute('datetime', '2026-07-22T00:00:00.000Z')
       expect(within(prompt).getByText('/home/demo/guide.md', { selector: 'code' })).toBeInTheDocument()
       expect(within(prompt).getByText('/home/demo/example.md', { selector: 'blockquote code' })).toBeInTheDocument()
+      const instructions = within(prompt).getByText('the links', { selector: 'strong' })
       if (uiV2) {
         expect(prompt.querySelector('.message__metadata')).toHaveClass('message__metadata--compact')
         expect(prompt.querySelector('.conversation-byline__mark')).toBeNull()
         const attachment = within(prompt).getByRole('button', { name: 'Copy path for notes.md' })
         expect(attachment).toHaveAttribute('title', path)
+        expect(attachment.compareDocumentPosition(instructions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
         expect(within(prompt).queryByText(path, { selector: 'code' })).toBeNull()
         fireEvent.click(attachment)
         await waitFor(() => expect(writeText).toHaveBeenCalledWith(path))
@@ -14126,7 +14132,7 @@ describe('App', () => {
       data: JSON.stringify(event),
     } as MessageEvent))
 
-    it('shows a v2 attachment chip while the sent steer waits for the terminal log', async () => {
+    it.each([true, false])('shows a v2 attachment chip while the sent steer waits for the terminal log (upload first: %s)', async (uploadFirst) => {
       seedHubSettings({ previewFeatures: { uiV2: true } })
       vi.mocked(listSessions).mockResolvedValue([running])
       vi.mocked(getSession).mockResolvedValue(running)
@@ -14136,7 +14142,8 @@ describe('App', () => {
       await act(async () => {})
 
       const path = '/home/demo/uploads/fixture-session/notes.md'
-      const sent = `${steer}\n\nAttached file: \`${path}\``
+      const upload = `Attached file: \`${path}\``
+      const sent = uploadFirst ? `${upload}\n${steer}` : `${steer}\n${upload}`
       fireEvent.change(textarea, { target: { value: sent } })
       submitComposerMessage()
 

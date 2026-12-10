@@ -323,8 +323,8 @@ export function createUIScenes(
             id: 'fixture-density-long-prompt',
             content: [
               'Compare the recovery checklist with the field guide and flag unclear steps.',
-              'Attached file: `/home/demo/uploads/fixture-session/field-guide.md`',
-              Array.from({ length: 31 }, (_, i) => `Checkpoint ${i + 1}: compare the recovery notes.`).join('\n'),
+              'Attached file: `/home/demo/uploads/fixture-session/field-guide.md`\n' +
+                Array.from({ length: 31 }, (_, i) => `Checkpoint ${i + 1}: compare the recovery notes.`).join('\n'),
               'Attached file: `/home/demo/uploads/fixture-session/checklist.md`',
             ].join('\n\n'),
           },

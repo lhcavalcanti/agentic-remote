@@ -804,9 +804,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 294,
+  "communities": 305,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32265,
+  "edges": 32281,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -958,7 +958,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "696ab4d87a10485a20f459140001dc35916fe050ac4544b756a9e720f9054f8f",
+    "e2e/ui-locks.pw.ts": "51d9ca27a382cabde810a57c18334285257f12b86597a7d1750f634e9d7ca477",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1223,7 +1223,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "e07167bb0f8f065d7162d68eb02bea4fd13eb3907918df7f93be644956e2a372",
+    "package.json": "e0a1fbce7c139de736347c66cc853e781166c870e1131b421e3d478777bd1bed",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1677,8 +1677,8 @@
     "shared/transcription-models.ts": "9b0f9429703f900ab6d9f4a3b7331a40bb3a7af71218a0ae4ec9cf625eba151a",
     "shell/README.md": "dcf5503d5d63d96141b16af9cf196462b2c04ceabfd96332bac5ee497e38afc4",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "d365d1cf964bd1a485ab433ef4b7dc09e33edaf1224af799593492b62fa91131",
-    "shell/src-tauri/Cargo.toml": "fa079c58d4ec3b6a2e22248ba7daa23c690469742a7bcc7a0f36e019974d7e4b",
+    "shell/package.json": "1556fc68e663f0ff7a1f42e8d6237e682081daed66d18efbe95c858d0e036f4c",
+    "shell/src-tauri/Cargo.toml": "1341f707629445339b4860ebcaa6887ca7dc17e05702a9c710469b27236a4dc7",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -1686,7 +1686,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "e5a8dcfa36a4324355fc6e9377a0b56eaa28f0183948aaedfcbc5eabbbfff2d9",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "93d9259dd62b85ce3b9ba0d3d6fd352563b4acb349d4be1ba80422babfb963d1",
+    "shell/src-tauri/tauri.conf.json": "851d0b0c95816b9ff131fb19502ac3a849dfca02a6c4baf04226047500cc269d",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -1695,8 +1695,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "fb61962537607c9a2ee284d546145860f842cbc2eb431e8edc312441f651ce60",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "43a5cf8d80c4ffe21a0b4aea56d311fa23d7abeefb2f6486fd5a9de8c8466923",
-    "src/App.tsx": "b8f9499eb2fd21bb086f34042c9adade98878cdac3c89a8db9bf237ed0480d4a",
+    "src/App.test.tsx": "da7ea1d1c4163287c4deaa30e0e3bb1f0ebc5cd978e68e5aff62e4df0ffcd11c",
+    "src/App.tsx": "e16ba2f50dbfcf97ac9d490b5384ad56c812beadcfa33e4e45a72fef27fb389e",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2003,7 +2003,7 @@
     "vite.config.ts": "7ed3c63ecf18b9ad960d7987885fd86f11742dfc3971c7d72ee135a8a1359e82"
   },
   "mode": "local-ast-only",
-  "nodes": 11122,
+  "nodes": 11125,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2395,17 +2395,21 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "42ce3d4586c510aa9a5e7aaa8162f13e23e063981f22b9d7c831e25bcebd1842",
-    "communities.json": "5cb246f8aa0fb0ab80fa18d32680ccccc955869f6eaa1cd3ea97c88f0efb2030",
-    "graph.html": "015e83f9e111ce3d57124e41a8c43870528c2081257da276d1e9fabd2130561a",
-    "graph.json": "a1ad0e6c31dc80234b5a4d8d1355ddbfd7bbd8a8167fb7a3b9861adca468b109"
+    "GRAPH_REPORT.md": "38e1c9ac4d98bdea18e46a1c157cb966ef73dc852a4e096ec4dc181602081a8b",
+    "communities.json": "ee704613cf9783137bf37de90222a7bf1617de1028d7e310583e47ee35e0d172",
+    "graph.html": "1443c7b6d4d44223d69a08645eae398c988387bb69c176d3b0ae2964d4482285",
+    "graph.json": "1c3f9de58028da0ba2df76473d54182bfd963b238fc6b9be2603d041328a207c"
   },
   "schema_version": 1,
-  "source_commit": "c99bad782aebda0f9a420b98b5ff773f0c1b7a84",
-  "source_fingerprint": "f2c7e3a3ee7af8ab769117789ef3d57ef52c93e5b6d2b819e2ecd46f70b97f89",
+  "source_commit": "2d79dbbbe7dc8453b00b9d249d4d2d7c59b73803",
+  "source_fingerprint": "8f0cbbedeb5f91966a39dcf0eaf2ae13fe82123afc64a7cd70079cc6fc7a8ab6",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "src/OracleDreamer.test.tsx",
-    "src/OracleDreamer.tsx"
+    "e2e/ui-locks.pw.ts",
+    "package.json",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json",
+    "src/App.test.tsx",
+    "src/App.tsx"
   ]
 }

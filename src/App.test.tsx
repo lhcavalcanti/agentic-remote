@@ -24987,6 +24987,31 @@ describe('App', () => {
       return screen.getByRole('button', { name: 'Ask agent about file' })
     }
 
+    it('moves Knowledge keyboard focus without resetting the open document offset', async () => {
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+      try {
+        const user = userEvent.setup()
+        const { container } = render(<App />)
+        await openNote()
+        const reader = container.querySelector<HTMLElement>('.knowledge-reader .workspace-preview__content')!
+        reader.scrollTop = 150
+        fireEvent.scroll(reader)
+
+        screen.getByRole('button', { name: 'Return to conversation' }).focus()
+        await user.keyboard('{Escape}')
+        const opener = screen.getByRole('button', { name: 'Session knowledge' })
+        expect(opener).toHaveFocus()
+        await user.keyboard('{Enter}')
+
+        expect(screen.getByRole('heading', { name: 'Workspace guide' })).toBeVisible()
+        expect(screen.getByRole('button', { name: 'Back to files' })).toHaveFocus()
+        expect(reader.scrollTop).toBe(150)
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      }
+    })
+
     it.each([
       { source: 'knowledge', action: 'save' },
       { source: 'knowledge', action: 'send' },
@@ -32335,6 +32360,54 @@ describe('App', () => {
         ),
       { timeout: 250 },
     )
+  })
+
+  it.each([
+    [390, false],
+    [390, true],
+    [820, false],
+    [820, true],
+  ])('moves Knowledge keyboard focus in and back at %ipx (UI v2 %s)', async (width, uiV2) => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    mockKnowledgeRoots([{
+      id: 'root-1',
+      computerId: computer.id,
+      computerName: computer.name,
+      path: '/home/tester/docs',
+      name: 'docs',
+      createdAt: '2026-08-01T00:00:00.000Z',
+    }])
+    vi.mocked(listKnowledgeEntries).mockResolvedValue({ path: '.', entries: [] })
+    try {
+      const user = userEvent.setup()
+      render(<App />)
+      await screen.findByRole('button', { name: 'Browse current session folder' })
+      const opener = screen.getByRole('button', { name: 'Session knowledge' })
+      opener.focus()
+      await user.keyboard('{Enter}')
+
+      const panel = screen.getByRole('complementary', { name: 'Session knowledge' })
+      expect(within(panel).getByRole('button', { name: 'Show files' })).toHaveFocus()
+      if (width === 390 && uiV2) {
+        const addRoot = within(panel).getByRole('button', { name: 'New knowledge root' })
+        addRoot.focus()
+        await user.keyboard('{Enter}')
+        const dialog = await screen.findByRole('dialog', { name: 'Add knowledge root' })
+        expect(dialog.contains(document.activeElement)).toBe(true)
+        await user.keyboard('{Escape}')
+        expect(dialog).not.toBeInTheDocument()
+        expect(panel).toBeVisible()
+        expect(addRoot).toHaveFocus()
+      }
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('complementary', { name: 'Session knowledge' })).not.toBeInTheDocument()
+      expect(opener).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
   })
 
   it('colours the knowledge toggles while they are on', async () => {

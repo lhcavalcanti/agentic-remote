@@ -4129,6 +4129,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [knowledgeMode, setKnowledgeModeState] = useState<KnowledgePanelMode>(
     () => readKnowledgeMode(initialLocationSelection.current.file),
   )
+  const knowledgePanelRef = useRef<HTMLElement>(null)
+  const knowledgeTriggerRef = useRef<HTMLButtonElement>(null)
+  const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
+  const knowledgeEntryRef = useRef<HTMLElement>(undefined)
+  const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -6950,10 +6955,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           stepSession(-1)
           return
         case 'toggleKnowledge':
-          toggleKnowledgePanel()
+          toggleKnowledgePanel(true)
           return
         case 'expandKnowledge':
-          toggleKnowledgeExpanded()
+          toggleKnowledgeExpanded(true)
           return
         // The status line is the usual way in, but it is a display preference
         // and can be turned off while background tasks keep running, so the
@@ -10461,6 +10466,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  useLayoutEffect(() => {
+    const request = knowledgeFocusRequest.current
+    knowledgeFocusRequest.current = undefined
+    const panel = knowledgePanelRef.current
+    const active = document.activeElement
+    const previousEntry = knowledgeEntryRef.current
+    const opener = knowledgeOpenerRef.current
+    if (knowledgeMode === 'hidden') {
+      knowledgeEntryRef.current = undefined
+      knowledgeOpenerRef.current = null
+    }
+    if (desktopLayout || sidebarOpen || settingsOpen || shellView ||
+        (oracleOpen && oracleIndicator.available) ||
+        document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) {
+      knowledgeEntryRef.current = undefined
+      return
+    }
+
+    function focus(element: HTMLElement | null | undefined): boolean {
+      if (!element?.isConnected ||
+          element.closest('[hidden], [inert], .sidebar:not(.sidebar--open)') ||
+          element.checkVisibility?.({ checkVisibilityCSS: true }) === false) return false
+      element.focus({ preventScroll: true })
+      return document.activeElement === element
+    }
+
+    if (request && active !== request.origin && active !== document.body) return
+    if (knowledgeMode === 'hidden') {
+      if (request && !request.opening && !focus(opener)) focus(knowledgeTriggerRef.current)
+    } else if (panel) {
+      const entry = panel.querySelector<HTMLElement>(knowledgeFile ? '.knowledge-reader__back' : '.knowledge-panel__files')
+      // Loading the saved document replaces the phone panel's entry control.
+      const replacingFocusedEntry = previousEntry && entry !== previousEntry &&
+        (active === previousEntry || active === document.body)
+      if (request?.opening || replacingFocusedEntry) {
+        if (entry && focus(entry)) knowledgeEntryRef.current = entry
+        else if (focus(panel)) knowledgeEntryRef.current = panel
+      }
+    }
+  }, [desktopLayout, knowledgeFile, knowledgeMode, oracleIndicator.available, oracleOpen, settingsOpen, shellView, sidebarOpen])
+
   function setKnowledgeMode(mode: KnowledgePanelMode) {
     if (knowledgeMode === 'hidden' && mode !== 'hidden') {
       promptForEmptyKnowledgeRoot.current = true
@@ -10600,7 +10646,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return true
     }
     if (knowledgeMode !== 'hidden') {
-      setKnowledgeMode('hidden')
+      closeKnowledgePanel()
       return true
     }
     if (askingAside) {
@@ -10610,16 +10656,33 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return false
   }
 
-  function toggleKnowledgePanel() {
-    setKnowledgeMode(
-      knowledgeMode === 'hidden' ? knowledgeOpenModeRef.current : 'hidden',
-    )
+  function openKnowledgePanel(mode: VisibleKnowledgePanelMode, keyboard: boolean, trigger?: HTMLElement) {
+    if (!desktopLayout && knowledgeMode === 'hidden') {
+      const origin = document.activeElement
+      knowledgeOpenerRef.current = trigger ?? (origin instanceof HTMLElement && origin !== document.body ? origin : null)
+      if (keyboard) knowledgeFocusRequest.current = { opening: true, origin }
+    }
+    setKnowledgeMode(mode)
   }
 
-  function toggleKnowledgeExpanded() {
+  function closeKnowledgePanel() {
+    const origin = document.activeElement
+    if (!desktopLayout && (knowledgePanelRef.current?.contains(origin) ||
+        (origin === document.body && knowledgeOpenerRef.current))) {
+      knowledgeFocusRequest.current = { opening: false, origin }
+    }
+    setKnowledgeMode('hidden')
+  }
+
+  function toggleKnowledgePanel(keyboard = false, trigger?: HTMLElement) {
+    if (knowledgeMode === 'hidden') openKnowledgePanel(knowledgeOpenModeRef.current, keyboard, trigger)
+    else closeKnowledgePanel()
+  }
+
+  function toggleKnowledgeExpanded(keyboard = false) {
     // Expanding from a closed panel opens it directly at full width, so one
     // shortcut is enough to start reading.
-    setKnowledgeMode(knowledgeMode === 'expanded' ? 'docked' : 'expanded')
+    openKnowledgePanel(knowledgeMode === 'expanded' ? 'docked' : 'expanded', keyboard)
   }
 
   function openSidebar(view: 'sessions' | 'knowledge') {
@@ -15931,7 +15994,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             className={`icon-button knowledge-toggle ${
               knowledgeMode !== 'hidden' ? 'icon-button--active' : ''
             }`}
-            onClick={toggleKnowledgePanel}
+            onClick={(event) => toggleKnowledgePanel(event.detail === 0, event.currentTarget)}
+            ref={knowledgeTriggerRef}
             title={
               selected
                 ? `Knowledge for this session (${shortcutKeys('toggleKnowledge')})`
@@ -16575,6 +16639,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         data-document-open={Boolean(knowledgeFile)}
         hidden={knowledgeMode === 'hidden'}
         id="knowledge-panel"
+        ref={knowledgePanelRef}
+        tabIndex={-1}
       >
         <header className="knowledge-panel__header">
           <BookOpen aria-hidden="true" size={16} />
@@ -16613,7 +16679,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             className={`icon-button ${
               knowledgeMode === 'expanded' ? 'icon-button--active' : ''
             }`}
-            onClick={toggleKnowledgeExpanded}
+            onClick={() => toggleKnowledgeExpanded()}
             title={shortcutKeys('expandKnowledge')}
             type="button"
           >
@@ -16637,7 +16703,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close knowledge panel"
             className="icon-button"
-            onClick={() => setKnowledgeMode('hidden')}
+            onClick={closeKnowledgePanel}
             title={shortcutKeys('toggleKnowledge')}
             type="button"
           >
@@ -16696,7 +16762,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadAsset={loadKnowledgeAsset}
                 onAsk={askAboutKnowledgeFile}
                 onShowFiles={() => openSidebar('knowledge')}
-                onClose={() => setKnowledgeMode('hidden')}
+                onClose={closeKnowledgePanel}
                 oracle={
                   <OracleButton
                     className="knowledge-reader__oracle"

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createWorkspaceFixtureState, setupWorkspaceFixture } from './workspace-fixtures'
+import { PWA_UPDATE_EVENT } from '../src/pwa'
 
 /**
  * What the platform says about the window, which an installed app cannot
@@ -13,6 +14,7 @@ type Reported = {
   offsetTop?: number
   hidden?: boolean
   quiet?: boolean
+  withholdDocumentScroll?: boolean
 }
 
 const phones = [
@@ -22,12 +24,16 @@ const phones = [
 
 const keyboard = 340
 
-async function launch(page: Page, baseUrl: string, options: { standalone: boolean, reported?: Reported, oracle?: boolean }) {
+async function launch(page: Page, baseUrl: string, options: { standalone: boolean, reported?: Reported, oracle?: boolean, uiV2?: boolean }) {
+  const state = createWorkspaceFixtureState()
+  if (options.uiV2) {
+    state.settings = { revision: 1, values: { previewFeatures: { uiV2: true } }, keyRevisions: { previewFeatures: 1 } }
+  }
   const fixture = await setupWorkspaceFixture(page, {
     baseUrl,
     knowledgeMode: 'hidden',
     realClock: true,
-    state: createWorkspaceFixtureState(),
+    state,
     ...(options.oracle
       ? { manager: { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] } }
       : {}),
@@ -72,6 +78,9 @@ async function launch(page: Page, baseUrl: string, options: { standalone: boolea
     window.addEventListener('resize', withhold, true)
     viewport.addEventListener('resize', withhold, true)
     viewport.addEventListener('scroll', withhold, true)
+    window.addEventListener('scroll', (event) => {
+      if (state.withholdDocumentScroll && event.target === document) event.stopImmediatePropagation()
+    }, true)
     if (!standalone) return
     const matchMedia = window.matchMedia.bind(window)
     window.matchMedia = (query: string) => query.replace(/\s+/g, '') === '(display-mode:standalone)'
@@ -313,6 +322,167 @@ for (const phone of phones) {
   })
 }
 
+test.describe('iPhone 16 Pro standalone with UI v2', () => {
+  test.use({ viewport: { width: 402, height: 874 }, screen: { width: 402, height: 874 }, isMobile: true, hasTouch: true })
+
+  test.beforeEach(async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Needs Chromium safe-area emulation')
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, right: 0, bottom: 34, left: 0 } })
+  })
+
+  test('uses the large viewport and safe areas until the keyboard opens', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!, { standalone: true, uiV2: true })
+    try {
+      const shell = page.locator('.app-shell')
+      const bar = page.locator('.v2-phone-nav')
+      await expect(shell).toHaveCSS('position', 'relative')
+      await expect(shell).toHaveCSS('height', '874px')
+      await expect(page.locator('.conversation-header')).toHaveCSS('padding-top', '62px')
+      const box = (await bar.boundingBox())!
+      expect(box.y + box.height).toBe(await page.evaluate(() => innerHeight) - 34 - 12)
+
+      await message(page).focus()
+      await report(page, { innerHeight: 520, visualHeight: 520, offsetTop: 42 }, ['viewport-resize'])
+      await expect(shell).toHaveCSS('position', 'fixed')
+      await expect(shell).toHaveCSS('top', '62px')
+      await expect(shell).toHaveCSS('height', '500px')
+      await expect(bar).toBeHidden()
+      await message(page).blur()
+      await report(page, {}, ['viewport-resize'])
+      await expect(shell).toHaveCSS('height', '874px')
+      await expect(bar).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test.describe('with a short layout viewport', () => {
+    test.use({ viewport: { width: 402, height: 812 }, screen: { width: 402, height: 874 } })
+
+    async function launchShortViewport(page: Page, baseURL: string, withholdDocumentScroll = false) {
+      await page.clock.install()
+      const fixture = await launch(page, baseURL, {
+        standalone: true, uiV2: true, reported: { quiet: true, withholdDocumentScroll },
+      })
+      // Chromium ties vh to the layout viewport. Supply only the large-height
+      // value WebKit reports; the real Chromium fixed viewport remains 812px.
+      await page.addStyleTag({ content: ':root .app-shell--fills-screen { --app-screen-height: 874px; }' })
+      // Allow actual document scroll in Chromium and drain all startup retries.
+      await page.addStyleTag({ content: 'html, body { overflow: visible; }' })
+      await page.clock.runFor(550)
+      return fixture
+    }
+
+    test('lays out to the full screen independently of the short viewport', async ({ page, baseURL }) => {
+      const fixture = await launchShortViewport(page, baseURL!)
+      try {
+        await expect(page.locator('.app-shell')).toHaveCSS('height', '874px')
+        await expect(page.locator('#root')).toHaveCSS('height', '874px')
+        expect(await page.evaluate(() => [window.screen.height, innerHeight])).toEqual([874, 812])
+        const bar = (await page.locator('.v2-phone-nav').boundingBox())!
+        expect(bar.y + bar.height).toBe(828)
+      } finally { fixture.assertHealthy() }
+    })
+
+    for (const event of ['focusout', 'visibilitychange', 'pageshow', 'orientationchange']) {
+      test(`recovers scroll restored just after ${event} without any scroll event`, async ({ page, baseURL }) => {
+        const fixture = await launchShortViewport(page, baseURL!, true)
+        try {
+          const lateScroll = await page.evaluate((eventType) => {
+            const target = eventType === 'focusout' || eventType === 'visibilitychange' ? document : window
+            target.dispatchEvent(new Event(eventType))
+            window.scrollTo(0, 62)
+            return scrollY
+          }, event)
+          expect(lateScroll).toBeGreaterThan(0)
+          await page.clock.runFor(550)
+          expect(await page.evaluate(() => scrollY)).toBe(0)
+        } finally { fixture.assertHealthy() }
+      })
+    }
+
+    test('recovers document scroll after the last retry without visual viewport events', async ({ page, baseURL }) => {
+      const fixture = await launchShortViewport(page, baseURL!)
+      try {
+        const lateScroll = await page.evaluate(() => {
+          window.scrollTo(0, 62)
+          return scrollY
+        })
+        expect(lateScroll).toBeGreaterThan(0)
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+      } finally { fixture.assertHealthy() }
+    })
+  })
+
+  test('anchors phone sheets, Oracle and update notices to the full shell', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!, { standalone: true, uiV2: true, oracle: true })
+    try {
+      const bar = page.locator('.v2-phone-nav')
+      await bar.getByRole('button', { name: 'New session', exact: true }).tap()
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+      await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeInViewport({ ratio: 1 })
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap()
+
+      await bar.getByRole('button', { name: 'Oracle', exact: true }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle).toHaveCSS('position', 'absolute')
+      await expect(oracle).toHaveCSS('height', '874px')
+      await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).toBeInViewport({ ratio: 1 })
+      await oracle.getByRole('button', { name: 'Close Oracle' }).tap()
+
+      await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+      const toast = page.locator('.update-toast')
+      await expect(toast).toHaveCSS('position', 'absolute')
+      await expect(toast).toBeInViewport({ ratio: 1 })
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('shows measured Display values with reduced motion and refreshes after resume', async ({ page, baseURL }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.clock.install()
+    const fixture = await launch(page, baseURL!, {
+      standalone: true, uiV2: true, reported: { innerHeight: 812, visualHeight: 812, offsetTop: 0 },
+    })
+    try {
+      await page.locator('.v2-phone-nav').getByRole('button', { name: 'Settings', exact: true }).tap()
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^App\s+This device/ }).tap()
+      await settings.getByText('Display', { exact: true }).tap()
+      const display = settings.locator('details').filter({ hasText: 'Display' })
+      await expect(display).toContainText('Screen height: 874 px')
+      await expect(display).toContainText('innerHeight: 812 px')
+      await expect(display).toContainText('clientHeight: 874 px')
+      await expect(display).toContainText('visualViewport: 812 px, top 0 px')
+      await expect(display).toContainText('100vh / 100dvh / 100lvh: 874 / 874 / 874 px')
+      await expect(display).toContainText('Safe area (top/right/bottom/left): 62 / 0 / 34 / 0 px')
+      await expect(display).toContainText('scrollY: 0 px')
+      await expect(display).toContainText('Header top padding: 62px')
+      await expect(display).toContainText('Standalone: yes')
+
+      // Drain Display's mount retries before testing a silent change after pageshow.
+      await page.clock.runFor(550)
+      await report(page, { quiet: true, innerHeight: 812 }, ['pageshow'])
+      await page.clock.runFor(200)
+      await report(page, { quiet: true, innerHeight: 874 })
+      await page.clock.runFor(350)
+      await expect(display).toContainText('innerHeight: 874 px')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('gives Display a full touch target in classic Settings', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!, { standalone: true })
+    try {
+      await page.getByRole('button', { name: 'Open sessions', exact: true }).tap()
+      await page.getByRole('button', { name: 'App settings', exact: true }).tap()
+      const settings = page.getByRole('dialog', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^App\s+This device/ }).tap()
+      const display = settings.getByText('Display', { exact: true })
+      expect((await display.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+      await display.tap()
+      await expect(settings.getByText('Standalone: yes', { exact: false })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+})
+
 test.describe('in a phone browser tab', () => {
   test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
 
@@ -326,5 +496,16 @@ test.describe('in a phone browser tab', () => {
     } finally {
       fixture.assertHealthy()
     }
+  })
+
+  test('does not show the Display readout in browser Settings', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!, { standalone: false, uiV2: true })
+    try {
+      await page.locator('.v2-phone-nav').getByRole('button', { name: 'Settings', exact: true }).tap()
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^App\s+This device/ }).tap()
+      await expect(settings.getByRole('heading', { name: 'App updates' })).toBeVisible()
+      await expect(settings.getByText('Display', { exact: true })).toHaveCount(0)
+    } finally { fixture.assertHealthy() }
   })
 })

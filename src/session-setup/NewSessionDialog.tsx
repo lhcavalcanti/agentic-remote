@@ -26,6 +26,7 @@ import {
   listHistory,
 } from '../api'
 import { DialogFrame } from '../components/DialogFrame'
+import { usePreviewFeature } from '../preview-features'
 import type { PendingSessionCreation } from '../SessionNavigation'
 import {
   providerName,
@@ -77,6 +78,7 @@ export function NewSessionDialog({
   /** A previous session opened again. */
   onCreated: (session: ManagedSession) => void
 }) {
+  const uiV2 = usePreviewFeature('uiV2')
   const [computerId, setComputerId] = useState('')
   const [provider, setProvider] = useState<AgentProvider>(DEFAULT_SESSION_PROVIDER)
   const [cwd, setCwd] = useState('~')
@@ -361,13 +363,39 @@ export function NewSessionDialog({
     ? normalizedRuntimeSelection(savedDefaultRuntime, providerRuntimeModels)
     : savedDefaultRuntime
   const defaultModel = defaultRuntime?.model.trim() || ''
+  const submitButton = (
+    <button
+      className={uiV2 ? 'primary-button' : 'primary-button dialog__submit'}
+      disabled={
+        submitting ||
+        !selectedComputer ||
+        Boolean(defaultModel && runtimeLoading) ||
+        Boolean(defaultModel && runtimeError) ||
+        (mode === 'new' && (
+          !selectedProvider?.available || directoryComputerId !== computerId
+        )) ||
+        (mode === 'new'
+          ? !cwd.trim()
+          : !previousSessions.some((session) => sessionKey(session) === historyKey))
+      }
+      type="submit"
+    >
+      {submitting
+        ? mode === 'new'
+          ? 'Creating…'
+          : 'Opening…'
+        : mode === 'new'
+          ? 'Create session'
+          : 'Open session'}
+    </button>
+  )
 
   return (
     <DialogFrame
       className="new-session-dialog"
-      eyebrow="Conversation"
+      eyebrow={uiV2 ? undefined : 'Conversation'}
       onClose={onClose}
-      title={mode === 'new' ? 'Choose a folder' : 'Open previous session'}
+      title={mode === 'previous' ? 'Open previous session' : uiV2 ? 'New session' : 'Choose a folder'}
     >
       <form onSubmit={submit}>
         <div className="dialog-tabs" role="tablist" aria-label="Session type">
@@ -471,6 +499,7 @@ export function NewSessionDialog({
             ) : null}
           </label>
         ) : null}
+        {uiV2 && mode === 'new' ? <p className="new-session-dialog__folder-label field">Folder</p> : null}
         {mode === 'new' ? (
           <div className="folder-picker">
             <div className="folder-picker__toolbar">
@@ -581,30 +610,12 @@ export function NewSessionDialog({
             {error || creationError}
           </p>
         ) : null}
-        <button
-          className="primary-button dialog__submit"
-          disabled={
-            submitting ||
-            !selectedComputer ||
-            Boolean(defaultModel && runtimeLoading) ||
-            Boolean(defaultModel && runtimeError) ||
-            (mode === 'new' && (
-              !selectedProvider?.available || directoryComputerId !== computerId
-            )) ||
-            (mode === 'new'
-              ? !cwd.trim()
-              : !previousSessions.some((session) => sessionKey(session) === historyKey))
-          }
-          type="submit"
-        >
-          {submitting
-            ? mode === 'new'
-              ? 'Creating…'
-              : 'Opening…'
-            : mode === 'new'
-              ? 'Create session'
-              : 'Open session'}
-        </button>
+        {uiV2 ? (
+          <div className="dialog__actions">
+            {submitButton}
+            <button className="secondary-button" onClick={onClose} type="button">Cancel</button>
+          </div>
+        ) : submitButton}
       </form>
     </DialogFrame>
   )

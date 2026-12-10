@@ -6,6 +6,7 @@ import {
   closedSessionExpiresAt,
 } from '../shared/closed-sessions'
 import { DialogFrame } from './components/DialogFrame'
+import { usePreviewFeature } from './preview-features'
 import { computerTone, providerName, sessionKey, shortPath } from './session-presentation'
 
 // English like the rest of the interface, rather than the browser's language
@@ -58,16 +59,17 @@ export function CloseSessionDialog({
   onCancel: () => void
 }) {
   const queued = session.queuedCount || session.queuedPrompts?.length || 0
+  const uiV2 = usePreviewFeature('uiV2')
   return (
     <DialogFrame
       className="close-session-dialog"
       eyebrow={session.computerName}
       onClose={onCancel}
-      title="Close session"
+      title={uiV2 && recoverable ? `Close “${session.title}”?` : 'Close session'}
     >
       {recoverable ? (
         <p className="close-session-dialog__message">
-          Close “{session.title}” on {session.computerName}? You can reopen it from
+          {!uiV2 ? `Close “${session.title}” on ${session.computerName}? ` : null}You can reopen it from
           Recently closed for {CLOSED_SESSION_RETENTION_DAYS} days.
           {queued > 0
             ? ` Its ${queued} queued message${queued === 1 ? ' is' : 's are'} discarded.`

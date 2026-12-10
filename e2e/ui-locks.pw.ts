@@ -243,13 +243,16 @@ for (const viewport of uiViewports) {
             await expect(settings).toBeInViewport({ ratio: 1 })
             const rect = (await settings.boundingBox())!
             expect(rect.y).toBe(0)
-            expect(rect.height).toBe(viewport.viewport.height)
             if (viewport.name === 'desktop') {
+              expect(rect.height).toBe(viewport.viewport.height)
               expect(rect.x).toBeGreaterThanOrEqual(56)
               expect(rect.x + rect.width).toBe(viewport.viewport.width)
             } else {
               expect(rect.x).toBe(0)
               expect(rect.width).toBe(viewport.viewport.width)
+              const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+              await expect(bar).toBeVisible()
+              expect(rect.y + rect.height).toBeLessThan((await bar.boundingBox())!.y)
             }
             const categories = settings.getByRole('navigation', { name: 'Settings categories' })
             const isPage = name !== 'v2-settings-categories'
@@ -677,9 +680,11 @@ test.describe('v2-settings phone navigation', () => {
     const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings-categories')!.setup(page)
     try {
       const settings = page.getByRole('main', { name: 'App settings' })
-      const title = settings.getByRole('heading', { name: 'App settings' })
+      const title = settings.getByRole('heading', { name: 'Settings', exact: true })
       await expect(title).toBeFocused()
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeHidden()
+      const categories = settings.getByRole('navigation', { name: 'Settings categories' })
+      await expect(categories.locator('[aria-current]')).toHaveCount(0)
       const search = settings.getByRole('searchbox', { name: 'Search settings' })
       await search.fill('Desktop rail')
       const category = settings.getByRole('button', { name: /^Interface/ })
@@ -687,10 +692,10 @@ test.describe('v2-settings phone navigation', () => {
       await expect(settings.getByRole('heading', { name: 'Interface' })).toBeFocused()
       await expect(settings.getByRole('checkbox', { name: 'Desktop rail' })).toBeVisible()
       await expect(settings.getByRole('radiogroup', { name: 'Accent color' })).toBeHidden()
-      const categories = settings.getByRole('navigation', { name: 'Settings categories' })
       await expect(categories).toBeHidden()
       await settings.getByRole('button', { name: 'All settings' }).click()
       await expect(category).toBeFocused()
+      await expect(categories.locator('[aria-current]')).toHaveCount(0)
       await assertNoHorizontalOverflow(page)
       await page.keyboard.press('Escape')
       await expect(settings).toBeHidden()
@@ -773,7 +778,7 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
           await model.press('Enter')
 
           const settings = page.getByRole('main', { name: 'App settings' })
-          await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+          await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused()
           await expect(model).toBeHidden()
           if (dismiss === 'Escape') await page.keyboard.press('Escape')
           else await settings.getByRole('button', { name: dismiss }).press('Enter')
@@ -819,7 +824,7 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
             const modelButton = await model.elementHandle()
             await model.press('Enter')
             const settings = page.getByRole('main', { name: 'App settings' })
-            await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+            await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused()
 
             // Hold the inherited visibility until the delayed paint catches up.
             await modelButton.evaluate((button) => { button.style.visibility = 'hidden' })
@@ -1221,7 +1226,7 @@ test.describe('v2-dialogs keyboard and contrast', () => {
         for (const theme of [page.locator('html'), shell]) {
           await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
         }
-        const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+        const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
         const field = dialog.getByRole('combobox', { name: 'Computer', exact: true })
         const primary = dialog.getByRole('button', { name: 'Create session', exact: true })
         const close = dialog.getByRole('button', { name: 'Close', exact: true })
@@ -1243,7 +1248,7 @@ test.describe('v2-dialogs keyboard and contrast', () => {
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         await page.getByRole('group', { name: 'Session actions', exact: true })
           .getByRole('button', { name: 'Close session', exact: true }).click()
-        const confirmation = page.getByRole('dialog', { name: 'Close session', exact: true })
+        const confirmation = page.getByRole('dialog', { name: /^Close “/ })
         for (const label of ['Cancel', 'Delete permanently']) {
           const action = confirmation.getByRole('button', { name: label, exact: true })
           expect(await action.evaluate(paintedContrast), `${label} text`).toBeGreaterThanOrEqual(4.5)
@@ -1288,6 +1293,26 @@ test.describe('v2-dialogs keyboard and contrast', () => {
 
 test.describe('v2-dialogs on a narrow touch viewport', () => {
   test.use({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('puts Cancel above Create session and dismisses without submitting', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
+    try {
+      const dialog = page.getByRole('dialog')
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      await cancel.scrollIntoViewIfNeeded()
+      const cancelBox = (await cancel.boundingBox())!
+      const createBox = (await create.boundingBox())!
+      expect(cancelBox.y + cancelBox.height).toBeLessThan(createBox.y)
+      expect(cancelBox.width).toBe(createBox.width)
+      await expectTouchTargets([cancel, create], { width: 44, height: 44 })
+      await cancel.click()
+      await expect(dialog).toBeHidden()
+      expect(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/sessions'))).toBe(false)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 
   test('keeps the portaled picker keyboard quiet and text inputs reachable above the keyboard', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
@@ -1402,7 +1427,7 @@ test.describe('v2-dialogs modal refinements on touch', () => {
   test('defers an update notice until the destructive confirmation closes', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-close-session-light')
     try {
-      const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+      const dialog = page.getByRole('dialog', { name: /^Close “/ })
       const toast = page.getByText('An Agentic Remote update is ready.')
       await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
       await expect(toast).toHaveCount(1)
@@ -1745,7 +1770,7 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
         await expect(settings).toBeVisible()
         await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
         await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
-        await expect(page.getByRole('dialog', { name: 'Choose a folder', exact: true })).toBeVisible()
+        await expect(page.getByRole('dialog', { name: 'New session', exact: true })).toBeVisible()
         expect(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/sessions'))).toBe(false)
       } finally { fixture.assertHealthy() }
     })
@@ -1888,7 +1913,7 @@ test.describe('v2-shell phone geometry', () => {
       await bar.getByRole('button', { name: 'Oracle', exact: true }).tap()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
       const plus = bar.getByRole('button', { name: 'New session', exact: true })
-      const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
       await plus.tap()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(oracle).toBeVisible()
@@ -1945,7 +1970,7 @@ test.describe('v2-shell phone geometry', () => {
       await sessions.tap()
       await expect(workspace).toHaveAttribute('inert')
       await plus.tap()
-      const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
       await expect(dialog).toBeVisible()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(drawer).not.toHaveAttribute('inert')

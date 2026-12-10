@@ -713,7 +713,7 @@ export function createUIScenes(
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         await page.getByRole('group', { name: 'Session actions', exact: true })
           .getByRole('button', { name: 'Close session', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+        const dialog = page.getByRole('dialog', { name: /^Close “/ })
         await expect(dialog.getByRole('button', { name: 'Close session', exact: true })).toBeFocused()
         await expect(dialog.getByRole('button', { name: 'Delete permanently', exact: true })).toBeVisible()
       } else if (name === 'settings-skills' || name === 'settings-skill-confirmation' || name === 'settings-invalid-skill') {
@@ -890,7 +890,7 @@ export function createUIScenes(
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
       } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
         await page.getByRole('main').getByRole('button', { name: 'New session', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+        const dialog = page.getByRole('dialog', { name: name === 'v2-dialogs-new-session' ? 'New session' : 'Choose a folder', exact: true })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
       } else if (name === 'v2-oracle-launcher-light') {

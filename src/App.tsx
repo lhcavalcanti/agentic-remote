@@ -15952,13 +15952,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {v2Phone ? (
         <PhoneNavBar
+          needsCount={navigationView.counts.attention}
           oracle={oracleIndicator}
           oracleOpen={oracleOpen}
           sessionsOpen={!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions'}
           sessionsButtonRef={phoneSessionsButtonRef}
           onNewSession={openNewSession}
-          onOracle={togglePhoneOracle}
-          onSessions={togglePhoneSessions}
+          onOracle={(keyboard) => {
+            if (!settingsOpen) return togglePhoneOracle(keyboard)
+            setSettingsOpen(false)
+            setSidebarOpen(false)
+            setOracleOpen(true)
+            if (keyboard) requestSettingsExitFocus('#oracle-panel button[aria-label="Close Oracle"]')
+          }}
+          onSessions={(keyboard) => {
+            if (!settingsOpen) return togglePhoneSessions(keyboard)
+            setSettingsOpen(false)
+            setOracleOpen(false)
+            openSidebar('sessions')
+            if (keyboard) requestSettingsExitFocus('.session-list__heading h2')
+          }}
           onSettings={openShellSettings}
         />
       ) : null}
@@ -16949,10 +16962,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         defaultBackend={newSessionBackend}
         onClose={closeNewSession}
         onCreating={v2Phone ? (creation, request) => {
+          setSettingsOpen(false)
           setOracleOpen(false)
           startSessionCreation(creation, request)
         } : startSessionCreation}
         onCreated={v2Phone ? (session) => {
+          setSettingsOpen(false)
           setOracleOpen(false)
           sessionReopened(session)
         } : sessionReopened}

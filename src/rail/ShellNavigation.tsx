@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, Monitor, Plus, Settings } from 'lucide-react'
+import { Bell, CalendarClock, Monitor, Plus, Settings, SlidersVertical } from 'lucide-react'
 import { useContext } from 'react'
 import type { ReactNode } from 'react'
 import { OracleIcon } from '../oracle-icon'
@@ -30,7 +30,7 @@ export function ShellNavigation({ layout = 'legacy', primary, desktopFooter, dis
     ...(effective.hostMonitorView ? [{ id: 'host', label: 'Host monitor', icon: Monitor, railEntry: { order: 10 }, open: () => onOpen?.('host') }] : []),
     ...(effective.notificationPanel ? [{ id: 'notifications', label: 'Notifications', icon: Bell, railEntry: { order: 20, badge: unreadCount }, open: () => onOpen?.('notifications') }] : []),
     ...(effective.schedulerView ? [{ id: 'scheduler', label: 'Scheduler', icon: CalendarClock, railEntry: { order: 30 }, open: () => onOpen?.('scheduler') }] : []),
-    ...(rail ? [{ id: 'settings', label: 'App settings', icon: Settings, railEntry: { order: 100 }, open: onSettings }] : []),
+    ...(rail ? [{ id: 'settings', label: 'App settings', icon: layout === 'v2-desktop' ? SlidersVertical : Settings, railEntry: { order: 100 }, open: onSettings }] : []),
   ]
   const entries = railEntries(features)
   if (!entries.length) return null

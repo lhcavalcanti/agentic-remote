@@ -1827,7 +1827,7 @@ async function openV2Shell(page: Page, baseURL: string, {
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
   await expect(page.locator('.app-shell')).toHaveAttribute('data-appearance', appearance)
   if (uiV2) await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
-  return fixture
+  return { ...fixture, state }
 }
 
 test.describe('v2-shell desktop rail', () => {
@@ -1873,6 +1873,9 @@ test.describe('v2-shell desktop rail', () => {
         await assertNoHorizontalOverflow(page)
       }
       await rail.getByRole('button', { name: 'Sessions', exact: true }).click()
+      const railSessions = rail.getByRole('button', { name: 'Sessions', exact: true })
+      await expect(railSessions).toHaveAttribute('aria-current', 'page')
+      await expect(rail.getByRole('button', { name: 'New session', exact: true })).toHaveCount(0)
       await expect(sidebar.getByRole('searchbox', { name: 'Search sessions' })).toBeFocused()
       const list = sidebar.getByRole('navigation', { name: 'Sessions', exact: true })
       await expect(list.getByRole('heading', { name: /^Sessions \d+/ })).toBeVisible()
@@ -1898,6 +1901,7 @@ test.describe('v2-shell desktop rail', () => {
       await rail.getByRole('button', { name: 'App settings', exact: true }).click()
       const settings = page.getByRole('main', { name: 'App settings', exact: true })
       await expect(settings).toBeVisible()
+      await expect(railSessions).not.toHaveAttribute('aria-current')
       await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
       await rail.getByRole('button', { name: 'Notifications' }).click()
       await expect(page.getByRole('dialog', { name: 'Notifications', exact: true })).toBeVisible()
@@ -1975,6 +1979,66 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
 
 test.describe('v2-shell phone geometry', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('keeps the bar usable in Settings and switches to Sessions or Oracle', async ({ page, baseURL }) => {
+    const fixture = await openV2Shell(page, baseURL!)
+    try {
+      const bar = page.getByRole('navigation', { name: 'Phone navigation', exact: true })
+      const settings = page.getByRole('main', { name: 'App settings', exact: true })
+      const settingsTab = bar.getByRole('button', { name: 'Settings', exact: true })
+      const sessionsTab = bar.getByRole('button', { name: 'Sessions', exact: true })
+      const oracleTab = bar.getByRole('button', { name: 'Oracle', exact: true })
+      await settingsTab.tap()
+      await expect(settingsTab).toHaveAttribute('aria-current', 'page')
+      await expect(bar.locator('[aria-current="page"]')).toHaveCount(1)
+      await sessionsTab.tap()
+      await expect(settings).toBeHidden()
+      await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
+      await settingsTab.tap()
+      await oracleTab.tap()
+      await expect(settings).toBeHidden()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle).toBeVisible()
+      await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).not.toBeFocused()
+      await assertNoHorizontalOverflow(page)
+    } finally { fixture.assertHealthy() }
+  })
+
+  for (const action of ['create', 'reopen'] as const) {
+    test(`keeps Settings on cancel but reveals the session on ${action}`, async ({ page, baseURL }) => {
+      const fixture = await openV2Shell(page, baseURL!)
+      try {
+        const historical = {
+          ...fixture.state.sessions.find(({ id }) => id === IDLE_SESSION_ID)!,
+          id: 'fixture-settings-previous-session', title: 'Review the previous checklist', isOpen: false,
+        }
+        fixture.state.sessions.push(historical)
+        const bar = page.locator('.v2-phone-nav')
+        const plus = bar.getByRole('button', { name: 'New session', exact: true })
+        await bar.getByRole('button', { name: 'Settings', exact: true }).tap()
+        const settings = page.getByRole('main', { name: 'App settings', exact: true })
+        const creation = page.getByRole('dialog', { name: 'New session', exact: true })
+        await plus.tap()
+        await expect(bar).toHaveAttribute('inert')
+        await creation.getByRole('button', { name: 'Cancel', exact: true }).click()
+        await expect(settings).toBeVisible()
+        await expect(bar).not.toHaveAttribute('inert')
+        await plus.tap()
+        if (action === 'create') {
+          await creation.getByRole('button', { name: 'Create session', exact: true }).click()
+        } else {
+          await creation.getByRole('tab', { name: 'Open previous', exact: true }).click()
+          const reopen = page.getByRole('dialog', { name: 'Open previous session', exact: true })
+          await reopen.getByRole('combobox', { name: 'Previous session', exact: true })
+            .selectOption(`${historical.computerId}:${historical.id}`)
+          await reopen.getByRole('button', { name: 'Open session', exact: true }).click()
+          await expect(page).toHaveURL(new RegExp(`session=${historical.id}`))
+        }
+        await expect(settings).toBeHidden()
+        await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+      } finally { fixture.assertHealthy() }
+    })
+  }
 
   async function stubVisualViewport(page: Page) {
     await page.addInitScript(() => {
@@ -2198,7 +2262,9 @@ test.describe('v2-shell phone geometry', () => {
     const fixture = await openV2Shell(page, baseURL!)
     try {
       const bar = page.getByRole('navigation', { name: 'Phone navigation' })
-      await bar.getByRole('button', { name: 'Sessions', exact: true }).focus()
+      const sessionsTab = bar.getByRole('button', { name: 'Sessions', exact: true })
+      const settingsTab = bar.getByRole('button', { name: 'Settings', exact: true })
+      await sessionsTab.focus()
       await page.keyboard.press('Enter')
       const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
       const heading = list.getByRole('heading', { name: /^Sessions \d+/ })
@@ -2221,15 +2287,23 @@ test.describe('v2-shell phone geometry', () => {
       await expect(more).toBeFocused()
       await expect(disclosure).toHaveCount(0)
       await page.keyboard.press('Enter')
+      const activeColor = await sessionsTab.evaluate((tab) => getComputedStyle(tab).color)
       await disclosure.getByRole('button', { name: 'Manage computers' }).click()
       const settings = page.getByRole('main', { name: 'App settings', exact: true })
       await expect(settings).toBeVisible()
+      await expect(list).toBeHidden()
+      await expect(settingsTab).toHaveAttribute('aria-current', 'page')
+      await expect(settingsTab).toHaveCSS('color', activeColor)
+      await expect(sessionsTab).toHaveAttribute('aria-expanded', 'false')
+      await expect(sessionsTab).not.toHaveCSS('color', activeColor)
       await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
       await expect(more).toBeFocused()
+      await expect(sessionsTab).toHaveAttribute('aria-expanded', 'true')
+      await expect(sessionsTab).toHaveCSS('color', activeColor)
       await page.keyboard.press('Enter')
       await disclosure.getByRole('button', { name: 'Back to workspace' }).focus()
       await page.keyboard.press('Enter')
-      await expect(bar.getByRole('button', { name: 'Sessions', exact: true })).toBeFocused()
+      await expect(sessionsTab).toBeFocused()
     } finally { fixture.assertHealthy() }
   })
 
@@ -2324,6 +2398,17 @@ test.describe('v2-shell phone geometry', () => {
         const oracle = bar.getByRole('button', { name: 'Oracle, working', exact: true })
         const settings = bar.getByRole('button', { name: 'Settings', exact: true })
         const plus = bar.getByRole('button', { name: 'New session', exact: true })
+        await expect(sessions).toHaveAttribute('aria-current', 'page')
+        await expect(sessions).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+        await expect(sessions).toHaveAccessibleDescription('2 sessions need you')
+        const badge = sessions.getByText('2', { exact: true })
+        await expect(badge).toBeVisible()
+        const bounds = (await badge.boundingBox())!
+        expect(bounds.height).toBe(17)
+        expect(bounds.width).toBeGreaterThanOrEqual(17)
+        expect(await badge.evaluate(paintedContrast), `${appearance}: needs-you badge`).toBeGreaterThanOrEqual(4.5)
+        await expect(plus.locator('svg')).toHaveAttribute('width', '26')
+        await expect(settings.locator('svg')).toHaveClass(/lucide-sliders-vertical/)
         await expect(oracle).toBeEnabled()
         await expect(oracle.locator('svg')).toHaveCount(1)
         const mark = oracle.locator('svg')
@@ -2343,6 +2428,15 @@ test.describe('v2-shell phone geometry', () => {
         })
         for (const accent of accentSettings) {
           await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          const colors = await Promise.all([sessions, settings].map((control) =>
+            control.evaluate((element) => getComputedStyle(element).color)))
+          const focusProbe = page.locator('#fixture-phone-nav-focus')
+          await focusProbe.evaluate((probe, [current, inactive]) => {
+            probe.style.color = current
+            probe.style.backgroundColor = inactive
+          }, colors)
+          expect(await focusProbe.evaluate(paintedContrast), `${accent}: current and inactive tab lightness`).toBeGreaterThanOrEqual(1.45)
+          await focusProbe.evaluate((probe) => { probe.style.backgroundColor = 'var(--panel-raised)' })
           for (const surface of ['--bg', '--navigation', '--panel-soft', '--panel-raised']) {
             await shell.evaluate((element, token) => { element.style.backgroundColor = `var(${token})` }, surface)
             const labels = await Promise.all([sessions, oracle, settings].map((control) => control.evaluate(paintedContrast)))

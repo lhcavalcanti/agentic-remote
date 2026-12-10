@@ -6765,7 +6765,7 @@ describe('App', () => {
     const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
     if (uiV2) {
       expect(await header.findByText('Working', { exact: true })).toBeVisible()
-      expect(header.getByText('Claude Agent · SDK')).toBeVisible()
+      expect(container.querySelector('.conversation-header__provider')).toHaveTextContent('Claude | SDK')
       expect(header.getByText(`on ${computer.name}`)).toBeVisible()
       act(() => {
         MockWebSocket.instances[0]?.onmessage?.({

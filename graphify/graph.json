@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "c99bad782aebda0f9a420b98b5ff773f0c1b7a84",
+  "built_at_commit": "2d79dbbbe7dc8453b00b9d249d4d2d7c59b73803",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -17421,7 +17421,7 @@
       "relation": "contains",
       "source": "e2e_ui_scenes",
       "source_file": "e2e/ui-scenes.ts",
-      "source_location": "L924",
+      "source_location": "L947",
       "target": "e2e_ui_scenes_assertmousepointer",
       "weight": 1.0
     },
@@ -17432,7 +17432,7 @@
       "relation": "contains",
       "source": "e2e_ui_scenes",
       "source_file": "e2e/ui-scenes.ts",
-      "source_location": "L928",
+      "source_location": "L951",
       "target": "e2e_ui_scenes_assertnohorizontaloverflow",
       "weight": 1.0
     },
@@ -386434,7 +386434,7 @@
       "label": "assertMousePointer()",
       "norm_label": "assertmousepointer()",
       "source_file": "e2e/ui-scenes.ts",
-      "source_location": "L924"
+      "source_location": "L947"
     },
     {
       "_callable": true,
@@ -386446,7 +386446,7 @@
       "label": "assertNoHorizontalOverflow()",
       "norm_label": "assertnohorizontaloverflow()",
       "source_file": "e2e/ui-scenes.ts",
-      "source_location": "L928"
+      "source_location": "L951"
     },
     {
       "_callable": true,

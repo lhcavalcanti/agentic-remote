@@ -1062,7 +1062,7 @@
     "e2e/ui-locks.pw.ts-snapshots/foldable-composer-status-busy-chromium-linux.png": "4ba2fd8b6c1f6b6c1ffbce539427078347893ead83bfb84daa8f991f9f11ca9f",
     "e2e/ui-locks.pw.ts-snapshots/foldable-computers-dialog-chromium-linux.png": "c5563895a9a77dda9f23b0cefa3c030694f16e1c817c21b3af47b46ffc89671f",
     "e2e/ui-locks.pw.ts-snapshots/foldable-conversation-chromium-linux.png": "8fb08625027906be02d93db66593be1bedc7edd561d4609f62a3f4bee55cc8b6",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-conversation-tool-rows-chromium-linux.png": "d3ca9cadb1b98f772178582148c8fb685e04c95a78fbd47c613f596364e3156e",
+    "e2e/ui-locks.pw.ts-snapshots/foldable-conversation-tool-rows-chromium-linux.png": "e85c1993879017fefd7a807dc8a59466bdd66c69164177ac73818c651f1c1351",
     "e2e/ui-locks.pw.ts-snapshots/foldable-desktop-rail-chromium-linux.png": "4b36e4dcaa3fd0b75bdf1d087a24a261288c8e3625595b53af56b6480287efa1",
     "e2e/ui-locks.pw.ts-snapshots/foldable-host-monitor-chromium-linux.png": "50463ddda5100bb873b9734336a57a36a8b4c9cff415637a1c6769aae51b1357",
     "e2e/ui-locks.pw.ts-snapshots/foldable-host-processes-chromium-linux.png": "1b0ccab71b6a01d393500622a714a5536ba66efdbbf8429292c92badcd52d34c",
@@ -1207,7 +1207,7 @@
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-desktop-chromium-linux.png": "afaaf61c3e0849b79261e374a3bea82bbe564eb7c0807529ebd9cfb56267e3f4",
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-foldable-chromium-linux.png": "fbda011f49681473f40bd8b0c2e8f7d277b823693a609f545cd3e2e0921be575",
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-phone-chromium-linux.png": "ffa8d84d91582ac4dbda168195f24f4c49a9749958296440afeade8f327e48c4",
-    "e2e/ui-scenes.ts": "be2598e22db83b6edc6b522f9e791afcffe0944f6f0853295c9f7bc9d4818997",
+    "e2e/ui-scenes.ts": "46f4c9a819f89d86d21d670904b5234fd0188909c9357d1b859c77f9a80c488f",
     "e2e/workspace-fixtures.test.ts": "4d8cd0a70b97e61846d048d1cb355d855212e1f98a4b6ac310aab860e0607eb9",
     "e2e/workspace-fixtures.ts": "1885b6f3eada6eee4d02a0977ed779bb37611b704750dc5c1a3a2db8fee00e96",
     "fixtures/voice/README.md": "44cea5f9fa55172d5e1e325d2a661f71b2c26df9ab0c74ea1f2752de81d9339e",
@@ -2395,17 +2395,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "42ce3d4586c510aa9a5e7aaa8162f13e23e063981f22b9d7c831e25bcebd1842",
+    "GRAPH_REPORT.md": "13d3a3aca06c90ba318f23b09f68e66d9705ff9a79c346c1c1c329a995fa79db",
     "communities.json": "5cb246f8aa0fb0ab80fa18d32680ccccc955869f6eaa1cd3ea97c88f0efb2030",
-    "graph.html": "015e83f9e111ce3d57124e41a8c43870528c2081257da276d1e9fabd2130561a",
-    "graph.json": "a1ad0e6c31dc80234b5a4d8d1355ddbfd7bbd8a8167fb7a3b9861adca468b109"
+    "graph.html": "8cfd337512c5d92af49f0cf72fddcadbb3815745b6ad33959d9ae4d45a9c7fc9",
+    "graph.json": "2d8f4b8d8367a0af197f87c4c1d9cab0171102b9c2ac4e0dc97c2708236d77b7"
   },
   "schema_version": 1,
-  "source_commit": "c99bad782aebda0f9a420b98b5ff773f0c1b7a84",
-  "source_fingerprint": "f2c7e3a3ee7af8ab769117789ef3d57ef52c93e5b6d2b819e2ecd46f70b97f89",
+  "source_commit": "2d79dbbbe7dc8453b00b9d249d4d2d7c59b73803",
+  "source_fingerprint": "7f558b96743d8e2842f85d7dcfbff482e5e2c3dc55569012a2b0d220b39bafad",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "src/OracleDreamer.test.tsx",
-    "src/OracleDreamer.tsx"
+    "e2e/ui-locks.pw.ts-snapshots/foldable-conversation-tool-rows-chromium-linux.png",
+    "e2e/ui-scenes.ts"
   ]
 }

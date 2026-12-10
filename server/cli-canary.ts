@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
@@ -29,6 +29,8 @@ export interface CliCanaryDependencies {
   alert(message: string): void
   /** Ends a probe that is still running, so stopping does not wait for it. */
   cancel?(): Promise<void>
+  /** Reaps abandoned probes when no version needs a startup check. */
+  cleanupAbandoned?(): Promise<void>
   now?(): number
 }
 
@@ -112,14 +114,17 @@ export class CliCanary {
       return 'unknown'
     }
     const version = await this.dependencies.readVersion()
-    if (!version) return 'unknown'
+    if (!version) {
+      await this.dependencies.cleanupAbandoned?.()
+      return 'unknown'
+    }
     const state = await this.dependencies.readState()
     const now = this.dependencies.now?.() ?? Date.now()
-    if (version === state.verifiedVersion) return 'unchanged'
     if (
-      version === state.failedVersion &&
-      now - Date.parse(state.failedAt ?? '') < RETRY_FAILED_MS
+      version === state.verifiedVersion ||
+      (version === state.failedVersion && now - Date.parse(state.failedAt ?? '') < RETRY_FAILED_MS)
     ) {
+      await this.dependencies.cleanupAbandoned?.()
       return 'unchanged'
     }
     let failure: unknown
@@ -193,22 +198,42 @@ export function createCliCanary(options: {
   dataDirectory: string
   copilotBin: string
   probe(cwd: string, signal: AbortSignal): Promise<void>
+  retireLeftovers(): Promise<void>
   alert(message: string): void
   cancel?(): Promise<void>
 }): CliCanary {
   const state = cliCanaryStateFile(path.join(options.dataDirectory, 'cli-canary.json'))
+  const workspaces = path.join(options.dataDirectory, 'cli-canary')
+  const removeWorkspaces = () => rm(workspaces, { recursive: true, force: true })
+  const reap = async () => {
+    // This namespace belongs entirely to the CLI canary. Do not remove any
+    // part of it until the abandoned probe is no longer using it.
+    await options.retireLeftovers()
+    await removeWorkspaces()
+  }
   return new CliCanary({
     available: () => execFileAsync('tmux', ['-V'], { timeout: 15_000 }).then(() => true, () => false),
     readVersion: () => readCopilotVersion(options.copilotBin),
+    cleanupAbandoned: async () => {
+      try {
+        await lstat(workspaces)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+        throw error
+      }
+      await reap()
+    },
     // Use a new path, not just a new directory, so a remembered trust
     // decision from a previous probe cannot hide the startup prompt.
     probe: async (signal) => {
-      await mkdir(options.dataDirectory, { recursive: true })
-      const workspace = await mkdtemp(path.join(options.dataDirectory, 'cli-canary-'))
+      await reap()
+      if (signal.aborted) throw new Error('The probe was cancelled before it started')
+      await mkdir(workspaces, { recursive: true, mode: 0o700 })
+      const workspace = await mkdtemp(path.join(workspaces, 'workspace-'))
       try {
         await options.probe(workspace, signal)
       } finally {
-        await rm(workspace, { recursive: true, force: true })
+        await removeWorkspaces()
       }
     },
     readState: state.read,

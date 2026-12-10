@@ -3077,7 +3077,7 @@ draw()
     await writeFile(path.join(sessionDirectory, `inuse.${panePid}.lock`), `${panePid}\n`)
     vi.stubEnv('COPILOT_HOME', copilotHome)
     const controller = new TmuxTerminalSessionController()
-    const permission = await controller.pendingPermission(sessionId)
+    const permission = await eventually(() => controller.pendingPermission(sessionId), Boolean)
     if (!permission) throw new Error('Folder trust prompt was not detected')
     if (optionId === 'terminal:trust-always') {
       process.kill(panePid, 'SIGUSR2')

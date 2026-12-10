@@ -4865,28 +4865,31 @@ export function isTerminalFolderTrustPermission(permission: PendingPermission): 
 function readTerminalFolderTrust(pane: string): { folderLines: string[]; selected: number } | undefined {
   const rawLines = terminalControlLines(pane)
   const cleaned = rawLines.map(cleanDialogLine)
-  const header = cleaned.findLastIndex((line) => FOLDER_TRUST_HEADING.test(line))
-  const frame = activeBottomFrame(rawLines, header)
-  if (!frame || cleaned.slice(frame.start + 1, header).some(Boolean)) {
+  const footer = cleaned.findLastIndex((line) => /^↑\/↓/u.test(line))
+  const frame = activeBottomFrame(rawLines, footer)
+  if (!frame) {
     return undefined
   }
-  const lines = cleaned.slice(header + 1, frame.end)
+  const lines = cleaned.slice(frame.start + 1, frame.end)
+  if (!FOLDER_TRUST_HEADING.test(lines.find(Boolean) ?? '')) {
+    return undefined
+  }
   // A command may quote the entire trust dialog, even across wrapped lines.
   // Never treat that command's confirmation as permission to trust a folder.
   if (findTerminalWrappedText(lines, 'Do you want to run this command?')) {
     return undefined
   }
-  const firstChoice = lines.findIndex((line) => /^(?:❯\s*)?\d+\.\s/u.test(line))
-  const footer = lines.findIndex((line) => /^↑\/↓/u.test(line))
-  if (firstChoice < 0 || footer <= firstChoice) return undefined
+  const menuEnd = footer - frame.start - 1
   const folderStart = lines.findIndex((line) => /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(line))
   const folderEnd = lines.findIndex((line, index) => index > folderStart && /^[─━]+$/u.test(line))
-  if (folderStart < 0 || folderEnd < 0 || folderEnd >= firstChoice) return undefined
-  const dialog = lines.slice(firstChoice, footer)
+  if (folderStart < 0 || folderEnd < 0 || folderEnd >= menuEnd) return undefined
+  const firstChoice = lines.findIndex((line, index) => index > folderEnd && /^(?:❯\s*)?\d+\.\s/u.test(line))
+  if (firstChoice < 0 || firstChoice >= menuEnd) return undefined
+  const dialog = lines.slice(firstChoice, menuEnd)
   const choices = terminalDialogChoices(dialog)
   const selection = dialog.filter((line) => /^❯\s*\d+\.\s/u.test(line))
   const selected = Number(/^❯\s*(\d+)\./u.exec(selection[0] || '')?.[1])
-  const instructions = lines.slice(footer).join(' ').replace(/\s+/gu, ' ').trim()
+  const instructions = lines.slice(menuEnd).join(' ').replace(/\s+/gu, ' ').trim()
   const footerMatch = /^↑\/↓\s+(?:to\s+)?navigate\s*·\s*(?:(pgup\/pgdn\s+(?:to\s+)?scroll)\s*·\s*)?enter\s+(?:to\s+)?select\s*·\s*esc\s+(?:to\s+)?cancel$/iu.exec(instructions)
   if (
     !footerMatch || selection.length !== 1 ||

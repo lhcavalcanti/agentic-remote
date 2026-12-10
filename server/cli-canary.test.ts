@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ const directories: string[] = []
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   await Promise.all(directories.splice(0).map((directory) =>
     rm(directory, { recursive: true, force: true })))
 })
@@ -241,12 +242,76 @@ describe('cliCanaryStateFile', () => {
 })
 
 describe('createCliCanary', () => {
+  async function fakeExecutables(directory: string) {
+    const bin = path.join(directory, 'bin')
+    await mkdir(bin)
+    const copilot = path.join(bin, 'copilot')
+    await writeFile(copilot, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n", { mode: 0o700 })
+    await writeFile(path.join(bin, 'tmux'), '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -V ]\n', { mode: 0o700 })
+    vi.stubEnv('PATH', bin)
+    return copilot
+  }
+
+  it('cleans up an interrupted workspace only after its probe has retired', async () => {
+    const directory = await temporaryDirectory()
+    const copilotBin = await fakeExecutables(directory)
+    const abandoned = path.join(directory, 'cli-canary', 'workspace-abandoned')
+    await mkdir(abandoned, { recursive: true })
+    const retireLeftovers = vi.fn(async () => {
+      expect(await stat(abandoned)).toBeDefined()
+    })
+    const probe = vi.fn(async (cwd: string) => {
+      expect(await readdir(cwd)).toEqual([])
+      await expect(stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' })
+    })
+    const subject = createCliCanary({
+      dataDirectory: directory, copilotBin, probe, retireLeftovers, alert: vi.fn(),
+    })
+
+    await expect(subject.check()).resolves.toBe('passed')
+    expect(retireLeftovers).toHaveBeenCalledOnce()
+    expect(probe).toHaveBeenCalledOnce()
+  })
+
+  it('preserves abandoned workspaces when retirement cannot be verified', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const directory = await temporaryDirectory()
+    const copilotBin = await fakeExecutables(directory)
+    const abandoned = path.join(directory, 'cli-canary', 'workspace-abandoned')
+    await mkdir(abandoned, { recursive: true })
+    const probe = vi.fn(async () => undefined)
+    const retireLeftovers = vi.fn(async () => { throw new Error('Canary pane is still running') })
+    const subject = createCliCanary({
+      dataDirectory: directory, copilotBin, probe, retireLeftovers, alert: vi.fn(),
+    })
+
+    await expect(subject.check()).resolves.toBe('failed')
+    expect(probe).not.toHaveBeenCalled()
+    expect(await stat(abandoned)).toBeDefined()
+  })
+
+  it('reaps abandoned workspaces even when the version already passed', async () => {
+    const directory = await temporaryDirectory()
+    const copilotBin = await fakeExecutables(directory)
+    const abandoned = path.join(directory, 'cli-canary', 'workspace-abandoned')
+    await mkdir(abandoned, { recursive: true })
+    await cliCanaryStateFile(path.join(directory, 'cli-canary.json')).write({ verifiedVersion: '1.0.99' })
+    const retireLeftovers = vi.fn(async () => {})
+    const probe = vi.fn(async () => {})
+    const subject = createCliCanary({
+      dataDirectory: directory, copilotBin, probe, retireLeftovers, alert: vi.fn(),
+    })
+
+    await expect(subject.check()).resolves.toBe('unchanged')
+    expect(retireLeftovers).toHaveBeenCalledOnce()
+    expect(probe).not.toHaveBeenCalled()
+    await expect(stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('gives every attempt a fresh empty folder and removes it afterwards', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const directory = await temporaryDirectory()
-    const bin = path.join(directory, 'copilot')
-    await writeFile(bin, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n")
-    await chmod(bin, 0o755)
+    const copilotBin = await fakeExecutables(directory)
     const seen: string[][] = []
     const paths: string[] = []
     const probe = vi.fn(async (cwd: string) => {
@@ -255,7 +320,9 @@ describe('createCliCanary', () => {
       await writeFile(path.join(cwd, 'left-by-a-hook.txt'), 'x')
       throw new Error('Copilot did not become ready for terminal input')
     })
-    const subject = createCliCanary({ dataDirectory: directory, copilotBin: bin, probe, alert: vi.fn() })
+    const subject = createCliCanary({
+      dataDirectory: directory, copilotBin, probe, retireLeftovers: async () => {}, alert: vi.fn(),
+    })
     await expect(subject.check()).resolves.toBe('failed')
 
     expect(seen).toEqual([[], []])
@@ -269,17 +336,17 @@ describe('createCliCanary', () => {
 
   it('probes from an empty folder of its own and keeps its state in the data directory', async () => {
     const directory = await temporaryDirectory()
-    const bin = path.join(directory, 'copilot')
-    await writeFile(bin, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n")
-    await chmod(bin, 0o755)
+    const copilotBin = await fakeExecutables(directory)
     const probe = vi.fn(async (_cwd: string, _signal: AbortSignal) => undefined)
     const alert = vi.fn()
-    const subject = createCliCanary({ dataDirectory: directory, copilotBin: bin, probe, alert })
+    const subject = createCliCanary({
+      dataDirectory: directory, copilotBin, probe, retireLeftovers: async () => {}, alert,
+    })
 
     await expect(subject.check()).resolves.toBe('passed')
 
     const [[cwd, signal]] = probe.mock.calls
-    expect(path.dirname(cwd)).toBe(directory)
+    expect(path.dirname(cwd)).toBe(path.join(directory, 'cli-canary'))
     expect(signal).toBeInstanceOf(AbortSignal)
     await expect(stat(cwd)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(JSON.parse(await readFile(path.join(directory, 'cli-canary.json'), 'utf8')))

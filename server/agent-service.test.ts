@@ -9281,7 +9281,7 @@ describe('AgentService deletion', () => {
       await service.store.retireSessionIds([leftover])
       for (const id of [leftover, unrelated]) await mkdir(sessionFiles(directory, id), { recursive: true })
 
-      await service.probeTerminalStartup('/canary/workspace')
+      await service.retireLeftoverTerminalProbes()
 
       await expect(stat(sessionFiles(directory, leftover))).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(sessionFiles(directory, unrelated))).resolves.toBeDefined()
@@ -13074,6 +13074,20 @@ describe('AgentService deletion', () => {
     // choose from it, with nothing to say the prompt never arrived.
     expect(terminal.send).not.toHaveBeenCalled()
     await service.stop()
+  })
+
+  it('recognizes folder trust when a wrapped path line looks like a menu choice', () => {
+    const pane = clippedFolderTrustPane
+      .replace('/home/user/tmp-trust-858-project', '/home/user/projects │ │\n│ │ 2. Research')
+      .split('\n').filter((line) => !line.includes('2. Yes, and remember')).join('\n')
+    expect(parseTerminalPermission(pane)).toMatchObject({
+      title: 'Trust folder for this session: /home/user/projects\n2. Research',
+      options: [
+        { optionId: 'terminal:allow' },
+        { optionId: 'terminal:trust-always' },
+        { optionId: 'terminal:stop' },
+      ],
+    })
   })
 
   it.each([

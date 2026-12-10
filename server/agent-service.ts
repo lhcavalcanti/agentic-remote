@@ -13217,6 +13217,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.terminalController.listSessionPaneRoots?.() ?? Promise.resolve([])
   }
 
+  /** Retires probes before the CLI canary removes their abandoned workspaces. */
+  async retireLeftoverTerminalProbes(): Promise<void> {
+    if (!this.terminalController.endLeftoverProbes) {
+      throw new Error('This computer cannot start terminal sessions')
+    }
+    // Remove provider files only for sessions previously retired as probes.
+    for (const leftover of await this.terminalController.endLeftoverProbes()) {
+      if (!this.store.isRetiredSession(leftover)) continue
+      this.forgetEventLog(leftover)
+      await removeCopilotSessionFiles(leftover)
+    }
+  }
+
   /**
    * Starts Copilot in a disposable tmux session to see whether this version
    * still starts in a way the app can drive, then removes it and its files.
@@ -13224,13 +13237,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async probeTerminalStartup(cwd: string, signal?: AbortSignal): Promise<void> {
     if (!this.terminalController.probeStartup) {
       throw new Error('This computer cannot start terminal sessions')
-    }
-    // A probe a stopped service left running is ended first. Its files are
-    // removed only for a session retired as a probe would have been.
-    for (const leftover of (await this.terminalController.endLeftoverProbes?.()) ?? []) {
-      if (!this.store.isRetiredSession(leftover)) continue
-      this.forgetEventLog(leftover)
-      await removeCopilotSessionFiles(leftover)
     }
     const id = randomUUID()
     // Never offered as a session: discovery ignores it from the start, and it

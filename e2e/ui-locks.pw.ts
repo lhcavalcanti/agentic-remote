@@ -309,7 +309,7 @@ for (const viewport of uiViewports) {
           if (name.startsWith('v2-composer')) {
             const area = page.locator('.app-shell[data-ui="v2"] .composer-area')
             await expect(area.locator('.composer')).toHaveCSS('background-color',
-              name.endsWith('-light') ? 'rgb(255, 255, 255)' : 'rgb(32, 39, 49)')
+              name.endsWith('-light') ? 'rgb(245, 247, 249)' : 'rgb(24, 29, 36)')
             if (name !== 'v2-composer-queue') {
               await expect(area.getByRole('listitem', { name: 'fixture-notes.md attachment' })).toBeVisible()
             }
@@ -670,6 +670,29 @@ for (const name of ['v2-composer', 'v2-composer-light'] as const) {
     }
   })
 }
+
+test.describe('v2-composer fidelity', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+
+  test('uses only the space required by session setup and keeps disabled Send accent-filled', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-composer-queue')!.setup(page)
+    try {
+      const area = page.locator('.composer-area')
+      const setup = area.getByTestId('composer-runtime')
+      const toolbar = area.locator('.composer-actions--refresh')
+      expect((await setup.boundingBox())!.width).toBeLessThan((await toolbar.boundingBox())!.width / 3)
+      const send = area.getByRole('button', { name: 'Send message', exact: true })
+      const fill = await send.evaluate((element) => getComputedStyle(element).backgroundColor)
+      await area.getByRole('textbox', { name: 'Message', exact: true }).clear()
+      await expect(send).toBeDisabled()
+      await expect(send).toHaveCSS('background-color', fill)
+      await expect(send).toHaveCSS('opacity', '0.45')
+      const status = page.getByTestId('web-statusline')
+      await expect(status.locator('.web-statusline__computer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(status.locator('.web-statusline__tasks')).toHaveCSS('height', '32px')
+    } finally { fixture.assertHealthy() }
+  })
+})
 
 test.describe('v2-settings phone navigation', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
@@ -1047,8 +1070,8 @@ test.describe('v2-oracle keyboard focus', () => {
       await editor.fill('Synthetic keyboard focus check')
       const controls = [
         [editor, panel.locator('.manager-composer__row')],
-        [panel.getByRole('button', { name: 'Send message', exact: true })],
         [panel.getByRole('button', { name: /^Oracle model:/ })],
+        [panel.getByRole('button', { name: 'Send message', exact: true })],
       ] as const
       for (const [control, wrapper] of controls) {
         for (let step = 0; step < 12 && !await control.evaluate((element) => element === document.activeElement); step += 1) {
@@ -1149,6 +1172,50 @@ for (const viewport of uiViewports) {
       } finally {
         fixture.assertHealthy()
       }
+    })
+
+    test('keeps Oracle input and its toolbar in one box with an accent Send', async ({ page, baseURL }) => {
+      if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
+      const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+      try {
+        const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        const box = panel.locator('.manager-composer__row')
+        const editor = box.getByRole('textbox', { name: 'Message Oracle', exact: true })
+        const mode = box.getByRole('group', { name: 'Oracle mode', exact: true })
+        const model = box.getByRole('button', { name: /^Oracle model:/ })
+        const attach = box.getByRole('button', { name: 'Attach files to Oracle', exact: true })
+        const mic = box.getByRole('button', { name: 'Dictate to Oracle', exact: true })
+        const send = box.getByRole('button', { name: 'Send message', exact: true })
+        await expect(mode).toHaveAccessibleDescription('Can start and steer sessions')
+        await expect(mode).toHaveAttribute('title', 'Can start and steer sessions')
+        await expect(box.locator('#oracle-mode-hint')).toHaveCSS('clip-path', 'inset(50%)')
+        const controls = [mode.getByRole('button', { name: 'Ask', exact: true }),
+          mode.getByRole('button', { name: 'Delegate', exact: true }), model, attach, mic, send]
+        const row = await Promise.all(controls.map(async (control) => (await control.boundingBox())!))
+        const center = row[0].y + row[0].height / 2
+        for (const rect of row) {
+          expect(Math.abs(rect.y + rect.height / 2 - center)).toBeLessThanOrEqual(1)
+          expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
+        }
+        expect((await editor.boundingBox())!.y).toBeLessThan(row[0].y)
+        await expect(send).toBeDisabled()
+        const fill = await send.evaluate((element) => getComputedStyle(element).backgroundColor)
+        await expect(send).toHaveCSS('opacity', '0.45')
+        await editor.fill('Synthetic message')
+        await expect(send).toBeEnabled()
+        await expect(send).toHaveCSS('background-color', fill)
+        await expect.poll(() => fixture.state.eventSockets.size).toBeGreaterThan(0)
+        fixture.emit({ type: 'manager.status', status: 'working', queued: 0 })
+        for (const name of ["Stop Oracle's reply", 'Queue message']) {
+          const control = box.getByRole('button', { name, exact: true })
+          await expect(control).toBeInViewport({ ratio: 1 })
+          const rect = (await control.boundingBox())!
+          const boundary = (await box.boundingBox())!
+          expect(rect.x + rect.width).toBeLessThanOrEqual(boundary.x + boundary.width)
+          expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
+        }
+        await assertNoHorizontalOverflow(page)
+      } finally { fixture.assertHealthy() }
     })
   })
 }

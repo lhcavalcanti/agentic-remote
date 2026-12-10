@@ -751,11 +751,17 @@ describe('ManagerAssistant', () => {
     expect(cancelManager).not.toHaveBeenCalled()
   })
 
-  it('shows the model and opens App settings to change it', async () => {
-    const { onOpenSettings } = setup({ ...empty, settings: { model: 'gpt-6-sol', reasoningEffort: 'high', defaultModel: 'hub-default' } })
+  it.each([false, true])('opens App settings from the Oracle model label (v2: %s)', async (preview) => {
+    const { onOpenSettings } = setup({
+      ...empty, settings: { model: 'gpt-6-sol', reasoningEffort: 'high', defaultModel: 'hub-default' },
+    }, {}, preview)
     await openPanel()
-    fireEvent.click(screen.getByRole('button', { name: 'Oracle model: gpt-6-sol · high. Change it in App settings' }))
-    expect(onOpenSettings).toHaveBeenCalled()
+    const editor = screen.getByRole('textbox', { name: 'Message Oracle' })
+    const model = screen.getByRole('button', { name: 'Oracle model: gpt-6-sol · high. Change it in App settings' })
+    const box = editor.closest('.manager-composer__row')
+    expect(box?.contains(model)).toBe(preview)
+    fireEvent.click(model)
+    expect(onOpenSettings).toHaveBeenCalledWith(model)
   })
 
   it('says when the chosen model could not start', async () => {

@@ -1717,8 +1717,8 @@
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
     "src/ModelFamilyIcon.tsx": "2e0462b4f52bf82c2ee2baca3e9371972e4499b2276035d0bb4cef40a0b5fc89",
     "src/OracleAttachments.tsx": "5ae96f0bcb6f006b77068d6bc9484071d6dd5d48b817a29b0476327b562e68bb",
-    "src/OracleDreamer.test.tsx": "00a0d65eb5b963d12ace669a2c39035d25450cf8c4b5ac979fe65a4e8ed01a7b",
-    "src/OracleDreamer.tsx": "d3515fe0bec09f2afac64b132229cb6e9c3a085fc34fff5e28ce2e1a10decd84",
+    "src/OracleDreamer.test.tsx": "a7e01efd2117dff47932a0f647380635aac642837c194cdad83e4653cf5decfa",
+    "src/OracleDreamer.tsx": "712c4367321c7da57c563f9f5cf900634644d99b1457272691b1599661563c26",
     "src/OracleSettings.test.tsx": "fd5875a1aba7542f20b8c9f6f2e51c04c541f231b651a3d97a0d252db5f852ca",
     "src/OracleSettings.tsx": "14cd666883ed67f031ce2dff0d095b2bc8adb586786e495cb4da3b41d7a8e327",
     "src/PreviewFeaturesProvider.tsx": "bbe1e89c4bad89a923e0fdec316b37731704869ae64383ee4f56697f55bc1f21",
@@ -2395,14 +2395,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3919ce005f43e846367be886ad9fd2935b69131f9bb1dd1f4cba2e986b675629",
+    "GRAPH_REPORT.md": "1308ce2864d7fb4d7864a8015103a0c3fe0d8fb9fd84dde0eac59788d2da6414",
     "communities.json": "d318640770876b85a9f4672d29558458c6fd46d9eb5e48b7aed1d8452f473a2e",
-    "graph.html": "9d360c6918c349d21815102c032569e8f4f74e37b25e606a5dceaba6cff63859",
-    "graph.json": "31966cc59614840f7a18fbe1b0b1364b145c20942f2d7780bfdda5d2859102ff"
+    "graph.html": "2a687dfd3a20eb962e7e4690ae22220f7e9fb3a79359d51144d44aa5c2169d8f",
+    "graph.json": "0b97a25b9710002c2e201974bd0a8092f9318fecff6f184e93766fb8f8a1d1c4"
   },
   "schema_version": 1,
-  "source_commit": "00bd58f70fba5923b51aba197911d16529589cf7",
-  "source_fingerprint": "01f1efc08fa9a9033a76cd858a9259cc8179967a92d1e15be853aa8db31a2c0d",
+  "source_commit": "61a1ed9e94580eb42edbd4b6025bf89b80438e34",
+  "source_fingerprint": "29996a1f4410b4d0340d229d3ad56df0c4880c1b2279e29e5949c3eab676af19",
   "working_tree_changes": [
     "src/OracleDreamer.test.tsx",
     "src/OracleDreamer.tsx"

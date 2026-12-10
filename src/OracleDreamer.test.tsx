@@ -158,6 +158,25 @@ describe('Dreamer settings and morning review', () => {
     expect(movedAway ? other : summary).toHaveFocus()
   })
 
+  it.each([false, true])('moves focus from Retry when the read finishes (inline confirmation: %s)', async (inlineConfirmation) => {
+    let resolveRead!: (snapshot: typeof ready) => void
+    const read = new Promise<typeof ready>((resolve) => { resolveRead = resolve })
+    if (inlineConfirmation) vi.mocked(getDreamer).mockRejectedValueOnce(new Error('Dreamer could not be reached.'))
+    vi.mocked(getDreamer).mockReturnValueOnce(read)
+    const user = userEvent.setup()
+    render(<>
+      <DreamerMorningPlan />
+      {inlineConfirmation ? <div role="alertdialog" aria-label="Start a new conversation">Keep this one</div> : null}
+    </>)
+    if (inlineConfirmation) await screen.findByText('Dreamer could not be reached.')
+    const retry = screen.getByRole('button', { name: 'Retry Dreamer' })
+    retry.focus()
+    if (inlineConfirmation) await user.keyboard('{Enter}')
+
+    await act(async () => { resolveRead(ready) })
+    expect(screen.getByText('Morning plan')).toHaveFocus()
+  })
+
   it('keeps an initial storage failure visible and retryable in Oracle', async () => {
     const message = 'Dreamer is unavailable. Try refreshing later.'
     vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503))

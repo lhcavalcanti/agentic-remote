@@ -3265,6 +3265,7 @@ test.describe('v2-sessions coarse targets', () => {
       const attention = list.getByRole('button', { name: 'Needs you' })
       const permission = list.getByRole('button', { name: /^Approve the document check,/ })
       const tasks = list.getByRole('button', { name: 'View background tasks for Check handbook links' })
+      const links = list.getByRole('button', { name: /^Check handbook links,.*Working/ })
       const otherSession = list.getByRole('button', { name: /^Review session recovery,/ })
       const otherRow = list.locator('.session-item').filter({
         has: page.getByRole('button', { name: /^Review session recovery,/ }),
@@ -3272,7 +3273,11 @@ test.describe('v2-sessions coarse targets', () => {
       const otherClose = otherRow.getByRole('button', { name: 'Close Review session recovery' })
       const otherActions = list.getByRole('button', { name: 'Session actions for Review session recovery' })
       const offlineActions = list.getByRole('button', { name: 'Session actions for Sketch the next handoff' })
-      await expectTouchTargets([otherActions, offlineActions], { width: 44, height: 44 })
+      const currentActions = list.getByRole('button', { name: 'Session actions for Plan the knowledge workspace' })
+      await expectTouchTargets([currentActions, otherActions, offlineActions], { width: 44, height: 44 })
+      await currentActions.tap()
+      await expect(list.getByRole('button', { name: 'Hide Plan the knowledge workspace from the list' })).toBeVisible()
+      await currentActions.tap()
       await offlineActions.tap()
       await expect(list.getByRole('button', { name: 'Close Sketch the next handoff' })).toBeDisabled()
       await offlineActions.tap()
@@ -3289,7 +3294,7 @@ test.describe('v2-sessions coarse targets', () => {
       await attention.click()
       await expect(attention).toHaveAttribute('aria-pressed', 'true')
       await expect(permission).toBeVisible()
-      await expect(tasks).toHaveCount(0)
+      await expect(links).toHaveCount(0)
       await search.fill('no session with this title')
       await expect(list.getByRole('status', { name: 'Session filter results' })).toHaveText(/^0 of /)
       await search.press('Escape')
@@ -3310,8 +3315,10 @@ test.describe('v2-sessions coarse targets', () => {
       await categoryMenu.click()
       await expectTouchTargets([category.getByRole('menuitem', { name: 'Rename…' })], { width: 44, height: 44 })
       await page.keyboard.press('Escape')
-      await expectTouchTargets([attention, tasks], { width: 44, height: 44 })
-      await tasks.click()
+      await expectTouchTargets([attention, links], { width: 44, height: 44 })
+      await expect(tasks).toHaveCount(0)
+      await links.tap()
+      await page.getByTestId('web-statusline').getByTitle('View background tasks', { exact: true }).click()
       await expect(page.getByRole('dialog', { name: /^Background tasks · Check handbook links/ })).toBeVisible()
       await expect(page.locator('.conversation-header')).toContainText('Check handbook links')
       await assertNoHorizontalOverflow(page)
@@ -3351,7 +3358,13 @@ test.describe('v2-sessions coarse targets', () => {
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: phone.viewport.height })
         const header = page.locator('.conversation-header')
-        await expect(header.getByText('Permission', { exact: true })).toBeVisible()
+        const permission = header.getByText('Permission', { exact: true })
+        await expect(permission).toBeVisible()
+        const stateBox = (await permission.boundingBox())!
+        const titleBox = (await header.getByText('Plan the knowledge workspace', { exact: true }).boundingBox())!
+        const providerBox = (await header.locator('.conversation-header__provider').boundingBox())!
+        expect(stateBox.y + stateBox.height).toBeLessThanOrEqual(providerBox.y)
+        expect(stateBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
         const folder = header.getByRole('button', { name: 'Browse current session folder' })
         await expectTouchTargets([folder], { width: 44, height: 44 })
         await assertNoHorizontalOverflow(page)
@@ -3361,6 +3374,58 @@ test.describe('v2-sessions coarse targets', () => {
     }
   })
 })
+
+for (const viewport of [uiViewports[0], phone]) {
+  test.describe(`v2-sessions fidelity ${viewport.name}`, () => {
+    test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+
+    test('aligns one primary state on the badge line and time at the same edge', async ({ page, baseURL }) => {
+      const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const open = list.getByRole('button', { name: /^Check handbook links,.*Working/ })
+        const row = list.locator('.session-item').filter({ has: page.getByRole('button', { name: /^Check handbook links,.*Working/ }) })
+        const state = row.getByText('Working', { exact: true })
+        const provider = row.getByText('Copilot', { exact: true })
+        const time = row.locator('time')
+        await expect(open).toBeVisible()
+        await expect(row.locator('.session-state')).toHaveCount(1)
+        await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
+        const stateBox = (await state.boundingBox())!
+        const providerBox = (await provider.boundingBox())!
+        const timeBox = (await time.boundingBox())!
+        const titleBox = (await row.getByText('Check handbook links', { exact: true }).boundingBox())!
+        expect(stateBox.y + stateBox.height / 2).toBeCloseTo(providerBox.y + providerBox.height / 2, 0)
+        expect(stateBox.x + stateBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
+        expect(titleBox.x + titleBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    test('keeps a scheduled row’s run link reachable without opening the session', async ({ page, baseURL }) => {
+      const fixture = await createUIScenes(baseURL, { uiV2: true })
+        .find((scene) => scene.name === 'session-origins')!.setup(page)
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const row = list.locator('.session-item').filter({
+          has: page.getByRole('link', { name: 'View run from schedule Morning field guide review' }),
+        })
+        await expect(row.getByRole('img', { name: /^Started by schedule/ })).toBeVisible()
+        await expect(row.locator('.session-state')).toHaveText('Idle')
+        await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
+        const run = row.getByRole('link', { name: 'View run from schedule Morning field guide review' })
+        const minimum = viewport.hasTouch ? 44 : 32
+        if (!viewport.hasTouch) await row.hover()
+        await expectTouchTargets([run], { width: minimum, height: minimum })
+        await run.click()
+        await expect(page.getByRole('dialog', { name: 'Scheduler', exact: true })).toBeVisible()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
 
 for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
   test.describe(`${name} on a fine pointer`, () => {
@@ -3373,18 +3438,23 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
         const header = page.locator('.conversation-header')
         const activeRow = list.locator('.session-item--active')
         const filter = list.getByRole('button', { name: 'All' })
+        await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+        const working = list.getByText('Working', { exact: true }).and(list.locator('.session-state'))
+        await expect(working).toBeVisible()
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          expect(await working.evaluate(paintedContrast), `${accent}: Working text`).toBeGreaterThanOrEqual(4.5)
+        }
         const taskIndex = fixture.state.sessions.findIndex((entry) => entry.id === BACKGROUND_SESSION_ID)
         const taskSession = fixture.state.sessions[taskIndex]!
         const failed = { ...taskSession, status: 'error' as const, revision: (taskSession.revision ?? 0) + 1 }
         fixture.state.sessions[taskIndex] = failed
         fixture.emit({ type: 'session.upserted', session: failed })
-        await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
         const labels = [
           activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
           list.locator('.computer-session-group__state--offline'),
           list.getByText('Permission', { exact: true }),
           list.getByText('Error', { exact: true }),
-          list.getByRole('button', { name: 'View background tasks for Check handbook links' }),
           header.locator('.conversation-header__provider'),
           header.getByRole('button', { name: 'Browse current session folder' }),
           header.getByText('Idle', { exact: true }),

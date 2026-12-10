@@ -247,6 +247,51 @@ function SortableSessionItem({
   // Hub-owned too, and shared by every browser on it.
   const unread = unreadSessions.has(sessionKey(session))
   const markingUnread = markingUnreadSessions.has(sessionKey(session))
+  const rowPresentation: SessionPresentation = uiV2 && presentation.state === 'tasks'
+    ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
+    : presentation
+  const state = !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
+    ? null
+    : <SessionState presentation={rowPresentation} />
+  const badges = (
+    <span className="session-item__badges">
+      <em className="provider-badge">
+        {session.provider === 'claude' ? 'Claude' : 'Copilot'}
+      </em>
+      {executionModeName(session.executionMode) ? (
+        <em className="provider-badge session-mode-badge">
+          {executionModeName(session.executionMode)}
+        </em>
+      ) : null}
+      {!uiV2 || session.provenance?.origin !== 'user'
+        ? <SessionOriginBadge compact={uiV2} provenance={session.provenance} /> : null}
+      {!uiV2 && session.retention?.pinned ? (
+        <em className="provider-badge" title="Protected from automatic archival">For review</em>
+      ) : null}
+      {!uiV2 && hidden ? (
+        <em
+          className="provider-badge session-hidden-badge"
+          title="Hidden from the list; the session keeps running"
+        >
+          <EyeOff aria-hidden="true" size={11} />
+          Hidden
+        </em>
+      ) : null}
+      {!uiV2 ? state : null}
+    </span>
+  )
+  const tasks = !uiV2 && runningBackgroundTasks > 0 ? (
+    <button
+      aria-label={`View background tasks for ${session.title}`}
+      className={`session-item__tasks session-state session-state--tasks${online ? '' : ' session-item__tasks--offline'}`}
+      onClick={() => onOpenSessionTasks(session)}
+      title={online ? undefined : 'Last known background tasks; reconnect to refresh their state'}
+      type="button"
+    >
+      <span aria-hidden="true" className="status-dot status-dot--running" />
+      Tasks
+    </button>
+  ) : null
   return (
     <div
       className={`session-item session-item--tone-${computerTone(
@@ -275,7 +320,7 @@ function SortableSessionItem({
       </span>
       <div
         className={`session-item__body${
-          runningBackgroundTasks > 0 ? ' session-item__body--task-status' : ''
+          !uiV2 && runningBackgroundTasks > 0 ? ' session-item__body--task-status' : ''
         }`}
       >
         <button
@@ -288,7 +333,9 @@ function SortableSessionItem({
             hidden ? 'hidden from the list' : undefined,
             providerName(session.provider),
             executionModeName(session.executionMode),
-            presentation.description,
+            uiV2 && rowPresentation.label !== rowPresentation.description
+              ? rowPresentation.label : undefined,
+            rowPresentation.description,
             computerName,
             shortPath(session.cwd),
           ].filter(Boolean).join(', ')}
@@ -297,37 +344,12 @@ function SortableSessionItem({
             if (actionsOpen) setActionsOpen(false)
             onSelectSession(session)
           }}
-          title={`${session.title}\n${computerName} · ${session.cwd}\n${presentation.description}`}
+          title={`${session.title}\n${computerName} · ${session.cwd}\n${rowPresentation.description}`}
           type="button"
           {...dragsRow}
         >
           <span className="session-item__text">
-            <span className="session-item__badges">
-              <em className="provider-badge">
-                {session.provider === 'claude' ? 'Claude' : 'Copilot'}
-              </em>
-              {executionModeName(session.executionMode) ? (
-                <em className="provider-badge session-mode-badge">
-                  {executionModeName(session.executionMode)}
-                </em>
-              ) : null}
-              <SessionOriginBadge provenance={session.provenance} />
-              {session.retention?.pinned ? (
-                <em className="provider-badge" title="Protected from automatic archival">For review</em>
-              ) : null}
-              {hidden ? (
-                <em
-                  className="provider-badge session-hidden-badge"
-                  title="Hidden from the list; the session keeps running"
-                >
-                  <EyeOff aria-hidden="true" size={11} />
-                  Hidden
-                </em>
-              ) : null}
-              {presentation.state === 'tasks' && runningBackgroundTasks > 0
-                ? null
-                : <SessionState presentation={presentation} />}
-            </span>
+            {uiV2 ? <span className="session-item__top">{badges}{state}</span> : badges}
             {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
             <strong>{session.title}</strong>
             <small className="session-item__where">
@@ -343,21 +365,10 @@ function SortableSessionItem({
             </small>
           </span>
         </button>
-        {runningBackgroundTasks > 0 ? (
-          <button
-            aria-label={`View background tasks for ${session.title}`}
-            className={`session-item__tasks session-state session-state--tasks${online ? '' : ' session-item__tasks--offline'}`}
-            onClick={() => onOpenSessionTasks(session)}
-            title={online ? undefined : 'Last known background tasks; reconnect to refresh their state'}
-            type="button"
-          >
-            <span aria-hidden="true" className="status-dot status-dot--running" />
-            Tasks
-          </button>
-        ) : null}
+        {tasks}
         <SessionOriginRunLink provenance={session.provenance} onOpenRun={onOpenScheduleRun} />
       </div>
-      {uiV2 && !selected ? (
+      {uiV2 ? (
         <button
           aria-controls={actionsId}
           aria-expanded={actionsOpen}

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "17163d6e8781307c0ba3be36c664e8b29f8f1491",
+  "built_at_commit": "f0c85c6d53aca616dd63e145e4c8adf4563eb584",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -16478,7 +16478,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3673",
+      "source_location": "L3743",
       "target": "e2e_ui_locks_pw_chromebudget",
       "weight": 1.0
     },
@@ -16489,7 +16489,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3661",
+      "source_location": "L3731",
       "target": "e2e_ui_locks_pw_chrometargets",
       "weight": 1.0
     },
@@ -16566,7 +16566,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3541",
+      "source_location": "L3611",
       "target": "e2e_ui_locks_pw_longtitles",
       "weight": 1.0
     },
@@ -16599,7 +16599,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L4151",
+      "source_location": "L4221",
       "target": "e2e_ui_locks_pw_open",
       "weight": 1.0
     },
@@ -16632,7 +16632,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3630",
+      "source_location": "L3700",
       "target": "e2e_ui_locks_pw_opensessionrows",
       "weight": 1.0
     },
@@ -16720,7 +16720,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3643",
+      "source_location": "L3713",
       "target": "e2e_ui_locks_pw_sessionlistchrome",
       "weight": 1.0
     },
@@ -16731,7 +16731,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3566",
+      "source_location": "L3636",
       "target": "e2e_ui_locks_pw_sessionrowlayout",
       "weight": 1.0
     },
@@ -16742,7 +16742,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3550",
+      "source_location": "L3620",
       "target": "e2e_ui_locks_pw_sessionrowsstate",
       "weight": 1.0
     },
@@ -16753,7 +16753,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3607",
+      "source_location": "L3677",
       "target": "e2e_ui_locks_pw_sessionrowtext",
       "weight": 1.0
     },
@@ -17300,7 +17300,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opensessionrows",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3634",
+      "source_location": "L3704",
       "target": "e2e_ui_locks_pw_sessionrowsstate",
       "weight": 1.0
     },
@@ -17312,7 +17312,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opensessionrows",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3631",
+      "source_location": "L3701",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -17396,7 +17396,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_sessionrowsstate",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3551",
+      "source_location": "L3621",
       "target": "e2e_workspace_fixtures_createworkspacefixturestate",
       "weight": 1.0
     },
@@ -296009,7 +296009,7 @@
       "relation": "contains",
       "source": "src_app",
       "source_file": "src/App.tsx",
-      "source_location": "L17209",
+      "source_location": "L17216",
       "target": "src_app_app",
       "weight": 1.0
     },
@@ -301251,7 +301251,7 @@
       "relation": "indirect_call",
       "source": "src_app_app",
       "source_file": "src/App.tsx",
-      "source_location": "L17210",
+      "source_location": "L17217",
       "target": "src_app_createsettingsprofileclient",
       "weight": 1.0
     },
@@ -301624,7 +301624,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L17067",
+      "source_location": "L17074",
       "target": "src_api_configureretention",
       "weight": 1.0
     },
@@ -301852,7 +301852,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16969",
+      "source_location": "L16976",
       "target": "src_api_readbackgroundtask",
       "weight": 1.0
     },
@@ -304933,7 +304933,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L17077",
+      "source_location": "L17084",
       "target": "src_app_settingsnotice",
       "weight": 1.0
     },
@@ -305461,7 +305461,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16462",
+      "source_location": "L16469",
       "target": "src_held_messages_removeheldmessage",
       "weight": 1.0
     },
@@ -305473,7 +305473,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16464",
+      "source_location": "L16471",
       "target": "src_held_messages_resumehelddelivery",
       "weight": 1.0
     },
@@ -305653,7 +305653,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15695",
+      "source_location": "L15701",
       "target": "src_knowledge_tree_knowledgecrumbs",
       "weight": 1.0
     },
@@ -305977,7 +305977,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15444",
+      "source_location": "L15441",
       "target": "src_session_presentation_executionmodename",
       "weight": 1.0
     },
@@ -306013,7 +306013,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15444",
+      "source_location": "L15990",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -306025,7 +306025,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15450",
+      "source_location": "L15456",
       "target": "src_session_presentation_retainedsessionnotice",
       "weight": 1.0
     },
@@ -306049,7 +306049,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L15455",
+      "source_location": "L15461",
       "target": "src_session_presentation_sessionpresentation",
       "weight": 1.0
     },
@@ -306061,7 +306061,7 @@
       "relation": "calls",
       "source": "src_app_appworkspace",
       "source_file": "src/App.tsx",
-      "source_location": "L16003",
+      "source_location": "L16009",
       "target": "src_session_presentation_shortpath",
       "weight": 1.0
     },
@@ -361089,7 +361089,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L729",
+      "source_location": "L740",
       "target": "src_sessionnavigation_categoryheaderlabel",
       "weight": 1.0
     },
@@ -361100,7 +361100,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L610",
+      "source_location": "L621",
       "target": "src_sessionnavigation_categorymenu",
       "weight": 1.0
     },
@@ -361111,7 +361111,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L596",
+      "source_location": "L607",
       "target": "src_sessionnavigation_categorymenuitem",
       "weight": 1.0
     },
@@ -361144,7 +361144,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L724",
+      "source_location": "L735",
       "target": "src_sessionnavigation_plural",
       "weight": 1.0
     },
@@ -361166,7 +361166,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L583",
+      "source_location": "L594",
       "target": "src_sessionnavigation_sessioncategoryactions",
       "weight": 1.0
     },
@@ -361177,7 +361177,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L745",
+      "source_location": "L756",
       "target": "src_sessionnavigation_sessioncategorysectionview",
       "weight": 1.0
     },
@@ -361188,7 +361188,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L904",
+      "source_location": "L915",
       "target": "src_sessionnavigation_sessionnavigation",
       "weight": 1.0
     },
@@ -361210,7 +361210,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L438",
+      "source_location": "L449",
       "target": "src_sessionnavigation_sortablecomputergroup",
       "weight": 1.0
     },
@@ -361281,7 +361281,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_categoryheaderlabel",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L732",
+      "source_location": "L743",
       "target": "src_sessionnavigation_plural",
       "weight": 1.0
     },
@@ -361293,7 +361293,7 @@
       "relation": "indirect_call",
       "source": "src_sessionnavigation_categorymenu",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L628",
+      "source_location": "L639",
       "target": "src_sessionnavigation_categorymenu_dismissoutside",
       "weight": 1.0
     },
@@ -361304,7 +361304,7 @@
       "relation": "contains",
       "source": "src_sessionnavigation_categorymenu",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L636",
+      "source_location": "L647",
       "target": "src_sessionnavigation_categorymenu_movefocus",
       "weight": 1.0
     },
@@ -361364,7 +361364,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessioncategorysectionview",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L771",
+      "source_location": "L782",
       "target": "src_session_navigation_view_categorynewsession",
       "weight": 1.0
     },
@@ -361376,7 +361376,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessioncategorysectionview",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L775",
+      "source_location": "L786",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -361388,7 +361388,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessioncategorysectionview",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L829",
+      "source_location": "L840",
       "target": "src_session_presentation_shortpath",
       "weight": 1.0
     },
@@ -361400,7 +361400,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessioncategorysectionview",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L866",
+      "source_location": "L877",
       "target": "src_session_presentation_tasksnapshot",
       "weight": 1.0
     },
@@ -361412,7 +361412,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessioncategorysectionview",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L790",
+      "source_location": "L801",
       "target": "src_sessionnavigation_categoryheaderlabel",
       "weight": 1.0
     },
@@ -361424,7 +361424,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessioncategorysectionview",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L884",
+      "source_location": "L895",
       "target": "src_sessionnavigation_plural",
       "weight": 1.0
     },
@@ -361436,7 +361436,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sessionnavigation",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L998",
+      "source_location": "L1009",
       "target": "src_session_presentation_sessionsortfrom",
       "weight": 1.0
     },
@@ -361448,7 +361448,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablecomputergroup",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L466",
+      "source_location": "L477",
       "target": "src_preview_features_usepreviewfeature",
       "weight": 1.0
     },
@@ -361460,7 +361460,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablecomputergroup",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L476",
+      "source_location": "L487",
       "target": "src_session_list_sensors_splitrowlisteners",
       "weight": 1.0
     },
@@ -361472,7 +361472,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablecomputergroup",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L492",
+      "source_location": "L503",
       "target": "src_session_presentation_computertone",
       "weight": 1.0
     },
@@ -361484,7 +361484,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablecomputergroup",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L481",
+      "source_location": "L492",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -361496,7 +361496,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablecomputergroup",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L551",
+      "source_location": "L562",
       "target": "src_session_presentation_tasksnapshot",
       "weight": 1.0
     },
@@ -361532,7 +361532,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablesessionitem",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L286",
+      "source_location": "L331",
       "target": "src_session_origin_sessionorigindescription",
       "weight": 1.0
     },
@@ -361544,7 +361544,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablesessionitem",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L252",
+      "source_location": "L297",
       "target": "src_session_presentation_computertone",
       "weight": 1.0
     },
@@ -361556,7 +361556,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablesessionitem",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L290",
+      "source_location": "L261",
       "target": "src_session_presentation_executionmodename",
       "weight": 1.0
     },
@@ -361568,7 +361568,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablesessionitem",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L289",
+      "source_location": "L334",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -361616,7 +361616,7 @@
       "relation": "calls",
       "source": "src_sessionnavigation_sortablesessionitem",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L293",
+      "source_location": "L340",
       "target": "src_session_presentation_shortpath",
       "weight": 1.0
     },
@@ -386776,7 +386776,7 @@
       "label": "chromeBudget",
       "norm_label": "chromebudget",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3673"
+      "source_location": "L3743"
     },
     {
       "_origin": "ast",
@@ -386787,7 +386787,7 @@
       "label": "chromeTargets",
       "norm_label": "chrometargets",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3661"
+      "source_location": "L3731"
     },
     {
       "_callable": true,
@@ -386870,7 +386870,7 @@
       "label": "longTitles",
       "norm_label": "longtitles",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3541"
+      "source_location": "L3611"
     },
     {
       "_callable": true,
@@ -386942,7 +386942,7 @@
       "label": "openSessionRows()",
       "norm_label": "opensessionrows()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3630"
+      "source_location": "L3700"
     },
     {
       "_callable": true,
@@ -387038,7 +387038,7 @@
       "label": "sessionListChrome()",
       "norm_label": "sessionlistchrome()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3643"
+      "source_location": "L3713"
     },
     {
       "_callable": true,
@@ -387050,7 +387050,7 @@
       "label": "sessionRowLayout()",
       "norm_label": "sessionrowlayout()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3566"
+      "source_location": "L3636"
     },
     {
       "_callable": true,
@@ -387062,7 +387062,7 @@
       "label": "sessionRowsState()",
       "norm_label": "sessionrowsstate()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3550"
+      "source_location": "L3620"
     },
     {
       "_callable": true,
@@ -387074,7 +387074,7 @@
       "label": "sessionRowText()",
       "norm_label": "sessionrowtext()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3607"
+      "source_location": "L3677"
     },
     {
       "_callable": true,
@@ -483120,7 +483120,7 @@
       "label": "App()",
       "norm_label": "app()",
       "source_file": "src/App.tsx",
-      "source_location": "L17209"
+      "source_location": "L17216"
     },
     {
       "_callable": true,
@@ -505155,7 +505155,7 @@
       "label": "categoryHeaderLabel()",
       "norm_label": "categoryheaderlabel()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L729"
+      "source_location": "L740"
     },
     {
       "_callable": true,
@@ -505167,7 +505167,7 @@
       "label": "CategoryMenu()",
       "norm_label": "categorymenu()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L610"
+      "source_location": "L621"
     },
     {
       "_callable": true,
@@ -505179,7 +505179,7 @@
       "label": "dismissOutside()",
       "norm_label": "dismissoutside()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L625"
+      "source_location": "L636"
     },
     {
       "_callable": true,
@@ -505191,7 +505191,7 @@
       "label": "moveFocus()",
       "norm_label": "movefocus()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L636"
+      "source_location": "L647"
     },
     {
       "_callable": true,
@@ -505204,7 +505204,7 @@
       "label": "CategoryMenuItem",
       "norm_label": "categorymenuitem",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L596"
+      "source_location": "L607"
     },
     {
       "_callable": true,
@@ -505241,7 +505241,7 @@
       "label": "plural()",
       "norm_label": "plural()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L724"
+      "source_location": "L735"
     },
     {
       "_callable": true,
@@ -505267,7 +505267,7 @@
       "label": "SessionCategoryActions",
       "norm_label": "sessioncategoryactions",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L583"
+      "source_location": "L594"
     },
     {
       "_callable": true,
@@ -505279,7 +505279,7 @@
       "label": "SessionCategorySectionView()",
       "norm_label": "sessioncategorysectionview()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L745"
+      "source_location": "L756"
     },
     {
       "_callable": true,
@@ -505291,7 +505291,7 @@
       "label": "SessionNavigation()",
       "norm_label": "sessionnavigation()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L904"
+      "source_location": "L915"
     },
     {
       "_callable": true,
@@ -505315,7 +505315,7 @@
       "label": "SortableComputerGroup()",
       "norm_label": "sortablecomputergroup()",
       "source_file": "src/SessionNavigation.tsx",
-      "source_location": "L438"
+      "source_location": "L449"
     },
     {
       "_callable": true,

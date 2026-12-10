@@ -15438,14 +15438,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   const headerSession = uiV2 ? selected ?? selectedStart : undefined
+  const headerMode = executionModeName(headerSession?.executionMode)
   const headerIdentity = headerSession ? (
     <span className="conversation-header__identity">
       <span className="conversation-header__provider">
-        {[providerName(headerSession.provider), executionModeName(headerSession.executionMode)].filter(Boolean).join(' · ')}
+        {headerSession.provider === 'claude' ? 'Claude' : 'Copilot'}
+        {headerMode ? <> <i aria-hidden="true">|</i> {headerMode}</> : null}
       </span>
       <span className="conversation-header__computer" title={headerSession.computerName}>
         on {headerSession.computerName}
       </span>
+    </span>
+  ) : null
+  const headerState = headerSession ? (
+    <span className="conversation-header__state">
       {selected?.archivedAt && selectedComputerOnline ? (
         <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
           <span aria-hidden="true" className="status-dot" />
@@ -16021,6 +16027,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Ready when you are</span>
             )}
           </div>
+          {headerState}
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}

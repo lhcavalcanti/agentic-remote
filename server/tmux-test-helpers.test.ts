@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 import { noTmuxServer } from './tmux-errors.js'
@@ -9,18 +10,42 @@ import {
   stopIsolatedTmuxServer,
 } from './tmux-test-helpers.js'
 
-const { execute, watchdog } = vi.hoisted(() => ({ execute: vi.fn(), watchdog: vi.fn() }))
+const { execute, watchdog, readProc, marker, token, ownership } = vi.hoisted(() => ({
+  execute: vi.fn(), watchdog: vi.fn(), readProc: vi.fn(), marker: '.tmux-fixture-owner', token: 'fixture-owner-token',
+  ownership: new Map<string, string>(),
+}))
 
 vi.mock('node:child_process', () => ({
   execFile: Object.assign(vi.fn(), {
-    [Symbol.for('nodejs.util.promisify.custom')]: execute,
+    [Symbol.for('nodejs.util.promisify.custom')]: async (file: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+      const [flag, socket, ...command] = args
+      expect(flag).toBe('-S')
+      expect(socket).toBe(path.join(options.env.TMUX_TMPDIR!, `tmux-${process.getuid!()}`, 'default'))
+      expect(options.env).toMatchObject({ TMUX: '', TMUX_PANE: '' })
+      if (command[0] === 'if-shell') {
+        expect(command).toEqual([
+          'if-shell', '-F', expect.stringMatching(/^#\{==:#\{pid\},\d+\}$/), 'kill-server',
+          'display-message -p fixture-shutdown-refused',
+        ])
+        return execute(file, ['kill-server'], options)
+      }
+      const panes = command.indexOf('list-panes')
+      const result = await execute(file, panes >= 0 ? command.slice(panes) : command, options)
+      if (panes >= 0) return { ...result, stdout: `321\t${socket}\n${result.stdout}` }
+      if (command.includes('display-message')) {
+        return { ...result, stdout: result.stdout.replace(/^([^\n]*)/u, `$1\t${socket}`) }
+      }
+      return result
+    },
   }),
   spawn: watchdog,
 }))
 vi.mock('node:fs/promises', () => ({
-  access: vi.fn(),
+  mkdir: vi.fn(),
   mkdtemp: vi.fn(),
-  readFile: vi.fn(),
+  readFile: (file: string, ...args: unknown[]) =>
+    file.endsWith(`/${marker}`) ? Promise.resolve(ownership.get(file) ?? token) : readProc(file, ...args),
+  realpath: vi.fn(),
   rm: vi.fn(),
   writeFile: vi.fn(),
 }))
@@ -49,6 +74,13 @@ function commands(name: string) {
   return execute.mock.calls.filter(([, args]) => args[0] === name)
 }
 
+function retireUnreported(advance = true) {
+  const retiring = retireAbandonedTmuxRoot(root, token, undefined)
+  // Catch while the virtual startup grace elapses, then propagate the result.
+  void retiring.catch(() => {})
+  return advance ? vi.advanceTimersByTimeAsync(2000).then(() => retiring) : retiring
+}
+
 /** A spawned watchdog whose stdin records each line the fixture reports. */
 function fakeWatchdog({ spawnError, writeError }: { spawnError?: Error, writeError?: Error } = {}) {
   const written: string[] = []
@@ -67,25 +99,30 @@ function fakeWatchdog({ spawnError, writeError }: { spawnError?: Error, writeErr
 beforeEach(() => {
   vi.resetAllMocks()
   vi.useFakeTimers()
+  ownership.clear()
   killed = false
   state = 'S'
   start = '100'
   execute.mockImplementation(async (_command, args: string[]) => {
     if (args.includes('start-server')) return { stdout: `${pid} 3.6\noff\n`, stderr: '' }
     if (args[0] === 'display-message') return { stdout: `${pid}\n`, stderr: '' }
+    if (args[0] === 'list-panes') return { stdout: '', stderr: '' }
     if (args[0] === 'kill-server') {
       killed = true
       return { stdout: '', stderr: '' }
     }
     throw new Error(`Unexpected tmux command: ${args.join(' ')}`)
   })
-  vi.mocked(readFile).mockImplementation(async (file) => {
+  readProc.mockImplementation(async (file) => {
     expect(file).toBe(`/proc/${pid}/stat`)
     return processStat()
   })
   vi.mocked(rm).mockResolvedValue()
-  vi.mocked(access).mockResolvedValue()
-  vi.mocked(writeFile).mockResolvedValue()
+  vi.mocked(mkdir).mockResolvedValue(undefined)
+  vi.mocked(realpath).mockImplementation(async (file) => String(file))
+  vi.mocked(writeFile).mockImplementation(async (file, value) => {
+    if (typeof file === 'string' && file.endsWith(`/${marker}`)) ownership.set(file, String(value))
+  })
   vi.mocked(mkdtemp).mockImplementation(async () => `/owned/initialized-${++fixtures}`)
   vi.mocked(noTmuxServer).mockResolvedValue(false)
   lifelines = []
@@ -98,13 +135,13 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('owned tmux fixture retirement', () => {
+describe('unreported tmux fixture retirement', () => {
   it('keeps teardown pending and the root intact until the killed server retires', async () => {
     let nextFixtureAdmitted = false
-    const stopping = stopIsolatedTmuxServer(root).then(() => {
+    const stopping = retireUnreported(false).then(() => {
       nextFixtureAdmitted = true
     })
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(2000)
 
     expect(killed).toBe(true)
     expect(nextFixtureAdmitted).toBe(false)
@@ -119,36 +156,36 @@ describe('owned tmux fixture retirement', () => {
   })
 
   it.each(['Z', 'X'])('removes the root after exact-process retirement to %s', async (retired) => {
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? retired : 'S'))
-    await stopIsolatedTmuxServer(root)
+    readProc.mockImplementation(async () => processStat(pid, killed ? retired : 'S'))
+    await retireUnreported()
     expect(rm).toHaveBeenCalledExactlyOnceWith(root, { recursive: true, force: true })
   })
 
   it('accepts the stat line of a killed server the kernel is releasing', async () => {
     // Once its signal handlers are released, the kernel reports ppid 0 and
     // pgrp, session, and tpgid -1 for the dead task until it disappears.
-    vi.mocked(readFile).mockImplementation(async () => (killed
+    readProc.mockImplementation(async () => (killed
       ? `${pid} (tmux: server) X 0 -1 -1 0 -1 4227084 59 0 0 0 0 0 0 0 20 0 0 0 ${start} 0 0\n`
       : processStat()))
-    await stopIsolatedTmuxServer(root)
+    await retireUnreported()
     expect(rm).toHaveBeenCalledExactlyOnceWith(root, { recursive: true, force: true })
   })
 
   it.each(['ENOENT', 'ESRCH'])('accepts a captured process disappearing with %s', async (code) => {
-    vi.mocked(readFile).mockImplementation(async () => {
+    readProc.mockImplementation(async () => {
       if (killed) throw errno(code)
       return processStat()
     })
-    await stopIsolatedTmuxServer(root)
+    await retireUnreported()
     expect(rm).toHaveBeenCalledExactlyOnceWith(root, { recursive: true, force: true })
   })
 
   it('only addresses the isolated namespace, never an ambient tmux server or process PID', async () => {
     vi.stubEnv('TMUX', '/unrelated/socket,99,0')
     vi.stubEnv('TMUX_TMPDIR', '/unrelated')
-    const kill = vi.spyOn(process, 'kill')
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
-    await stopIsolatedTmuxServer(root)
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    await retireUnreported()
 
     expect(commands('display-message').length).toBeGreaterThanOrEqual(2)
     for (const [command, , options] of execute.mock.calls) {
@@ -161,18 +198,18 @@ describe('owned tmux fixture retirement', () => {
   it('handles a fixture where no server was ever created only after absence is established', async () => {
     execute.mockRejectedValue(missing)
     vi.mocked(noTmuxServer).mockResolvedValue(true)
-    await stopIsolatedTmuxServer(root)
+    await retireUnreported()
 
     expect(noTmuxServer).toHaveBeenCalledWith(missing)
     expect(commands('kill-server')).toHaveLength(0)
-    expect(readFile).not.toHaveBeenCalled()
+    expect(readProc).not.toHaveBeenCalled()
     expect(rm).toHaveBeenCalledExactlyOnceWith(root, { recursive: true, force: true })
   })
 
   it('preserves the root when server discovery is indeterminate', async () => {
     execute.mockRejectedValue(missing)
-    const stopping = stopIsolatedTmuxServer(root).catch((error: unknown) => error)
-    await vi.advanceTimersByTimeAsync(2100)
+    const stopping = retireUnreported(false).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(4100)
     expect(await stopping).toBeInstanceOf(Error)
     expect(noTmuxServer).toHaveBeenCalledWith(missing)
     expect(commands('kill-server')).toHaveLength(0)
@@ -182,8 +219,8 @@ describe('owned tmux fixture retirement', () => {
   it('waits for conclusive absence after a transient process-retirement probe', async () => {
     execute.mockRejectedValue(missing)
     vi.mocked(noTmuxServer).mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true)
-    const stopping = stopIsolatedTmuxServer(root).catch((error: unknown) => error)
-    await vi.advanceTimersByTimeAsync(0)
+    const stopping = retireUnreported(false).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(2000)
     expect(rm).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(100)
     expect(await stopping).toBeUndefined()
@@ -195,20 +232,20 @@ describe('owned tmux fixture retirement', () => {
   it('preserves the root when the absence probe itself fails', async () => {
     execute.mockRejectedValue(missing)
     vi.mocked(noTmuxServer).mockRejectedValue(errno('EIO'))
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow('EIO')
+    await expect(retireUnreported()).rejects.toThrow('EIO')
     expect(rm).not.toHaveBeenCalled()
   })
 
   it.each(['0', '-1', '321other', 'NaN'])('rejects an invalid owned server PID %s before killing', async (invalid) => {
     execute.mockResolvedValue({ stdout: invalid, stderr: '' })
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow()
+    await expect(retireUnreported()).rejects.toThrow()
     expect(commands('kill-server')).toHaveLength(0)
     expect(rm).not.toHaveBeenCalled()
   })
 
   it.each(['EACCES', 'ENOENT'])('preserves the root when initial identity cannot be captured: %s', async (code) => {
-    vi.mocked(readFile).mockRejectedValue(errno(code))
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow()
+    readProc.mockRejectedValue(errno(code))
+    await expect(retireUnreported()).rejects.toThrow()
     expect(commands('kill-server')).toHaveLength(0)
     expect(rm).not.toHaveBeenCalled()
   })
@@ -218,8 +255,8 @@ describe('owned tmux fixture retirement', () => {
     processStat(pid, 'S', 'not-a-start-time'),
     processStat(999, 'S', '100'),
   ])('rejects malformed or mismatched process identity (%s)', async (stat) => {
-    vi.mocked(readFile).mockResolvedValue(stat)
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow()
+    readProc.mockResolvedValue(stat)
+    await expect(retireUnreported()).rejects.toThrow()
     expect(commands('kill-server')).toHaveLength(0)
     expect(rm).not.toHaveBeenCalled()
   })
@@ -232,53 +269,54 @@ describe('owned tmux fixture retirement', () => {
       }
       throw new Error('A replacement server must not be killed')
     })
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow()
+    await expect(retireUnreported()).rejects.toThrow()
     expect(commands('kill-server')).toHaveLength(0)
     expect(rm).not.toHaveBeenCalled()
   })
 
   it('refuses to kill when the start identity changes before shutdown', async () => {
-    vi.mocked(readFile)
+    readProc
       .mockResolvedValueOnce(processStat(pid, 'S', '100'))
       .mockResolvedValue(processStat(pid, 'S', '101'))
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow(/identity/i)
+    await expect(retireUnreported()).rejects.toThrow(/identity/i)
     expect(commands('kill-server')).toHaveLength(0)
     expect(rm).not.toHaveBeenCalled()
   })
 
   it('preserves the root and never kills a reused PID after shutdown', async () => {
-    vi.mocked(readFile).mockImplementation(async () =>
+    readProc.mockImplementation(async () =>
       processStat(pid, killed ? 'Z' : 'S', killed ? '101' : '100'),
     )
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow(/identity/i)
+    await expect(retireUnreported()).rejects.toThrow(/identity/i)
     expect(commands('kill-server')).toHaveLength(1)
     expect(rm).not.toHaveBeenCalled()
   })
 
   it.each(['EACCES', 'EIO'])('preserves the root on unreadable retirement evidence: %s', async (code) => {
-    vi.mocked(readFile).mockImplementation(async () => {
+    readProc.mockImplementation(async () => {
       if (killed) throw errno(code)
       return processStat()
     })
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow()
+    await expect(retireUnreported()).rejects.toThrow()
     expect(rm).not.toHaveBeenCalled()
   })
 
   it('preserves the root when shutdown fails with unknown evidence', async () => {
     execute.mockImplementation(async (_command, args: string[]) => {
       if (args[0] === 'display-message') return { stdout: `${pid}\n`, stderr: '' }
+      if (args[0] === 'list-panes') return { stdout: '', stderr: '' }
       throw errno('EIO')
     })
-    await expect(stopIsolatedTmuxServer(root)).rejects.toThrow()
+    await expect(retireUnreported()).rejects.toThrow()
     expect(rm).not.toHaveBeenCalled()
   })
 
   it('explicitly fails a bounded retirement timeout without deleting the root', async () => {
-    const stopping = stopIsolatedTmuxServer(root).then(
+    const stopping = retireUnreported(false).then(
       () => undefined,
       (error: unknown) => error,
     )
-    await vi.advanceTimersByTimeAsync(2100)
+    await vi.advanceTimersByTimeAsync(4100)
     expect(await stopping).toBeInstanceOf(Error)
     expect(String(await stopping)).toMatch(/retir|timed out/i)
     expect(commands('kill-server')).toHaveLength(1)
@@ -304,7 +342,7 @@ describe('initialized tmux fixture', () => {
 
   it('retires its own server without a host-wide absence verdict', async () => {
     const created = await createIsolatedTmuxRoot()
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
     await stopIsolatedTmuxServer(created)
 
     expect(commands('kill-server')).toHaveLength(1)
@@ -319,7 +357,7 @@ describe('initialized tmux fixture', () => {
       killed = true
       throw Object.assign(new Error('server exited unexpectedly'), { code: 1 })
     })
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
     await stopIsolatedTmuxServer(created)
     expect(rm).toHaveBeenCalledExactlyOnceWith(created, { recursive: true, force: true })
   })
@@ -394,7 +432,7 @@ describe('initialized tmux fixture', () => {
       }
       throw new Error(`Unexpected tmux command: ${args.join(' ')}`)
     })
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
     await expect(createIsolatedTmuxRoot()).rejects.toThrow()
     expect(commands('kill-server')).toHaveLength(1)
     expect(rm).toHaveBeenCalledOnce()
@@ -415,7 +453,10 @@ describe('abandonment watchdog', () => {
 
     const [[command, args, options]] = watchdog.mock.calls
     expect(command).toBe(process.execPath)
-    expect(args.slice(-2)).toEqual([expect.stringMatching(/tmux-fixture-watchdog\.ts$/), created])
+    expect(args.slice(-3)).toEqual([expect.stringMatching(/tmux-fixture-watchdog\.ts$/), created, expect.any(String)])
+    expect(writeFile).toHaveBeenCalledWith(
+      `${created}/${marker}`, args.at(-1), { flag: 'wx', mode: 0o600 },
+    )
     expect(options).toMatchObject({
       detached: true,
       env: { TMUX: '', TMUX_TMPDIR: created },
@@ -433,7 +474,7 @@ describe('abandonment watchdog', () => {
     vi.mocked(rm).mockImplementation(async () => {
       watchingAtRemoval = !stdin.destroyed
     })
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
     await stopIsolatedTmuxServer(created)
 
     expect(watchingAtRemoval).toBe(true)
@@ -456,7 +497,7 @@ describe('abandonment watchdog', () => {
 
   it('retires the new server and rejects when it cannot be told which server it is', async () => {
     watchdog.mockImplementation(() => fakeWatchdog({ writeError: errno('EPIPE') }))
-    vi.mocked(readFile).mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
     await expect(createIsolatedTmuxRoot()).rejects.toThrow('EPIPE')
     expect(commands('kill-server')).toHaveLength(1)
     expect(rm).toHaveBeenCalledOnce()
@@ -473,7 +514,7 @@ describe('abandoned tmux fixture retirement', () => {
     execute.mockImplementation(async (...call) => call[1][0] === 'list-panes'
       ? { stdout: `${panes.map(([pane]) => pane).join('\n')}\n\n`, stderr: '' }
       : serve(...call))
-    vi.mocked(readFile).mockImplementation(async (file) => {
+    readProc.mockImplementation(async (file) => {
       const pane = panes.find(([id]) => file === `/proc/${id}/stat`)
       return pane
         ? processStat(pane[0], pane[3] ?? 'S', '200', pane[1], pane[2])
@@ -487,15 +528,15 @@ describe('abandoned tmux fixture retirement', () => {
   })
 
   it('leaves a released fixture alone', async () => {
-    vi.mocked(access).mockRejectedValue(errno('ENOENT'))
-    await retireAbandonedTmuxRoot(root, reported)
+    vi.mocked(realpath).mockRejectedValueOnce(errno('ENOENT'))
+    await retireAbandonedTmuxRoot(root, token, reported)
     expect(execute).not.toHaveBeenCalled()
     expect(rm).not.toHaveBeenCalled()
   })
 
   it('stops only the live panes of the reported server, then retires it and removes the root', async () => {
     withPanes([401, pid, 401], [402, pid + 1, 402], [403, pid, 1], [404, pid, 404, 'Z'])
-    await retireAbandonedTmuxRoot(root, reported)
+    await retireAbandonedTmuxRoot(root, token, reported)
 
     expect(kill).toHaveBeenCalledExactlyOnceWith(-401, 'SIGTERM')
     const shutdown = execute.mock.calls.findIndex(([, args]) => args[0] === 'kill-server')
@@ -511,14 +552,14 @@ describe('abandoned tmux fixture retirement', () => {
       if (call[1][0] === 'list-sessions') return { stdout: '', stderr: '' }
       return serve(...call)
     })
-    await retireAbandonedTmuxRoot(root, reported)
+    await retireAbandonedTmuxRoot(root, token, reported)
     expect(kill).not.toHaveBeenCalled()
     expect(commands('kill-server')).toHaveLength(1)
     expect(rm).toHaveBeenCalledOnce()
   })
 
   it('lets a start in flight finish before retiring a server that was never reported', async () => {
-    const retiring = retireAbandonedTmuxRoot(root, undefined)
+    const retiring = retireAbandonedTmuxRoot(root, token, undefined)
     await vi.advanceTimersByTimeAsync(1_900)
     expect(execute).not.toHaveBeenCalled()
 
@@ -536,7 +577,7 @@ describe('abandoned tmux fixture retirement', () => {
         : serve(...call))
     }],
     ['the reported server already exited', reported, () => {
-      vi.mocked(readFile).mockResolvedValue(processStat(pid, 'Z'))
+      readProc.mockResolvedValue(processStat(pid, 'Z'))
     }],
     ['the report is malformed', JSON.stringify({ pid: String(pid), state: 'S', startTicks: '100' }), () => {}],
     ['its panes cannot be listed while it has sessions', reported, () => {
@@ -549,7 +590,7 @@ describe('abandoned tmux fixture retirement', () => {
     }],
   ])('kills nothing and keeps the root with the reason when %s', async (_case, report, arrange) => {
     arrange()
-    await expect(retireAbandonedTmuxRoot(root, report)).rejects.toThrow()
+    await expect(retireAbandonedTmuxRoot(root, token, report)).rejects.toThrow()
     expect(commands('kill-server')).toHaveLength(0)
     expect(kill).not.toHaveBeenCalled()
     expect(rm).not.toHaveBeenCalled()

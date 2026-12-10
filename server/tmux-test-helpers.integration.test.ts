@@ -66,7 +66,13 @@ async function expectRetired(pid: number): Promise<void> {
 }
 
 async function removed(file: string): Promise<boolean> {
-  return access(file).then(() => false, () => true)
+  try {
+    await access(file)
+    return false
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
+    throw error
+  }
 }
 
 async function processesReferencing(root: string): Promise<number[]> {
@@ -157,7 +163,7 @@ afterEach(async () => {
   }
   for (const [root, token] of abandoned) {
     try {
-      if (!(await removed(root))) await retireAbandonedTmuxRoot(root, token, undefined)
+      await retireAbandonedTmuxRoot(root, token, undefined)
     } catch (error) {
       failures.push(new Error(`Unable to clean up abandoned tmux fixture ${root}`, { cause: error }))
     }

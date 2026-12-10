@@ -1605,7 +1605,7 @@
     "server/tmux-errors.ts": "2c205965ce6ea3baa1f20607258890902d524b010fa05cb674354f595fd0eaad",
     "server/tmux-fixture-root.test.ts": "3aa9fbcbf4c287e0b001be8e66c1e28414b9cb1ccdda1db186f05c9ac57010dd",
     "server/tmux-fixture-watchdog.ts": "a576e4831d1a1a6f7c14602f303c07988d692da3aeef6a0f37e537fd382f938b",
-    "server/tmux-test-helpers.integration.test.ts": "478260b69abe29e6ed3b5c89899a11b49efa16433815f40cf6af92eea05b68fc",
+    "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "510624b773fb1a18b460a1afa022a4e141a6409392098ec6cf1860cf89bb2fc5",
     "server/tmux-test-helpers.ts": "bc6430c917d4d694d33d31665f04643f0b5de5dd8e42a7bafe1f5e0fb118348b",
     "server/transcript-test-helpers.ts": "4ce718e633ba153c02b01cf80c3674fb1e3bbc1dec793829669a248910f1cb75",
@@ -2415,18 +2415,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6175cf448f6db00b9be0767d9340e5048b43b570c4cbf8a1e23a57e50a876ff5",
+    "GRAPH_REPORT.md": "e24fafe0cfa36ac3076d509ffe53c905988563e2890f259da7cfaa85b585acd5",
     "communities.json": "9b687421973fa5f8ade76d1912cf487336efa603857b17f713411b03ba00b82b",
-    "graph.html": "11dd002b04fea1e12602ddfa26f8699c2cbc6500d9f4a1a1ad3eda753b2e0353",
-    "graph.json": "3751dd30c0a64f8f9e106d40938925e879c17495a69b5c9371b91105d9ddc46f"
+    "graph.html": "b2b6e8072df197adff33e1030e7f02daa2cd675d3a1edcfa3eecdbc676995fcd",
+    "graph.json": "eb6803c089531c450c8061d230fc1c1ecf090f535b406674a2ab1c0cd829b377"
   },
   "schema_version": 1,
-  "source_commit": "49a668d582d76bdc251906417c0dc8ee4ecb7915",
-  "source_fingerprint": "fecdd5d514191e5e4d3b618937e7f0a99822f140d9d65ff47cd9a53c3c680c92",
+  "source_commit": "76364f61fe277e781af95b59276d6c75047d4ec2",
+  "source_fingerprint": "306a719ca30a004a1b39d4b1ae5eb5575ad8a8391d1e35a61906308686b1b839",
   "working_tree_changes": [
-    "server/tmux-fixture-root.test.ts",
-    "server/tmux-test-helpers.integration.test.ts",
-    "server/tmux-test-helpers.test.ts",
-    "server/tmux-test-helpers.ts"
+    "server/tmux-test-helpers.integration.test.ts"
   ]
 }

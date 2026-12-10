@@ -4604,7 +4604,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : ''
     const restoreFocus = () => {
       if (settingsExitFocus.current !== request) return
-      if (focusMoved() || document.querySelector('[aria-modal="true"], [role="alertdialog"]')) {
+      if (focusMoved() || document.querySelector('[aria-modal="true"]')) {
         cancel()
         return
       }

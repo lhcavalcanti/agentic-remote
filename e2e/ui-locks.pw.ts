@@ -664,6 +664,25 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
     }
 
     if (viewport.name === 'phone') {
+      test('restores the model opener beside an inline Oracle confirmation', async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+        try {
+          const oracle = page.getByRole('dialog', { name: 'Oracle' })
+          await oracle.getByRole('button', { name: 'Start a new conversation', exact: true }).press('Enter')
+          const confirmation = oracle.getByRole('alertdialog', { name: 'Start a new conversation' })
+          await expect(confirmation).toBeVisible()
+          const model = oracle.getByRole('button', { name: /^Oracle model:/ })
+          await model.press('Enter')
+          const settings = page.getByRole('main', { name: 'App settings' })
+          await settings.getByRole('button', { name: 'Close settings' }).press('Enter')
+          await expect(settings).toBeHidden()
+          await expect(confirmation).toBeVisible()
+          await expect(model).toBeFocused()
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
       for (const moveFocus of [false, true]) {
         test(moveFocus ? 'does not take newer focus after a delayed paint'
           : 'keeps the model opener pending through a delayed paint', async ({ page, baseURL }) => {

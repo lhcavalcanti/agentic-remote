@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { SettingsPageNavigationContext } from '../../../settings/settings-page-navigation'
 import { PhoneNavBar } from './PhoneNavBar'
 
 afterEach(cleanup)
@@ -47,7 +48,7 @@ it('shows a live Sessions badge with an accessible count without changing the bu
   const sessions = screen.getByRole('button', { name: 'Sessions' })
   expect(sessions.getAttribute('aria-describedby')).toBeTruthy()
   expect(screen.getByText('2', { exact: true }).getAttribute('aria-hidden')).toBe('true')
-  expect(screen.getByText('2 sessions need you')).toBeTruthy()
+  expect(screen.getByText('2 sessions need you').hasAttribute('hidden')).toBe(true)
   fireEvent.click(sessions)
   expect(actions.onSessions).toHaveBeenCalledOnce()
 
@@ -56,4 +57,18 @@ it('shows a live Sessions badge with an accessible count without changing the bu
   rerender(bar(0))
   expect(sessions.hasAttribute('aria-describedby')).toBe(false)
   expect(screen.queryByText(/sessions? needs? you/)).toBeNull()
+})
+
+it('marks only Settings as current even if Oracle remains open behind it', () => {
+  const actions = { onOracle: vi.fn(), onSessions: vi.fn(), onSettings: vi.fn(), onNewSession: vi.fn() }
+  render(<SettingsPageNavigationContext.Provider value={true}>
+    <PhoneNavBar {...actions}
+      oracle={{ available: true, status: 'idle', unread: false, queued: 0 }}
+      needsCount={0} oracleOpen={true} sessionsOpen={false} />
+  </SettingsPageNavigationContext.Provider>)
+  const bar = screen.getByRole('navigation', { name: 'Phone navigation' }).parentElement
+  expect(bar?.hasAttribute('data-settings-active')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page')
+  expect(screen.getByRole('button', { name: 'Sessions' }).hasAttribute('aria-current')).toBe(false)
+  expect(screen.getByRole('button', { name: 'Oracle' }).getAttribute('aria-expanded')).toBe('false')
 })

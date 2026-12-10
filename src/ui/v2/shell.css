@@ -160,6 +160,14 @@
     display: none;
   }
 
+  :root[data-ui="v2"] .app-shell[data-settings-page] > .v2-phone-nav[data-settings-active] {
+    visibility: visible;
+  }
+
+  :root[data-ui="v2"] .app-shell[data-settings-page]:has(> .v2-phone-nav[data-settings-active]) > .v2-settings-surface {
+    inset-block-end: var(--v2-phone-nav-inset);
+  }
+
   :root[data-ui="v2"] .v2-phone-nav {
     position: absolute;
     z-index: 26;
@@ -213,7 +221,10 @@
   }
 
   :root[data-ui="v2"] .v2-phone-nav__action:not(:disabled):is([aria-current], [aria-expanded="true"]) {
-    color: var(--accent-foreground);
+    color: light-dark(
+      color-mix(in srgb, var(--accent-foreground) 45%, var(--text)),
+      color-mix(in srgb, var(--accent-foreground) 35%, var(--text))
+    );
   }
 
   :root[data-ui="v2"] .v2-phone-nav__icon {

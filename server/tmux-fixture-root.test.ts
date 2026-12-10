@@ -30,8 +30,11 @@ if (args.includes('start-server') && process.env.FAKE_START !== '0') {
   const format = args.at(-1)
   const foreign = root + '-other/tmux-' + process.getuid() + '/default'
   if (args.includes('list-panes')) console.log(pid + '\\t' + foreign + '\\n401')
-  else if (format.includes('socket_path')) console.log(pid + '\\t' + (process.env.FAKE_START === 'watchdog' ? socket : foreign))
+  else if (format.includes('socket_path')) console.log(pid + '\\t' + (process.env.FAKE_START === 'foreign' ? foreign : socket))
   else console.log(pid)
+} else if (args.includes('if-shell') && process.env.FAKE_START === 'replacement') {
+  const otherwise = args.at(-1)
+  if (otherwise.startsWith('display-message -p ')) console.log(otherwise.slice('display-message -p '.length))
 } else {
   console.error('fake tmux refused command at ' + socket)
   process.exitCode = 1
@@ -54,7 +57,7 @@ async function fixtureScript(body: string, temp = scratch, start = '0') {
   // environment is inherited, even when running from a managed tmux pane.
   const { stdout } = await execute(process.execPath, [
     '--import', import.meta.resolve('tsx'), '--input-type=module', '--eval', `
-    const { readFile } = await import('node:fs/promises')
+    const { readFile, writeFile } = await import('node:fs/promises')
     const { isolatedTmuxEnv, createIsolatedTmuxRoot, stopIsolatedTmuxServer, retireAbandonedTmuxRoot, tmuxFixtureOwnerFile } = await import(${JSON.stringify(helpers)})
     process.env.FAKE_PID = String(process.pid)
     const attempt = async (fn) => {
@@ -127,5 +130,27 @@ describe.skipIf(process.platform !== 'linux')('fixture root guard with a fake tm
     expect(calls.some(({ args }) => args.includes('list-panes'))).toBe(true)
     expect(calls.some(({ args }) => args.includes('kill-server'))).toBe(false)
     expect(errors).toEqual({ error: expect.stringMatching(/unexpected.*socket/i), signalled: [] })
+  })
+
+  it('surfaces a shutdown guard miss instead of treating it as successful shutdown', async () => {
+    const { errors } = await fixtureScript(`
+      const root = await createIsolatedTmuxRoot()
+      console.log(JSON.stringify(await attempt(() => stopIsolatedTmuxServer(root))))
+    `, scratch, 'replacement')
+    expect(errors).toMatch(/identity changed before shutdown/i)
+  })
+
+  it('rejects a root taken over during the unreported watchdog startup wait', async () => {
+    const { calls, errors } = await fixtureScript(`
+      const root = await createIsolatedTmuxRoot()
+      const marker = root + '/' + tmuxFixtureOwnerFile
+      const token = await readFile(marker, 'utf8')
+      const retirement = attempt(() => retireAbandonedTmuxRoot(root, token))
+      await new Promise(resolve => setTimeout(resolve, 100))
+      await writeFile(marker, 'replacement-owner')
+      console.log(JSON.stringify(await retirement))
+    `, scratch, 'watchdog')
+    expect(calls.map(({ args }) => args.includes('start-server'))).toEqual([true])
+    expect(errors).toMatch(/unknown tmux fixture root/i)
   })
 })

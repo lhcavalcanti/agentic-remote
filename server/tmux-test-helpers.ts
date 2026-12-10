@@ -29,7 +29,7 @@ interface ProcessStat extends ServerIdentity {
 
 const ownedServers = new Map<string, ServerIdentity>()
 const lifelines = new Map<string, Writable>()
-const fixtureRoots = new Set<string>()
+const fixtureRoots = new Map<string, string>()
 
 function fixtureSocket(root: string): string {
   if (!root || root === path.parse(root).root || !path.isAbsolute(root) ||
@@ -57,6 +57,9 @@ function registeredSocket(root: string): string {
 async function runFixtureTmux(root: string, args: string[]) {
   const socket = registeredSocket(root)
   const directory = path.dirname(socket)
+  if (!await fixtureStillOwned(root, fixtureRoots.get(root))) {
+    throw new Error(`Missing tmux fixture root: ${root}`)
+  }
   await Promise.all([
     assertFixturePath(directory),
     assertFixturePath(socket, true),
@@ -103,7 +106,7 @@ export async function createIsolatedTmuxRoot(): Promise<string> {
     await mkdir(path.dirname(socket), { mode: 0o700 })
     const token = randomUUID()
     await writeFile(path.join(root, tmuxFixtureOwnerFile), token, { flag: 'wx', mode: 0o600 })
-    fixtureRoots.add(root)
+    fixtureRoots.set(root, token)
     lifeline = await superviseAbandonment(root, token)
   } catch (error) {
     // Nothing has run in the namespace yet.
@@ -206,31 +209,41 @@ async function superviseAbandonment(root: string, token: string): Promise<Writab
  */
 export async function retireAbandonedTmuxRoot(root: string, token: string, reported: string | undefined): Promise<void> {
   fixtureSocket(root)
+  if (!await fixtureStillOwned(root, token)) return
+  if (reported === undefined) await new Promise((resolve) => setTimeout(resolve, abandonedStartSettleMs))
+  // The root may have been retired or replaced while its start was settling.
+  if (!await fixtureStillOwned(root, token)) return
+  const previous = fixtureRoots.get(root)
+  fixtureRoots.set(root, token)
+  try {
+    const owned = reported === undefined ? undefined : reportedIdentity(reported)
+    await retireNamespace(root, owned, true)
+    if (await fixtureStillOwned(root, token)) await rm(root, { recursive: true, force: true })
+  } catch (error) {
+    if (await fixtureStillOwned(root, token).catch(() => false)) {
+      const reason = error instanceof Error ? error.stack : String(error)
+      await writeFile(path.join(root, abandonedRetirementFailure), `${reason}\n`).catch(() => {})
+    }
+    throw error
+  } finally {
+    if (previous === undefined) fixtureRoots.delete(root)
+    else fixtureRoots.set(root, previous)
+  }
+}
+
+async function fixtureStillOwned(root: string, token: string | undefined): Promise<boolean> {
   let canonical: string
   try {
     canonical = await realpath(root)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
     throw error
   }
   if (canonical !== root || !token ||
       await readFile(path.join(root, tmuxFixtureOwnerFile), 'utf8').catch(() => undefined) !== token) {
     throw new Error(`Unknown tmux fixture root: ${root}`)
   }
-  fixtureRoots.add(root)
-  try {
-    const owned = reported === undefined ? undefined : reportedIdentity(reported)
-    // A `start-server` client can outlive a creator killed while it ran.
-    if (!owned) await new Promise((resolve) => setTimeout(resolve, abandonedStartSettleMs))
-    await retireNamespace(root, owned, true)
-    await rm(root, { recursive: true, force: true })
-  } catch (error) {
-    const reason = error instanceof Error ? error.stack : String(error)
-    await writeFile(path.join(root, abandonedRetirementFailure), `${reason}\n`).catch(() => {})
-    throw error
-  } finally {
-    fixtureRoots.delete(root)
-  }
+  return true
 }
 
 function reportedIdentity(reported: string): ServerIdentity {
@@ -262,9 +275,10 @@ export function isolatedTmuxEnv(root: string): NodeJS.ProcessEnv {
 
 export async function stopIsolatedTmuxServer(root: string): Promise<void> {
   registeredSocket(root)
+  const token = fixtureRoots.get(root)
   await retireNamespace(root, ownedServers.get(root), false)
+  if (await fixtureStillOwned(root, token)) await rm(root, { recursive: true, force: true })
   ownedServers.delete(root)
-  await rm(root, { recursive: true, force: true })
   fixtureRoots.delete(root)
   // Only a teardown that succeeded may stop the watchdog watching.
   lifelines.get(root)?.destroy()
@@ -292,10 +306,13 @@ async function parseFixtureServer(root: string, stdout: string): Promise<number>
   return parsePid(pid, 'owned tmux server')
 }
 
-async function killFixtureServer(root: string, pid: number): Promise<void> {
+async function killFixtureServer(root: string, pid: number): Promise<boolean> {
   // The explicitly addressed socket can be rebound after a separate probe.
   // Check PID on the same connection that would carry the shutdown command.
-  await runFixtureTmux(root, ['if-shell', '-F', `#{==:#{pid},${pid}}`, 'kill-server'])
+  const { stdout } = await runFixtureTmux(root, [
+    'if-shell', '-F', `#{==:#{pid},${pid}}`, 'kill-server', 'display-message -p fixture-shutdown-refused',
+  ])
+  return stdout.trim() === ''
 }
 
 /**
@@ -316,13 +333,15 @@ async function retireOwnedServer(root: string, owned: ServerIdentity, panes: boo
   assertSameIdentity(owned, await serverIdentity(owned.pid))
   if (panes) await terminatePanes(root, owned.pid)
   let failure: unknown
+  let matched = true
   try {
-    await killFixtureServer(root, owned.pid)
+    matched = await killFixtureServer(root, owned.pid)
   } catch (error) {
     // kill-server can fail once its server has begun exiting; the exact
     // process is the evidence either way.
     failure = error
   }
+  if (!matched) throw new Error('Owned tmux server identity changed before shutdown')
   if (!(await retirement(owned))) {
     throw failure ?? new Error(`Timed out waiting for owned tmux server PID ${owned.pid} to retire`)
   }
@@ -342,11 +361,13 @@ async function retireDiscoveredServer(root: string, panes: boolean): Promise<voi
     assertSameIdentity(identity, current)
     if (confirmedPid !== undefined && !retired(current)) {
       if (panes) await terminatePanes(root, pid)
+      let matched = true
       try {
-        await killFixtureServer(root, pid)
+        matched = await killFixtureServer(root, pid)
       } catch (error) {
         if (!(await noTmuxServer(error))) throw error
       }
+      if (!matched) throw new Error('Owned tmux server identity changed before shutdown')
     }
 
     // The client can exit before its server. Keep the namespace intact until

@@ -810,9 +810,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 312,
+  "communities": 300,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32437,
+  "edges": 32441,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1603,11 +1603,11 @@
     "server/tmux-errors.integration.test.ts": "34381c2eafae542e1cf4ba56ab532d7315c41e1d42d860101a76ecb81094b408",
     "server/tmux-errors.test.ts": "66b36e80ccd48434c00d7cb27c6b8016a7745ba12bc5d01fe65d070ebf12d6a1",
     "server/tmux-errors.ts": "2c205965ce6ea3baa1f20607258890902d524b010fa05cb674354f595fd0eaad",
-    "server/tmux-fixture-root.test.ts": "74c195093dfc373a91c904feb2af92514471981882da63f1117c230076463b87",
+    "server/tmux-fixture-root.test.ts": "3aa9fbcbf4c287e0b001be8e66c1e28414b9cb1ccdda1db186f05c9ac57010dd",
     "server/tmux-fixture-watchdog.ts": "a576e4831d1a1a6f7c14602f303c07988d692da3aeef6a0f37e537fd382f938b",
-    "server/tmux-test-helpers.integration.test.ts": "f550335588ceb6778f7fa2e7d88daf5884fbfe0ddd2b632eebcafcf7711897ae",
-    "server/tmux-test-helpers.test.ts": "1e81f71fd6af01b11998a543c7ae5394aec46973e209c8d859168521f741f6c4",
-    "server/tmux-test-helpers.ts": "8a58ffea215063c67855e7beb5f65ecfbaefe50d358d66fa8246114947ba5cc5",
+    "server/tmux-test-helpers.integration.test.ts": "478260b69abe29e6ed3b5c89899a11b49efa16433815f40cf6af92eea05b68fc",
+    "server/tmux-test-helpers.test.ts": "510624b773fb1a18b460a1afa022a4e141a6409392098ec6cf1860cf89bb2fc5",
+    "server/tmux-test-helpers.ts": "bc6430c917d4d694d33d31665f04643f0b5de5dd8e42a7bafe1f5e0fb118348b",
     "server/transcript-test-helpers.ts": "4ce718e633ba153c02b01cf80c3674fb1e3bbc1dec793829669a248910f1cb75",
     "server/transcript-window-query.ts": "48d1c3060920f58dc4edaf9799d78bcabd4fbba613ed2ed8d854dd25cec90e8b",
     "server/transcription-app.test.ts": "b42779769b617cdea5d0242e06a3a729a80b3771d042f880be1b163fcb82bcda",
@@ -2019,7 +2019,7 @@
     "vite.config.ts": "93bf06f4ab0e8896b8d25388477b57b96a35f983953ba6ef4c8b08bea4eb876a"
   },
   "mode": "local-ast-only",
-  "nodes": 11175,
+  "nodes": 11176,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2415,30 +2415,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "62e039bde1c744047fcfff0fa270787b8b1b4daf831f4e9b2757bac788bdd0c2",
-    "communities.json": "d7b4dddb8d0dbb4a61533092aa39cba20ed89f4dec4ab3a404aa16171488a743",
-    "graph.html": "fb4b26a9acd1bb77e1b80e2696457d1c53d531796e38203f1fc8ad7b23d9f2d3",
-    "graph.json": "557e07fa1e952c191562df9556e078f0317ad45026b3bc165d06e9eb45147b11"
+    "GRAPH_REPORT.md": "6175cf448f6db00b9be0767d9340e5048b43b570c4cbf8a1e23a57e50a876ff5",
+    "communities.json": "9b687421973fa5f8ade76d1912cf487336efa603857b17f713411b03ba00b82b",
+    "graph.html": "11dd002b04fea1e12602ddfa26f8699c2cbc6500d9f4a1a1ad3eda753b2e0353",
+    "graph.json": "3751dd30c0a64f8f9e106d40938925e879c17495a69b5c9371b91105d9ddc46f"
   },
   "schema_version": 1,
-  "source_commit": "8c8646d48924baebd549e00eb4ee7d07f19bc3e9",
-  "source_fingerprint": "bed028e70575c907d91f13230e0169418e94b268262287a958e5d4a16f421236",
+  "source_commit": "49a668d582d76bdc251906417c0dc8ee4ecb7915",
+  "source_fingerprint": "fecdd5d514191e5e4d3b618937e7f0a99822f140d9d65ff47cd9a53c3c680c92",
   "working_tree_changes": [
-    "package.json",
-    "server/active-sessions.test.ts",
-    "server/send-matrix.integration.test.ts",
-    "server/terminal-form-viewport.test.ts",
-    "server/terminal-queue-delivery.test.ts",
-    "server/terminal-session.test.ts",
-    "server/terminal-startup-queue.test.ts",
     "server/tmux-fixture-root.test.ts",
-    "server/tmux-fixture-watchdog.ts",
     "server/tmux-test-helpers.integration.test.ts",
     "server/tmux-test-helpers.test.ts",
-    "server/tmux-test-helpers.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "vite.config.ts"
+    "server/tmux-test-helpers.ts"
   ]
 }

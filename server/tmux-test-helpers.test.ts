@@ -10,8 +10,9 @@ import {
   stopIsolatedTmuxServer,
 } from './tmux-test-helpers.js'
 
-const { execute, watchdog, readProc, marker, token } = vi.hoisted(() => ({
+const { execute, watchdog, readProc, marker, token, ownership } = vi.hoisted(() => ({
   execute: vi.fn(), watchdog: vi.fn(), readProc: vi.fn(), marker: '.tmux-fixture-owner', token: 'fixture-owner-token',
+  ownership: new Map<string, string>(),
 }))
 
 vi.mock('node:child_process', () => ({
@@ -22,7 +23,10 @@ vi.mock('node:child_process', () => ({
       expect(socket).toBe(path.join(options.env.TMUX_TMPDIR!, `tmux-${process.getuid!()}`, 'default'))
       expect(options.env).toMatchObject({ TMUX: '', TMUX_PANE: '' })
       if (command[0] === 'if-shell') {
-        expect(command).toEqual(['if-shell', '-F', expect.stringMatching(/^#\{==:#\{pid\},\d+\}$/), 'kill-server'])
+        expect(command).toEqual([
+          'if-shell', '-F', expect.stringMatching(/^#\{==:#\{pid\},\d+\}$/), 'kill-server',
+          'display-message -p fixture-shutdown-refused',
+        ])
         return execute(file, ['kill-server'], options)
       }
       const panes = command.indexOf('list-panes')
@@ -39,7 +43,8 @@ vi.mock('node:child_process', () => ({
 vi.mock('node:fs/promises', () => ({
   mkdir: vi.fn(),
   mkdtemp: vi.fn(),
-  readFile: (file: string, ...args: unknown[]) => file.endsWith(`/${marker}`) ? Promise.resolve(token) : readProc(file, ...args),
+  readFile: (file: string, ...args: unknown[]) =>
+    file.endsWith(`/${marker}`) ? Promise.resolve(ownership.get(file) ?? token) : readProc(file, ...args),
   realpath: vi.fn(),
   rm: vi.fn(),
   writeFile: vi.fn(),
@@ -94,6 +99,7 @@ function fakeWatchdog({ spawnError, writeError }: { spawnError?: Error, writeErr
 beforeEach(() => {
   vi.resetAllMocks()
   vi.useFakeTimers()
+  ownership.clear()
   killed = false
   state = 'S'
   start = '100'
@@ -114,7 +120,9 @@ beforeEach(() => {
   vi.mocked(rm).mockResolvedValue()
   vi.mocked(mkdir).mockResolvedValue(undefined)
   vi.mocked(realpath).mockImplementation(async (file) => String(file))
-  vi.mocked(writeFile).mockResolvedValue()
+  vi.mocked(writeFile).mockImplementation(async (file, value) => {
+    if (typeof file === 'string' && file.endsWith(`/${marker}`)) ownership.set(file, String(value))
+  })
   vi.mocked(mkdtemp).mockImplementation(async () => `/owned/initialized-${++fixtures}`)
   vi.mocked(noTmuxServer).mockResolvedValue(false)
   lifelines = []

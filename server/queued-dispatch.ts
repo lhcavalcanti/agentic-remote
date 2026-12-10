@@ -304,6 +304,10 @@ export class QueuedDispatches {
       if (target) throw queueConflict('Queued prompt not found. Your rewritten text has not been sent.')
       return undefined
     }
+    if (original.folderTrustRequestId) {
+      if (target) throw queueConflict('Folder trust must be granted before dispatching this message.')
+      return undefined
+    }
     const command = target
       ? target.content.trimStart().startsWith('/')
       : original.command === true
@@ -341,7 +345,8 @@ export class QueuedDispatches {
             session.queuedDispatch || session.failedPrompt ||
             !session.queuedPrompts?.some((entry) =>
               entry.id === original.id && entry.content === original.content &&
-              entry.createdAt === original.createdAt && entry.command === original.command)
+              entry.createdAt === original.createdAt && entry.command === original.command &&
+              !entry.folderTrustRequestId)
           ) {
             throw queueConflict('The queued prompt changed before it could be claimed. Nothing was sent.')
           }

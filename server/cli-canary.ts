@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
@@ -196,17 +196,15 @@ export function createCliCanary(options: {
   alert(message: string): void
   cancel?(): Promise<void>
 }): CliCanary {
-  // An empty folder of its own, so the probe reads no project's instructions.
-  const workspace = path.join(options.dataDirectory, 'cli-canary')
   const state = cliCanaryStateFile(path.join(options.dataDirectory, 'cli-canary.json'))
   return new CliCanary({
     available: () => execFileAsync('tmux', ['-V'], { timeout: 15_000 }).then(() => true, () => false),
     readVersion: () => readCopilotVersion(options.copilotBin),
-    // Made afresh for every attempt, so nothing one leaves behind reaches the
-    // next, and removed afterwards.
+    // Use a new path, not just a new directory, so a remembered trust
+    // decision from a previous probe cannot hide the startup prompt.
     probe: async (signal) => {
-      await rm(workspace, { recursive: true, force: true })
-      await mkdir(workspace, { recursive: true })
+      await mkdir(options.dataDirectory, { recursive: true })
+      const workspace = await mkdtemp(path.join(options.dataDirectory, 'cli-canary-'))
       try {
         await options.probe(workspace, signal)
       } finally {

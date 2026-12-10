@@ -163,6 +163,7 @@ import {
   composerHoldsText,
   isTerminalAgentWorking,
   isTerminalOverlay,
+  isTerminalFolderTrustPermission,
   isTerminalSessionInUseConflict,
   terminalInputReady,
   isTerminalSessionInUsePrompt,
@@ -5869,6 +5870,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ),
           )
         }
+        const queueForTrust = async () => {
+          if (answers || replaceTerminalDraft) return undefined
+          const trust = await this.terminalController.pendingPermission?.(sessionId)
+          if (!trust || !isTerminalFolderTrustPermission(trust)) return undefined
+          return this.enqueueTerminalPrompt(sessionId, content, false, undefined, delivery, false, false, trust)
+        }
+        const awaitingTrust = await queueForTrust()
+        if (awaitingTrust) return awaitingTrust
         const canHandleStartup =
           !(pane && isTerminalSessionInUseConflict(pane)) &&
           (ownsStartup ||
@@ -5883,6 +5892,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           ((await this.terminalController.resolveStartupPrompt?.(sessionId)) ??
             false)
         if (!resolvedStartup) {
+          if (canHandleStartup) {
+            const awaitingTrust = await queueForTrust()
+            if (awaitingTrust) return awaitingTrust
+          }
           // Carries a status so the reason reaches the reader: an unclassified
           // failure is reported as a generic server error, which would leave
           // them no better off than the silent loss this replaces.
@@ -6638,6 +6651,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delivery?: DeliveryBoundary,
     steer = false,
     priority = false,
+    folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     const prompt: QueuedPrompt = {
       id: randomUUID(),
@@ -6658,11 +6672,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             answers,
             priority,
           )
-        : await this.store.enqueuePrompt(sessionId, prompt)
+        : await this.store.enqueuePrompt(sessionId, prompt, false, folderTrust)
       if (delivery) delivery.accepted = true
       this.admissions.markCommitted(sessionId)
-      if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
-      else this.sdkDrainRequested.add(sessionId)
+      if (!folderTrust) {
+        if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
+        else this.sdkDrainRequested.add(sessionId)
+      }
       this.publish(queued)
       delivery?.ordered?.()
       return queued
@@ -6677,6 +6693,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delivery?: DeliveryBoundary,
     steer = false,
     priority = false,
+    folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
@@ -6700,6 +6717,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         boundary,
         steer,
         priority,
+        folderTrust,
       )
     } catch (error) {
       if (
@@ -6712,7 +6730,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    if (!wasIdle) {
+    if (!wasIdle || folderTrust) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
       return queued
@@ -8683,7 +8701,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     requestId: string,
     optionId: string,
   ): Promise<SessionDetail> {
-    return this.publicSession(await this.replyPermissionInternal(sessionId, requestId, optionId))
+    const reply = () => this.replyPermissionInternal(sessionId, requestId, optionId)
+    const folderTrust = this.store.inspect(sessionId, ({ pendingPermission }) =>
+      pendingPermission?.requestId === requestId && isTerminalFolderTrustPermission(pendingPermission),
+    )
+    return this.publicSession(await (folderTrust ? this.serializeTerminalAdmission(sessionId, reply) : reply()))
   }
 
   private async replyPermissionInternal(
@@ -8772,16 +8794,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.store.claimTerminalRecovery(sessionId)
     }
 
-    const continuation = terminalReplied
-      ? await this.terminalContinuationState(
+    const folderTrust = terminalReplied && isTerminalFolderTrustPermission(request)
+      ? optionId === 'terminal:stop' ? 'deny' : 'allow'
+      : undefined
+    const continuation = folderTrust === 'allow'
+      ? { status: 'idle' as const }
+      : terminalReplied ? await this.terminalContinuationState(
           sessionId,
           this.answeredTerminalPermissions.get(sessionId)?.repliedAt,
         )
       : { status: 'running' as const, activity: 'Continuing' }
     const updated = await this.store.clearPendingRequest(
-      sessionId, 'pendingPermission', requestId, continuation,
+      sessionId, 'pendingPermission', requestId, continuation, folderTrust,
     )
     this.publish(updated)
+    if (folderTrust === 'allow' && updated.queuedPrompts?.length) {
+      this.clearTerminalQueueRetry(sessionId)
+      this.wakeTerminalQueue(sessionId)
+    }
     return this.publicSession(updated)
   }
 
@@ -12197,6 +12227,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!next) {
         this.clearTerminalQueueRetry(sessionId)
         this.startupTerminalQueues.delete(sessionId)
+        return false
+      }
+      if (next.folderTrustRequestId) {
+        this.clearTerminalQueueRetry(sessionId)
         return false
       }
       if (startup && !this.hasStartupQueueLifecycle(sessionId, stored)) {

@@ -46,7 +46,7 @@ import {
 } from './tmux-test-helpers.js'
 import * as tmuxErrors from './tmux-errors.js'
 import { sessionScopeAvailable } from './session-scope.js'
-import { fixtureReceiptWriter, readyComposer } from './terminal-test-fixtures.js'
+import { clippedFolderTrustPane, fixtureReceiptWriter, readyComposer, scrolledFolderTrustPane } from './terminal-test-fixtures.js'
 
 const execFileAsync = promisify(execFile)
 const directories: string[] = []
@@ -690,7 +690,7 @@ ${script}
   it('probes startup at 80 columns through folder trust, then removes its tmux session', async () => {
     const { controller, receipt, workspace } = await probeFixture(`
 const makeComposer = ${readyComposer.toString()}
-draw(${JSON.stringify(folderTrustPane)})
+draw(${JSON.stringify(clippedFolderTrustPane)})
 process.stdin.on('data', (data) => {
   state.keys += data.toString()
   writeReceipt(state)
@@ -717,7 +717,7 @@ process.on('SIGHUP', () => {
     // Returned only once Copilot had finished shutting down.
     const seen = JSON.parse(await readFile(receipt, 'utf8'))
     expect(seen).toMatchObject({ columns: 80, cwd: workspace, shutDown: true })
-    expect(seen.keys.endsWith('\r')).toBe(true)
+    expect(seen.keys).toBe('\r')
     expect(await probeSessions()).toEqual([])
     expect(await controller.has(sessionId)).toBe(false)
   }, 30_000)
@@ -2938,7 +2938,7 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
     },
   )
 
-  it('exposes the folder-trust prompt as an explicit one-session permission', () => {
+  it('exposes the folder-trust prompt as an explicit permission', () => {
     const permission = parseTerminalPermission(folderTrustPane)
     expect(permission).toMatchObject({
       title: 'Trust folder for this session: /work/checkout',
@@ -2946,7 +2946,8 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
       choiceCount: 3,
       options: [
         { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
-        { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
+        { optionId: 'terminal:stop', name: "Don't trust", kind: 'reject_once' },
       ],
     })
     expect(isTerminalOverlay(folderTrustPane)).toBe(true)
@@ -2956,6 +2957,44 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
     expect(parseTerminalPermission(
       folderTrustPane.replace('/work/checkout', '/work/other'),
     )?.requestId).not.toBe(permission?.requestId)
+  })
+
+  it('recognizes all trust choices in the clipped CLI capture without depending on its question', () => {
+    const permission = parseTerminalPermission(clippedFolderTrustPane)
+    expect(permission).toMatchObject({
+      title: 'Trust folder for this session: /home/user/tmp-trust-858-project',
+      choiceCount: 3,
+      options: [
+        { optionId: 'terminal:allow', kind: 'allow_once' },
+        { optionId: 'terminal:trust-always', kind: 'allow_always' },
+        { optionId: 'terminal:stop', kind: 'reject_once' },
+      ],
+    })
+    expect(parseTerminalPermission(scrolledFolderTrustPane)?.requestId).toBe(permission?.requestId)
+    expect(parseTerminalPermission(clippedFolderTrustPane
+      .replace('Confirm folder trust', 'Trust this folder')
+      .replace('Do you trust the files in this folder?', 'Allow Copilot to use these files?'),
+    )?.requestId).toBe(permission?.requestId)
+  })
+
+  it('does not infer a missing trust choice without paging or from a quoted capture', () => {
+    expect(parseTerminalPermission(
+      clippedFolderTrustPane.replace('pgup/pgdn to scroll · ', ''),
+    )).toBeUndefined()
+    const quoted = clippedFolderTrustPane.split('\n').slice(3)
+      .map((line) => `│ ${line} │`).join('\n')
+    expect(parseTerminalPermission([
+      '╭────────╮',
+      '│ Print trust instructions │',
+      quoted,
+      '│ Do you want to run this │',
+      '│ command? │',
+      '│ ❯ 1. Yes │',
+      '│   2. No, and tell Copilot what to do differently │',
+      '│ ↑/↓ to navigate · enter to select · esc to cancel │',
+      '╰────────╯',
+    ].join('\n'))?.title ?? '').not.toMatch(/^Trust folder/)
+    expect(parseTerminalPermission(`${clippedFolderTrustPane}\n${readyComposer()}`)).toBeUndefined()
   })
 
   it('does not trust a changed option layout or a folder prompt in scrollback', () => {
@@ -2969,6 +3008,57 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
       '╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀',
       ' ← open sidebar · / commands · tab next tab',
     ].join('\n'))).toBeUndefined()
+  })
+
+  it.each([
+    ['terminal:allow', 'once'],
+    ['terminal:trust-always', 'always'],
+    ['terminal:stop', 'no'],
+  ])('selects %s from a scrolled folder-trust prompt', async (optionId, answer) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'terminal-trust-test-'))
+    directories.push(directory)
+    const executable = path.join(directory, 'copilot-trust.mjs')
+    const receipt = path.join(directory, 'decision.json')
+    const sessionId = randomUUID()
+    await writeFile(executable, `
+${fixtureReceiptWriter(receipt)}
+let selected = 3
+const pane = ${JSON.stringify(scrolledFolderTrustPane)}.replace('❯ 3.', '  3.')
+function draw() {
+  process.stdout.write('\\x1b[2J\\x1b[H' + pane.replace('  ' + selected + '.', '❯ ' + selected + '.').replaceAll('\\n', '\\r\\n'))
+}
+process.stdin.setRawMode(true)
+process.stdin.on('data', (buffer) => {
+  for (const key of buffer.toString().match(/\\x1b\\[[AB]|\\x1b|\\r|./g) || []) {
+    if (key === '\\x1b') writeReceipt('no')
+    else if (key === '\\r') writeReceipt(['once', 'always', 'no'][selected - 1])
+    else {
+      selected = (selected + (key === '\\x1b[A' ? 1 : 3)) % 3 + 1
+      draw()
+    }
+  }
+})
+draw()
+`)
+    const tmuxSession = `agentic-trust-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    const panePid = Number((await execFileAsync('tmux', [
+      'new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', tmuxSession, '-x', '80', '-y', '24',
+      process.execPath, executable, '--session-id', sessionId,
+    ])).stdout.trim())
+    await waitForProcessCommand(panePid, [executable])
+    const copilotHome = path.join(directory, 'copilot-home')
+    const sessionDirectory = path.join(copilotHome, 'session-state', sessionId)
+    await mkdir(sessionDirectory, { recursive: true })
+    await writeFile(path.join(sessionDirectory, `inuse.${panePid}.lock`), `${panePid}\n`)
+    vi.stubEnv('COPILOT_HOME', copilotHome)
+    const controller = new TmuxTerminalSessionController()
+    const permission = await controller.pendingPermission(sessionId)
+    if (!permission) throw new Error('Folder trust prompt was not detected')
+
+    await expect(controller.replyPermission(sessionId, permission, optionId)).resolves.toBe(true)
+    expect(await eventually(() => readFile(receipt, 'utf8').catch(() => ''), Boolean))
+      .toBe(JSON.stringify(answer))
   })
 
   it.each(['accept', 'cancel', 'decline'] as const)(
@@ -3578,6 +3668,7 @@ Permission request (1 remaining)
       kind: 'terminal',
       options: [
         { optionId: 'terminal:allow' },
+        { optionId: 'terminal:trust-always' },
         { optionId: 'terminal:stop' },
       ],
     })
@@ -3677,8 +3768,13 @@ Permission request (1 remaining)
           kind: 'allow_once',
         },
         {
+          optionId: 'terminal:trust-always',
+          name: 'Always trust this folder',
+          kind: 'allow_always',
+        },
+        {
           optionId: 'terminal:stop',
-          name: 'Stop',
+          name: "Don't trust",
           kind: 'reject_once',
         },
       ],

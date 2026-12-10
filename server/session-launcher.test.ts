@@ -283,10 +283,15 @@ describe('SessionLauncher', () => {
     expect(onFolderTrusted).not.toHaveBeenCalled()
   })
 
-  it('approves only the session folder and waits for trust settlement before sending', async () => {
+  it.each([false, true])('approves only the session folder for this session (permanent choice shown=%s)', async (alwaysShown) => {
+    const options = trustPermission().options
+    if (alwaysShown) options.splice(1, 0, {
+      optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always',
+    })
     vi.mocked(host.readSession)
       .mockResolvedValueOnce(session({ pendingPermission: trustPermission({
         title: 'Trust folder for this session: /projects/\napp/',
+        options,
       }) }))
       .mockResolvedValueOnce(session({ pendingPermission: trustPermission() }))
     const target = { session: session({ title: 'Review app' }), folderTrust: 'auto-approve' as const }

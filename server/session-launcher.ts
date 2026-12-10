@@ -87,8 +87,11 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 function trustedFolderOf(permission: PendingPermission): string | undefined {
   if (permission.stale || permission.kind !== 'terminal' || permission.choiceCount !== 3) return undefined
   if (!permission.title.startsWith(FOLDER_TRUST_PREFIX)) return undefined
-  const [allow, stop, ...rest] = permission.options
-  if (rest.length || allow?.optionId !== 'terminal:allow' || allow.name !== 'Trust for this session'
+  const [allow, second, third] = permission.options
+  const stop = permission.options.length === 2 ? second
+    : permission.options.length === 3 && second?.optionId === 'terminal:trust-always' ? third
+      : undefined
+  if (allow?.optionId !== 'terminal:allow' || allow.name !== 'Trust for this session'
     || stop?.optionId !== 'terminal:stop') return undefined
   return permission.title.slice(FOLDER_TRUST_PREFIX.length).split('\n').map((part) => part.trim()).join('')
 }

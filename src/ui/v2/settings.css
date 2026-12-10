@@ -4,6 +4,14 @@
   visibility: hidden;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  /* The legacy duration override would otherwise transition inherited visibility. */
+  :root[data-ui="v2"] .app-shell > .manager-panel,
+  :root[data-ui="v2"] .app-shell > .manager-panel * {
+    transition-property: none;
+  }
+}
+
 :root[data-ui="v2"] .v2-settings-surface {
   position: absolute;
   inset: 0;

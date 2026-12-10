@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
@@ -9,6 +9,29 @@ import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscri
 const dialogFocusable =
   'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
 
+const sheetQuery = '(max-width: 960px)'
+
+function subscribeSheetLayout(notify: () => void) {
+  const media = window.matchMedia?.(sheetQuery)
+  media?.addEventListener?.('change', notify)
+  return () => media?.removeEventListener?.('change', notify)
+}
+
+function isSheetLayout() {
+  return window.matchMedia?.(sheetQuery)?.matches ?? window.innerWidth <= 960
+}
+
+export function DialogActions({ className, primary, cancel }: {
+  className: string
+  primary: ReactNode
+  cancel: ReactNode
+}) {
+  const sheet = useSyncExternalStore(subscribeSheetLayout, isSheetLayout)
+  const primaryAction = <Fragment key="primary">{primary}</Fragment>
+  const cancelAction = <Fragment key="cancel">{cancel}</Fragment>
+  return <div className={className}>{sheet ? [cancelAction, primaryAction] : [primaryAction, cancelAction]}</div>
+}
+
 export function DialogFrame({
   title,
   eyebrow,
@@ -18,14 +41,13 @@ export function DialogFrame({
   page = false,
 }: {
   title: string
-  eyebrow: string
+  eyebrow?: string
   onClose: () => void
   children: ReactNode
   className?: string
   page?: boolean
 }) {
   const dialog = useRef<HTMLElement>(null)
-  const pageTitle = useRef<HTMLHeadingElement>(null)
   const presentedAsPage = useRef(page)
   const titleId = useId()
   // Read while rendering, before the dialog is committed, so this is whatever
@@ -49,7 +71,6 @@ export function DialogFrame({
   const innermost = topFrame === frame
   const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
   const uiV2 = usePreviewFeature('uiV2')
-  const labelByTitle = page || uiV2
 
   useLayoutEffect(() => {
     if (!page && uiV2 && innermost && dialog.current) {
@@ -61,7 +82,7 @@ export function DialogFrame({
     if (!page) return
     const surface = dialog.current
     if (!surface?.contains(document.activeElement) && !innermostDialogFrame()) {
-      pageTitle.current?.focus({ preventScroll: true })
+      surface?.querySelector<HTMLHeadingElement>('.settings-navigation__title')?.focus({ preventScroll: true })
     }
   }, [page])
 
@@ -166,11 +187,21 @@ export function DialogFrame({
     }
   }, [opener, page])
 
+  const close = (
+    <button
+      aria-label={page ? 'Close settings' : 'Close'}
+      className={page ? 'icon-button v2-settings-page__close' : 'icon-button'}
+      onClick={onClose}
+      type="button"
+    >
+      <X size={20} />
+    </button>
+  )
   return (
     <div className={page ? 'v2-settings-surface' : 'dialog-backdrop'} role="presentation" onMouseDown={page ? undefined : onClose}>
       <section
-        aria-label={labelByTitle ? undefined : title}
-        aria-labelledby={labelByTitle ? titleId : undefined}
+        aria-label={page || !uiV2 ? title : undefined}
+        aria-labelledby={!page && uiV2 ? titleId : undefined}
         aria-modal={page ? undefined : true}
         className={page ? className : `dialog ${className || ''}`}
         onMouseDown={(event) => event.stopPropagation()}
@@ -178,20 +209,16 @@ export function DialogFrame({
         role={page ? 'main' : 'dialog'}
         tabIndex={-1}
       >
-        <div className={page ? 'v2-settings-page__header' : 'dialog__header'}>
-          <div>
-            {page ? null : <p className="eyebrow">{eyebrow}</p>}
-            <h2 id={labelByTitle ? titleId : undefined} ref={pageTitle} tabIndex={page ? -1 : undefined}>{title}</h2>
+        {page ? close : (
+          <div className="dialog__header">
+            <div>
+              {!uiV2 && eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+              <h2 id={uiV2 ? titleId : undefined}>{title}</h2>
+              {uiV2 && eyebrow ? <p className="dialog__subtitle">{eyebrow}</p> : null}
+            </div>
+            {close}
           </div>
-          <button
-            aria-label={page ? 'Close settings' : 'Close'}
-            className="icon-button"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={20} />
-          </button>
-        </div>
+        )}
         {signedOut && (page ? !topFrame : innermost) ? <SignInExpiredNotice placement="inline" /> : null}
         {children}
       </section>

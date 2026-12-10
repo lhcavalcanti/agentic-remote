@@ -110,8 +110,11 @@ it('opens Settings as a page with the same categories when UI v2 is enabled', as
   const page = screen.getByRole('main', { name: 'App settings' })
   expect(screen.queryByRole('dialog', { name: 'App settings' })).not.toBeInTheDocument()
   const categories = within(page).getByRole('navigation', { name: 'Settings categories' })
-  expect(within(categories).getAllByRole('button').map((button) => button.querySelector('span')?.firstChild?.textContent))
-    .toEqual(['Models', 'Folders', 'Remote machines', 'Oracle', 'Notifications', 'Interface', 'Skills', 'App'])
+  const buttons = within(categories).getAllByRole('button')
+  expect(buttons).toHaveLength(8)
+  for (const [index, name] of ['Models', 'Folders', 'Remote machines', 'Oracle', 'Notifications', 'Interface', 'Skills', 'App'].entries()) {
+    expect(buttons[index]).toHaveAccessibleName(new RegExp(`^${name}\\s*(?:Hub · every device|This device)$`))
+  }
   expect(within(page).getByRole('region', { name: 'Notifications' })).toBeInTheDocument()
   fireEvent.click(within(page).getByRole('button', { name: 'Close settings' }))
   expect(onClose).toHaveBeenCalledOnce()

@@ -208,7 +208,7 @@ function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<
   vi.mocked(getManager).mockResolvedValue(snapshot)
   const listeners = new Set<(event: ManagerEvent) => void>()
   const onOpenSession = vi.fn(() => true)
-  const onOpenSettings = vi.fn()
+  const onOpenSettings = vi.fn<Props['onOpenSettings']>()
   const props = {
     connectionEpoch: 1,
     subscribe: (listener: (event: ManagerEvent) => void) => {
@@ -761,7 +761,7 @@ describe('ManagerAssistant', () => {
     const box = editor.closest('.manager-composer__row')
     expect(box?.contains(model)).toBe(preview)
     fireEvent.click(model)
-    expect(onOpenSettings).toHaveBeenCalledWith(model)
+    expect(onOpenSettings.mock.lastCall?.[0]()).toBe(model)
   })
 
   it('says when the chosen model could not start', async () => {
@@ -956,19 +956,28 @@ describe('ManagerAssistant', () => {
     const panel = await openPanel()
     expect(within(panel).getByText('running')).toBeInTheDocument()
     const working = within(panel).queryByRole('img', { name: 'Oracle, working' })
-    const reply = within(panel).queryByRole('img', { name: 'Oracle, replied' })
+    const reply = within(panel).getByText('running').closest('.manager-message')!
+    const replyFace = reply.querySelector('[data-avatar="oracle"]')
     if (preview) {
       expect(working).toHaveAttribute('width', '48')
-      expect(reply).toHaveAttribute('width', '32')
+      expect(replyFace).toHaveAttribute('width', '32')
+      expect(replyFace).toHaveAttribute('data-state', 'idle')
+      expect(within(reply as HTMLElement).getByText('Oracle', { exact: true })).toBeInTheDocument()
     } else {
       expect(working).not.toBeInTheDocument()
-      expect(reply).not.toBeInTheDocument()
+      expect(replyFace).not.toBeInTheDocument()
     }
     rendered.markdown.length = 0
     rendered.times.length = 0
 
     emit({ type: 'manager.delta', messageId: 'r2', content: 'Checking' })
-    if (preview) expect(within(panel).getByRole('img', { name: 'Oracle, replying' })).toHaveAttribute('width', '32')
+    if (preview) {
+      const stream = within(panel).getByText('Checking', { exact: true }).closest('[aria-busy="true"]') as HTMLElement
+      const face = stream.querySelector('[data-avatar="oracle"]')
+      expect(face).toHaveAttribute('width', '32')
+      expect(face).toHaveAttribute('data-state', 'idle')
+      expect(within(stream).getByText('Oracle', { exact: true })).toBeInTheDocument()
+    }
     emit({ type: 'manager.delta', messageId: 'r2', content: 'Checking the tests' })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Message Oracle' }), { target: { value: 'Also the docs' } })
     expect(within(panel).getByText('Checking the tests')).toBeInTheDocument()
@@ -987,6 +996,20 @@ describe('ManagerAssistant', () => {
     const launcher = screen.getByRole('button', { name: 'Oracle, working, new reply' })
     expect(launcher.querySelector('svg[data-avatar="oracle"]')).toHaveAttribute('width', '48')
     expect(launcher.querySelector('.oracle-toggle__unread')).toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 'working', name: 'working', dot: 'work' },
+    { status: 'recovering', name: 'reconnecting', dot: 'work' },
+    { status: 'offline', name: 'offline', dot: 'off' },
+  ] as const)('uses the Orbit glyph and the $dot dot in v2 navigation while $status', ({ status, name, dot }) => {
+    render(<OracleButton navigation indicator={{ available: true, status, unread: true, queued: 0 }}
+      onToggle={() => undefined} open={false} />, { wrapper: OraclePreview })
+    const button = screen.getByRole('button', { name: `Oracle, ${name}, new reply` })
+    expect(button.querySelector('svg')).toHaveAttribute('width', '22')
+    expect(button.querySelector('[data-avatar="oracle"]')).toBeNull()
+    expect(button.querySelector(`.v2-state-dot--${dot}`)).toBeInTheDocument()
+    expect(button.querySelector('.oracle-toggle__unread')).toBeInTheDocument()
   })
 
   it('labels the v2 face as reconnecting while the voice connection recovers', async () => {

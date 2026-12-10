@@ -78,7 +78,9 @@ import { readScheduleLink } from './notifications/schedule-link'
 import { HostMonitorView } from './host-monitor/HostMonitorView'
 import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
-import { ConversationByline } from './ui/v2/components/ConversationByline'
+import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
+import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
+import { remarkConversationAttachmentLines } from './ui/v2/conversation-attachments'
 import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
@@ -1857,10 +1859,11 @@ const TranscriptMessage = memo(function TranscriptMessage({
   provider?: AgentProvider
   uiV2: boolean
 }) {
+  const compactPrompt = uiV2 && message.role === 'user'
   const body = message.content ? (
     <ReactMarkdown
-      components={mermaidComponents}
-      remarkPlugins={[remarkGfm, remarkSafeBreaks]}
+      components={compactPrompt ? conversationPromptMarkdownComponents : mermaidComponents}
+      remarkPlugins={compactPrompt ? conversationPromptMarkdownPlugins : [remarkGfm, remarkSafeBreaks]}
     >
       {message.content}
     </ReactMarkdown>
@@ -1873,9 +1876,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   )
   return (
     <article className={`message message--${message.role}`} key={message.id}>
-      <div className="message__metadata">
+      <div className={compactPrompt ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
         {uiV2 ? (
-          <ConversationByline role={message.role} provider={provider} streaming={message.streaming} />
+          <ConversationByline role={message.role} provider={provider} />
         ) : (
           <span className="message__label">
             {message.role === 'user'
@@ -1886,9 +1889,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
           </span>
         )}
         <MessageTime value={message.createdAt} />
+        {uiV2 && message.role === 'assistant' && message.streaming ? <ConversationResponding /> : null}
       </div>
       {message.role === 'user' ? (
-        <SentMessageContent className="message__content" content={message.content}>
+        <SentMessageContent className="message__content" content={message.content} compact={compactPrompt}>
           {body}
         </SentMessageContent>
       ) : (
@@ -1904,13 +1908,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
+const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
   return (
     <article
       aria-label="Your message was sent to the terminal and is waiting for the agent"
       className="message message--user message--pending"
     >
-      <div className="message__metadata">
+      <div className={uiV2 ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
         {uiV2 ? <ConversationByline role="user" /> : <span className="message__label">You</span>}
         <span
           className="message__pending"
@@ -1919,12 +1923,17 @@ function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean 
           Pending in terminal
         </span>
       </div>
-      <SentMessageContent className="message__content message__content--plain" content={content}>
-        {content}
+      <SentMessageContent className={uiV2 ? 'message__content' : 'message__content message__content--plain'}
+        content={content} compact={uiV2}>
+        {uiV2 ? (
+          <ReactMarkdown components={conversationPromptMarkdownComponents} remarkPlugins={conversationPromptMarkdownPlugins}>
+            {content}
+          </ReactMarkdown>
+        ) : content}
       </SentMessageContent>
     </article>
   )
-}
+})
 
 /**
  * The transcript is the largest thing on screen and does not change while the
@@ -2955,6 +2964,9 @@ const mermaidComponents = {
     )
   }),
 }
+
+const conversationPromptMarkdownComponents = { ...mermaidComponents, p: ConversationAttachmentParagraph }
+const conversationPromptMarkdownPlugins = [remarkGfm, remarkConversationAttachmentLines, remarkSafeBreaks]
 
 /** The text of a fenced mermaid block, or nothing if that is not what it is. */
 function codeFenceProps(children: ReactNode) {
@@ -4572,7 +4584,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const settingsOpener = useRef<HTMLElement | null>(null)
+  const settingsOpener = useRef<HTMLElement | (() => HTMLElement | null) | null>(null)
   const settingsExitFocus = useRef<{ target: string; from: Element | null } | undefined>(undefined)
   const settingsUsedV2 = useRef(false)
   useLayoutEffect(() => {
@@ -4585,7 +4597,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = settingsExitFocus.current
     if (!request) return
     const { target, from } = request
-    const opener = settingsOpener.current
+    // Switching UI versions can remount Oracle's model button while Settings is open.
+    const source = settingsOpener.current
+    const getOpener = () => typeof source === 'function' ? source() : source
+    const opener = getOpener()
     let frame = 0
     const stop = () => {
       cancelAnimationFrame(frame)
@@ -4614,7 +4629,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       const candidates = target === 'opener'
-        ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+        ? [getOpener(), ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
           [
             '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
             legacyKnowledgeFallback,
@@ -17179,8 +17194,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onIndicatorChange={setOracleIndicator}
         onOpenChange={setOracleOpen}
         onOpenSession={openManagedSession}
-        onOpenSettings={(opener) => {
-          settingsOpener.current = opener
+        onOpenSettings={(getOpener) => {
+          settingsOpener.current = getOpener
           setSettingsSection('settings-oracle-model')
           setSettingsOpen(true)
         }}

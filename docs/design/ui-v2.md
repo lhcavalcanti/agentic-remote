@@ -45,6 +45,12 @@ default interface. The product exceptions are in
 
 ## Slice ownership
 
+Conversation deliberately uses wider text and activity rows than the demo's
+78-character measure. User bubbles put the sender and time inline without a
+separate avatar or header. Streaming stays static. The permission card and
+receipt use only real request data and the confirmed option; the app does not
+invent a command, folder, expiry, or approval timestamp.
+
 `src/ui/v2/index.css` registers these sheets in order:
 
 | Sheet | Scope |

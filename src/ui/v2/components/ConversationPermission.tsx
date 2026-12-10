@@ -1,7 +1,7 @@
-import { ShieldCheck } from 'lucide-react'
 import { useLayoutEffect, useState } from 'react'
 import type { PendingPermission } from '../../../../shared/contracts'
 import { PermissionCard } from '../../../features/prompts/PromptCards'
+import { Avatar } from './Avatar'
 
 export function ConversationPermission({ permission, disabled, onReply, onReceiptVisible, lastUserPosition, transcriptEnd }: {
   permission?: PendingPermission
@@ -16,7 +16,7 @@ export function ConversationPermission({ permission, disabled, onReply, onReceip
     active: boolean
     instance: symbol
     transcriptEnd: number | undefined
-    approvedTitle?: string
+    approval?: { title: string; option: string }
   }>()
   // A prepended page changes the visible prompts, not their absolute positions.
   const nextTurn = request?.transcriptEnd !== undefined && lastUserPosition !== undefined && lastUserPosition >= request.transcriptEnd
@@ -29,10 +29,10 @@ export function ConversationPermission({ permission, disabled, onReply, onReceip
     setRequest({ ...request, active: Boolean(permission), transcriptEnd: request.transcriptEnd ?? transcriptEnd })
   }
 
-  const approvedTitle = !permission && !nextTurn ? request?.approvedTitle : undefined
+  const approval = !permission && !nextTurn ? request?.approval : undefined
   useLayoutEffect(() => {
-    if (approvedTitle) onReceiptVisible?.()
-  }, [approvedTitle, onReceiptVisible])
+    if (approval) onReceiptVisible?.()
+  }, [approval, onReceiptVisible])
 
   const reply = async (optionId: string) => {
     const option = permission?.options.find((entry) => entry.optionId === optionId)
@@ -41,7 +41,7 @@ export function ConversationPermission({ permission, disabled, onReply, onReceip
     const confirmed = await onReply(optionId)
     if (confirmed && option.kind.startsWith('allow')) {
       setRequest((current) => current?.instance === instance
-        ? { ...current, approvedTitle: permission.title }
+        ? { ...current, approval: { title: permission.title, option: option.name } }
         : current)
     }
   }
@@ -49,13 +49,16 @@ export function ConversationPermission({ permission, disabled, onReply, onReceip
   return (
     <>
       {permission && !permission.stale ? (
-        <PermissionCard disabled={disabled} permission={permission} onReply={(optionId) => void reply(optionId)} />
+        <PermissionCard disabled={disabled} permission={permission} onReply={(optionId) => void reply(optionId)} uiV2 />
       ) : null}
       <div role="status">
-        {approvedTitle ? (
+        {approval ? (
           <div className="conversation-approval">
-            <ShieldCheck aria-hidden="true" size={16} />
-            <div><strong>Approved by you</strong><span>{approvedTitle}</span></div>
+            <Avatar variant="user" size={20} decorative />
+            <div>
+              <div className="conversation-approval__byline"><strong>Approved by you</strong><span>{approval.option}</span></div>
+              <span className="conversation-approval__title">{approval.title}</span>
+            </div>
           </div>
         ) : null}
       </div>

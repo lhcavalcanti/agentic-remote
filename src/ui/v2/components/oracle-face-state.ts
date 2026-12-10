@@ -11,3 +11,15 @@ export const oracleFaceLabel = {
 } as const
 
 export type OracleFaceState = keyof typeof oracleFaceLabel
+
+export function oracleStateDot(state: OracleFaceState): 'work' | 'off' | undefined {
+  switch (state) {
+    case 'idle':
+    case 'replied':
+      return undefined
+    case 'offline':
+      return 'off'
+    default:
+      return 'work'
+  }
+}

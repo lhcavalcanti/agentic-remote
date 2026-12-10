@@ -12,7 +12,9 @@ import {
   createIsolatedTmuxRoot,
   eventually,
   isolatedTmuxEnv,
+  retireAbandonedTmuxRoot,
   stopIsolatedTmuxServer,
+  tmuxFixtureOwnerFile,
 } from './tmux-test-helpers.js'
 
 const execute = promisify(execFile)
@@ -153,7 +155,12 @@ afterEach(async () => {
   }
   for (const root of abandoned) {
     try {
-      if (!(await removed(root))) await stopIsolatedTmuxServer(root)
+      const owner = await readFile(path.join(root, tmuxFixtureOwnerFile), 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+        return undefined
+      })
+      if (owner) await retireAbandonedTmuxRoot(root, owner, undefined)
+      else if (!(await removed(root))) throw new Error('Abandoned fixture has no owner marker')
     } catch (error) {
       failures.push(new Error(`Unable to clean up abandoned tmux fixture ${root}`, { cause: error }))
     }
@@ -298,8 +305,10 @@ describe('abandoned tmux fixture retirement', () => {
     await writeFile(path.join(bin, 'tmux'), [
       '#!/bin/sh',
       'case " $* " in *" start-server "*)',
-      `  '${real}' "$@" > /dev/null || exit`,
-      `  echo "$$ $TMUX_TMPDIR" > '${started}'`,
+      `  report=$('${real}' "$@") || exit`,
+      `  pid=$(printf '%s\\n' "$report" | awk 'NR == 1 {print $1; exit}')`,
+      `  printf '%s\\n%s\\n%s\\n' "$$" "$TMUX_TMPDIR" "$pid" > '${started}.tmp'`,
+      `  mv '${started}.tmp' '${started}'`,
       '  exec sleep 30 ;;',
       'esac',
       `exec '${real}' "$@"`,
@@ -317,10 +326,11 @@ describe('abandoned tmux fixture retirement', () => {
     try {
       const marker = await eventually(() => readFile(started, 'utf8').catch(() => ''), Boolean, 10_000)
       if (!marker) throw new Error('The creating process never started its server')
-      const [held, root] = marker.trim().split(' ')
+      const [held, root, reportedPid] = marker.trim().split('\n')
       holder = Number(held)
       abandoned.add(root)
-      const server = await serverPid(root)
+      const server = Number(reportedPid)
+      expect(server).toBeGreaterThan(0)
       creator.kill('SIGKILL')
       await ended
 

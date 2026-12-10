@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Writable } from 'node:stream'
@@ -13,6 +14,7 @@ const retirementTimeoutMs = 2000
 // How long a `start-server` client may outlive the creator that ran it.
 const abandonedStartSettleMs = 2000
 const abandonedRetirementFailure = 'abandoned-retirement-failed'
+export const tmuxFixtureOwnerFile = '.tmux-fixture-owner'
 
 interface ServerIdentity {
   pid: number
@@ -27,6 +29,51 @@ interface ProcessStat extends ServerIdentity {
 
 const ownedServers = new Map<string, ServerIdentity>()
 const lifelines = new Map<string, Writable>()
+const fixtureRoots = new Set<string>()
+
+function fixtureSocket(root: string): string {
+  if (!root || root === path.parse(root).root || !path.isAbsolute(root) ||
+      path.resolve(root) !== root || /[\0\r\n\t]/.test(root)) {
+    throw new Error('Invalid tmux fixture root: expected an absolute, canonical directory')
+  }
+  const uid = process.getuid?.()
+  if (uid === undefined) throw new Error('Tmux fixtures require a Unix user ID')
+  const socket = path.join(root, `tmux-${uid}`, 'default')
+  const bytes = Buffer.byteLength(socket)
+  // sun_path includes a terminating NUL.
+  const limit = process.platform === 'linux' ? 107 : 103
+  if (bytes > limit) {
+    throw new Error(`Tmux socket path is too long (${bytes} bytes, limit ${limit}); use a shorter TMPDIR: ${socket}`)
+  }
+  return socket
+}
+
+function registeredSocket(root: string): string {
+  const socket = fixtureSocket(root)
+  if (!fixtureRoots.has(root)) throw new Error(`Unknown tmux fixture root: ${root}`)
+  return socket
+}
+
+async function runFixtureTmux(root: string, args: string[]) {
+  const socket = registeredSocket(root)
+  const directory = path.dirname(socket)
+  await Promise.all([
+    assertFixturePath(directory),
+    assertFixturePath(socket, true),
+  ])
+  return execFileAsync('tmux', ['-S', socket, ...args], { env: isolatedTmuxEnv(root) })
+}
+
+async function assertFixturePath(expected: string, mayBeAbsent = false): Promise<void> {
+  let actual: string
+  try {
+    actual = await realpath(expected)
+  } catch (error) {
+    if (mayBeAbsent && (error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  if (actual !== expected) throw new Error(`Unexpected tmux socket path: ${expected} resolves to ${actual}`)
+}
 
 /**
  * Gives each test its own tmux socket namespace. Reusing tmux's default socket
@@ -47,14 +94,22 @@ const lifelines = new Map<string, Writable>()
  * whose code under test lists panes keeps a session of its own open.
  */
 export async function createIsolatedTmuxRoot(): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), 'agentic-remote-tmux-test-'))
+  const directory = await mkdtemp(path.join(tmpdir(), 'agentic-remote-tmux-test-'))
+  let root = directory
   let lifeline: Writable
   try {
-    lifeline = await superviseAbandonment(root)
+    root = await realpath(directory)
+    const socket = fixtureSocket(root)
+    await mkdir(path.dirname(socket), { mode: 0o700 })
+    const token = randomUUID()
+    await writeFile(path.join(root, tmuxFixtureOwnerFile), token, { flag: 'wx', mode: 0o600 })
+    fixtureRoots.add(root)
+    lifeline = await superviseAbandonment(root, token)
   } catch (error) {
     // Nothing has run in the namespace yet.
+    fixtureRoots.delete(root)
     try {
-      await rm(root, { recursive: true, force: true })
+      await rm(directory, { recursive: true, force: true })
     } catch (cleanup) {
       throw new AggregateError([error, cleanup], `Unable to supervise or remove ${root}`)
     }
@@ -79,7 +134,7 @@ export async function createIsolatedTmuxRoot(): Promise<string> {
 }
 
 async function startOwnedServer(root: string): Promise<ServerIdentity> {
-  const { stdout } = await execFileAsync('tmux', [
+  const { stdout } = await runFixtureTmux(root, [
     // The fixture's settings alone, never the host's tmux configuration.
     '-f', '/dev/null', 'start-server',
     ';', 'set-option', '-g', 'exit-empty', 'off',
@@ -87,11 +142,13 @@ async function startOwnedServer(root: string): Promise<ServerIdentity> {
     // stubs its own. Let each session take its creating client's instead, as
     // when that client was the one starting the server.
     ';', 'set-option', '-g', 'update-environment', '*',
-    ';', 'display-message', '-p', '#{pid} #{version}',
+    ';', 'display-message', '-p', '#{pid} #{version}\t#{socket_path}',
     ';', 'show-options', '-gv', 'exit-empty',
-  ], { env: isolatedTmuxEnv(root) })
+  ])
   const [reported, exitEmpty] = stdout.trim().split('\n')
-  const [reportedPid, version = ''] = (reported ?? '').trim().split(' ')
+  const [reportedIdentity, socket] = (reported ?? '').split('\t')
+  await assertFixtureSocket(root, socket)
+  const [reportedPid, version = ''] = reportedIdentity.split(' ')
   const pid = parsePid(reportedPid, 'owned tmux server')
   // Earlier releases copy only the first variable `*` matches, or none.
   const [, major, minor] = /^(?:next-)?(\d+)\.(\d+)/.exec(version) ?? []
@@ -125,11 +182,11 @@ async function startOwnedServer(root: string): Promise<ServerIdentity> {
  * some fake CLIs ignore SIGHUP. Any doubt fails closed: nothing is killed, and
  * the root stays with the reason in `abandoned-retirement-failed`.
  */
-async function superviseAbandonment(root: string): Promise<Writable> {
+async function superviseAbandonment(root: string, token: string): Promise<Writable> {
   const watchdog = spawn(process.execPath, [
     '--import', import.meta.resolve('tsx'),
     fileURLToPath(new URL('./tmux-fixture-watchdog.ts', import.meta.url)),
-    root,
+    root, token,
   ], { detached: true, env: isolatedTmuxEnv(root), stdio: ['pipe', 'ignore', 'ignore'] })
   // A watchdog that has ended must not take the creating process with it.
   watchdog.stdin.on('error', () => {})
@@ -147,13 +204,20 @@ async function superviseAbandonment(root: string): Promise<Writable> {
  * What the watchdog does once the process that created `root` has gone without
  * teardown releasing it; `reported` is the server identity that process sent.
  */
-export async function retireAbandonedTmuxRoot(root: string, reported: string | undefined): Promise<void> {
+export async function retireAbandonedTmuxRoot(root: string, token: string, reported: string | undefined): Promise<void> {
+  fixtureSocket(root)
+  let canonical: string
   try {
-    await access(root)
+    canonical = await realpath(root)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
     throw error
   }
+  if (canonical !== root || !token ||
+      await readFile(path.join(root, tmuxFixtureOwnerFile), 'utf8').catch(() => undefined) !== token) {
+    throw new Error(`Unknown tmux fixture root: ${root}`)
+  }
+  fixtureRoots.add(root)
   try {
     const owned = reported === undefined ? undefined : reportedIdentity(reported)
     // A `start-server` client can outlive a creator killed while it ran.
@@ -164,6 +228,8 @@ export async function retireAbandonedTmuxRoot(root: string, reported: string | u
     const reason = error instanceof Error ? error.stack : String(error)
     await writeFile(path.join(root, abandonedRetirementFailure), `${reason}\n`).catch(() => {})
     throw error
+  } finally {
+    fixtureRoots.delete(root)
   }
 }
 
@@ -190,13 +256,16 @@ function reportedIdentity(reported: string): ServerIdentity {
  * would take every session they had running with it.
  */
 export function isolatedTmuxEnv(root: string): NodeJS.ProcessEnv {
-  return { ...process.env, TMUX_TMPDIR: root, TMUX: '' }
+  registeredSocket(root)
+  return { ...process.env, TMUX_TMPDIR: root, TMUX: '', TMUX_PANE: '' }
 }
 
 export async function stopIsolatedTmuxServer(root: string): Promise<void> {
+  registeredSocket(root)
   await retireNamespace(root, ownedServers.get(root), false)
   ownedServers.delete(root)
   await rm(root, { recursive: true, force: true })
+  fixtureRoots.delete(root)
   // Only a teardown that succeeded may stop the watchdog watching.
   lifelines.get(root)?.destroy()
   lifelines.delete(root)
@@ -210,6 +279,25 @@ async function retireNamespace(root: string, owned: ServerIdentity | undefined, 
   }
 }
 
+async function assertFixtureSocket(root: string, reported: string | undefined): Promise<void> {
+  const expected = registeredSocket(root)
+  if (reported !== expected || await realpath(expected) !== expected) {
+    throw new Error(`Unexpected tmux socket for fixture root ${root}: ${reported || '(missing)'}`)
+  }
+}
+
+async function parseFixtureServer(root: string, stdout: string): Promise<number> {
+  const [pid, socket] = stdout.trimEnd().split('\t')
+  await assertFixtureSocket(root, socket)
+  return parsePid(pid, 'owned tmux server')
+}
+
+async function killFixtureServer(root: string, pid: number): Promise<void> {
+  // The explicitly addressed socket can be rebound after a separate probe.
+  // Check PID on the same connection that would carry the shutdown command.
+  await runFixtureTmux(root, ['if-shell', '-F', `#{==:#{pid},${pid}}`, 'kill-server'])
+}
+
 /**
  * The fixture recorded this server's identity when it started it, so the
  * exact process is the evidence: an unreachable or replaced server fails
@@ -221,17 +309,15 @@ async function retireOwnedServer(root: string, owned: ServerIdentity, panes: boo
   if (retired(current)) {
     throw new Error(`Owned tmux server PID ${owned.pid} exited before teardown`)
   }
-  const { stdout } = await execFileAsync('tmux', ['display-message', '-p', '#{pid}'], {
-    env: isolatedTmuxEnv(root),
-  })
-  if (parsePid(stdout, 'owned tmux server') !== owned.pid) {
+  const { stdout } = await runFixtureTmux(root, ['display-message', '-p', '#{pid}\t#{socket_path}'])
+  if (await parseFixtureServer(root, stdout) !== owned.pid) {
     throw new Error('Owned tmux server identity changed before shutdown')
   }
   assertSameIdentity(owned, await serverIdentity(owned.pid))
   if (panes) await terminatePanes(root, owned.pid)
   let failure: unknown
   try {
-    await execFileAsync('tmux', ['kill-server'], { env: isolatedTmuxEnv(root) })
+    await killFixtureServer(root, owned.pid)
   } catch (error) {
     // kill-server can fail once its server has begun exiting; the exact
     // process is the evidence either way.
@@ -257,7 +343,7 @@ async function retireDiscoveredServer(root: string, panes: boolean): Promise<voi
     if (confirmedPid !== undefined && !retired(current)) {
       if (panes) await terminatePanes(root, pid)
       try {
-        await execFileAsync('tmux', ['kill-server'], { env: isolatedTmuxEnv(root) })
+        await killFixtureServer(root, pid)
       } catch (error) {
         if (!(await noTmuxServer(error))) throw error
       }
@@ -282,9 +368,7 @@ async function retirement(identity: ServerIdentity): Promise<boolean> {
 async function ownedServerPid(root: string): Promise<number | undefined> {
   let stdout: string
   try {
-    stdout = (await execFileAsync('tmux', ['display-message', '-p', '#{pid}'], {
-      env: isolatedTmuxEnv(root),
-    })).stdout
+    stdout = (await runFixtureTmux(root, ['display-message', '-p', '#{pid}\t#{socket_path}'])).stdout
   } catch (error) {
     if (await noTmuxServer(error)) return undefined
     // A different server can retire during the read-only absence probe.
@@ -294,7 +378,7 @@ async function ownedServerPid(root: string): Promise<number | undefined> {
     }
     throw error
   }
-  return parsePid(stdout, 'owned tmux server')
+  return parseFixtureServer(root, stdout)
 }
 
 /**
@@ -302,16 +386,22 @@ async function ownedServerPid(root: string): Promise<number | undefined> {
  * `kill-server` alone leaves behind when the pane ignores SIGHUP.
  */
 async function terminatePanes(root: string, server: number): Promise<void> {
-  const env = isolatedTmuxEnv(root)
-  let listed: string
+  let stdout: string
   try {
-    listed = (await execFileAsync('tmux', ['list-panes', '-a', '-F', '#{?pane_dead,,#{pane_pid}}'], { env })).stdout
+    ({ stdout } = await runFixtureTmux(root, [
+      'display-message', '-p', '#{pid}\t#{socket_path}',
+      ';', 'list-panes', '-a', '-F', '#{?pane_dead,,#{pane_pid}}',
+    ]))
   } catch (error) {
     // A server without sessions has no current target to list panes from.
-    if ((await execFileAsync('tmux', ['list-sessions'], { env })).stdout.trim()) throw error
+    if ((await runFixtureTmux(root, ['list-sessions'])).stdout.trim()) throw error
     return
   }
-  for (const line of listed.split('\n')) {
+  const [identity, ...panes] = stdout.split('\n')
+  if (await parseFixtureServer(root, identity) !== server) {
+    throw new Error('Owned tmux server identity changed before terminating panes')
+  }
+  for (const line of panes) {
     if (!line.trim()) continue
     const pane = await processStat(parsePid(line, 'tmux pane'), 'tmux pane')
     if (!pane || retired(pane) || pane.ppid !== server || pane.pgrp !== pane.pid) continue

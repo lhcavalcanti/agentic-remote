@@ -935,7 +935,7 @@
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
     "e2e/oracle-automatic-turns.pw.ts": "96646f6e96fbc143046177108b91eb414bdabd0a2691c738f9cd5a6f18f5d37a",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
-    "e2e/oracle-conversation.test.ts": "042358c5a9c196ba65f33d14b0e1e802ffcaaa7c954884dcff15ae64dc4f0e97",
+    "e2e/oracle-conversation.test.ts": "8a0290a54d4934d3d423d31b4301b2d58832538bf66a2ce3940b3ed3dd8e9576",
     "e2e/oracle-dock.pw.ts": "77a5a7384c01f7e1645d4834956db456a94b8bd2f933e4bdeb931544f6d8adf7",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
@@ -1708,7 +1708,7 @@
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
     "src/ManagerAssistant.test.tsx": "95d8db8f92d489e4cfc2209ff420e28323b0c04338e568c52055c84c6bd86ad3",
-    "src/ManagerAssistant.tsx": "9811323e989aef882d312a6ed639ee64042b1273410c81fe86e972b17c46ad2b",
+    "src/ManagerAssistant.tsx": "20e728589a8cc0ad0a853f1e199ffcfa94896a3c1107b89abd636c6f44c01518",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -2399,24 +2399,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "594462bcb965e62c6d39f5e7564547eec1ec14015db57c3e18c428cc7779af0d",
+    "GRAPH_REPORT.md": "abee9db3565338a5ecd89d4c342569edc0560c685bda56a187896011349f1c26",
     "communities.json": "9ff5625ae54829f9861094289e854952dfabbc6bfb480a2511be97ebe5b76ca2",
-    "graph.html": "d34362f60d8c22b127488137cdaab808d746e91ffc61e8d1f0cb84a8aeab35ab",
-    "graph.json": "de3e26ec6685bebc2eeb301b3cd3fa8ee8c083b991f2f1c69346e565e3d6a449"
+    "graph.html": "d55ffdb7c26d252abc9d3bd087ab1828bdbf043a349a47a6c9cb8e14d58871d0",
+    "graph.json": "9ccbf570b1b77eea04c146f1953b2eabb67faaa07bcdf4414d0fff411a2c95a8"
   },
   "schema_version": 1,
-  "source_commit": "98006e48938357ed209bdf5617fbb74198fc435c",
-  "source_fingerprint": "ec068f258dc34b65f896f49bd68f9d1ea1e54ed6d66ea94c0a1746f309fecaf9",
+  "source_commit": "dde0f333e96fa190f652db6c250956cb693e04ba",
+  "source_fingerprint": "08a9ab3c3c867b7f00c0b88f3806e277abbbc497e933e2adfc7b275b66a0bf06",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-oracle-panel-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-oracle-panel-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-composer-queue-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-oracle-panel-chromium-linux.png",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/ui/v2/composer.css"
+    "e2e/oracle-conversation.test.ts",
+    "src/ManagerAssistant.tsx"
   ]
 }

@@ -1910,8 +1910,8 @@ export function ManagerAssistant({
           return (
             <>
               {showVoiceMode && (
-                <p aria-label="Conversation mode" className="manager-composer__status" id="oracle-mode-hint" role="note">
-                  {modeHint}
+                <p aria-label="Conversation mode" className="manager-composer__status" role="note">
+                  <span id="oracle-mode-hint">{modeHint}</span>
                 </p>
               )}
               <OracleAttachmentChips attachments={attachments} disabled={sending} />

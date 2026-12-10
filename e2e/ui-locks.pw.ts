@@ -3835,6 +3835,51 @@ test.describe('phone sheets and reading', () => {
   })
 })
 
+for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
+  test.describe(`Knowledge keyboard focus ${viewport.name}`, () => {
+    test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+
+    for (const uiV2 of [false, true]) {
+      test(`enters the saved reader and returns to the opener with UI v2 ${uiV2}`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        state.settings = {
+          revision: 1, values: { previewFeatures: { uiV2 } }, keyRevisions: { previewFeatures: 1 },
+        }
+        const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
+        try {
+          await page.goto(fixture.url)
+          const shell = page.locator('.app-shell')
+          if (uiV2) await expect(shell).toHaveAttribute('data-ui', 'v2')
+          const opener = page.getByRole('button', { name: 'Session knowledge', exact: true })
+          const panel = page.getByRole('complementary', { name: 'Session knowledge', exact: true })
+          await expect(page.getByRole('button', { name: 'Browse current session folder', exact: true })).toBeVisible()
+          await opener.focus()
+          for (const key of ['Enter', 'Alt+k']) {
+            await page.keyboard.press(key)
+            await expect(panel.getByRole('button', { name: 'Back to files' })).toBeFocused()
+            await expect(panel.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE, exact: true })).toBeVisible()
+            await page.keyboard.press('Escape')
+            await expect(panel).toBeHidden()
+            await expect(opener).toBeFocused()
+          }
+
+          await page.keyboard.press('Enter')
+          const files = panel.getByRole('button', { name: 'Back to files' })
+          await expect(files).toBeFocused()
+          await page.keyboard.press('Enter')
+          const document = page.getByRole('treeitem', { name: /release-checklist\.md/ })
+          await document.focus()
+          await page.keyboard.press('Enter')
+          await expect(panel.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
+          await expect(files).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(opener).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+    }
+  })
+}
+
 // App.test.tsx covers reconciliation, receipt failures, serialized queue races,
 // clipboard variants and history ownership. These locks add real-browser event
 // and HTTP wiring rather than duplicating that component-level matrix.

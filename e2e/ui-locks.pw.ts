@@ -3439,6 +3439,9 @@ for (const viewport of [uiViewports[0], phone]) {
         const title = (await row.locator('.session-item__text > strong').boundingBox())!
         const runBox = (await run.boundingBox())!
         expect(title.y + title.height <= runBox.y || title.x + title.width <= runBox.x).toBe(true)
+        const stateBox = (await row.locator('.session-state').boundingBox())!
+        const timeBox = (await row.locator('time').boundingBox())!
+        expect(stateBox.x + stateBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
         const minimum = viewport.hasTouch ? 44 : 32
         if (!viewport.hasTouch) await row.hover()
         await expectTouchTargets([run], { width: minimum, height: minimum })
@@ -3463,6 +3466,16 @@ test.describe('v2-sessions narrow desktop', () => {
       const title = page.getByRole('navigation', { name: 'Sessions', exact: true }).getByText('Review session recovery', { exact: true })
       const box = (await title.boundingBox())!
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      const row = page.locator('.session-item').filter({
+        has: page.getByText('Review session recovery', { exact: true }),
+      })
+      const time = row.locator('time')
+      const timeBox = (await time.boundingBox())!
+      await page.mouse.move(timeBox.x + timeBox.width / 2, timeBox.y + timeBox.height / 2)
+      expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
+      await expect(time).toHaveAttribute('title', /^Last activity:/)
+      await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '1')
+      await expectTouchTargets([row.getByRole('button', { name: 'Close Review session recovery' })], { width: 32, height: 32 })
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       await expect(page.locator('.conversation-header')).toContainText('Review session recovery')
       await expect(page.getByRole('dialog', { name: /^Close session/ })).toHaveCount(0)

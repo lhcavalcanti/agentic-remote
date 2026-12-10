@@ -328,7 +328,7 @@
 }
 
 :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link)
-  :is(.session-item__text > strong, .session-item__where) {
+  :is(.session-item__top, .session-item__text > strong, .session-item__where) {
   padding-inline-end: calc(var(--target-min) + var(--space-1));
 }
 
@@ -469,17 +469,22 @@
     min-height: calc(var(--target-min) - var(--space-2));
   }
 
+  :root[data-ui="v2"] .session-item__where > .session-item__time {
+    /* The overlay covers the path, not the timestamp at the end of the line. */
+    max-width: calc(100% - 3 * var(--target-min) - var(--space-1) + var(--session-bar) + var(--session-gutter));
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   :root[data-ui="v2"] .session-item > .session-item__controls {
     position: absolute;
     z-index: 1;
-    inset: auto var(--space-2) 0 auto;
-    padding-inline-start: var(--space-4);
-    background: linear-gradient(to right, transparent, var(--v2-row-fill) var(--space-4));
+    inset-block-end: 0;
+    inset-inline-start: var(--space-1);
+    gap: 0;
+    border-radius: var(--radius-sm);
+    background: var(--v2-row-fill);
     transition: opacity var(--duration-fast) var(--ease-standard);
-  }
-
-  :root[data-ui="v2"] .session-item:has(.session-origin-run-link) > .session-item__controls {
-    inset-inline-end: calc(var(--space-3) + var(--target-min));
   }
 
   :root[data-ui="v2"] .session-item:not(:hover, :focus-within) > .session-item__controls {

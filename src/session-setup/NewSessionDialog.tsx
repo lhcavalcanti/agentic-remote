@@ -25,7 +25,7 @@ import {
   listDirectories,
   listHistory,
 } from '../api'
-import { DialogFrame } from '../components/DialogFrame'
+import { DialogActions, DialogFrame } from '../components/DialogFrame'
 import { usePreviewFeature } from '../preview-features'
 import type { PendingSessionCreation } from '../SessionNavigation'
 import {
@@ -611,10 +611,8 @@ export function NewSessionDialog({
           </p>
         ) : null}
         {uiV2 ? (
-          <div className="dialog__actions">
-            {submitButton}
-            <button className="secondary-button" onClick={onClose} type="button">Cancel</button>
-          </div>
+          <DialogActions className="dialog__actions" primary={submitButton}
+            cancel={<button className="secondary-button" onClick={onClose} type="button">Cancel</button>} />
         ) : submitButton}
       </form>
     </DialogFrame>

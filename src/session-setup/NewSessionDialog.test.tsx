@@ -7,9 +7,13 @@ import { PreviewFeaturesContext } from '../preview-features'
 import { NewSessionDialog } from './NewSessionDialog'
 import type { DefaultRuntimeSelection } from './types'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 it('lets the reader cancel a v2 new-session form without an available computer', () => {
+  vi.stubGlobal('innerWidth', 390)
   const preferences = { uiV2: true }
   const runtime: DefaultRuntimeSelection = { model: '', reasoningEffort: '', contextTier: 'default', mode: '' }
   const onClose = vi.fn()
@@ -26,8 +30,11 @@ it('lets the reader cancel a v2 new-session form without an available computer',
     </PreviewFeaturesContext.Provider>,
   )
   const dialog = within(screen.getByRole('dialog', { name: 'New session' }))
-  expect(dialog.getByRole('button', { name: 'Create session' })).toBeDisabled()
-  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  const create = dialog.getByRole('button', { name: 'Create session' })
+  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  expect(create).toBeDisabled()
+  expect(cancel.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fireEvent.click(cancel)
   expect(onClose).toHaveBeenCalledOnce()
   expect(onCreating).not.toHaveBeenCalled()
 })

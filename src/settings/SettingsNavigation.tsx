@@ -16,7 +16,7 @@ function subscribePhoneLayout(notify: () => void) {
 }
 
 function phoneLayout() {
-  return window.matchMedia?.(phoneLayoutQuery).matches ?? window.innerWidth <= 960
+  return window.matchMedia?.(phoneLayoutQuery)?.matches ?? window.innerWidth <= 960
 }
 
 export function SettingsNavigation({
@@ -125,6 +125,7 @@ export function SettingsNavigation({
                 <span className="settings-navigation__category-icon"><Icon aria-hidden="true" size={18} /></span>
               ) : <Icon aria-hidden="true" size={18} />}
               <span>{section.title}<small>{section.scope === 'hub' ? 'Hub · every device' : 'This device'}</small></span>
+              {pagePresentation && isCurrent && !phone ? <span aria-hidden="true" className="settings-navigation__current" /> : null}
               {pagePresentation ? <ChevronRight className="settings-navigation__category-chevron" aria-hidden="true" size={16} /> : null}
             </button>
           )

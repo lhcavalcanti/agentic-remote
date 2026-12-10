@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
@@ -8,6 +8,29 @@ import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscri
 
 const dialogFocusable =
   'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+
+const sheetQuery = '(max-width: 960px)'
+
+function subscribeSheetLayout(notify: () => void) {
+  const media = window.matchMedia?.(sheetQuery)
+  media?.addEventListener?.('change', notify)
+  return () => media?.removeEventListener?.('change', notify)
+}
+
+function isSheetLayout() {
+  return window.matchMedia?.(sheetQuery)?.matches ?? window.innerWidth <= 960
+}
+
+export function DialogActions({ className, primary, cancel }: {
+  className: string
+  primary: ReactNode
+  cancel: ReactNode
+}) {
+  const sheet = useSyncExternalStore(subscribeSheetLayout, isSheetLayout)
+  const primaryAction = <Fragment key="primary">{primary}</Fragment>
+  const cancelAction = <Fragment key="cancel">{cancel}</Fragment>
+  return <div className={className}>{sheet ? [cancelAction, primaryAction] : [primaryAction, cancelAction]}</div>
+}
 
 export function DialogFrame({
   title,

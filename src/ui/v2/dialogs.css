@@ -66,6 +66,11 @@
   border: 1px solid transparent;
 }
 
+:root[data-ui="v2"][data-appearance="light"] .dialog:not(.app-settings-dialog) .primary-button,
+:root[data-ui="v2"] .app-shell[data-appearance="light"] .dialog:not(.app-settings-dialog) .primary-button {
+  border-color: color-mix(in srgb, var(--focus-ring) 88%, var(--text));
+}
+
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) .secondary-button {
   border-color: var(--dialog-control-border);
 }
@@ -256,11 +261,9 @@
     background: var(--border-strong);
   }
 
-  :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(.dialog__actions, .close-session-dialog__actions) {
-    flex-direction: column-reverse;
-  }
-
-  :root[data-ui="v2"] .dialog:not(.app-settings-dialog) .session-root-dialog__actions {
+  :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
+    .dialog__actions, .close-session-dialog__actions, .session-root-dialog__actions
+  ) {
     flex-direction: column;
   }
 

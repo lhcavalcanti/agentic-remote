@@ -158,6 +158,22 @@
   background: var(--panel-soft);
 }
 
+:root[data-ui="v2"] .settings-navigation__current {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin-inline-start: auto;
+  margin-inline-end: var(--space-1);
+  border-radius: 50%;
+  background: var(--focus-ring);
+}
+
+@media (forced-colors: active) {
+  :root[data-ui="v2"] .settings-navigation__current {
+    border: 2px solid CanvasText;
+  }
+}
+
 :root[data-ui="v2"] .v2-settings-page :is(.settings-navigation__categories small, .settings-navigation__scope) {
   color: var(--muted);
   font-size: 11.5px;
@@ -267,11 +283,12 @@
 }
 
 @media (max-width: 960px) {
-  :root[data-ui="v2"] .app-shell[data-settings-page] > .v2-phone-nav {
+  /* Only expose the bar once its actions can navigate away from Settings. */
+  :root[data-ui="v2"] .app-shell[data-settings-page] > .v2-phone-nav[data-settings-active] {
     visibility: visible;
   }
 
-  :root[data-ui="v2"] .v2-settings-surface {
+  :root[data-ui="v2"] .app-shell:has(> .v2-phone-nav[data-settings-active]) > .v2-settings-surface {
     inset-block-end: var(--v2-phone-nav-inset, 0px);
   }
 

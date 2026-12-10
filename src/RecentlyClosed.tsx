@@ -5,7 +5,7 @@ import {
   CLOSED_SESSION_RETENTION_DAYS,
   closedSessionExpiresAt,
 } from '../shared/closed-sessions'
-import { DialogFrame } from './components/DialogFrame'
+import { DialogActions, DialogFrame } from './components/DialogFrame'
 import { usePreviewFeature } from './preview-features'
 import { computerTone, providerName, sessionKey, shortPath } from './session-presentation'
 
@@ -60,6 +60,18 @@ export function CloseSessionDialog({
 }) {
   const queued = session.queuedCount || session.queuedPrompts?.length || 0
   const uiV2 = usePreviewFeature('uiV2')
+  const primary = recoverable ? (
+    // Enter closes, which Reopen undoes; a delete for good never starts focused.
+    <button autoFocus className="primary-button" onClick={onCloseSession} type="button">
+      Close session
+    </button>
+  ) : (
+    <button className="danger-button" onClick={onDelete} type="button">
+      <Trash2 aria-hidden="true" size={15} />
+      Delete permanently
+    </button>
+  )
+  const cancel = <button className="secondary-button" onClick={onCancel} type="button">Cancel</button>
   return (
     <DialogFrame
       className="close-session-dialog"
@@ -81,22 +93,9 @@ export function CloseSessionDialog({
           {providerName(session.provider)} session and its history.
         </p>
       )}
-      <div className="close-session-dialog__actions">
-        {recoverable ? (
-          // Enter closes, which Reopen undoes; a delete for good never starts focused.
-          <button autoFocus className="primary-button" onClick={onCloseSession} type="button">
-            Close session
-          </button>
-        ) : (
-          <button className="danger-button" onClick={onDelete} type="button">
-            <Trash2 aria-hidden="true" size={15} />
-            Delete permanently
-          </button>
-        )}
-        <button className="secondary-button" onClick={onCancel} type="button">
-          Cancel
-        </button>
-      </div>
+      {uiV2 ? <DialogActions className="close-session-dialog__actions" primary={primary} cancel={cancel} /> : (
+        <div className="close-session-dialog__actions">{primary}{cancel}</div>
+      )}
       {recoverable ? (
         <div className="close-session-dialog__permanent">
           <p className="dialog-message">

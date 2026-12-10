@@ -250,9 +250,16 @@ for (const viewport of uiViewports) {
             } else {
               expect(rect.x).toBe(0)
               expect(rect.width).toBe(viewport.viewport.width)
-              const bar = page.getByRole('navigation', { name: 'Phone navigation' })
-              await expect(bar).toBeVisible()
-              expect(rect.y + rect.height).toBeLessThan((await bar.boundingBox())!.y)
+              const bar = page.locator('.v2-phone-nav')
+              if (await bar.getAttribute('data-settings-active') !== null) {
+                await expect(bar).toBeVisible()
+                await expect(bar.getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page')
+                await expect(bar.locator('[aria-current="page"]')).toHaveCount(1)
+                expect(rect.y + rect.height).toBeLessThan((await bar.boundingBox())!.y)
+              } else {
+                await expect(bar).toBeHidden()
+                expect(rect.height).toBe(viewport.viewport.height)
+              }
             }
             const categories = settings.getByRole('navigation', { name: 'Settings categories' })
             const isPage = name !== 'v2-settings-categories'
@@ -916,6 +923,8 @@ test.describe('v2-settings desktop navigation', () => {
         const shell = page.locator('.app-shell[data-ui="v2"]')
         const settings = shell.getByRole('main', { name: 'App settings' })
         const category = settings.getByRole('navigation').locator('button[aria-current="page"]')
+        const currentMark = category.locator('.settings-navigation__current')
+        await expect(currentMark).toBeVisible()
         const samples = [
           category, category.locator('small'),
           settings.locator('.settings-navigation__scope'),
@@ -926,6 +935,7 @@ test.describe('v2-settings desktop navigation', () => {
           for (const sample of samples) {
             expect(await sample.evaluate(paintedContrast), `${accent}: ${await sample.textContent()}`).toBeGreaterThanOrEqual(4.5)
           }
+          expect(await currentMark.evaluate(paintedContrast, 'backgroundColor' as const), `${accent} current category`).toBeGreaterThanOrEqual(3)
         }
         if (name === 'v2-settings-light') {
           const group = settings.getByRole('radiogroup', { name: 'Accent color' })
@@ -1241,6 +1251,9 @@ test.describe('v2-dialogs keyboard and contrast', () => {
           expect(await field.evaluate(paintedContrast, 'borderTopColor' as const), `${accent} field border`).toBeGreaterThanOrEqual(3)
           expect(await field.evaluate(paintedContrast), `${accent} field text`).toBeGreaterThanOrEqual(4.5)
           expect(await primary.evaluate(paintedContrast), `${accent} primary text`).toBeGreaterThanOrEqual(4.5)
+          if (appearance === 'light') {
+            expect(await primary.evaluate(paintedContrast, 'fill-and-border' as const), `${accent} primary edge`).toBeGreaterThanOrEqual(3)
+          }
           await primary.hover()
           expect(await primary.evaluate(paintedContrast), `${accent} primary hover text`).toBeGreaterThanOrEqual(4.5)
         }
@@ -1306,6 +1319,9 @@ test.describe('v2-dialogs on a narrow touch viewport', () => {
       expect(cancelBox.y + cancelBox.height).toBeLessThan(createBox.y)
       expect(cancelBox.width).toBe(createBox.width)
       await expectTouchTargets([cancel, create], { width: 44, height: 44 })
+      await cancel.focus()
+      await page.keyboard.press('Tab')
+      await expect(create).toBeFocused()
       await cancel.click()
       await expect(dialog).toBeHidden()
       expect(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/sessions'))).toBe(false)

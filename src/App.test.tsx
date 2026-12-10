@@ -14132,7 +14132,7 @@ describe('App', () => {
       data: JSON.stringify(event),
     } as MessageEvent))
 
-    it('shows a v2 attachment chip while the sent steer waits for the terminal log', async () => {
+    it.each([true, false])('shows a v2 attachment chip while the sent steer waits for the terminal log (upload first: %s)', async (uploadFirst) => {
       seedHubSettings({ previewFeatures: { uiV2: true } })
       vi.mocked(listSessions).mockResolvedValue([running])
       vi.mocked(getSession).mockResolvedValue(running)
@@ -14142,7 +14142,8 @@ describe('App', () => {
       await act(async () => {})
 
       const path = '/home/demo/uploads/fixture-session/notes.md'
-      const sent = `Attached file: \`${path}\`\n${steer}`
+      const upload = `Attached file: \`${path}\``
+      const sent = uploadFirst ? `${upload}\n${steer}` : `${steer}\n${upload}`
       fireEvent.change(textarea, { target: { value: sent } })
       submitComposerMessage()
 

@@ -1703,7 +1703,7 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "ffd447e359699da443e6d29b86f717a6c674a838524a1fcc3898b15b627638db",
+    "src/App.test.tsx": "0a62b24b85b90bfa7f2b6a6712a407cf4420b8b4fb45859e90b28483bd3ceaf8",
     "src/App.tsx": "8446afaa76f95c44ec31b9a7f3a6a78394ad82afb2d0f7770c50b61434f23b05",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -1987,7 +1987,7 @@
     "src/ui/v2/components/PhoneStatusline.tsx": "e96bb6bbb77d852969eff5979baf8254184b294fa5793702086fed95b875bff5",
     "src/ui/v2/components/oracle-face-state.ts": "abb0345190a412c25a585871c26986021a2dcf2ab1d1d13184534fbb578a7beb",
     "src/ui/v2/composer.css": "17dbd9fe17d5389bde651205dc56629fda2339c0212f38ad87ecadae472fc00e",
-    "src/ui/v2/conversation-attachments.ts": "f3b7bd8457e71b211532a4c45268b775bc082296b365d73c55771328c2c0a126",
+    "src/ui/v2/conversation-attachments.ts": "c24900eae346f88aaba389b38abf75fe185d10e253324cbd6d113592f02a7845",
     "src/ui/v2/conversation.css": "aa5e3ebf17aff02a14cd34a14efb97cadc62338ab825708e59813cdb89564ef5",
     "src/ui/v2/dialogs.css": "0a89b9cad9389cd250cefa2a385e8ceb13c9757a6934a73d98bc26fb589afa50",
     "src/ui/v2/index.css": "80b5b2f23a5e73dda58768018fc21b5fad682e701661f95cd1f6360e30da6bb6",
@@ -2411,19 +2411,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "20765e180d2720c0dbdec9209c66c293e1ca05a0ef44d3254848e69e8713b654",
+    "GRAPH_REPORT.md": "6425958f6e1baea967c0ec96110161387f24ac76d8ca9f8b9ff2b30e423ce678",
     "communities.json": "c6ecea78198de0d33a2c1ff36b532ce2019a7002e124bad5eaac18ee7fdb5535",
-    "graph.html": "fada61819528c874cb213af1ab87422203301b1a63b2a6b0d68711fb3dbaa416",
-    "graph.json": "e88beba3fcb9bef30f8ee2f3dbf66c581ff2dd1d9642fec04f56fdc95bc4d993"
+    "graph.html": "21e00c98813c1fd094283098735d8db8bd700c23950727a3abec268478186e39",
+    "graph.json": "38c8304c918f9e1399f40c448567545a19f2fc446307c5b158ee4edacb162e3d"
   },
   "schema_version": 1,
-  "source_commit": "0f3e938e4a3dbe4ad5642fe593931728836fb20d",
-  "source_fingerprint": "894db70756d14ce79d19344ec03eaed7b99fb8f8f8bde6d1af7e081bcbca7a9a",
+  "source_commit": "4b94fd51694480d6b91f54add3190b0b214825f4",
+  "source_fingerprint": "6cd715811e893791e5a2d29b718e79cadfc305c9ed9455661ef0844c3d4e86c4",
   "working_tree_changes": [
-    "e2e/ui-scenes.ts",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/ui/v2/components/ConversationAttachment.tsx",
     "src/ui/v2/conversation-attachments.ts"
   ]
 }

@@ -14,7 +14,7 @@ export function remarkConversationAttachmentLines() {
 }
 
 function splitAttachmentLines(paragraph: Paragraph): Paragraph[] {
-  if (paragraph.children.length <= 2) return [paragraph]
+  if (paragraph.children.length < 2) return [paragraph]
   const nodes = [...paragraph.children]
   const blocks: Paragraph[] = []
   let prose: PhrasingContent[] = []

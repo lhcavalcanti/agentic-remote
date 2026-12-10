@@ -3853,6 +3853,11 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
           await expect(files).toBeFocused()
           await page.keyboard.press('Enter')
           await expect(drawer).toHaveClass(/sidebar--open/)
+          if (!uiV2) {
+            const scrim = page.locator('.sidebar-scrim')
+            await scrim.focus()
+            await expect(scrim).toBeFocused()
+          }
           await page.keyboard.press('Escape')
           await expect(drawer).not.toHaveClass(/sidebar--open/)
           await expect(files).toBeFocused()
@@ -3873,9 +3878,17 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
               page.waitForRequest((request) => checklistRead(new URL(request.url()))),
               page.keyboard.press('Enter'),
             ])
-            await page.keyboard.press('Tab')
-            expect(await drawer.evaluate((element) => element.contains(window.document.activeElement))).toBe(true)
-            await expect(document).not.toBeFocused()
+            if (viewport.name === 'phone') {
+              const collapse = drawer.getByRole('button', { name: 'Collapse all folders' })
+              await collapse.focus()
+              await page.keyboard.press('Enter')
+              await expect(collapse).toBeDisabled()
+              await expect.poll(() => page.evaluate(() => window.document.activeElement === window.document.body)).toBe(true)
+            } else {
+              await page.keyboard.press('Tab')
+              expect(await drawer.evaluate((element) => element.contains(window.document.activeElement))).toBe(true)
+              await expect(document).not.toBeFocused()
+            }
           } finally { releaseRead() }
           await expect(panel.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
           await expect(files).toBeFocused()

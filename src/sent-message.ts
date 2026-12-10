@@ -21,3 +21,6 @@ export function sentMessageLength(content: string): SentMessageLength {
  * stays where it is while the agent keeps adding output below it.
  */
 export const PauseFollowingContext = createContext<() => void>(() => undefined)
+
+/** Makes content inside a sent prompt readable when an attachment needs a fallback. */
+export const RevealSentMessageContext = createContext<() => void>(() => undefined)

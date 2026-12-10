@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Shield } from 'lucide-react'
 import type { Root } from 'mdast'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -17,15 +17,29 @@ export function PermissionCard({
   permission,
   disabled,
   onReply,
+  uiV2 = false,
 }: {
   permission: PendingPermission
   disabled: boolean
   onReply: (optionId: string) => void
+  uiV2?: boolean
 }) {
   return (
     <section className="permission-card">
-      <p className="eyebrow">Permission needed</p>
-      <h3>{permission.title}</h3>
+      {uiV2 ? (
+        <div className="permission-card__heading">
+          <span className="permission-card__mark"><Shield aria-hidden="true" size={16} /></span>
+          <div>
+            <p className="permission-card__kind">Needs your OK</p>
+            <h3>{permission.title}</h3>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="eyebrow">Permission needed</p>
+          <h3>{permission.title}</h3>
+        </>
+      )}
       <div className="permission-card__actions">
         {permission.options.map((option) => (
           <button

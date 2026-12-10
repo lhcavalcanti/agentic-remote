@@ -1,6 +1,6 @@
 /* S4: Conversation. */
 :root[data-ui="v2"] .timeline {
-  --conversation-gutter: max(var(--space-6), calc((100% - var(--content-max-width)) / 2));
+  --conversation-gutter: clamp(var(--space-6), 2.5%, var(--space-8));
   padding: var(--space-4)
     max(var(--conversation-gutter), var(--app-safe-area-right))
     var(--space-6)
@@ -18,8 +18,11 @@
 }
 
 :root[data-ui="v2"] .timeline .message--user {
-  max-width: min(90%, 68ch);
-  padding: var(--space-2) var(--space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  max-width: 94%;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
   background: var(--panel-soft);
@@ -27,8 +30,21 @@
 
 :root[data-ui="v2"] .timeline .message__metadata {
   align-items: center;
+  justify-content: flex-start;
   gap: var(--space-2);
   margin-bottom: var(--space-1);
+}
+
+:root[data-ui="v2"] .timeline .message__metadata--compact {
+  grid-area: 1 / 2;
+  align-self: start;
+  gap: var(--space-1);
+  margin: 0;
+  padding-block-start: 2px;
+}
+
+:root[data-ui="v2"] .timeline .message--user > .message__content {
+  grid-area: 1 / 1;
 }
 
 :root[data-ui="v2"] .timeline .conversation-byline {
@@ -37,8 +53,8 @@
   align-items: center;
   gap: var(--space-1) var(--space-2);
   color: var(--muted-strong);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
+  font-size: 0.75rem;
+  font-weight: 650;
   line-height: var(--line-height-sm);
 }
 
@@ -52,14 +68,13 @@
   color: var(--text);
 }
 
-:root[data-ui="v2"] .timeline .message--user .conversation-byline__mark {
-  border-radius: var(--radius-pill);
-  background: var(--text);
-  color: var(--panel);
+:root[data-ui="v2"] .timeline .conversation-byline--user {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
 }
 
 :root[data-ui="v2"] .timeline .message__timestamp {
-  color: var(--muted-strong);
+  color: var(--muted);
   font-size: var(--font-size-xs);
 }
 
@@ -76,8 +91,26 @@
   line-height: 1.55;
 }
 
-:root[data-ui="v2"] .timeline .message--assistant .message__content > :is(p, ul, ol, blockquote) {
-  max-width: min(100%, 76ch);
+:root[data-ui="v2"] .timeline .message--assistant > .message__content {
+  padding-inline-start: calc(var(--space-5) + var(--space-2));
+}
+
+:root[data-ui="v2"] .timeline .conversation-responding {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted-strong);
+  font-size: 0.78125rem;
+}
+
+:root[data-ui="v2"] .timeline .message__content--very-long.message__content--collapsed {
+  overflow: clip;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  :root[data-ui="v2"] .timeline .message__content--long.message__content--collapsed {
+    overflow: clip;
+  }
 }
 
 :root[data-ui="v2"] .timeline .message--user .message__content :is(a, code) {
@@ -86,6 +119,69 @@
 
 :root[data-ui="v2"] .timeline .message--user .message__content a {
   text-decoration: underline;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment {
+  display: inline-flex;
+  max-inline-size: 100%;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__copy {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: var(--target-min);
+  min-block-size: var(--target-min);
+  min-width: 0;
+  max-inline-size: 100%;
+  scroll-margin-block: var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__chip {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__chip > svg {
+  flex: none;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment--copy-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__fallback {
+  max-inline-size: 100%;
+  color: var(--muted-strong);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__fallback code {
+  display: block;
+  user-select: text;
 }
 
 :root[data-ui="v2"] .timeline :is(.message--activity, .activity-run, .activity-group) {
@@ -103,24 +199,36 @@
 :root[data-ui="v2"] .timeline .activity-message {
   align-items: center;
   gap: 0 var(--space-2);
-  min-block-size: var(--space-6);
-  padding: var(--space-1) var(--space-2);
+  min-block-size: 28px;
+  padding: 2px 6px;
   border-radius: var(--radius-sm);
-  grid-template-columns: var(--space-4) minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--space-4) minmax(0, 1fr) auto;
   font-family: inherit;
-  font-size: var(--font-size-sm);
+  font-size: 0.78125rem;
   line-height: var(--line-height-sm);
 }
 
 :root[data-ui="v2"] .timeline .activity-message--toggle {
   min-block-size: var(--target-min);
+  grid-template-columns: var(--space-4) minmax(0, 1fr) auto var(--space-3);
+}
+
+:root[data-ui="v2"] .timeline .activity-message:has(> .conversation-status) {
+  grid-template-columns: var(--space-4) minmax(0, 1fr) auto auto;
+}
+
+:root[data-ui="v2"] .timeline .activity-message--toggle:has(> .conversation-status) {
   grid-template-columns: var(--space-4) minmax(0, 1fr) auto auto var(--space-3);
 }
 
 @media (any-pointer: coarse) {
-  :root[data-ui="v2"] .timeline .activity-message--fold {
+  :root[data-ui="v2"] .timeline .activity-message--toggle {
     min-block-size: max(var(--target-min), 44px);
   }
+}
+
+:root[data-ui="v2"] .timeline .activity-message--toggle[aria-expanded="true"]:not(:hover, :focus-visible) {
+  background: transparent;
 }
 
 :root[data-ui="v2"] .timeline .activity-message--heading {
@@ -152,14 +260,17 @@
 }
 
 :root[data-ui="v2"] .timeline .activity-message__chevron {
-  transition: transform var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (not (any-pointer: coarse)) {
+  :root[data-ui="v2"] .timeline .activity-message--toggle:not(:hover, :focus-visible) > .activity-message__chevron {
+    opacity: 0;
+  }
 }
 
 :root[data-ui="v2"] .timeline .conversation-status {
   width: fit-content;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-xs);
-  background: var(--panel-raised);
   color: var(--muted-strong);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
@@ -167,9 +278,12 @@
   white-space: nowrap;
 }
 
-:root[data-ui="v2"] .timeline .conversation-status:is([data-status="failed"], [data-status="running"]) {
-  background: var(--panel-soft);
-  color: var(--text);
+:root[data-ui="v2"] .timeline .conversation-status[data-status="failed"] {
+  color: var(--danger);
+}
+
+:root[data-ui="v2"] .timeline .conversation-status[data-status="running"] {
+  color: var(--accent-foreground);
 }
 
 :root[data-ui="v2"] .timeline :is(.permission-card, .conversation-approval) {
@@ -182,26 +296,47 @@
 }
 
 :root[data-ui="v2"] .timeline .permission-card {
-  border-inline-start: 2px solid var(--warning);
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border));
+  border-radius: var(--radius-lg);
 }
 
-:root[data-ui="v2"] .timeline .permission-card > .eyebrow {
-  color: var(--text);
+:root[data-ui="v2"] .timeline .permission-card__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-3);
+}
+
+:root[data-ui="v2"] .timeline .permission-card__mark {
+  display: grid;
+  flex: 0 0 28px;
+  block-size: 28px;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+}
+
+:root[data-ui="v2"] .timeline .permission-card__kind {
+  margin: 0;
+  color: var(--warning);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-  letter-spacing: normal;
-  text-transform: none;
 }
 
-:root[data-ui="v2"] .timeline .permission-card > h3 {
+:root[data-ui="v2"] .timeline .permission-card__heading h3 {
+  margin: 0;
   color: var(--text);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
+  font-size: 0.84375rem;
+  font-weight: 650;
 }
 
 :root[data-ui="v2"] .timeline .permission-card__actions {
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: 0;
+  padding: 10px var(--space-3);
+  border-block-start: 1px solid var(--border);
 }
 
 :root[data-ui="v2"] .timeline .permission-card__actions button {
@@ -211,7 +346,7 @@
 
 :root[data-ui="v2"] .timeline :is(
   .activity-message--toggle, .activity-details__copy, .activity-details__retry,
-  .permission-card button, .transcript-earlier, .message__expand
+  .permission-card button, .transcript-earlier, .message__expand, .conversation-attachment__copy
 ):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
@@ -233,28 +368,46 @@
 }
 
 :root[data-ui="v2"] .timeline .message__expand {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: var(--target-min);
+  margin: 0;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
   color: var(--text);
+  font-size: var(--font-size-xs);
   text-decoration: underline;
+}
+
+@media (any-pointer: coarse) {
+  :root[data-ui="v2"] .timeline :is(.message__expand, .conversation-attachment__copy) {
+    min-inline-size: max(var(--target-min), 44px);
+    min-block-size: max(var(--target-min), 44px);
+  }
 }
 
 :root[data-ui="v2"] .timeline .conversation-approval {
   display: grid;
   grid-template-columns: var(--space-5) minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   gap: var(--space-2);
-  border-inline-start: 2px solid var(--success);
-  color: var(--muted-strong);
-  font-size: var(--font-size-sm);
+  padding: 6px var(--space-3) 6px var(--space-2);
+  border-inline-start: 2px solid var(--text);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--muted);
+  font-size: 0.75rem;
   line-height: var(--line-height-sm);
   overflow-wrap: anywhere;
 }
 
-:root[data-ui="v2"] .timeline .conversation-approval svg {
-  color: var(--success);
+:root[data-ui="v2"] .timeline .conversation-approval__byline {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-1);
 }
 
 :root[data-ui="v2"] .timeline .conversation-approval strong {
-  display: block;
   color: var(--text);
+  font-size: 0.78125rem;
   font-weight: var(--font-weight-semibold);
 }

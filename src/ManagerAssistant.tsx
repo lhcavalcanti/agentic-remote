@@ -23,7 +23,7 @@ import {
 import { OracleIcon } from './oracle-icon'
 import { usePreviewFeature } from './preview-features'
 import { Avatar } from './ui/v2/components/Avatar'
-import { oracleFaceLabel, type OracleFaceState } from './ui/v2/components/oracle-face-state'
+import { oracleFaceLabel, oracleStateDot, type OracleFaceState } from './ui/v2/components/oracle-face-state'
 import type {
   ManagerClientDefaults,
   ManagerAttachment,
@@ -490,7 +490,7 @@ const MarkdownMessage = memo(function MarkdownMessage({
 }) {
   return (
     <li className={`manager-message manager-message--${message.role}`}>
-      {preview && message.role === 'assistant' ? <Avatar variant="oracle" size={32} state="replied" /> : null}
+      {preview && message.role === 'assistant' ? <OracleReplyIdentity /> : null}
       <div className="manager-message__markdown message__content">
         <ReactMarkdown components={markdown} remarkPlugins={oracleRemarkPlugins}>
           {message.content}
@@ -507,7 +507,7 @@ const StreamingReply = memo(function StreamingReply({
 }: { content: string; markdown: Components; preview: boolean }) {
   return (
     <li aria-busy="true" className="manager-message manager-message--assistant manager-message--streaming">
-      {preview ? <Avatar variant="oracle" size={32} state="replying" /> : null}
+      {preview ? <OracleReplyIdentity /> : null}
       <div className="manager-message__markdown message__content">
         <ReactMarkdown components={markdown} remarkPlugins={oracleRemarkPlugins}>
           {content}
@@ -516,6 +516,14 @@ const StreamingReply = memo(function StreamingReply({
     </li>
   )
 })
+
+function OracleReplyIdentity() {
+  // Replies do not record a model; the panel's current selection cannot identify one.
+  return <>
+    <Avatar decorative variant="oracle" size={32} state="idle" />
+    <p className="manager-message__who">Oracle</p>
+  </>
+}
 
 const answerOnlyStorageKey = 'agentic-remote:oracle-answer-only'
 
@@ -715,7 +723,8 @@ export function OracleButton({
 }) {
   const preview = usePreviewFeature('uiV2')
   if (!indicator.available) return null
-  const faceSize = preview ? floating ? 48 : navigation ? 16 : undefined : undefined
+  const faceSize = preview && floating ? 48 : undefined
+  const dot = preview && !floating ? oracleStateDot(indicator.status) : undefined
   const working = indicator.status === 'working' || indicator.status === 'recovering'
   // Every state that holds at once is announced, not just the first.
   const state = preview
@@ -743,7 +752,9 @@ export function OracleButton({
     >
       <span className="oracle-toggle__mark">
         {faceSize ? <Avatar decorative variant="oracle" size={faceSize} state={indicator.status} />
-          : <OracleIcon aria-hidden="true" size={floating ? 22 : 18} strokeWidth={1.8} />}
+          : <OracleIcon aria-hidden="true" size={floating || (preview && navigation) ? 22 : 18}
+              strokeWidth={preview && navigation ? 2 : 1.8} />}
+        {dot ? <span aria-hidden="true" className={`v2-state-dot v2-state-dot--${dot}`} /> : null}
         {indicator.unread ? <span aria-hidden="true" className="oracle-toggle__unread" /> : null}
       </span>
       {compact || floating ? null : <span className="header-action-label">Oracle</span>}

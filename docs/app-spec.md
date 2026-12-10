@@ -2914,6 +2914,10 @@ people sharing a hub share its profile. See
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.
+- In the v2 transcript, agent replies and activity rows use the available
+  width inside the conversation gutters. User prompts stay right-aligned
+  with inline sender and time. Sent uploads show as chips that copy the full
+  path, and **Read more** expands a long prompt at the same device limits.
 - On v2 phones, the conversation status line keeps the selected items in one
   row, with background tasks, session status, and the queue first. When the
   row overflows, it scrolls by touch or keyboard without hiding items from

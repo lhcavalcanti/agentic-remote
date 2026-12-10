@@ -44,6 +44,7 @@ export const uiSceneNames = [
   'conversation-tool-rows',
   'v2-conversation',
   'v2-conversation-light',
+  'v2-conversation-density',
   'v2-conversation-permission',
   'v2-conversation-approved',
   'activity-runs',
@@ -255,12 +256,13 @@ export function createUIScenes(
       const v2SessionsHeader = name === 'v2-sessions-header'
       const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
+      const v2ConversationDensity = name === 'v2-conversation-density'
       const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
       const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
       if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell || v2Settings || v2Oracle ||
-          name.startsWith('v2-dialogs-') || v2Conversation || v2Permission || v2Composer) {
+          name.startsWith('v2-dialogs-') || v2Conversation || v2ConversationDensity || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
@@ -309,6 +311,32 @@ export function createUIScenes(
           reply.streaming = true
         }
         session.messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+      }
+      if (v2ConversationDensity) {
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        const prompt = session.messages[0]!
+        const reply = session.messages[1]!
+        session.messages = [
+          { ...prompt, content: 'Check the field guide.' },
+          {
+            ...prompt,
+            id: 'fixture-density-long-prompt',
+            content: [
+              'Compare the recovery checklist with the field guide and flag unclear steps.',
+              'Attached file: `/home/demo/uploads/fixture-session/field-guide.md`\n' +
+                Array.from({ length: 31 }, (_, i) => `Checkpoint ${i + 1}: compare the recovery notes.`).join('\n'),
+              'Attached file: `/home/demo/uploads/fixture-session/checklist.md`',
+            ].join('\n\n'),
+          },
+          {
+            ...structuredClone(fixtureActivityMessages[1]!),
+            content: 'Bash · Check the field guide links\nReviewed local links against the recovery checklist and checked that the referenced documents are available in the shared workspace. No source documents were changed during the review.',
+          },
+          {
+            ...reply,
+            content: 'The recovery checklist follows the field guide. Confirm the workspace, verify the backup, and restore a sample document. The handoff should name the owning computer before the next operator resumes.',
+          },
+        ]
       }
       // Calls in runs and inside an agent, the last run still going: what a
       // busy session looks like, folded.
@@ -560,7 +588,7 @@ export function createUIScenes(
         await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
       } else {
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
-        await expect(v2Conversation
+        await expect(v2Conversation || v2ConversationDensity
           ? page.locator('.message--assistant .message__content')
           : page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
       }
@@ -713,7 +741,7 @@ export function createUIScenes(
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         await page.getByRole('group', { name: 'Session actions', exact: true })
           .getByRole('button', { name: 'Close session', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+        const dialog = page.getByRole('dialog', { name: /^Close “/ })
         await expect(dialog.getByRole('button', { name: 'Close session', exact: true })).toBeFocused()
         await expect(dialog.getByRole('button', { name: 'Delete permanently', exact: true })).toBeVisible()
       } else if (name === 'settings-skills' || name === 'settings-skill-confirmation' || name === 'settings-invalid-skill') {
@@ -890,7 +918,7 @@ export function createUIScenes(
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
       } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
         await page.getByRole('main').getByRole('button', { name: 'New session', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+        const dialog = page.getByRole('dialog', { name: name === 'v2-dialogs-new-session' ? 'New session' : 'Choose a folder', exact: true })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
       } else if (name === 'v2-oracle-launcher-light') {

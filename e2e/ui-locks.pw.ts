@@ -3403,15 +3403,37 @@ for (const viewport of [uiViewports[0], phone]) {
       }
     })
 
-    test('keeps a scheduled row’s run link reachable without opening the session', async ({ page, baseURL }) => {
+    test('keeps scheduled row actions, time, and run link independently reachable', async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL, { uiV2: true })
         .find((scene) => scene.name === 'session-origins')!.setup(page)
       try {
         const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const row = list.locator('.session-item').filter({
+          has: page.getByRole('link', { name: 'View run from schedule Morning field guide review' }),
+        })
         if (!viewport.hasTouch) {
           const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
           for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
           await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+          await list.getByRole('button', { name: /^Review session recovery,/ }).click()
+          const open = row.locator('.session-item__open')
+          await expect(open).not.toHaveAttribute('aria-current', 'page')
+          await expect(row.locator('.session-state')).toHaveText('Idle')
+          await row.scrollIntoViewIfNeeded()
+          const bounds = (await row.boundingBox())!
+          const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+          await page.mouse.move(center.x, center.y)
+          await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '1')
+          expect(await open.evaluate((button, { x, y }) =>
+            button.contains(document.elementFromPoint(x, y)), center)).toBe(true)
+          const close = row.getByRole('button', { name: 'Close Plan the knowledge workspace' })
+          const rowActions = (await row.locator('.session-item__controls').boundingBox())!
+          expect(rowActions.x).toBeGreaterThanOrEqual(bounds.x)
+          expect(rowActions.x + rowActions.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+          expect(rowActions.y).toBeGreaterThan(center.y)
+          await expectTouchTargets([close], { width: 32, height: 32 })
+          await page.mouse.click(center.x, center.y)
+          await expect(open).toHaveAttribute('aria-current', 'page')
           // Give headless Chromium the same content inset as a classic scrollbar.
           await page.addStyleTag({
             content: '.session-list__scroll { border-inline-end: 17px solid transparent; }',
@@ -3419,9 +3441,6 @@ for (const viewport of [uiViewports[0], phone]) {
           const scroll = list.locator('.session-list__scroll')
           expect(await scroll.evaluate((element) => element.getBoundingClientRect().width - element.clientWidth)).toBe(17)
         }
-        const row = list.locator('.session-item').filter({
-          has: page.getByRole('link', { name: 'View run from schedule Morning field guide review' }),
-        })
         const scheduled = fixture.state.sessions[0]!
         const failed = {
           ...scheduled,
@@ -3457,6 +3476,8 @@ for (const viewport of [uiViewports[0], phone]) {
           await time.hover()
           expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
           const close = row.getByRole('button', { name: `Close ${failed.title}` })
+          const controls = (await row.locator('.session-item__controls').boundingBox())!
+          expect(controls.y).toBeGreaterThanOrEqual(Math.max(runBox.y + runBox.height, timeBox.y + timeBox.height))
           await expectTouchTargets([close], { width: minimum, height: minimum })
           expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
         }

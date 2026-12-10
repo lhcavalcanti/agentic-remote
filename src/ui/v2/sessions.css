@@ -469,26 +469,24 @@
     min-height: calc(var(--target-min) - var(--space-2));
   }
 
-  :root[data-ui="v2"] .session-item:has(.session-origin-run-link) .session-item__where {
-    min-height: calc(2 * var(--target-min) - var(--space-2));
-    align-items: end;
+  :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link) > .session-item__open {
+    padding-block-end: var(--target-min);
+  }
+
+  :root[data-ui="v2"] .session-list .session-item__body > .session-origin-run-link {
+    inset-block-end: calc(var(--target-min) - var(--space-2));
   }
 
   :root[data-ui="v2"] .session-item > .session-item__controls {
     position: absolute;
+    grid-area: auto;
     z-index: 1;
-    inset-block-end: 0;
-    inset-inline-start: var(--space-1);
+    inset: auto auto 0 var(--space-1);
     gap: 0;
     border-radius: var(--radius-sm);
     background: var(--v2-row-fill);
     box-shadow: 0 0 0 1px var(--border);
     transition: opacity var(--duration-fast) var(--ease-standard);
-  }
-
-  :root[data-ui="v2"] .session-item:has(.session-origin-run-link) > .session-item__controls {
-    /* Lift the actions clear of the scheduled row's narrower metadata line. */
-    inset-block-end: var(--target-min);
   }
 
   :root[data-ui="v2"] .session-item:not(:hover, :focus-within) > .session-item__controls {

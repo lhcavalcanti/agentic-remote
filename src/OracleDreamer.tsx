@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   DREAMER_PROGRESS_REFRESH_MS,
   isDreamerSessionItem,
@@ -383,7 +383,15 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   const [confirmingCompletion, setConfirmingCompletion] = useState<string>()
   const [activeTask, setActiveTask] = useState<string>()
   const pendingInvestigations = useRef(new Map<string, { planId: string; requestId: string }>())
-  const onRefreshed = useCallback(() => setError(undefined), [])
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
+  const summaryRef = useRef<HTMLElement>(null)
+  const focusSummaryOnLoad = useRef(false)
+  const onRefreshed = useCallback(() => {
+    setError(undefined)
+    if (retryButtonRef.current && retryButtonRef.current === document.activeElement) {
+      focusSummaryOnLoad.current = true
+    }
+  }, [])
   const [evidenceError, setEvidenceError] = useState<{ scope: EvidenceReadScope; message: string }>()
   useEffect(() => {
     const clearEvidenceError = (event: Event) => {
@@ -407,6 +415,17 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
   } = useDreamer(active, onRefreshed)
   const plan = snapshot?.plan
   const readOnly = saving || unavailable || !snapshot?.available
+
+  useLayoutEffect(() => {
+    if (active && !snapshot) return
+    const shouldFocus = active && focusSummaryOnLoad.current
+    focusSummaryOnLoad.current = false
+    const summary = summaryRef.current
+    if (shouldFocus && summary && document.activeElement === document.body &&
+        !summary.closest('[hidden], [inert]') && !document.querySelector('[aria-modal="true"]')) {
+      summary.focus({ preventScroll: true })
+    }
+  }, [active, snapshot])
 
   useEffect(() => {
     if (!plan) return
@@ -580,7 +599,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
         ) : (
           <p className="dialog-message" role="status">Loading Dreamer...</p>
         )}
-        <button className="secondary-button" onClick={() => void refresh()} type="button">Retry Dreamer</button>
+        <button className="secondary-button" onClick={() => void refresh()} ref={retryButtonRef} type="button">Retry Dreamer</button>
       </div>
     )
   }
@@ -588,7 +607,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
 
   return (
     <details className="dreamer-morning">
-      <summary>Morning plan</summary>
+      <summary ref={summaryRef}>Morning plan</summary>
       <div className="dreamer-morning__body">
         {refreshing || stale ? (
           <p aria-label="Dreamer data freshness" className="dialog-message" role="status">

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   authoritativeRefresh,
@@ -133,6 +134,47 @@ describe('Dreamer settings and morning review', () => {
     vi.mocked(getDreamer).mockResolvedValue(ready)
     fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' }))
     await screen.findByText('Morning plan')
+  })
+
+  it.each([false, true])('keeps focus on the right control after a keyboard retry (moved away: %s)', async (movedAway) => {
+    let resolveRetry!: (snapshot: typeof ready) => void
+    vi.mocked(getDreamer)
+      .mockRejectedValueOnce(new Error('Dreamer could not be reached.'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve }))
+    const user = userEvent.setup()
+    render(<><DreamerMorningPlan /><button type="button">Other Oracle control</button></>)
+    await screen.findByText('Dreamer could not be reached.')
+    const retry = screen.getByRole('button', { name: 'Retry Dreamer' })
+    const other = screen.getByRole('button', { name: 'Other Oracle control' })
+    retry.focus()
+    await user.keyboard('{Enter}')
+    if (movedAway) {
+      await user.tab()
+      expect(other).toHaveFocus()
+    }
+
+    await act(async () => { resolveRetry(ready) })
+    const summary = screen.getByText('Morning plan')
+    expect(movedAway ? other : summary).toHaveFocus()
+  })
+
+  it.each([false, true])('moves focus from Retry when the read finishes (inline confirmation: %s)', async (inlineConfirmation) => {
+    let resolveRead!: (snapshot: typeof ready) => void
+    const read = new Promise<typeof ready>((resolve) => { resolveRead = resolve })
+    if (inlineConfirmation) vi.mocked(getDreamer).mockRejectedValueOnce(new Error('Dreamer could not be reached.'))
+    vi.mocked(getDreamer).mockReturnValueOnce(read)
+    const user = userEvent.setup()
+    render(<>
+      <DreamerMorningPlan />
+      {inlineConfirmation ? <div role="alertdialog" aria-label="Start a new conversation">Keep this one</div> : null}
+    </>)
+    if (inlineConfirmation) await screen.findByText('Dreamer could not be reached.')
+    const retry = screen.getByRole('button', { name: 'Retry Dreamer' })
+    retry.focus()
+    if (inlineConfirmation) await user.keyboard('{Enter}')
+
+    await act(async () => { resolveRead(ready) })
+    expect(screen.getByText('Morning plan')).toHaveFocus()
   })
 
   it('keeps an initial storage failure visible and retryable in Oracle', async () => {

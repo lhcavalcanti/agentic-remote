@@ -283,10 +283,15 @@ describe('SessionLauncher', () => {
     expect(onFolderTrusted).not.toHaveBeenCalled()
   })
 
-  it('approves only the session folder and waits for trust settlement before sending', async () => {
+  it.each([false, true])('approves only the session folder for this session (permanent choice shown=%s)', async (alwaysShown) => {
+    const options = trustPermission().options
+    if (alwaysShown) options.splice(1, 0, {
+      optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always',
+    })
     vi.mocked(host.readSession)
       .mockResolvedValueOnce(session({ pendingPermission: trustPermission({
         title: 'Trust folder for this session: /projects/\napp/',
+        options,
       }) }))
       .mockResolvedValueOnce(session({ pendingPermission: trustPermission() }))
     const target = { session: session({ title: 'Review app' }), folderTrust: 'auto-approve' as const }
@@ -323,6 +328,38 @@ describe('SessionLauncher', () => {
     await launcher.deliverPrompt({ session: session(), folderTrust: 'auto-approve' }, 'Review it.')
     expect(host.sendMessage).toHaveBeenCalledTimes(2)
     expect(host.replyPermission).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['ask', 'auto-approve'] as const)('reports an accepted trust-held message as queued under %s', async (folderTrust) => {
+    const pendingPermission = trustPermission({
+      options: [
+        trustPermission().options[0],
+        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
+        trustPermission().options[1],
+      ],
+    })
+    const held = session({
+      status: 'waiting',
+      pendingPermission,
+      queuedPrompts: [{
+        id: 'queued', content: 'Review it.', createdAt: '2026-11-13T20:00:00.000Z',
+        folderTrustRequestId: pendingPermission.requestId,
+      }],
+    })
+    vi.mocked(host.readSession)
+      .mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(held)
+    vi.mocked(host.sendMessage).mockResolvedValueOnce(held)
+
+    expect(await launcher.deliverPrompt({ session: session(), folderTrust }, 'Review it.')).toMatchObject({
+      outcome: 'queued',
+    })
+    expect(host.sendMessage).toHaveBeenCalledTimes(1)
+    if (folderTrust === 'auto-approve') {
+      expect(host.replyPermission).toHaveBeenCalledExactlyOnceWith('hub', 'session-1', 'trust-1', { optionId: 'terminal:allow' })
+    } else {
+      expect(host.replyPermission).not.toHaveBeenCalled()
+    }
   })
 
   it.each([undefined, true])('never retries a steer with uncertainDelivery=%s', async (uncertainDelivery) => {

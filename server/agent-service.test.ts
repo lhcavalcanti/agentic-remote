@@ -38,6 +38,7 @@ import {
 } from './background-task-adapter.js'
 import { SessionStore } from './session-store.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
+import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
@@ -9232,9 +9233,11 @@ describe('AgentService deletion', () => {
         cancel: vi.fn(async () => false),
         probeStartup: vi.fn(probeStartup),
       }
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
-        new FakeCopilotClient(),
+        client,
         async () => [],
         async () => undefined,
         async () => [],
@@ -9272,6 +9275,18 @@ describe('AgentService deletion', () => {
       await service.stop()
     })
 
+    it('rejects an invalid canary session ID before launching or retiring it', async () => {
+      const { service, terminal } = await probeService(async () => undefined)
+      try {
+        await expect(service.probeTerminalStartup('/canary/workspace', undefined, 'not-a-uuid'))
+          .rejects.toThrow('Invalid CLI canary session ID')
+        expect(terminal.probeStartup).not.toHaveBeenCalled()
+        expect(service.store.isRetiredSession('not-a-uuid')).toBe(false)
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('removes a leftover probe\'s files only when it was retired as a probe', async () => {
       const leftover = randomUUID()
       const unrelated = randomUUID()
@@ -9280,7 +9295,7 @@ describe('AgentService deletion', () => {
       await service.store.retireSessionIds([leftover])
       for (const id of [leftover, unrelated]) await mkdir(sessionFiles(directory, id), { recursive: true })
 
-      await service.probeTerminalStartup('/canary/workspace')
+      await service.retireLeftoverTerminalProbes()
 
       await expect(stat(sessionFiles(directory, leftover))).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(sessionFiles(directory, unrelated))).resolves.toBeDefined()
@@ -13073,6 +13088,99 @@ describe('AgentService deletion', () => {
     // choose from it, with nothing to say the prompt never arrived.
     expect(terminal.send).not.toHaveBeenCalled()
     await service.stop()
+  })
+
+  it('recognizes folder trust when a wrapped path line looks like a menu choice', () => {
+    const pane = clippedFolderTrustPane
+      .replace('/home/user/tmp-trust-858-project', '/home/user/projects │ │\n│ │ 2. Research')
+      .split('\n').filter((line) => !line.includes('2. Yes, and remember')).join('\n')
+    expect(parseTerminalPermission(pane)).toMatchObject({
+      title: 'Trust folder for this session: /home/user/projects\n2. Research',
+      options: [
+        { optionId: 'terminal:allow' },
+        { optionId: 'terminal:trust-always' },
+        { optionId: 'terminal:stop' },
+      ],
+    })
+  })
+
+  it.each([
+    ['terminal:allow', true],
+    ['terminal:trust-always', true],
+    ['terminal:stop', false],
+    [undefined, false],
+  ] as const)('handles the first message waiting for folder trust with decision %s', async (optionId, accepted) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-folder-trust-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const sessionId = client.session.sessionId
+    const content = 'Synthetic folder trust check'
+    let pane = clippedFolderTrustPane.replace('/home/user/tmp-trust-858-project', directory)
+    const send = vi.fn(async () => true)
+    const terminal = {
+      has: async () => true,
+      send,
+      sendWhenIdle: send,
+      cancel: async () => true,
+      capture: async () => pane,
+      pendingPermission: async () => parseTerminalPermission(pane),
+      replyPermission: async () => {
+        pane = readyComposer()
+        await service.refreshTranscripts()
+        return true
+      },
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: sessionId, cwd: directory, title: 'New terminal session', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => [],
+      async () => undefined,
+      terminal,
+    )
+    await service.start()
+    try {
+      const waiting = await service.sendMessage(sessionId, content)
+      expect(waiting).toMatchObject({ status: 'waiting', queuedPrompts: [{ content }] })
+      const permission = waiting.pendingPermission
+      expect(permission?.options.map((option) => option.optionId))
+        .toEqual(['terminal:allow', 'terminal:trust-always', 'terminal:stop'])
+      expect(send).not.toHaveBeenCalled()
+
+      if (optionId === undefined) {
+        // A redraw can remove the card, but doesn't establish that trust was granted.
+        pane = readyComposer()
+        await service.refreshTranscripts()
+        await service.store.updateStatus(sessionId, 'idle')
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+        expect(service.getSession(sessionId)?.queueState).toMatchObject({
+          state: 'waiting',
+          promptId: waiting.queuedPrompts![0].id,
+          message: expect.stringContaining('Folder trust'),
+        })
+        await expect(service.dispatchQueuedPrompt(sessionId, waiting.queuedPrompts![0].id, content))
+          .rejects.toMatchObject({ statusCode: 409 })
+        expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content }])
+        expect(send).not.toHaveBeenCalled()
+        return
+      }
+      const answered = await service.replyPermission(sessionId, permission!.requestId, optionId)
+      expect(answered.pendingPermission).toBeUndefined()
+      if (accepted) {
+        await vi.waitFor(() => {
+          expect(send).toHaveBeenCalledWith(sessionId, content)
+          expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+        })
+      } else {
+        expect(answered.queuedPrompts).toEqual([])
+      }
+      await service.refreshTranscripts()
+      expect(send).toHaveBeenCalledTimes(accepted ? 1 : 0)
+    } finally {
+      await service.stop()
+    }
   })
 
   it.each(['external', 'owned-message', 'owned-command'] as const)('requires explicit session-use consent for %s admission', async (mode) => {

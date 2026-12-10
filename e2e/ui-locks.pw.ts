@@ -393,7 +393,9 @@ for (const viewport of uiViewports) {
           } else if (name === 'v2-oracle-panel') {
             const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
             const header = panel.getByRole('img', { name: 'Oracle, idle', exact: true })
-            const reply = panel.getByRole('img', { name: 'Oracle, replied', exact: true })
+            const message = panel.locator('.manager-message--assistant')
+            await expect(message.getByText('Oracle', { exact: true })).toBeVisible()
+            const reply = message.locator('[data-avatar="oracle"][data-state="idle"]')
             for (const [face, size] of [[header, '48px'], [reply, '32px']] as const) {
               await expect(face).toHaveCSS('width', size)
               await expect(face).toHaveCSS('height', size)
@@ -411,15 +413,24 @@ for (const viewport of uiViewports) {
             expect(dot.y + dot.height).toBeLessThanOrEqual(button.y + button.height)
             expect(dot.x).toBeGreaterThanOrEqual(button.x)
             expect(dot.x + dot.width).toBeLessThanOrEqual(button.x + button.width)
-            await expect(launcher.locator('svg')).toHaveCount(1)
-            const face = launcher.locator('svg[data-avatar="oracle"]')
-            const size = viewport.viewport.width > 960 ? '48px' : '16px'
-            await expect(face).toHaveCSS('width', size)
-            await expect(face).toHaveCSS('height', size)
-            if (viewport.viewport.width <= 960) {
+            const glyph = launcher.locator('svg')
+            await expect(glyph).toHaveCount(1)
+            if (viewport.viewport.width > 960) {
+              expect(button.width).toBe(64)
+              expect(button.height).toBe(64)
+              expect(dot.width).toBe(12)
+              expect(dot.height).toBe(12)
+              await expect(glyph).toHaveAttribute('data-avatar', 'oracle')
+              await expect(glyph).toHaveCSS('width', '48px')
+              await expect(glyph).toHaveCSS('height', '48px')
+            } else {
+              await expect(glyph).not.toHaveAttribute('data-avatar')
+              await expect(glyph).toHaveCSS('width', '22px')
+              await expect(glyph).toHaveCSS('height', '22px')
+              await expect(launcher.locator('.v2-state-dot--work')).toBeVisible()
               const label = launcher.getByText('Oracle', { exact: true })
-              const glyph = (await face.boundingBox())!
-              expect(glyph.y + glyph.height).toBeLessThanOrEqual((await label.boundingBox())!.y)
+              const mark = (await glyph.boundingBox())!
+              expect(mark.y + mark.height).toBeLessThanOrEqual((await label.boundingBox())!.y)
             }
             expect(await launcher.evaluate((element) => element.getAnimations({ subtree: true }))).toHaveLength(0)
             await expect(launcher).toHaveScreenshot(snapshot, lockedScreenshot)
@@ -1620,13 +1631,15 @@ test.describe('v2-shell desktop rail', () => {
       const rail = page.getByRole('navigation', { name: 'App navigation' })
       const launcher = rail.getByRole('button', { name: 'Oracle', exact: true })
       await expect(launcher.locator('svg')).toHaveCount(1)
-      const mark = launcher.locator('svg[data-avatar="oracle"]')
+      const mark = launcher.locator('svg')
       await expect(mark).toBeVisible()
-      await expect(mark).toHaveCSS('width', '16px')
-      await expect(mark).toHaveCSS('height', '16px')
+      await expect(mark).not.toHaveAttribute('data-avatar')
+      await expect(mark).toHaveCSS('width', '22px')
+      await expect(mark).toHaveCSS('height', '22px')
+      await expect(launcher.locator('.v2-state-dot')).toHaveCount(0)
       for (const accent of accentSettings) {
         await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
-        expect(await mark.locator('[data-pixel="o"]').evaluate(paintedContrast, 'fill' as const), accent).toBeGreaterThanOrEqual(3)
+        expect(await mark.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
       }
       fixture.emit({ type: 'manager.message', message: {
         id: 'synthetic-desktop-oracle-reply', role: 'assistant', content: 'The review is ready.', createdAt: FIXTURE_NOW,
@@ -2105,9 +2118,12 @@ test.describe('v2-shell phone geometry', () => {
         const plus = bar.getByRole('button', { name: 'New session', exact: true })
         await expect(oracle).toBeEnabled()
         await expect(oracle.locator('svg')).toHaveCount(1)
-        const face = oracle.locator('svg[data-avatar="oracle"]')
-        await expect(face).toHaveCSS('width', '16px')
-        await expect(face).toHaveCSS('height', '16px')
+        const mark = oracle.locator('svg')
+        await expect(mark).not.toHaveAttribute('data-avatar')
+        await expect(mark).toHaveCSS('width', '22px')
+        await expect(mark).toHaveCSS('height', '22px')
+        const working = oracle.locator('.v2-state-dot--work')
+        await expect(working).toBeVisible()
         await page.keyboard.press('Tab')
         await plus.focus()
         await expect(plus).toHaveCSS('outline-style', 'solid')
@@ -2124,10 +2140,9 @@ test.describe('v2-shell phone geometry', () => {
             const labels = await Promise.all([sessions, oracle, settings].map((control) => control.evaluate(paintedContrast)))
             expect(Math.min(...labels), `${accent}, ${surface}: labels`).toBeGreaterThanOrEqual(4.5)
             expect(await plus.evaluate(paintedContrast), `${accent}, ${surface}: plus icon`).toBeGreaterThanOrEqual(3)
-            for (const [pixel, part] of [['o', 'outline'], ['a', 'working antenna']] as const) {
-              const ratio = await face.locator(`[data-pixel="${pixel}"]`).evaluate(paintedContrast, 'fill' as const)
-              expect(ratio, `${accent}, ${surface}: Oracle ${part}`).toBeGreaterThanOrEqual(3)
-            }
+            expect(await mark.evaluate(paintedContrast), `${accent}, ${surface}: Orbit glyph`).toBeGreaterThanOrEqual(3)
+            expect(await working.evaluate(paintedContrast, 'fill-and-border' as const),
+              `${accent}, ${surface}: working dot`).toBeGreaterThanOrEqual(3)
           }
           const ring = await plus.evaluate((element) => getComputedStyle(element).outlineColor)
           await page.locator('#fixture-phone-nav-focus').evaluate((probe, color) => { probe.style.color = color }, ring)

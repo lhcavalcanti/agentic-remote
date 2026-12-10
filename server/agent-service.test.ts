@@ -9233,9 +9233,11 @@ describe('AgentService deletion', () => {
         cancel: vi.fn(async () => false),
         probeStartup: vi.fn(probeStartup),
       }
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
-        new FakeCopilotClient(),
+        client,
         async () => [],
         async () => undefined,
         async () => [],
@@ -9271,6 +9273,18 @@ describe('AgentService deletion', () => {
       await expect(stat(sessionFiles(directory, probed!))).rejects.toMatchObject({ code: 'ENOENT' })
       expect(service.store.get(probed!)).toBeUndefined()
       await service.stop()
+    })
+
+    it('rejects an invalid canary session ID before launching or retiring it', async () => {
+      const { service, terminal } = await probeService(async () => undefined)
+      try {
+        await expect(service.probeTerminalStartup('/canary/workspace', undefined, 'not-a-uuid'))
+          .rejects.toThrow('Invalid CLI canary session ID')
+        expect(terminal.probeStartup).not.toHaveBeenCalled()
+        expect(service.store.isRetiredSession('not-a-uuid')).toBe(false)
+      } finally {
+        await service.stop()
+      }
     })
 
     it('removes a leftover probe\'s files only when it was retired as a probe', async () => {

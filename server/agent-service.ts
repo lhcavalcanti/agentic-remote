@@ -108,6 +108,7 @@ import {
   type TerminalQueueOutcome,
 } from './session-store.js'
 import { SessionAdmissions, type PendingQueueAdmission } from './session-admissions.js'
+import { isCliCanarySessionId } from './cli-canary.js'
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
 import { activityNotInLog } from './activity-details.js'
 import {
@@ -13234,7 +13235,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * Starts Copilot in a disposable tmux session to see whether this version
    * still starts in a way the app can drive, then removes it and its files.
    */
-  async probeTerminalStartup(cwd: string, signal?: AbortSignal, id = randomUUID()): Promise<void> {
+  async probeTerminalStartup(cwd: string, signal?: AbortSignal, id: string = randomUUID()): Promise<void> {
+    if (!isCliCanarySessionId(id)) throw new Error('Invalid CLI canary session ID')
     if (!this.terminalController.probeStartup) {
       throw new Error('This computer cannot start terminal sessions')
     }

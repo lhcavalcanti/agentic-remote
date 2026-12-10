@@ -1,10 +1,15 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, type UUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
+const PROBE_MARKER_PREFIX = 'probe-'
+
+export function isCliCanarySessionId(value: string): value is UUID {
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value)
+}
 
 export interface CliCanaryState {
   /** The last Copilot CLI version a probe passed on. */
@@ -203,9 +208,9 @@ async function removeRetiredWorkspaces(workspaces: string): Promise<void> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
     throw error
   }
-  const ids = new Set(entries.flatMap((entry) => {
-    const id = /^probe-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u.exec(entry)?.[1]
-    return id ? [id] : []
+  const ids = new Set<string>(entries.flatMap((entry) => {
+    const id = entry.startsWith(PROBE_MARKER_PREFIX) ? entry.slice(PROBE_MARKER_PREFIX.length) : ''
+    return isCliCanarySessionId(id) ? [id] : []
   }))
   if (ids.size) await assertProbesExited(ids)
   await rm(workspaces, { recursive: true, force: true })
@@ -234,7 +239,7 @@ async function assertProbesExited(ids: Set<string>): Promise<void> {
 export function createCliCanary(options: {
   dataDirectory: string
   copilotBin: string
-  probe(cwd: string, signal: AbortSignal, sessionId: string): Promise<void>
+  probe(cwd: string, signal: AbortSignal, sessionId: UUID): Promise<void>
   retireLeftovers(): Promise<void>
   alert(message: string): void
   cancel?(): Promise<void>
@@ -269,7 +274,7 @@ export function createCliCanary(options: {
       const sessionId = randomUUID()
       try {
         // Record ownership before starting Copilot, outside its empty cwd.
-        await writeFile(path.join(workspaces, `probe-${sessionId}`), '', { flag: 'wx', mode: 0o600 })
+        await writeFile(path.join(workspaces, `${PROBE_MARKER_PREFIX}${sessionId}`), '', { flag: 'wx', mode: 0o600 })
         await options.probe(workspace, signal, sessionId)
       } finally {
         await removeRetiredWorkspaces(workspaces)

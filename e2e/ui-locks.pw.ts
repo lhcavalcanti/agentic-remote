@@ -3774,9 +3774,10 @@ for (const viewport of [uiViewports[0], phone]) {
           await expectTouchTargets([close], { width: 32, height: 32 })
           await page.mouse.click(center.x, center.y)
           await expect(open).toHaveAttribute('aria-current', 'page')
-          // Give headless Chromium the same content inset as a classic scrollbar.
+          // Simulate a classic scrollbar without the page's reduced-motion rule
+          // briefly transitioning the new border from Chromium's 3px default.
           await page.addStyleTag({
-            content: '.session-list__scroll { border-inline-end: 17px solid transparent; }',
+            content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
           })
           const scroll = list.locator('.session-list__scroll')
           expect(await scroll.evaluate((element) => element.getBoundingClientRect().width - element.clientWidth)).toBe(17)

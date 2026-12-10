@@ -4,6 +4,7 @@ import { Check, Copy, Paperclip } from 'lucide-react'
 import type { ExtraProps } from 'react-markdown'
 import { copyText } from '../../../copy-text'
 import { RevealSentMessageContext } from '../../../sent-message'
+import { conversationAttachmentPrefix, isConversationAttachmentPath } from '../conversation-attachments'
 
 function AttachmentChip({ path }: { path: string }) {
   const name = path.slice(path.lastIndexOf('/') + 1)
@@ -37,14 +38,14 @@ function AttachmentChip({ path }: { path: string }) {
   )
 }
 
-/** Only the upload formatter's standalone paragraph becomes a chip. */
+/** Only a paragraph containing an upload line becomes a chip. */
 export function ConversationAttachmentParagraph({ node, children, ...props }: ComponentPropsWithoutRef<'p'> & ExtraProps) {
   const [label, code] = node?.children ?? []
   const value = code?.type === 'element' && code.tagName === 'code' && code.children.length === 1
     ? code.children[0] : undefined
   if (node?.position?.start.column === 1 && node.children.length === 2 &&
-      label?.type === 'text' && label.value === 'Attached file: ' &&
-      value?.type === 'text' && value.value.startsWith('/') && !value.value.endsWith('/')) {
+      label?.type === 'text' && label.value === conversationAttachmentPrefix &&
+      value?.type === 'text' && isConversationAttachmentPath(value.value)) {
     return <AttachmentChip path={value.value} />
   }
   return <p {...props}>{children}</p>

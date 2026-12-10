@@ -27,6 +27,7 @@ it('shows who approved the current request only after the reply is confirmed', a
   const onReply = vi.fn(() => reply.promise)
   const { rerender } = render(<ConversationPermission disabled={false} onReply={onReply} permission={permission} transcriptEnd={0} />)
 
+  expect(screen.getByText('Needs your OK')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
   expect(onReply).toHaveBeenCalledExactlyOnceWith('allow-once')
   expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
@@ -36,6 +37,8 @@ it('shows who approved the current request only after the reply is confirmed', a
   rerender(<ConversationPermission disabled={false} onReply={onReply} transcriptEnd={0} />)
   expect(await screen.findByText('Approved by you')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent(permission.title)
+  expect(screen.getByRole('status')).toHaveTextContent('Allow once')
+  expect(screen.getByRole('status').querySelector('[data-avatar="user"]')).toHaveAttribute('aria-hidden', 'true')
 })
 
 it.each([

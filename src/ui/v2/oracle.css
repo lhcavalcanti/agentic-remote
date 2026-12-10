@@ -6,6 +6,7 @@
 :root[data-ui="v2"] .v2-avatar[data-avatar="oracle"] {
   --oracle-face: var(--accent);
   --oracle-antenna: var(--accent);
+  --oracle-eye: var(--oracle-sprite-eye);
 }
 
 :root[data-ui="v2"] .v2-avatar:is([data-state="working"], [data-state="recovering"]) {
@@ -13,23 +14,16 @@
 }
 
 :root[data-ui="v2"] .v2-avatar[data-state="offline"] {
-  --oracle-face: var(--muted);
-  --oracle-antenna: var(--border-strong);
+  --oracle-face: var(--oracle-sprite-off-face);
+  --oracle-antenna: var(--oracle-sprite-off-antenna);
+  --oracle-eye: var(--oracle-sprite-off-eye);
 }
 
 :root[data-ui="v2"] .v2-avatar [data-pixel="a"] { fill: var(--oracle-antenna); }
 :root[data-ui="v2"] .v2-avatar [data-pixel="b"] { fill: var(--oracle-face); }
-:root[data-ui="v2"] .v2-avatar [data-pixel="e"] { fill: light-dark(var(--panel), var(--text)); }
-:root[data-ui="v2"] .v2-avatar [data-pixel="o"] { fill: light-dark(var(--text), var(--navigation)); }
-:root[data-ui="v2"] .v2-avatar [data-pixel="v"] { fill: light-dark(var(--text), var(--bg)); }
-
-:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"][data-size="16"] [data-pixel="o"] {
-  fill: var(--accent-foreground);
-}
-
-:root[data-ui="v2"] .v2-avatar[data-avatar="oracle"][data-size="16"][data-state="offline"] [data-pixel="o"] {
-  fill: var(--muted-strong);
-}
+:root[data-ui="v2"] .v2-avatar [data-pixel="e"] { fill: var(--oracle-eye); }
+:root[data-ui="v2"] .v2-avatar [data-pixel="o"] { fill: var(--oracle-sprite-outline); }
+:root[data-ui="v2"] .v2-avatar [data-pixel="v"] { fill: var(--oracle-sprite-visor); }
 
 :root[data-ui="v2"] .v2-avatar:is([data-avatar="session"], [data-avatar="user"]) {
   display: inline-grid;
@@ -60,19 +54,34 @@
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble .oracle-toggle__unread {
   inset-block-start: var(--space-1);
   inset-inline-end: var(--space-1);
-  background: var(--accent-foreground);
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--panel);
+  background: var(--warning);
 }
 
-:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar[data-size="16"]) {
-  align-self: center;
+:root[data-ui="v2"] .oracle-toggle.oracle-bubble .oracle-toggle__mark {
+  position: static;
 }
 
-:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar[data-size="16"]) .oracle-toggle__unread {
-  inset-block-start: 0;
-  inset-inline-end: calc(-1 * var(--space-2));
+:root[data-ui="v2"] .v2-state-dot {
+  position: absolute;
+  inset-inline-end: -3px;
+  inset-block-end: -3px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--navigation);
+  border-radius: 50%;
 }
+
+:root[data-ui="v2"] .v2-state-dot--work { background: var(--task); }
+:root[data-ui="v2"] .v2-state-dot--off { background: var(--muted); }
+:root[data-ui="v2"] .v2-phone-nav .v2-state-dot { border-color: var(--panel-raised); }
 
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble {
+  width: 64px;
+  height: 64px;
+  background: var(--panel);
   transition: none;
 }
 
@@ -81,12 +90,16 @@
 }
 
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble::after,
-:root[data-ui="v2"] .oracle-toggle__mark:has(> .v2-avatar)::after {
+:root[data-ui="v2"] .oracle-toggle--working .oracle-toggle__mark::after {
   content: none;
 }
 
 :root[data-ui="v2"] .oracle-toggle.oracle-bubble:focus-visible {
   outline-color: var(--focus-ring);
+}
+
+:root[data-ui="v2"] .manager-panel {
+  background: var(--panel);
 }
 
 :root[data-ui="v2"] .manager-panel__header {
@@ -138,8 +151,18 @@
 :root[data-ui="v2"] .manager-message--assistant:has(> .v2-avatar) {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
-  column-gap: var(--space-2);
+  column-gap: 10px;
   align-items: start;
+}
+
+:root[data-ui="v2"] .manager-message--assistant > .v2-avatar {
+  grid-row: 1 / span 2;
+}
+
+:root[data-ui="v2"] .manager-message__who {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 650;
 }
 
 :root[data-ui="v2"] .manager-message--assistant:has(> .v2-avatar) > :not(.v2-avatar) {

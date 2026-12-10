@@ -37,6 +37,71 @@ const lockedScreenshot = {
   animations: 'disabled', caret: 'hide', maxDiffPixels: 0, threshold: 0.01,
 } as const
 
+async function lockConversationDensity(page: Page, snapshot: string, target: number) {
+  const timeline = page.locator('html[data-ui="v2"] .timeline')
+  const stack = timeline.locator('.message-stack')
+  const short = stack.locator('.message--user').first()
+  const long = stack.locator('.message--user').last()
+  const reply = stack.locator('.message--assistant .message__content > p').first()
+  const activity = stack.locator('.activity-message').first()
+  const expand = long.getByRole('button', { name: 'Read more', exact: true })
+
+  const timelineBox = (await timeline.boundingBox())!
+  const stackBox = (await stack.boundingBox())!
+  const replyBox = (await reply.boundingBox())!
+  const activityBox = (await activity.boundingBox())!
+  const shortBox = (await short.boundingBox())!
+  const shortText = (await short.locator('.message__content').boundingBox())!
+  const timestamp = (await short.locator('time').boundingBox())!
+  expect(stackBox.width / timelineBox.width).toBeGreaterThanOrEqual(0.9)
+  expect(replyBox.x + replyBox.width).toBeCloseTo(stackBox.x + stackBox.width, 0)
+  expect(activityBox.width / stackBox.width).toBeGreaterThanOrEqual(0.95)
+  expect(activityBox.x).toBeCloseTo(stackBox.x, 0)
+  const nameBox = (await stack.locator('.message--assistant').getByText('Copilot', { exact: true }).boundingBox())!
+  const bylineTime = (await stack.locator('.message--assistant time').boundingBox())!
+  expect(replyBox.x).toBeCloseTo(nameBox.x, 0)
+  expect(bylineTime.x - (nameBox.x + nameBox.width)).toBeLessThanOrEqual(16)
+  expect(shortBox.x + shortBox.width).toBeCloseTo(stackBox.x + stackBox.width, 0)
+  expect(shortBox.height).toBeLessThanOrEqual(36)
+  expect(timestamp.y).toBeLessThan(shortText.y + shortText.height)
+  expect((await long.boundingBox())!.width / stackBox.width).toBeGreaterThan(0.6)
+
+  const button = (await expand.boundingBox())!
+  expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(target)
+  await expect(expand).toHaveCSS('font-size', '11.5px')
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await stack.scrollIntoViewIfNeeded()
+  await expect(stack).toBeInViewport({ ratio: 1 })
+  await expect(stack).toHaveScreenshot(snapshot, lockedScreenshot)
+
+  await expand.press('Enter')
+  const less = long.getByRole('button', { name: 'Show less', exact: true })
+  await expect(less).toBeFocused()
+  await expect(less).toHaveAttribute('aria-expanded', 'true')
+  await expect(long.getByRole('button', { name: 'Copy path for field-guide.md' }))
+    .toHaveAttribute('title', '/home/demo/uploads/fixture-session/field-guide.md')
+  await less.press('Enter')
+  await expect(expand).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  const lastAttachment = long.getByRole('button', { name: 'Copy path for checklist.md' })
+  await expect(lastAttachment).toBeFocused()
+  await expect(less).toHaveAttribute('aria-expanded', 'true')
+  await expect(lastAttachment).toBeInViewport({ ratio: 1 })
+}
+
+test.describe('wide desktop v2-conversation density', () => {
+  test.use({ viewport: { width: 1920, height: 1080 }, isMobile: false, hasTouch: false })
+  test('uses most of the available width at 1920 px', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-conversation-density')!.setup(page)
+    try {
+      await lockConversationDensity(page, 'wide-v2-conversation-density.png', 32)
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 for (const viewport of uiViewports.filter((entry) => entry.name === 'desktop' || entry.name === 'phone')) {
   test.describe(`schedule abandonment ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
@@ -243,13 +308,23 @@ for (const viewport of uiViewports) {
             await expect(settings).toBeInViewport({ ratio: 1 })
             const rect = (await settings.boundingBox())!
             expect(rect.y).toBe(0)
-            expect(rect.height).toBe(viewport.viewport.height)
             if (viewport.name === 'desktop') {
+              expect(rect.height).toBe(viewport.viewport.height)
               expect(rect.x).toBeGreaterThanOrEqual(56)
               expect(rect.x + rect.width).toBe(viewport.viewport.width)
             } else {
               expect(rect.x).toBe(0)
               expect(rect.width).toBe(viewport.viewport.width)
+              const bar = page.locator('.v2-phone-nav')
+              if (await bar.getAttribute('data-settings-active') !== null) {
+                await expect(bar).toBeVisible()
+                await expect(bar.getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page')
+                await expect(bar.locator('[aria-current="page"]')).toHaveCount(1)
+                expect(rect.y + rect.height).toBeLessThan((await bar.boundingBox())!.y)
+              } else {
+                await expect(bar).toBeHidden()
+                expect(rect.height).toBe(viewport.viewport.height)
+              }
             }
             const categories = settings.getByRole('navigation', { name: 'Settings categories' })
             const isPage = name !== 'v2-settings-categories'
@@ -278,6 +353,10 @@ for (const viewport of uiViewports) {
             await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             return
           }
+          if (name === 'v2-conversation-density') {
+            await lockConversationDensity(page, `${viewport.name}-${name}.png`, viewport.hasTouch ? 44 : 32)
+            return
+          }
           if (name.startsWith('v2-conversation')) {
             const timeline = page.locator('html[data-ui="v2"] .timeline')
             if (name === 'v2-conversation' || name === 'v2-conversation-light') {
@@ -290,7 +369,8 @@ for (const viewport of uiViewports) {
               await expect(response.locator('.message__content')).toHaveCSS('animation-name', 'none')
               await page.emulateMedia({ reducedMotion: 'reduce' })
               const row = timeline.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
-              await expect(row.getByText('Completed')).toBeVisible()
+              await expect(row.getByText('Completed')).toHaveCount(0)
+              if (viewport.hasTouch) await expect(row.locator('.activity-message__chevron')).toHaveCSS('opacity', '1')
               expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
               const fold = timeline.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
               await expect(fold.locator('.conversation-status')).toHaveText('1 failed')
@@ -393,7 +473,9 @@ for (const viewport of uiViewports) {
           } else if (name === 'v2-oracle-panel') {
             const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
             const header = panel.getByRole('img', { name: 'Oracle, idle', exact: true })
-            const reply = panel.getByRole('img', { name: 'Oracle, replied', exact: true })
+            const message = panel.locator('.manager-message--assistant')
+            await expect(message.getByText('Oracle', { exact: true })).toBeVisible()
+            const reply = message.locator('[data-avatar="oracle"][data-state="idle"]')
             for (const [face, size] of [[header, '48px'], [reply, '32px']] as const) {
               await expect(face).toHaveCSS('width', size)
               await expect(face).toHaveCSS('height', size)
@@ -411,15 +493,24 @@ for (const viewport of uiViewports) {
             expect(dot.y + dot.height).toBeLessThanOrEqual(button.y + button.height)
             expect(dot.x).toBeGreaterThanOrEqual(button.x)
             expect(dot.x + dot.width).toBeLessThanOrEqual(button.x + button.width)
-            await expect(launcher.locator('svg')).toHaveCount(1)
-            const face = launcher.locator('svg[data-avatar="oracle"]')
-            const size = viewport.viewport.width > 960 ? '48px' : '16px'
-            await expect(face).toHaveCSS('width', size)
-            await expect(face).toHaveCSS('height', size)
-            if (viewport.viewport.width <= 960) {
+            const glyph = launcher.locator('svg')
+            await expect(glyph).toHaveCount(1)
+            if (viewport.viewport.width > 960) {
+              expect(button.width).toBe(64)
+              expect(button.height).toBe(64)
+              expect(dot.width).toBe(12)
+              expect(dot.height).toBe(12)
+              await expect(glyph).toHaveAttribute('data-avatar', 'oracle')
+              await expect(glyph).toHaveCSS('width', '48px')
+              await expect(glyph).toHaveCSS('height', '48px')
+            } else {
+              await expect(glyph).not.toHaveAttribute('data-avatar')
+              await expect(glyph).toHaveCSS('width', '22px')
+              await expect(glyph).toHaveCSS('height', '22px')
+              await expect(launcher.locator('.v2-state-dot--work')).toBeVisible()
               const label = launcher.getByText('Oracle', { exact: true })
-              const glyph = (await face.boundingBox())!
-              expect(glyph.y + glyph.height).toBeLessThanOrEqual((await label.boundingBox())!.y)
+              const mark = (await glyph.boundingBox())!
+              expect(mark.y + mark.height).toBeLessThanOrEqual((await label.boundingBox())!.y)
             }
             expect(await launcher.evaluate((element) => element.getAnimations({ subtree: true }))).toHaveLength(0)
             await expect(launcher).toHaveScreenshot(snapshot, lockedScreenshot)
@@ -677,9 +768,11 @@ test.describe('v2-settings phone navigation', () => {
     const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-settings-categories')!.setup(page)
     try {
       const settings = page.getByRole('main', { name: 'App settings' })
-      const title = settings.getByRole('heading', { name: 'App settings' })
+      const title = settings.getByRole('heading', { name: 'Settings', exact: true })
       await expect(title).toBeFocused()
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeHidden()
+      const categories = settings.getByRole('navigation', { name: 'Settings categories' })
+      await expect(categories.locator('[aria-current]')).toHaveCount(0)
       const search = settings.getByRole('searchbox', { name: 'Search settings' })
       await search.fill('Desktop rail')
       const category = settings.getByRole('button', { name: /^Interface/ })
@@ -687,10 +780,10 @@ test.describe('v2-settings phone navigation', () => {
       await expect(settings.getByRole('heading', { name: 'Interface' })).toBeFocused()
       await expect(settings.getByRole('checkbox', { name: 'Desktop rail' })).toBeVisible()
       await expect(settings.getByRole('radiogroup', { name: 'Accent color' })).toBeHidden()
-      const categories = settings.getByRole('navigation', { name: 'Settings categories' })
       await expect(categories).toBeHidden()
       await settings.getByRole('button', { name: 'All settings' }).click()
       await expect(category).toBeFocused()
+      await expect(categories.locator('[aria-current]')).toHaveCount(0)
       await assertNoHorizontalOverflow(page)
       await page.keyboard.press('Escape')
       await expect(settings).toBeHidden()
@@ -773,7 +866,7 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
           await model.press('Enter')
 
           const settings = page.getByRole('main', { name: 'App settings' })
-          await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+          await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused()
           await expect(model).toBeHidden()
           if (dismiss === 'Escape') await page.keyboard.press('Escape')
           else await settings.getByRole('button', { name: dismiss }).press('Enter')
@@ -819,7 +912,7 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
             const modelButton = await model.elementHandle()
             await model.press('Enter')
             const settings = page.getByRole('main', { name: 'App settings' })
-            await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+            await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused()
 
             // Hold the inherited visibility until the delayed paint catches up.
             await modelButton.evaluate((button) => { button.style.visibility = 'hidden' })
@@ -911,6 +1004,8 @@ test.describe('v2-settings desktop navigation', () => {
         const shell = page.locator('.app-shell[data-ui="v2"]')
         const settings = shell.getByRole('main', { name: 'App settings' })
         const category = settings.getByRole('navigation').locator('button[aria-current="page"]')
+        const currentMark = category.locator('.settings-navigation__current')
+        await expect(currentMark).toBeVisible()
         const samples = [
           category, category.locator('small'),
           settings.locator('.settings-navigation__scope'),
@@ -921,6 +1016,7 @@ test.describe('v2-settings desktop navigation', () => {
           for (const sample of samples) {
             expect(await sample.evaluate(paintedContrast), `${accent}: ${await sample.textContent()}`).toBeGreaterThanOrEqual(4.5)
           }
+          expect(await currentMark.evaluate(paintedContrast, 'backgroundColor' as const), `${accent} current category`).toBeGreaterThanOrEqual(3)
         }
         if (name === 'v2-settings-light') {
           const group = settings.getByRole('radiogroup', { name: 'Accent color' })
@@ -1221,7 +1317,7 @@ test.describe('v2-dialogs keyboard and contrast', () => {
         for (const theme of [page.locator('html'), shell]) {
           await theme.evaluate((element, value) => element.setAttribute('data-appearance', value), appearance)
         }
-        const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+        const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
         const field = dialog.getByRole('combobox', { name: 'Computer', exact: true })
         const primary = dialog.getByRole('button', { name: 'Create session', exact: true })
         const close = dialog.getByRole('button', { name: 'Close', exact: true })
@@ -1236,6 +1332,9 @@ test.describe('v2-dialogs keyboard and contrast', () => {
           expect(await field.evaluate(paintedContrast, 'borderTopColor' as const), `${accent} field border`).toBeGreaterThanOrEqual(3)
           expect(await field.evaluate(paintedContrast), `${accent} field text`).toBeGreaterThanOrEqual(4.5)
           expect(await primary.evaluate(paintedContrast), `${accent} primary text`).toBeGreaterThanOrEqual(4.5)
+          if (appearance === 'light') {
+            expect(await primary.evaluate(paintedContrast, 'fill-and-border' as const), `${accent} primary edge`).toBeGreaterThanOrEqual(3)
+          }
           await primary.hover()
           expect(await primary.evaluate(paintedContrast), `${accent} primary hover text`).toBeGreaterThanOrEqual(4.5)
         }
@@ -1243,7 +1342,7 @@ test.describe('v2-dialogs keyboard and contrast', () => {
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         await page.getByRole('group', { name: 'Session actions', exact: true })
           .getByRole('button', { name: 'Close session', exact: true }).click()
-        const confirmation = page.getByRole('dialog', { name: 'Close session', exact: true })
+        const confirmation = page.getByRole('dialog', { name: /^Close “/ })
         for (const label of ['Cancel', 'Delete permanently']) {
           const action = confirmation.getByRole('button', { name: label, exact: true })
           expect(await action.evaluate(paintedContrast), `${label} text`).toBeGreaterThanOrEqual(4.5)
@@ -1288,6 +1387,29 @@ test.describe('v2-dialogs keyboard and contrast', () => {
 
 test.describe('v2-dialogs on a narrow touch viewport', () => {
   test.use({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('puts Cancel above Create session and dismisses without submitting', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
+    try {
+      const dialog = page.getByRole('dialog')
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      await cancel.scrollIntoViewIfNeeded()
+      const cancelBox = (await cancel.boundingBox())!
+      const createBox = (await create.boundingBox())!
+      expect(cancelBox.y + cancelBox.height).toBeLessThan(createBox.y)
+      expect(cancelBox.width).toBe(createBox.width)
+      await expectTouchTargets([cancel, create], { width: 44, height: 44 })
+      await cancel.focus()
+      await page.keyboard.press('Tab')
+      await expect(create).toBeFocused()
+      await cancel.click()
+      await expect(dialog).toBeHidden()
+      expect(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/sessions'))).toBe(false)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 
   test('keeps the portaled picker keyboard quiet and text inputs reachable above the keyboard', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
@@ -1402,7 +1524,7 @@ test.describe('v2-dialogs modal refinements on touch', () => {
   test('defers an update notice until the destructive confirmation closes', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-close-session-light')
     try {
-      const dialog = page.getByRole('dialog', { name: 'Close session', exact: true })
+      const dialog = page.getByRole('dialog', { name: /^Close “/ })
       const toast = page.getByText('An Agentic Remote update is ready.')
       await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
       await expect(toast).toHaveCount(1)
@@ -1541,7 +1663,6 @@ for (const name of ['v2-conversation', 'v2-conversation-light'] as const) {
           transcript.locator('.message--user .conversation-byline'),
           transcript.locator('.message--assistant .message__content'),
           transcript.getByText('Responding'),
-          row.getByText('Completed'),
           row.locator('.activity-message__summary'),
         ]
         for (const sample of samples) {
@@ -1567,10 +1688,11 @@ for (const name of ['v2-conversation-permission', 'v2-conversation-approved'] as
         }, appearance)
         if (name === 'v2-conversation-approved') {
           const receipt = shell.locator('.conversation-approval')
-          expect(await receipt.locator('span').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(4.5)
-          expect(await receipt.locator('svg').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(3)
+          expect(await receipt.getByText('Allow the document validation command?').evaluate(paintedContrast), appearance)
+            .toBeGreaterThanOrEqual(4.5)
         } else {
           const allow = shell.getByRole('button', { name: 'Allow once' })
+          expect(await shell.getByText('Needs your OK').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(4.5)
           await page.keyboard.press('Tab')
           await allow.focus()
           await expect(allow).toHaveCSS('outline-style', 'solid')
@@ -1620,13 +1742,15 @@ test.describe('v2-shell desktop rail', () => {
       const rail = page.getByRole('navigation', { name: 'App navigation' })
       const launcher = rail.getByRole('button', { name: 'Oracle', exact: true })
       await expect(launcher.locator('svg')).toHaveCount(1)
-      const mark = launcher.locator('svg[data-avatar="oracle"]')
+      const mark = launcher.locator('svg')
       await expect(mark).toBeVisible()
-      await expect(mark).toHaveCSS('width', '16px')
-      await expect(mark).toHaveCSS('height', '16px')
+      await expect(mark).not.toHaveAttribute('data-avatar')
+      await expect(mark).toHaveCSS('width', '22px')
+      await expect(mark).toHaveCSS('height', '22px')
+      await expect(launcher.locator('.v2-state-dot')).toHaveCount(0)
       for (const accent of accentSettings) {
         await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
-        expect(await mark.locator('[data-pixel="o"]').evaluate(paintedContrast, 'fill' as const), accent).toBeGreaterThanOrEqual(3)
+        expect(await mark.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
       }
       fixture.emit({ type: 'manager.message', message: {
         id: 'synthetic-desktop-oracle-reply', role: 'assistant', content: 'The review is ready.', createdAt: FIXTURE_NOW,
@@ -1745,7 +1869,7 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
         await expect(settings).toBeVisible()
         await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
         await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
-        await expect(page.getByRole('dialog', { name: 'Choose a folder', exact: true })).toBeVisible()
+        await expect(page.getByRole('dialog', { name: 'New session', exact: true })).toBeVisible()
         expect(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/sessions'))).toBe(false)
       } finally { fixture.assertHealthy() }
     })
@@ -1888,7 +2012,7 @@ test.describe('v2-shell phone geometry', () => {
       await bar.getByRole('button', { name: 'Oracle', exact: true }).tap()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
       const plus = bar.getByRole('button', { name: 'New session', exact: true })
-      const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
       await plus.tap()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(oracle).toBeVisible()
@@ -1945,7 +2069,7 @@ test.describe('v2-shell phone geometry', () => {
       await sessions.tap()
       await expect(workspace).toHaveAttribute('inert')
       await plus.tap()
-      const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
       await expect(dialog).toBeVisible()
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       await expect(drawer).not.toHaveAttribute('inert')
@@ -2105,9 +2229,12 @@ test.describe('v2-shell phone geometry', () => {
         const plus = bar.getByRole('button', { name: 'New session', exact: true })
         await expect(oracle).toBeEnabled()
         await expect(oracle.locator('svg')).toHaveCount(1)
-        const face = oracle.locator('svg[data-avatar="oracle"]')
-        await expect(face).toHaveCSS('width', '16px')
-        await expect(face).toHaveCSS('height', '16px')
+        const mark = oracle.locator('svg')
+        await expect(mark).not.toHaveAttribute('data-avatar')
+        await expect(mark).toHaveCSS('width', '22px')
+        await expect(mark).toHaveCSS('height', '22px')
+        const working = oracle.locator('.v2-state-dot--work')
+        await expect(working).toBeVisible()
         await page.keyboard.press('Tab')
         await plus.focus()
         await expect(plus).toHaveCSS('outline-style', 'solid')
@@ -2124,10 +2251,9 @@ test.describe('v2-shell phone geometry', () => {
             const labels = await Promise.all([sessions, oracle, settings].map((control) => control.evaluate(paintedContrast)))
             expect(Math.min(...labels), `${accent}, ${surface}: labels`).toBeGreaterThanOrEqual(4.5)
             expect(await plus.evaluate(paintedContrast), `${accent}, ${surface}: plus icon`).toBeGreaterThanOrEqual(3)
-            for (const [pixel, part] of [['o', 'outline'], ['a', 'working antenna']] as const) {
-              const ratio = await face.locator(`[data-pixel="${pixel}"]`).evaluate(paintedContrast, 'fill' as const)
-              expect(ratio, `${accent}, ${surface}: Oracle ${part}`).toBeGreaterThanOrEqual(3)
-            }
+            expect(await mark.evaluate(paintedContrast), `${accent}, ${surface}: Orbit glyph`).toBeGreaterThanOrEqual(3)
+            expect(await working.evaluate(paintedContrast, 'fill-and-border' as const),
+              `${accent}, ${surface}: working dot`).toBeGreaterThanOrEqual(3)
           }
           const ring = await plus.evaluate((element) => getComputedStyle(element).outlineColor)
           await page.locator('#fixture-phone-nav-focus').evaluate((probe, color) => { probe.style.color = color }, ring)

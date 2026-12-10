@@ -10789,12 +10789,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId,
         this.answeredTerminalPermissions.get(sessionId)?.repliedAt,
       )
-      const updated = await this.store.update(sessionId, (session) => {
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        const permission = session.pendingPermission
+        if (!permission || permission.requestId !== stored.permissionId) return false
+        // While an explicit trust answer is settling, only that answer can
+        // clear the card and release or discard the messages it holds.
+        if (isTerminalFolderTrustPermission(permission) &&
+            this.terminalAdmissionOperations.has(sessionId) &&
+            this.answeredTerminalPermissions.get(sessionId)?.requestId === permission.requestId) return false
         session.pendingPermission = undefined
         session.status = continuation.status
         session.activity = continuation.activity
+        return true
       })
-      this.publish(updated)
+      if (updated) this.publish(updated)
     }
     const pending = await this.terminalController.pendingUserInput?.(sessionId)
     if (pending) {

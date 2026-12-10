@@ -13099,6 +13099,7 @@ describe('AgentService deletion', () => {
       pendingPermission: async () => parseTerminalPermission(pane),
       replyPermission: async () => {
         pane = readyComposer()
+        await service.refreshTranscripts()
         return true
       },
     }

@@ -145,6 +145,7 @@ import {
   FileText,
   History,
   Layers,
+  ListTodo,
   LoaderCircle,
   Maximize2,
   Menu,
@@ -16086,6 +16087,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
           {selected ? (
             <SessionActions key={selectedKey}>
+              {uiV2 && selectedSupportsBackgroundTasks ? (
+                <button
+                  className="session-action"
+                  onClick={openBackgroundTasks}
+                  type="button"
+                >
+                  <ListTodo aria-hidden="true" size={17} />
+                  <span>Background tasks</span>
+                </button>
+              ) : null}
               {selectedProviderCapability?.supportsSessionRetention ? (
                 <button
                   className="session-action"

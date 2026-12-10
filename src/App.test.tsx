@@ -23707,6 +23707,32 @@ describe('App', () => {
     ).toHaveTextContent('Review the implementation')
   })
 
+  it.each([true, false])('offers Background tasks in the session header while asking aside only in UI v2 (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: false, backgroundTasks: false } })
+    vi.mocked(listComputers).mockResolvedValue([{
+      ...taskComputer,
+      providers: taskComputer.providers?.map((provider) =>
+        provider.id === 'copilot' ? { ...provider, supportsSideQuestions: true } : provider),
+    }])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    const { container } = render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+    const question = await screen.findByRole('textbox', { name: 'Side question' })
+    fireEvent.change(question, { target: { value: 'Keep this question' } })
+    expect(screen.queryByTestId('web-statusline')).not.toBeInTheDocument()
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+    const actions = within(header.getByRole('group', { name: 'Session actions' }))
+    if (uiV2) {
+      fireEvent.click(actions.getByRole('button', { name: 'Background tasks' }))
+      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
+      expect(question).toHaveValue('Keep this question')
+    } else {
+      expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
+    }
+  })
+
   it('shows the running tasks first in the panel, then the newest finished', async () => {
     // The order the sorting produces has to be the order on screen: the panel
     // is opened to see what is running right now, so anything still going

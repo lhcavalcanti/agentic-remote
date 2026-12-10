@@ -287,6 +287,20 @@ export function createUIScenes(
       // opens the run they fold into and keeps their collapsed density locked
       // on every viewport.
       const toolRows = name === 'conversation-tool-rows' || v2Conversation
+      const deferToolRowsPaint = name === 'conversation-tool-rows' &&
+        page.viewportSize()?.width === uiViewports.find((viewport) => viewport.name === 'foldable')?.viewport.width
+      if (deferToolRowsPaint) {
+        // Keep Chromium from rasterizing the folded timeline. Its text edges
+        // can otherwise survive in the gutter when opening the run moves them.
+        await page.addInitScript(() => {
+          const beforeCapture = new CSSStyleSheet()
+          beforeCapture.replaceSync('.timeline { opacity: 0; }')
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, beforeCapture]
+          document.addEventListener('fixture:tool-rows-expanded', () => {
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== beforeCapture)
+          }, { once: true })
+        })
+      }
       if (toolRows) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         if (v2Conversation) {
@@ -909,6 +923,15 @@ export function createUIScenes(
       }
       await page.evaluate(() => document.fonts.ready)
       await page.mouse.move(0, 0)
+      if (deferToolRowsPaint) {
+        await page.evaluate(async () => {
+          document.dispatchEvent(new Event('fixture:tool-rows-expanded'))
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          )
+        })
+        await expect(page.locator('.timeline')).toHaveCSS('opacity', '1')
+      }
       fixture.assertHealthy()
       return { ...fixture, state }
     },

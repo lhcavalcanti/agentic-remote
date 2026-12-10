@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   assertMousePointer,
   assertNoHorizontalOverflow,
+  backgroundTasksFixture,
   createUIScenes,
   oracleLauncher,
   uiContextOptions,
@@ -433,6 +434,129 @@ for (const viewport of uiViewports) {
   })
 }
 
+test.describe('v2-phone status line', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  async function openDenseStatusline(page: Page, baseURL: string, uiV2: boolean) {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2 }
+    const selected = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+    selected.status = 'running'
+    selected.queuedCount = 2
+    selected.runtime!.mode = 'autopilot'
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl: baseURL, knowledgeMode: 'hidden', state,
+      taskSnapshots: { [`${selected.computerId}:${selected.id}`]: backgroundTasksFixture(false) },
+    })
+    await page.goto(fixture.url)
+    return fixture
+  }
+
+  test('keeps all eight pills in one row, including when scrolling with the keyboard', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByTestId('web-statusline')
+      const pills = status.locator('span, button')
+      const tasks = status.getByRole('button', { name: '8 background tasks running, 2 subagents' })
+      await expect(tasks).toBeVisible()
+      await expect(pills).toHaveCount(8)
+      const centers = await pills.evaluateAll((items) => items.map((item) => {
+        const box = item.getBoundingClientRect()
+        return box.top + box.height / 2
+      }))
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+      expect((await status.boundingBox())!.height).toBeLessThanOrEqual(52)
+      await expect(status.getByText('running', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(status.getByText('2 queued', { exact: true })).toBeInViewport({ ratio: 1 })
+      await assertNoHorizontalOverflow(page)
+
+      const scroller = page.getByRole('region', { name: 'Session status' })
+      await expect(scroller).toHaveAttribute('tabindex', '0')
+      await scroller.focus()
+      await expect(scroller).toHaveCSS('outline-style', 'solid')
+      const overflowFade = (edge: 'before' | 'after') => scroller.evaluate(
+        (element, side) => getComputedStyle(element.parentElement!, `::${side}`).content !== 'none',
+        edge,
+      )
+      await expect.poll(() => overflowFade('after')).toBe(true)
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
+      await expect(scroller.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => overflowFade('before')).toBe(true)
+      await expect.poll(() => overflowFade('after')).toBe(false)
+      await page.keyboard.press('Tab')
+      await expect(tasks).toBeFocused()
+      await expect(tasks).toBeInViewport({ ratio: 1 })
+      await expect(tasks).toHaveCSS('outline-style', 'solid')
+      for (let step = 0; step < 3; step += 1) await page.keyboard.press('ArrowRight', { delay: 50 })
+      await expect(tasks).toBeFocused()
+      await expect(tasks).toBeInViewport({ ratio: 1 })
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('dialog', { name: /^Background tasks · / })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(tasks).toBeFocused()
+      await expect(tasks).toBeInViewport({ ratio: 1 })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('starts at the priority pills after switching sessions', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByRole('region', { name: 'Session status' })
+      await status.focus()
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
+      await expect(status.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Sessions', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Sessions', exact: true })
+        .getByRole('button', { name: /^Draft the weekly summary,/ }).click()
+      await expect(status.getByText('0 queued', { exact: true })).toBeInViewport({ ratio: 1 })
+      expect(await status.evaluate((element) => element.scrollLeft)).toBe(0)
+      await expect(status.getByText('idle', { exact: true })).toBeInViewport({ ratio: 1 })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('swipes to the later pills without moving the phone workspace', async ({ page, baseURL, context }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByRole('region', { name: 'Session status' })
+      const last = status.getByText('autopilot', { exact: true })
+      await expect(last).not.toBeInViewport()
+      const { x, y, width, height } = (await status.boundingBox())!
+      const client = await context.newCDPSession(page)
+      const center = Math.round(y + height / 2)
+      const start = Math.round(x + width - 22)
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y: center }] })
+      for (let step = 1; step <= 10; step += 1) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x: start - Math.round((width - 48) * step / 10), y: center }],
+        })
+      }
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(last).toBeInViewport({ ratio: 1 })
+      await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/)
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('leaves the flag-off status line wrapped', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, false)
+    try {
+      const status = page.getByTestId('web-statusline')
+      await expect(status.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(status).toHaveCSS('flex-wrap', 'wrap')
+      await expect(status).not.toHaveAttribute('tabindex')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 test.describe('v2-composer at 320px', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
   test('keeps busy controls reachable and preserves explicit queue and stop', async ({ page, baseURL }) => {
@@ -581,6 +705,7 @@ test.describe('v2-settings phone navigation', () => {
   })
 
   test('returns focus to the Oracle model button when Settings is opened from Oracle', async ({ page, baseURL }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     const state = createWorkspaceFixtureState()
     state.settings.values = { previewFeatures: { uiV2: true } }
     state.settings.revision = 1
@@ -627,6 +752,98 @@ test.describe('v2-settings phone navigation', () => {
     }
   })
 })
+
+for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
+  test.describe(`v2-settings Oracle focus with reduced motion (${viewport.name})`, () => {
+    test.use({
+      viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch,
+      reducedMotion: 'reduce',
+    })
+
+    for (const dismiss of ['Close settings', 'Escape'] as const) {
+      test(`returns keyboard focus to the model after ${dismiss}`, async ({ page, baseURL }) => {
+        const fixture = await openV2Shell(page, baseURL!)
+        try {
+          const launch = page.getByRole('navigation', { name: 'Phone navigation' })
+            .getByRole('button', { name: /^Oracle(?:,|$)/ })
+          await launch.press('Enter')
+          const oracle = page.getByRole('dialog', { name: 'Oracle' })
+          await expect(oracle.getByRole('button', { name: 'Close Oracle' })).toBeFocused()
+          const model = oracle.getByRole('button', { name: /^Oracle model:/ })
+          await model.press('Enter')
+
+          const settings = page.getByRole('main', { name: 'App settings' })
+          await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+          await expect(model).toBeHidden()
+          if (dismiss === 'Escape') await page.keyboard.press('Escape')
+          else await settings.getByRole('button', { name: dismiss }).press('Enter')
+
+          await expect(settings).toBeHidden()
+          await expect(model).toBeFocused()
+          await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+
+    if (viewport.name === 'phone') {
+      test('restores the model opener beside an inline Oracle confirmation', async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
+        try {
+          const oracle = page.getByRole('dialog', { name: 'Oracle' })
+          await oracle.getByRole('button', { name: 'Start a new conversation', exact: true }).press('Enter')
+          const confirmation = oracle.getByRole('alertdialog', { name: 'Start a new conversation' })
+          await expect(confirmation).toBeVisible()
+          const model = oracle.getByRole('button', { name: /^Oracle model:/ })
+          await model.press('Enter')
+          const settings = page.getByRole('main', { name: 'App settings' })
+          await settings.getByRole('button', { name: 'Close settings' }).press('Enter')
+          await expect(settings).toBeHidden()
+          await expect(confirmation).toBeVisible()
+          await expect(model).toBeFocused()
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      for (const moveFocus of [false, true]) {
+        test(moveFocus ? 'does not take newer focus after a delayed paint'
+          : 'keeps the model opener pending through a delayed paint', async ({ page, baseURL }) => {
+          await page.clock.install()
+          const fixture = await openV2Shell(page, baseURL!)
+          try {
+            await page.getByRole('navigation', { name: 'Phone navigation' })
+              .getByRole('button', { name: /^Oracle(?:,|$)/ }).press('Enter')
+            const model = page.locator('#oracle-panel').getByRole('button', { name: /^Oracle model:/ })
+            const modelButton = await model.elementHandle()
+            await model.press('Enter')
+            const settings = page.getByRole('main', { name: 'App settings' })
+            await expect(settings.getByRole('heading', { name: 'App settings' })).toBeFocused()
+
+            // Hold the inherited visibility until the delayed paint catches up.
+            await modelButton.evaluate((button) => { button.style.visibility = 'hidden' })
+            await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+            await page.keyboard.press('Escape')
+            await expect(settings).toBeHidden()
+            await page.clock.fastForward(350)
+            await page.clock.runFor(32)
+            const closeOracle = page.getByRole('button', { name: 'Close Oracle' })
+            if (moveFocus) await closeOracle.focus()
+            await modelButton.evaluate((button) => { button.style.visibility = '' })
+            await page.clock.runFor(48)
+            await page.clock.resume()
+
+            await expect(model).toBeVisible()
+            await expect(moveFocus ? closeOracle : model).toBeFocused()
+          } finally {
+            fixture.assertHealthy()
+          }
+        })
+      }
+    }
+  })
+}
 
 test.describe('v2-settings desktop navigation', () => {
   test.use({ viewport: uiViewports[0].viewport, isMobile: false, hasTouch: false })
@@ -893,7 +1110,7 @@ test.describe('v2-oracle keyboard focus', () => {
 for (const viewport of uiViewports) {
   test.describe(`v2-oracle composer targets on ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
-    test('keeps mode, model, and message controls at the pointer minimum', async ({ page, baseURL }) => {
+    test('keeps mode, model, message, and queue controls at the pointer minimum', async ({ page, baseURL }) => {
       if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
       const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
       try {
@@ -906,12 +1123,28 @@ for (const viewport of uiViewports) {
           panel.getByRole('button', { name: 'Send message', exact: true }),
         ]
         const min = viewport.hasTouch ? 44 : 32
-        for (const control of controls) {
-          const bounds = (await control.boundingBox())!
-          expect(Math.min(bounds.width, bounds.height), await control.getAttribute('aria-label') ?? await control.innerText())
-            .toBeGreaterThanOrEqual(min)
-          await expect(control).toBeInViewport({ ratio: 1 })
+        async function checkTargets(targets: Locator[]) {
+          for (const control of targets) {
+            await expect(control).toBeInViewport({ ratio: 1 })
+            const bounds = (await control.boundingBox())!
+            expect(Math.min(bounds.width, bounds.height), await control.getAttribute('aria-label') ?? await control.innerText())
+              .toBeGreaterThanOrEqual(min)
+          }
         }
+        await checkTargets(controls)
+        const queuedText = 'Review the next checklist'
+        fixture.emit({ type: 'manager.message', message: {
+          id: 'fixture-oracle-queue-target', role: 'user', state: 'queued',
+          content: queuedText, createdAt: FIXTURE_NOW,
+        } })
+        const queue = panel.getByRole('region', { name: 'Queued for Oracle', exact: true })
+        const edit = queue.getByRole('button', { name: `Edit queued message: ${queuedText}`, exact: true })
+        await checkTargets([edit, queue.getByRole('button', { name: `Remove from the queue: ${queuedText}`, exact: true })])
+        await edit.click()
+        await queue.getByRole('textbox', { name: 'Edit queued message 1', exact: true }).fill('Review the updated checklist')
+        const save = queue.getByRole('button', { name: 'Save edit', exact: true })
+        await expect(save).toBeEnabled()
+        await checkTargets([save, queue.getByRole('button', { name: 'Cancel edit', exact: true })])
         await assertNoHorizontalOverflow(page)
       } finally {
         fixture.assertHealthy()
@@ -3818,6 +4051,95 @@ test.describe('phone sheets and reading', () => {
     } finally { fixture.assertHealthy() }
   })
 })
+
+for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
+  test.describe(`Knowledge keyboard focus ${viewport.name}`, () => {
+    test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+
+    for (const uiV2 of [false, true]) {
+      test(`enters the saved reader and returns to the opener with UI v2 ${uiV2}`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        state.settings = {
+          revision: 1, values: { previewFeatures: { uiV2 } }, keyRevisions: { previewFeatures: 1 },
+        }
+        const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'hidden', state })
+        try {
+          await page.goto(fixture.url)
+          const shell = page.locator('.app-shell')
+          if (uiV2) await expect(shell).toHaveAttribute('data-ui', 'v2')
+          const opener = page.getByRole('button', { name: 'Session knowledge', exact: true })
+          const panel = page.getByRole('complementary', { name: 'Session knowledge', exact: true })
+          await expect(page.getByRole('button', { name: 'Browse current session folder', exact: true })).toBeVisible()
+          await opener.focus()
+          for (const key of ['Enter', 'Alt+k']) {
+            await page.keyboard.press(key)
+            await expect(panel.getByRole('button', { name: 'Back to files' })).toBeFocused()
+            await expect(panel.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE, exact: true })).toBeVisible()
+            await page.keyboard.press('Escape')
+            await expect(panel).toBeHidden()
+            await expect(opener).toBeFocused()
+          }
+
+          await page.keyboard.press('Enter')
+          const files = panel.getByRole('button', { name: 'Back to files' })
+          const drawer = page.locator('.sidebar')
+          await expect(files).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(drawer).toHaveClass(/sidebar--open/)
+          if (!uiV2) {
+            const scrim = page.locator('.sidebar-scrim')
+            await scrim.focus()
+            await expect(scrim).toBeFocused()
+          }
+          await page.keyboard.press('Escape')
+          await expect(drawer).not.toHaveClass(/sidebar--open/)
+          await expect(files).toBeFocused()
+
+          await page.keyboard.press('Enter')
+          const document = page.getByRole('treeitem', { name: /release-checklist\.md/ })
+          const checklistRead = (url: URL) =>
+            url.pathname.endsWith('/file') && url.searchParams.get('path') === 'handbook/release-checklist.md'
+          let releaseRead!: () => void
+          const heldRead = new Promise<void>((resolve) => { releaseRead = resolve })
+          await page.route(checklistRead, async (route) => {
+            await heldRead
+            await route.fallback()
+          })
+          await document.focus()
+          try {
+            await Promise.all([
+              page.waitForRequest((request) => checklistRead(new URL(request.url()))),
+              page.keyboard.press('Enter'),
+            ])
+            if (viewport.name === 'phone') {
+              const collapse = drawer.getByRole('button', { name: 'Collapse all folders' })
+              await collapse.focus()
+              await page.keyboard.press('Enter')
+              await expect(collapse).toBeDisabled()
+              await expect.poll(() => page.evaluate(() => window.document.activeElement === window.document.body)).toBe(true)
+            } else if (uiV2) {
+              await page.getByRole('navigation', { name: 'Phone navigation' })
+                .getByRole('button', { name: 'Sessions', exact: true }).press('Enter')
+              await expect(shell).toHaveAttribute('data-sidebar-view', 'sessions')
+              await expect(drawer.getByRole('heading', { name: /^Sessions \d+/ })).toBeFocused()
+              const search = drawer.getByRole('searchbox', { name: 'Search sessions' })
+              await search.focus()
+              await expect(search).toBeFocused()
+            } else {
+              await page.keyboard.press('Tab')
+              expect(await drawer.evaluate((element) => element.contains(window.document.activeElement))).toBe(true)
+              await expect(document).not.toBeFocused()
+            }
+          } finally { releaseRead() }
+          await expect(panel.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
+          await expect(files).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(opener).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+    }
+  })
+}
 
 // App.test.tsx covers reconciliation, receipt failures, serialized queue races,
 // clipboard variants and history ownership. These locks add real-browser event

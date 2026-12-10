@@ -12,6 +12,7 @@ import {
 } from 'react'
 import ReaderWorkspace, { READER_WIDTH_MIN } from './ReaderWorkspace'
 import { Composer } from './composer/Composer'
+import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
@@ -231,7 +232,6 @@ import {
   type SessionFilter,
 } from './session-navigation-view'
 import {
-  computerTone,
   executionModeName,
   orderSessionLane,
   pendingSessionPlacements,
@@ -471,7 +471,6 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { BackgroundTasksStatus } from './features/background-tasks/BackgroundTasksStatus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -2360,7 +2359,7 @@ const ConversationMessages = memo(function ConversationMessages({
 
 function EmptyConversation({ onCreate, onKnowledge }: {
   onCreate: () => void
-  onKnowledge: () => void
+  onKnowledge: (event: ReactMouseEvent<HTMLButtonElement>) => void
 }) {
   return (
     <div className="empty-state">
@@ -4129,6 +4128,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [knowledgeMode, setKnowledgeModeState] = useState<KnowledgePanelMode>(
     () => readKnowledgeMode(initialLocationSelection.current.file),
   )
+  const knowledgePanelRef = useRef<HTMLElement>(null)
+  const knowledgeTriggerRef = useRef<HTMLButtonElement>(null)
+  const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
+  const knowledgeEntryRef = useRef<HTMLElement>(undefined)
+  const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -4546,6 +4550,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarView, setSidebarView] = useState<'sessions' | 'knowledge'>('sessions')
   const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarScrimRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
@@ -4568,33 +4573,46 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const settingsOpener = useRef<HTMLElement | null>(null)
-  const settingsExitFocus = useRef<string | undefined>(undefined)
+  const settingsExitFocus = useRef<{ target: string; from: Element | null } | undefined>(undefined)
   const settingsUsedV2 = useRef(false)
   useLayoutEffect(() => {
     if (settingsOpen) {
       if (uiV2) settingsUsedV2.current = true
+      settingsExitFocus.current = undefined
       return
     }
     settingsUsedV2.current = false
-    const target = settingsExitFocus.current
-    if (!target) return
+    const request = settingsExitFocus.current
+    if (!request) return
+    const { target, from } = request
     const opener = settingsOpener.current
-    if (target === 'opener' && v2Phone && keyboardOpen && opener?.closest('.v2-phone-nav')) {
-      const cancel = () => { settingsExitFocus.current = undefined }
-      document.addEventListener('focusin', cancel, { once: true })
-      return () => document.removeEventListener('focusin', cancel)
+    let frame = 0
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('focusin', onFocusIn)
     }
-    settingsExitFocus.current = undefined
-    const active = document.activeElement
+    const cancel = () => {
+      if (settingsExitFocus.current === request) settingsExitFocus.current = undefined
+      stop()
+    }
+    const focusMoved = () => document.activeElement !== from && document.activeElement !== document.body
+    const onFocusIn = () => {
+      if (focusMoved()) cancel()
+    }
+    document.addEventListener('focusin', onFocusIn)
+    if (target === 'opener' && v2Phone && keyboardOpen && opener?.closest('.v2-phone-nav')) {
+      return stop
+    }
     const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
-    const deadline = performance.now() + 250
     const legacyKnowledgeFallback = !uiV2 && drawerIsOverlay()
       ? '#knowledge-panel .knowledge-reader__back, #knowledge-panel .knowledge-panel__files'
       : ''
-    let frame = 0
     const restoreFocus = () => {
-      if (document.activeElement !== active && document.activeElement !== document.body) return
-      if (document.querySelector('[data-settings-page], .dialog[aria-modal="true"]')) return
+      if (settingsExitFocus.current !== request) return
+      if (focusMoved() || document.querySelector('[aria-modal="true"]')) {
+        cancel()
+        return
+      }
       const candidates = target === 'opener'
         ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
           [
@@ -4604,25 +4622,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ) ?? []).filter((button) => !button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings')]
         : [shell?.querySelector<HTMLElement>(target)]
       for (const element of candidates) {
-        if (!element || !element.getClientRects().length || element.closest('[inert]') ||
+        if (!element?.isConnected || !element.getClientRects().length || element.closest('[inert]') ||
           (drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)'))) continue
         if (getComputedStyle(element).visibility !== 'visible') {
-          // Reduced motion still transitions inherited visibility for a few frames.
-          if (performance.now() < deadline) {
-            frame = requestAnimationFrame(restoreFocus)
-            return
-          }
-          continue
+          frame = requestAnimationFrame(restoreFocus)
+          return
         }
         element.focus({ preventScroll: true })
-        if (document.activeElement === element) return
+        if (document.activeElement === element) break
       }
+      cancel()
     }
-    restoreFocus()
-    return () => cancelAnimationFrame(frame)
+    // The opener can still have the Settings page's inherited visibility
+    // until the browser paints the exposed workspace.
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restoreFocus) })
+    return stop
   }, [keyboardOpen, settingsOpen, uiV2, v2Phone])
+  function requestSettingsExitFocus(target: string) {
+    settingsExitFocus.current = { target, from: document.activeElement }
+  }
   function closeAppSettings() {
-    if (settingsUsedV2.current) settingsExitFocus.current = 'opener'
+    if (settingsUsedV2.current) requestSettingsExitFocus('opener')
     setSettingsOpen(false)
   }
   const navigationWidth = sidebarWidth + railWidth
@@ -6950,10 +6970,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           stepSession(-1)
           return
         case 'toggleKnowledge':
-          toggleKnowledgePanel()
+          toggleKnowledgePanel(true)
           return
         case 'expandKnowledge':
-          toggleKnowledgeExpanded()
+          toggleKnowledgeExpanded(true)
           return
         // The status line is the usual way in, but it is a display preference
         // and can be turned off while background tasks keep running, so the
@@ -10461,6 +10481,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  useLayoutEffect(() => {
+    const request = knowledgeFocusRequest.current
+    knowledgeFocusRequest.current = undefined
+    const panel = knowledgePanelRef.current
+    const active = document.activeElement
+    const previousEntry = knowledgeEntryRef.current
+    const opener = knowledgeOpenerRef.current
+    if (knowledgeMode === 'hidden') {
+      knowledgeEntryRef.current = undefined
+      knowledgeOpenerRef.current = null
+    }
+    if (desktopLayout || sidebarOpen || settingsOpen || shellView ||
+        (oracleOpen && oracleIndicator.available) ||
+        document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) {
+      knowledgeEntryRef.current = undefined
+      return
+    }
+
+    function focus(element: HTMLElement | null | undefined): boolean {
+      if (!element?.isConnected ||
+          element.closest('[hidden], [inert], .sidebar:not(.sidebar--open)') ||
+          element.checkVisibility?.({ checkVisibilityCSS: true }) === false) return false
+      element.focus({ preventScroll: true })
+      return document.activeElement === element
+    }
+
+    if (request && active !== request.origin && active !== document.body) return
+    if (knowledgeMode === 'hidden') {
+      if (request && !request.opening && !focus(opener)) focus(knowledgeTriggerRef.current)
+    } else if (panel) {
+      const entry = panel.querySelector<HTMLElement>(knowledgeFile ? '.knowledge-reader__back' : '.knowledge-panel__files')
+      // Loading the saved document replaces the phone panel's entry control.
+      const replacingFocusedEntry = previousEntry && entry !== previousEntry &&
+        (active === previousEntry || active === document.body)
+      if (request?.opening || replacingFocusedEntry) {
+        if (entry && focus(entry)) knowledgeEntryRef.current = entry
+        else if (focus(panel)) knowledgeEntryRef.current = panel
+      }
+    }
+  }, [desktopLayout, knowledgeFile, knowledgeMode, oracleIndicator.available, oracleOpen, settingsOpen, shellView, sidebarOpen])
+
   function setKnowledgeMode(mode: KnowledgePanelMode) {
     if (knowledgeMode === 'hidden' && mode !== 'hidden') {
       promptForEmptyKnowledgeRoot.current = true
@@ -10600,7 +10661,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return true
     }
     if (knowledgeMode !== 'hidden') {
-      setKnowledgeMode('hidden')
+      closeKnowledgePanel()
       return true
     }
     if (askingAside) {
@@ -10610,16 +10671,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return false
   }
 
-  function toggleKnowledgePanel() {
-    setKnowledgeMode(
-      knowledgeMode === 'hidden' ? knowledgeOpenModeRef.current : 'hidden',
-    )
+  function openKnowledgePanel(mode: VisibleKnowledgePanelMode, keyboard: boolean, trigger?: HTMLElement) {
+    if (!desktopLayout && knowledgeMode === 'hidden') {
+      const origin = document.activeElement
+      knowledgeOpenerRef.current = trigger ?? (origin instanceof HTMLElement && origin !== document.body ? origin : null)
+      if (keyboard) knowledgeFocusRequest.current = { opening: true, origin }
+    }
+    setKnowledgeMode(mode)
   }
 
-  function toggleKnowledgeExpanded() {
+  function closeKnowledgePanel() {
+    const origin = document.activeElement
+    const inClosedFiles = !sidebarOpen && sidebarView === 'knowledge' && sidebarRef.current?.contains(origin)
+    if (!desktopLayout && (knowledgePanelRef.current?.contains(origin) ||
+        inClosedFiles || (origin === document.body && knowledgeOpenerRef.current))) {
+      knowledgeFocusRequest.current = { opening: false, origin }
+    }
+    setKnowledgeMode('hidden')
+  }
+
+  function toggleKnowledgePanel(keyboard = false, trigger?: HTMLElement) {
+    if (knowledgeMode === 'hidden') openKnowledgePanel(knowledgeOpenModeRef.current, keyboard, trigger)
+    else closeKnowledgePanel()
+  }
+
+  function toggleKnowledgeExpanded(keyboard = false) {
     // Expanding from a closed panel opens it directly at full width, so one
     // shortcut is enough to start reading.
-    setKnowledgeMode(knowledgeMode === 'expanded' ? 'docked' : 'expanded')
+    openKnowledgePanel(knowledgeMode === 'expanded' ? 'docked' : 'expanded', keyboard)
   }
 
   function openSidebar(view: 'sessions' | 'knowledge') {
@@ -11073,6 +11152,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     rootOverride?: string,
     fromRestore = false,
     fragment?: string,
+    keyboardSelection = false,
   ): Promise<boolean> {
     knowledgeHydrated.current = true
     const rootId = rootOverride || activeRootId
@@ -11107,6 +11187,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setKnowledgeFragment(fragment)
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
+      const origin = document.activeElement
+      if (!desktopLayout && keyboardSelection && drawerOwnsFocus(origin)) {
+        knowledgeFocusRequest.current = { opening: true, origin }
+      }
       setSidebarOpen(false)
       return true
     } catch (caught) {
@@ -14986,19 +15070,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setSettingsOpen(false)
     if (destination === 'sessions') {
       setSidebarView('sessions')
-      settingsExitFocus.current = '.session-search input'
+      requestSettingsExitFocus('.session-search input')
     } else if (destination === 'knowledge') {
       if (knowledgeMode === 'hidden') setKnowledgeMode(knowledgeOpenModeRef.current)
-      settingsExitFocus.current = '#knowledge-panel [aria-label="New knowledge root"]'
+      requestSettingsExitFocus('#knowledge-panel [aria-label="New knowledge root"]')
     } else {
       setOracleFocusRequest((request) => request + 1)
       setOracleOpen(true)
     }
   }
+  function drawerOwnsFocus(origin: Element | null): boolean {
+    const drawer = sidebarRef.current
+    // An open drawer can already have lost focus when one of its controls becomes disabled.
+    return Boolean(drawer?.classList.contains('sidebar--open') &&
+      (origin === document.body || drawer.contains(origin) || origin === sidebarScrimRef.current))
+  }
   function dismissSidebar() {
-    if (v2Phone && sidebarRef.current?.contains(document.activeElement)) {
-      if (keyboardOpen) phoneSessionsFocusPending.current = true
-      else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+    const origin = document.activeElement
+    if (!desktopLayout) {
+      if (sidebarView === 'knowledge' && knowledgeMode !== 'hidden' && drawerOwnsFocus(origin)) {
+        knowledgeFocusRequest.current = { opening: true, origin }
+      } else if (v2Phone && sidebarRef.current?.contains(origin)) {
+        if (keyboardOpen) phoneSessionsFocusPending.current = true
+        else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
     }
     setSidebarOpen(false)
   }
@@ -15715,10 +15810,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                           }`}
                           data-knowledge-path={row.path}
                           key={row.path}
-                          onClick={() =>
+                          onClick={(event) =>
                             row.expandable
                               ? void toggleKnowledgeFolder(row.path)
-                              : void openKnowledgeFile(row.path)
+                              : void openKnowledgeFile(row.path, undefined, false, undefined, event.detail === 0)
                           }
                           role="treeitem"
                           title={row.path}
@@ -15836,6 +15931,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           aria-label="Close sessions"
           className="sidebar-scrim"
           onClick={dismissSidebar}
+          ref={sidebarScrimRef}
           tabIndex={v2Phone ? -1 : undefined}
           type="button"
         />
@@ -15931,7 +16027,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             className={`icon-button knowledge-toggle ${
               knowledgeMode !== 'hidden' ? 'icon-button--active' : ''
             }`}
-            onClick={toggleKnowledgePanel}
+            onClick={(event) => toggleKnowledgePanel(event.detail === 0, event.currentTarget)}
+            ref={knowledgeTriggerRef}
             title={
               selected
                 ? `Knowledge for this session (${shortcutKeys('toggleKnowledge')})`
@@ -16193,7 +16290,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : !selected ? (
             <EmptyConversation
               onCreate={openNewSession}
-              onKnowledge={() => setKnowledgeMode('docked')}
+              onKnowledge={(event) => openKnowledgePanel('docked', event.detail === 0, event.currentTarget)}
             />
           ) : loadingTranscript &&
           // An empty window is an answer: a session read ahead, or opened
@@ -16345,60 +16442,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </div>
 
         {selected && statusline.enabled ? (
-          <div className="web-statusline" data-testid="web-statusline">
-            {statusline.computer ? (
-              <span className={`web-statusline__computer session-item--tone-${computerTone(
-                selected.computerId,
-              )}`}>
-                {selected.computerName}
-              </span>
-            ) : null}
-            {statusline.provider ? (
-              <span className="web-statusline__provider">
-                {providerName(selected.provider)}
-                {executionModeName(selected.executionMode)
-                  ? ` · ${executionModeName(selected.executionMode)}`
-                  : ''}
-              </span>
-            ) : null}
-            {statusline.path ? <span>{shortPath(selected.cwd)}</span> : null}
-            {statusline.status ? (
-              <span
-                className={`web-statusline__status web-statusline__status--${selected.status}`}
-              >
-                {selected.status}
-              </span>
-            ) : null}
-            {statusline.queue ? (
-              <span>{selected.queuedCount || 0} queued</span>
-            ) : null}
-            {statusline.backgroundTasks && selectedSupportsBackgroundTasks ? (
-              <BackgroundTasksStatus
-                onOpen={openBackgroundTasks}
-                snapshot={selectedBackgroundTasks}
-              />
-            ) : null}
-            {statusline.sessionId ? (
-              <span>{selected.id.slice(0, 8)}</span>
-            ) : null}
-            {statusline.mode && selected.runtime?.mode ? (
-              <span>{selected.runtime.mode}</span>
-            ) : null}
-            {statusline.permissions &&
-            selected.runtime?.allowAllPermissions !== undefined ? (
-              <span>
-                {selected.runtime.allowAllPermissions ? 'allow all' : 'ask'}
-              </span>
-            ) : null}
-            {statusline.update && selected.runtime?.updateAvailable ? (
-              <span
-                className="web-statusline__update"
-                data-testid="web-statusline-update"
-              >
-                v{selected.runtime.updateAvailable} available · run /update
-              </span>
-            ) : null}
-          </div>
+          <SessionStatusline
+            session={selected}
+            settings={statusline}
+            phone={v2Phone}
+            tasks={statusline.backgroundTasks && selectedSupportsBackgroundTasks ? { snapshot: selectedBackgroundTasks } : undefined}
+            onOpenTasks={openBackgroundTasks}
+          />
         ) : null}
 
         {selected || startingComposerSession ? (
@@ -16575,6 +16625,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         data-document-open={Boolean(knowledgeFile)}
         hidden={knowledgeMode === 'hidden'}
         id="knowledge-panel"
+        ref={knowledgePanelRef}
+        tabIndex={-1}
       >
         <header className="knowledge-panel__header">
           <BookOpen aria-hidden="true" size={16} />
@@ -16613,7 +16665,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             className={`icon-button ${
               knowledgeMode === 'expanded' ? 'icon-button--active' : ''
             }`}
-            onClick={toggleKnowledgeExpanded}
+            onClick={() => toggleKnowledgeExpanded()}
             title={shortcutKeys('expandKnowledge')}
             type="button"
           >
@@ -16637,7 +16689,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close knowledge panel"
             className="icon-button"
-            onClick={() => setKnowledgeMode('hidden')}
+            onClick={closeKnowledgePanel}
             title={shortcutKeys('toggleKnowledge')}
             type="button"
           >
@@ -16696,7 +16748,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadAsset={loadKnowledgeAsset}
                 onAsk={askAboutKnowledgeFile}
                 onShowFiles={() => openSidebar('knowledge')}
-                onClose={() => setKnowledgeMode('hidden')}
+                onClose={closeKnowledgePanel}
                 oracle={
                   <OracleButton
                     className="knowledge-reader__oracle"

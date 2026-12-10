@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   authoritativeRefresh,
@@ -30,9 +31,11 @@ vi.mock('./dreamer-api', () => ({
   updateDreamerPlan: vi.fn(),
   DreamerApiError: class extends Error {
     readonly status: number
-    constructor(message: string, status: number) {
+    readonly notOffered: boolean
+    constructor(message: string, status: number, notOffered = false) {
       super(message)
       this.status = status
+      this.notOffered = notOffered
     }
   },
 }))
@@ -93,6 +96,136 @@ describe('Dreamer settings and morning review', () => {
     vi.mocked(dispatchDreamerTask).mockReset()
     vi.mocked(saveDreamerSettings).mockReset()
     vi.mocked(updateDreamerPlan).mockReset()
+  })
+
+  it('lets readers retry a stalled first read without flashing Morning plan', async () => {
+    let resolveStalled!: (snapshot: typeof ready) => void
+    vi.mocked(getDreamer)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStalled = resolve }))
+      .mockResolvedValue(initial)
+    render(<DreamerMorningPlan />)
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading Dreamer')
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' })) })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    await act(async () => { resolveStalled(ready) })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+  })
+
+  it('keeps initial Dreamer unavailability out of Oracle on a hub that does not offer it', async () => {
+    const message = 'Dreamer is unavailable. Try refreshing later.'
+    vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503, true))
+    render(<DreamerMorningPlan />)
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry Dreamer' })).not.toBeInTheDocument()
+  })
+
+  it('keeps initial gateway failures retryable without an assertive Oracle alert', async () => {
+    const message = 'Dreamer gateway unavailable.'
+    vi.mocked(getDreamer).mockRejectedValue(Object.assign(new DreamerApiError(message, 503), { hubReadUnavailable: true }))
+    render(<DreamerMorningPlan />)
+
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('button', { name: 'Retry Dreamer' })).toBeEnabled()
+    vi.mocked(getDreamer).mockResolvedValue(ready)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Dreamer' }))
+    await screen.findByText('Morning plan')
+  })
+
+  it.each([false, true])('keeps focus on the right control after a keyboard retry (moved away: %s)', async (movedAway) => {
+    let resolveRetry!: (snapshot: typeof ready) => void
+    vi.mocked(getDreamer)
+      .mockRejectedValueOnce(new Error('Dreamer could not be reached.'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve }))
+    const user = userEvent.setup()
+    render(<><DreamerMorningPlan /><button type="button">Other Oracle control</button></>)
+    await screen.findByText('Dreamer could not be reached.')
+    const retry = screen.getByRole('button', { name: 'Retry Dreamer' })
+    const other = screen.getByRole('button', { name: 'Other Oracle control' })
+    retry.focus()
+    await user.keyboard('{Enter}')
+    if (movedAway) {
+      await user.tab()
+      expect(other).toHaveFocus()
+    }
+
+    await act(async () => { resolveRetry(ready) })
+    const summary = screen.getByText('Morning plan')
+    expect(movedAway ? other : summary).toHaveFocus()
+  })
+
+  it.each([false, true])('moves focus from Retry when the read finishes (inline confirmation: %s)', async (inlineConfirmation) => {
+    let resolveRead!: (snapshot: typeof ready) => void
+    const read = new Promise<typeof ready>((resolve) => { resolveRead = resolve })
+    if (inlineConfirmation) vi.mocked(getDreamer).mockRejectedValueOnce(new Error('Dreamer could not be reached.'))
+    vi.mocked(getDreamer).mockReturnValueOnce(read)
+    const user = userEvent.setup()
+    render(<>
+      <DreamerMorningPlan />
+      {inlineConfirmation ? <div role="alertdialog" aria-label="Start a new conversation">Keep this one</div> : null}
+    </>)
+    if (inlineConfirmation) await screen.findByText('Dreamer could not be reached.')
+    const retry = screen.getByRole('button', { name: 'Retry Dreamer' })
+    retry.focus()
+    if (inlineConfirmation) await user.keyboard('{Enter}')
+
+    await act(async () => { resolveRead(ready) })
+    expect(screen.getByText('Morning plan')).toHaveFocus()
+  })
+
+  it('keeps an initial storage failure visible and retryable in Oracle', async () => {
+    const message = 'Dreamer is unavailable. Try refreshing later.'
+    vi.mocked(getDreamer).mockRejectedValue(new DreamerApiError(message, 503))
+    render(<DreamerMorningPlan />)
+
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry Dreamer' })).toBeEnabled()
+  })
+
+  it('hides Morning plan after saving disabled settings even if a refresh fails', async () => {
+    const retained = { ...ready, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(retained)
+    vi.mocked(saveDreamerSettings).mockResolvedValue({
+      ...retained,
+      revision: 4,
+      settings: { ...retained.settings, enabled: false },
+    })
+    render(<><DreamerSettings /><DreamerMorningPlan /></>)
+    await openMorningPlan()
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Enable Dreamer' }))
+    vi.mocked(getDreamer).mockRejectedValue(new Error('Hub offline.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Dreamer' }))
+
+    expect(await screen.findByText('Dreamer settings saved.')).toBeVisible()
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+  })
+
+  it('hides retained work while Dreamer is disabled and shows it again when enabled', async () => {
+    const retained = { ...initial, plan: { ...plan, items: [] }, tasks: [dispatchableTask] }
+    vi.mocked(getDreamer).mockResolvedValue(retained)
+    render(<DreamerMorningPlan />)
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
+
+    vi.mocked(getDreamer).mockResolvedValue({
+      ...retained,
+      revision: 4,
+      settings: { ...retained.settings, enabled: true },
+    })
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+
+    fireEvent.click(screen.getByText('Morning plan'))
+    expect(screen.getByText(`${plan.localDate} (${plan.timeZone})`)).toBeVisible()
+    expect(screen.getByText(dispatchableTask.title)).toBeVisible()
+
+    vi.mocked(getDreamer).mockResolvedValue({ ...retained, revision: 5 })
+    await act(async () => { await dispatchAuthoritativeRefresh() })
+    expect(screen.queryByText('Morning plan')).not.toBeInTheDocument()
   })
 
   it('distinguishes journal suggestions from durable follow-up work', async () => {
@@ -238,7 +371,7 @@ describe('Dreamer settings and morning review', () => {
       createdAt: '2026-10-29T04:00:00.000Z',
       updatedAt: '2026-10-29T04:10:00.000Z',
     }
-    vi.mocked(getDreamer).mockResolvedValue({ ...initial, tasks: [task] })
+    vi.mocked(getDreamer).mockResolvedValue({ ...ready, plan: undefined, tasks: [task] })
     vi.mocked(completeDreamerTask).mockResolvedValue({
       ...ready,
       tasks: [{ ...task, revision: 7, status: 'completed' as const }],

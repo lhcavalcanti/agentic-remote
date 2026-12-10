@@ -5,9 +5,11 @@ import { hubFetch } from './hub-sign-in'
 
 export class DreamerApiError extends Error {
   readonly status: number
-  constructor(message: string, status: number) {
+  readonly notOffered: boolean
+  constructor(message: string, status: number, notOffered = false) {
     super(message)
     this.status = status
+    this.notOffered = notOffered
     this.name = 'DreamerApiError'
   }
 }
@@ -88,6 +90,12 @@ async function request(
     } : {}),
   })
   if (!response.ok) {
+    const payload = (!input && response.status === 503
+      ? await response.json().catch(() => undefined)
+      : undefined) as { error?: unknown; message?: unknown } | undefined
+    const message = payload?.message ?? payload?.error
+    // The generic unavailable response is also used for runtime storage failures.
+    const notOffered = message === 'Dreamer is unavailable because Oracle is not running on this hub.'
     const error = new DreamerApiError(
       response.status === 409
         ? 'Dreamer changed elsewhere. Refresh and review before saving again.'
@@ -95,12 +103,10 @@ async function request(
           ? 'Dreamer input was refused. Check the timezone and try again.'
           : 'Dreamer is unavailable. Try refreshing later.',
       response.status,
+      notOffered,
     )
     if (!input && isTransientHubReadStatus(response.status) && !response.headers.has(HUB_ERROR_RESPONSE_HEADER)) {
       // Older hubs have no header; only their known Dreamer refusals count as an answer.
-      const payload = (response.status === 503 ? await response.json().catch(() => undefined) : undefined) as
-        { error?: unknown; message?: unknown } | undefined
-      const message = payload?.message ?? payload?.error
       if (typeof message !== 'string' || !/^Dreamer (?:is |storage is )/.test(message)) {
         throw hubReadUnavailable(error)
       }

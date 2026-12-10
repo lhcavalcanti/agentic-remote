@@ -1998,6 +1998,19 @@ describe('ManagerAssistant', () => {
       ))
     })
 
+    it('shows the typed mode while v2 Conversation is active and updates it when Ask is selected', async () => {
+      vi.mocked(useOracleConversation).mockReturnValue(conversationState('listening'))
+      setup(empty, {}, true)
+      await openPanel()
+
+      const mode = screen.getByRole('group', { name: 'Oracle mode' })
+      const notice = screen.getByRole('note', { name: 'Conversation mode' })
+      expect(notice).toHaveTextContent('Conversation voice is Ask-only; typed messages use Delegate')
+      fireEvent.click(within(mode).getByRole('button', { name: 'Ask' }))
+      expect(notice).toHaveTextContent('Conversation voice is Ask-only; typed messages use Ask')
+      expect(mode).toHaveAccessibleDescription(notice.textContent!)
+    })
+
     it('warns before start and while active that voice has no verified speaker boundary', async () => {
       const warning = 'Speaker identity is not verified. Nearby or replayed audio may be submitted. Ask can read session information. Finalized text is sent to remote Copilot.'
       setup()

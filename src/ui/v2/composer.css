@@ -50,7 +50,6 @@
 :root[data-ui="v2"] .composer-area .composer-runtime {
   flex: 0 1 auto;
   max-inline-size: 16rem;
-  gap: var(--space-1);
   margin-inline-end: auto;
   padding-inline: var(--space-2);
   color: var(--muted-strong);
@@ -62,15 +61,20 @@
 
 :root[data-ui="v2"] .composer-area .composer-runtime__summary {
   container-type: normal;
+  /* At narrow widths, decorative indicators wrap out of view before the model label clips. */
+  block-size: 1lh;
+  flex-wrap: wrap;
+  align-content: flex-start;
   gap: var(--space-1);
   padding: 0;
+  overflow: hidden;
 }
 
 :root[data-ui="v2"] .composer-area .composer-runtime__mode-icon {
   display: block;
 }
 
-:root[data-ui="v2"] .composer-area .composer-runtime--pending::after {
+:root[data-ui="v2"] .composer-area .composer-runtime--pending .composer-runtime__summary::after {
   inline-size: 6px;
   block-size: 6px;
   flex: none;
@@ -374,7 +378,7 @@
   }
 }
 
-@container composer (max-width: 360px) {
+@container composer (max-width: 400px) {
   :root[data-ui="v2"] .composer-area .composer-actions--refresh {
     gap: 2px;
     padding-inline: var(--space-1);
@@ -436,8 +440,34 @@
 }
 
 :root[data-ui="v2"] .manager-composer__toolbar > .oracle-runtime {
+  container: oracle-model / inline-size;
   flex: 1 1 0;
+  padding-inline: var(--space-1);
   font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .manager-composer__toolbar .oracle-runtime :is(.oracle-runtime__compact, .oracle-runtime__fallback) {
+  display: none;
+}
+
+@container oracle-model (48px <= width < 116px) {
+  :root[data-ui="v2"] .manager-composer__toolbar .oracle-runtime__label {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .manager-composer__toolbar .oracle-runtime > .oracle-runtime__compact {
+    display: inline;
+  }
+}
+
+@container oracle-model (width < 48px) {
+  :root[data-ui="v2"] .manager-composer__toolbar .oracle-runtime__label {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .manager-composer__toolbar .oracle-runtime > .oracle-runtime__fallback {
+    display: inline;
+  }
 }
 
 :root[data-ui="v2"] .manager-composer__toolbar .oracle-mode {

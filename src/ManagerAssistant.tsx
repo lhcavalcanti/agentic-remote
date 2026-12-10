@@ -1856,11 +1856,11 @@ export function ManagerAssistant({
             </p>
           </div>
         ) : null}
-        <OracleAttachmentChips attachments={attachments} disabled={sending} />
         {(() => {
           const modeHint = conversationActive
             ? `Conversation voice is Ask-only; typed messages use ${answerOnly ? 'Ask' : 'Delegate'}`
             : answerOnly ? 'Running work is left alone' : 'Can start and steer sessions'
+          const showVoiceMode = preview && conversationActive
           const options = (
             <>
               <div className="oracle-mode-field">
@@ -1883,9 +1883,11 @@ export function ManagerAssistant({
                     Delegate
                   </button>
                 </div>
-                <span className={preview ? 'visually-hidden' : 'oracle-mode__hint'} id="oracle-mode-hint">
-                  {modeHint}
-                </span>
+                {!showVoiceMode && (
+                  <span className={preview ? 'visually-hidden' : 'oracle-mode__hint'} id="oracle-mode-hint">
+                    {modeHint}
+                  </span>
+                )}
               </div>
               <button
                 aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
@@ -1895,12 +1897,24 @@ export function ManagerAssistant({
                 type="button"
               >
                 {!preview && <SlidersHorizontal aria-hidden="true" size={13} />}
-                <span>{runtimeLabel}</span>
+                {preview ? (
+                  <>
+                    <span className="oracle-runtime__label">{runtimeLabel}</span>
+                    <span className="oracle-runtime__compact">{model ?? 'Copilot'}</span>
+                    <span className="oracle-runtime__fallback">Model</span>
+                  </>
+                ) : <span>{runtimeLabel}</span>}
               </button>
             </>
           )
           return (
             <>
+              {showVoiceMode && (
+                <p aria-label="Conversation mode" className="manager-composer__status" id="oracle-mode-hint" role="note">
+                  {modeHint}
+                </p>
+              )}
+              <OracleAttachmentChips attachments={attachments} disabled={sending} />
               <div className={`manager-composer__row${answerOnly ? ' manager-composer__row--only' : ''}${
                 !preview && conversationAvailable ? ' manager-composer__row--conversation' : ''
               }`}>

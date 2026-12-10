@@ -611,6 +611,26 @@ test.describe('v2-composer at 320px', () => {
     }
   })
 
+  test('shows the short model name when a busy phone toolbar is crowded', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer-queue')!.setup(page)
+    try {
+      const session = fixture.state.sessions.find((entry) => entry.status === 'running' && entry.queuedCount)!
+      fixture.emit({ type: 'session.upserted', session: {
+        ...session, revision: (session.revision ?? 0) + 1,
+        runtime: { ...session.runtime, model: 'claude-opus-5.5', mode: 'autopilot' },
+      } })
+      const setup = page.getByTestId('composer-runtime')
+      const label = setup.getByText('Opus 5.5', { exact: true })
+      for (const width of [380, 390]) {
+        await page.setViewportSize({ width, height: 640 })
+        await expect(label).toBeVisible()
+        await expect.poll(() => label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+        await expect(setup).toHaveAccessibleDescription(/applies when idle.*claude-opus-5\.5.*autopilot/)
+        await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeInViewport({ ratio: 1 })
+      }
+    } finally { fixture.assertHealthy() }
+  })
+
   test('recording buttons contain their labels at 320 and 390px', async ({ page, baseURL }) => {
     await mockMicrophone(page)
     const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-composer')!.setup(page)
@@ -1199,6 +1219,16 @@ for (const viewport of uiViewports) {
         }
         expect((await editor.boundingBox())!.y).toBeLessThan(row[0].y)
         await expect(send).toBeDisabled()
+        if (viewport.name === 'phone') {
+          const narrowLabel = model.getByText(/^(Copilot|Model)$/).filter({ visible: true })
+          await expect(narrowLabel).toBeVisible()
+          expect(await narrowLabel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+          await page.setViewportSize(viewport.viewport)
+          const label = model.getByText('Copilot', { exact: true })
+          await expect(label).toBeVisible()
+          expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+          await page.setViewportSize({ width: 320, height: 844 })
+        }
         const fill = await send.evaluate((element) => getComputedStyle(element).backgroundColor)
         await expect(send).toHaveCSS('opacity', '0.45')
         await editor.fill('Synthetic message')

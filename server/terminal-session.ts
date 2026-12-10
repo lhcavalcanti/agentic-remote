@@ -904,8 +904,8 @@ export class TmuxTerminalSessionController
   async pendingPermission(
     sessionId: string,
   ): Promise<PendingPermission | undefined> {
-    const target = await this.boundTarget(sessionId)
-    if (!target) {
+    const owner = await this.boundOwner(sessionId)
+    if (!owner) {
       return undefined
     }
     const pane = (
@@ -914,12 +914,27 @@ export class TmuxTerminalSessionController
         '-J',
         '-p',
         '-t',
-        target,
+        owner.target,
         '-S',
         '-80',
       ])
     ).stdout
-    return parseTerminalPermission(pane)
+    const permission = parseTerminalPermission(pane)
+    return permission && isTerminalFolderTrustPermission(permission) && permission.title.includes('\n')
+      ? (await this.folderTrustInPane(pane, owner))?.permission
+      : permission
+  }
+
+  private async folderTrustInPane(pane: string, owner: TerminalOwner) {
+    const trust = readTerminalFolderTrust(pane)
+    if (!trust) return undefined
+    // Ink can omit the space at a word wrap. Only restore those spaces from
+    // the owning process's directory when it matches every displayed row.
+    const cwd = trust.folderLines.length > 1
+      ? await readlink(`/proc/${owner.pid}/cwd`).catch(() => undefined)
+      : undefined
+    const folder = cwd && matchesRenderedFolder(cwd, trust.folderLines) ? cwd : trust.folderLines.join('\n')
+    return { selected: trust.selected, permission: terminalFolderTrustPermission(folder) }
   }
 
   async updateNotice(sessionId: string): Promise<string | undefined> {
@@ -957,7 +972,7 @@ export class TmuxTerminalSessionController
         ])
       ).stdout
       const pane = await capture()
-      const folderTrust = readTerminalFolderTrust(pane)
+      const folderTrust = await this.folderTrustInPane(pane, owner)
       const current = folderTrust?.permission ?? parseTerminalPermission(pane)
       if (!current || current.requestId !== request.requestId) {
         throw new Error('The terminal permission request is no longer active')
@@ -978,7 +993,7 @@ export class TmuxTerminalSessionController
           const keys = Array<string>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
           await execFileAsync('tmux', ['send-keys', '-t', owner.target, ...keys])
           for (let attempt = 0; ; attempt += 1) {
-            const active = readTerminalFolderTrust(await capture())
+            const active = await this.folderTrustInPane(await capture(), owner)
             if ((active && active.permission.requestId !== request.requestId) || attempt === 10) {
               throw new Error('The terminal folder-trust selection could not be confirmed')
             }
@@ -4589,9 +4604,9 @@ export function parseTerminalPermission(
   if (sessionInUse) {
     return sessionInUse
   }
-  const folderTrust = readTerminalFolderTrust(pane)?.permission
+  const folderTrust = readTerminalFolderTrust(pane)
   if (folderTrust) {
-    return folderTrust
+    return terminalFolderTrustPermission(folderTrust.folderLines.join('\n'))
   }
   const rawLines = terminalControlLines(pane)
   const lines = rawLines.map(cleanDialogLine)
@@ -4840,13 +4855,14 @@ function hasPassiveTerminalSessionInUseWarning(pane: string): boolean {
 }
 
 const FOLDER_TRUST_HEADING = /^(?:confirm\s+)?(?:folder trust|trust (?:this|the) folder)\??$/iu
+const FOLDER_TRUST_CHOICES = ['Yes', 'Yes, and remember this folder for future sessions', 'No (Esc)']
 
 export function isTerminalFolderTrustPermission(permission: PendingPermission): boolean {
   return permission.kind === 'terminal' && permission.choiceCount === 3 &&
     permission.options[1]?.optionId === 'terminal:trust-always'
 }
 
-function readTerminalFolderTrust(pane: string): { permission: PendingPermission; selected: number } | undefined {
+function readTerminalFolderTrust(pane: string): { folderLines: string[]; selected: number } | undefined {
   const rawLines = terminalControlLines(pane)
   const cleaned = rawLines.map(cleanDialogLine)
   const header = cleaned.findLastIndex((line) => FOLDER_TRUST_HEADING.test(line))
@@ -4874,32 +4890,42 @@ function readTerminalFolderTrust(pane: string): { permission: PendingPermission;
   const footerMatch = /^↑\/↓\s+(?:to\s+)?navigate\s*·\s*(?:(pgup\/pgdn\s+(?:to\s+)?scroll)\s*·\s*)?enter\s+(?:to\s+)?select\s*·\s*esc\s+(?:to\s+)?cancel$/iu.exec(instructions)
   if (
     !footerMatch || selection.length !== 1 ||
-    choices[0]?.index !== 1 || choices[0].label !== 'Yes' ||
-    choices[1]?.index !== 2 || choices[1].label !== 'Yes, and remember this folder for future sessions' ||
-    !(choices.length === 3 && choices[2].index === 3 && choices[2].label === 'No (Esc)' ||
-      choices.length === 2 && footerMatch[1]) ||
+    choices.length > FOLDER_TRUST_CHOICES.length ||
+    choices.some((choice, index) => choice.index !== index + 1 || choice.label !== FOLDER_TRUST_CHOICES[index]) ||
+    (choices.length < FOLDER_TRUST_CHOICES.length && !footerMatch[1]) ||
+    (choices.length === 1 && folderEnd - folderStart < 2) ||
     !choices.some((choice) => choice.index === selected)
   ) {
     return undefined
   }
-  const folder = lines.slice(folderStart, folderEnd).join('\n')
+  return { folderLines: lines.slice(folderStart, folderEnd), selected }
+}
+
+function matchesRenderedFolder(folder: string, rows: string[]): boolean {
+  let at = 0
+  for (const row of rows) {
+    while (folder[at] === ' ') at += 1
+    if (!row || !folder.startsWith(row, at)) return false
+    at += row.length
+  }
+  return at === folder.length
+}
+
+function terminalFolderTrustPermission(folder: string): PendingPermission {
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ kind: 'folder-trust', folder: folder.replaceAll('\n', '') }))
+    .update(JSON.stringify({ kind: 'folder-trust', folder }))
     .digest('hex')
     .slice(0, 24)
   return {
-    selected,
-    permission: {
-      requestId: `terminal-permission:${fingerprint}`,
-      title: `Trust folder for this session: ${folder}`,
-      kind: 'terminal',
-      choiceCount: 3,
-      options: [
-        { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
-        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
-        { optionId: 'terminal:stop', name: "Don't trust", kind: 'reject_once' },
-      ],
-    },
+    requestId: `terminal-permission:${fingerprint}`,
+    title: `Trust folder for this session: ${folder}`,
+    kind: 'terminal',
+    choiceCount: 3,
+    options: [
+      { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
+      { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
+      { optionId: 'terminal:stop', name: "Don't trust", kind: 'reject_once' },
+    ],
   }
 }
 

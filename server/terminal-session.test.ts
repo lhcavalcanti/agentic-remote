@@ -2971,10 +2971,6 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
       ],
     })
     expect(parseTerminalPermission(scrolledFolderTrustPane)?.requestId).toBe(permission?.requestId)
-    expect(parseTerminalPermission(clippedFolderTrustPane.replace(
-      '/home/user/tmp-trust-858-project',
-      '/home/user/tmp-trust-\n│ │ 858-project │ │',
-    ))?.requestId).toBe(permission?.requestId)
     expect(parseTerminalPermission(clippedFolderTrustPane
       .replace('Confirm folder trust', 'Trust this folder')
       .replace('Do you trust the files in this folder?', 'Allow Copilot to use these files?'),
@@ -3001,6 +2997,17 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
     expect(parseTerminalPermission(`${clippedFolderTrustPane}\n${readyComposer()}`)).toBeUndefined()
   })
 
+  it('recognizes the paged folder-trust capture when only Yes fits below a wrapped path', () => {
+    const pane = clippedFolderTrustPane.split('\n')
+      .filter((line) => !line.includes('2. Yes, and remember'))
+      .join('\n')
+      .replace('/home/user/tmp-trust-858-project', '/home/user/workspace with spaces that wrap │ │\n│ │ across the terminal canary folder')
+    expect(parseTerminalPermission(pane)?.options.map((option) => option.optionId)).toEqual([
+      'terminal:allow', 'terminal:trust-always', 'terminal:stop',
+    ])
+    expect(parseTerminalPermission(pane.replace('pgup/pgdn to scroll · ', ''))).toBeUndefined()
+  })
+
   it('does not trust a changed option layout or a folder prompt in scrollback', () => {
     expect(parseTerminalPermission(
       folderTrustPane.replace('1. Yes', '1. Yes, permanently'),
@@ -3018,19 +3025,31 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
     ['terminal:allow', 'once'],
     ['terminal:trust-always', 'always'],
     ['terminal:stop', 'no'],
-  ])('selects %s from a scrolled folder-trust prompt', async (optionId, answer) => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'terminal-trust-test-'))
+  ])('selects %s from a scrolled folder-trust prompt even after its path rewraps', async (optionId, answer) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'folder trust-'))
     directories.push(directory)
     const executable = path.join(directory, 'copilot-trust.mjs')
     const receipt = path.join(directory, 'decision.json')
     const sessionId = randomUUID()
+    const pane = scrolledFolderTrustPane.split('\n').slice(1).join('\n')
+    const fixtureFolder = '/home/user/tmp-trust-858-project'
+    const boundary = directory.lastIndexOf(' ')
+    const wrapped = pane.replace(fixtureFolder, `${directory.slice(0, boundary)} │ │\n│ │ ${directory.slice(boundary + 1)}`)
     await writeFile(executable, `
 ${fixtureReceiptWriter(receipt)}
 let selected = 3
-const pane = ${JSON.stringify(scrolledFolderTrustPane)}.replace('❯ 3.', '  3.')
+let pane = ${JSON.stringify(pane.replace(fixtureFolder, directory))}.replace('❯ 3.', '  3.')
 function draw() {
   process.stdout.write('\\x1b[2J\\x1b[H' + pane.replace('  ' + selected + '.', '❯ ' + selected + '.').replaceAll('\\n', '\\r\\n'))
 }
+process.on('SIGUSR1', () => {
+  pane = ${JSON.stringify(wrapped)}.replace('❯ 3.', '  3.')
+  draw()
+})
+process.on('SIGUSR2', () => {
+  pane = ${JSON.stringify(wrapped.replace(directory.slice(boundary + 1), 'another-folder'))}.replace('❯ 3.', '  3.')
+  draw()
+})
 process.stdin.setRawMode(true)
 process.stdin.on('data', (buffer) => {
   for (const key of buffer.toString().match(/\\x1b\\[[AB]|\\x1b|\\r|./g) || []) {
@@ -3047,7 +3066,8 @@ draw()
     const tmuxSession = `agentic-trust-${process.pid}`
     tmuxSessions.push(tmuxSession)
     const panePid = Number((await execFileAsync('tmux', [
-      'new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', tmuxSession, '-x', '80', '-y', '24',
+      'new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', tmuxSession,
+      '-x', String(Math.max(80, directory.length + 52)), '-y', '24', '-c', directory,
       process.execPath, executable, '--session-id', sessionId,
     ])).stdout.trim())
     await waitForProcessCommand(panePid, [executable])
@@ -3059,6 +3079,18 @@ draw()
     const controller = new TmuxTerminalSessionController()
     const permission = await controller.pendingPermission(sessionId)
     if (!permission) throw new Error('Folder trust prompt was not detected')
+    if (optionId === 'terminal:trust-always') {
+      process.kill(panePid, 'SIGUSR2')
+      await eventually(() => controller.capture(sessionId), (screen) => Boolean(screen?.includes('another-folder')))
+      await expect(controller.replyPermission(sessionId, permission, optionId)).rejects.toThrow('no longer active')
+      expect(existsSync(receipt)).toBe(false)
+    }
+    process.kill(panePid, 'SIGUSR1')
+    await eventually(() => controller.capture(sessionId), (screen) => Boolean(screen?.includes('\n│ │ trust-')))
+    expect(await controller.pendingPermission(sessionId)).toMatchObject({
+      requestId: permission.requestId,
+      title: `Trust folder for this session: ${directory}`,
+    })
 
     await expect(controller.replyPermission(sessionId, permission, optionId)).resolves.toBe(true)
     expect(await eventually(() => readFile(receipt, 'utf8').catch(() => ''), Boolean))

@@ -12,6 +12,7 @@ import {
 } from 'react'
 import ReaderWorkspace, { READER_WIDTH_MIN } from './ReaderWorkspace'
 import { Composer } from './composer/Composer'
+import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
@@ -231,7 +232,6 @@ import {
   type SessionFilter,
 } from './session-navigation-view'
 import {
-  computerTone,
   executionModeName,
   orderSessionLane,
   pendingSessionPlacements,
@@ -471,7 +471,6 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { BackgroundTasksStatus } from './features/background-tasks/BackgroundTasksStatus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -16420,60 +16419,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </div>
 
         {selected && statusline.enabled ? (
-          <div className="web-statusline" data-testid="web-statusline">
-            {statusline.computer ? (
-              <span className={`web-statusline__computer session-item--tone-${computerTone(
-                selected.computerId,
-              )}`}>
-                {selected.computerName}
-              </span>
-            ) : null}
-            {statusline.provider ? (
-              <span className="web-statusline__provider">
-                {providerName(selected.provider)}
-                {executionModeName(selected.executionMode)
-                  ? ` · ${executionModeName(selected.executionMode)}`
-                  : ''}
-              </span>
-            ) : null}
-            {statusline.path ? <span>{shortPath(selected.cwd)}</span> : null}
-            {statusline.status ? (
-              <span
-                className={`web-statusline__status web-statusline__status--${selected.status}`}
-              >
-                {selected.status}
-              </span>
-            ) : null}
-            {statusline.queue ? (
-              <span>{selected.queuedCount || 0} queued</span>
-            ) : null}
-            {statusline.backgroundTasks && selectedSupportsBackgroundTasks ? (
-              <BackgroundTasksStatus
-                onOpen={openBackgroundTasks}
-                snapshot={selectedBackgroundTasks}
-              />
-            ) : null}
-            {statusline.sessionId ? (
-              <span>{selected.id.slice(0, 8)}</span>
-            ) : null}
-            {statusline.mode && selected.runtime?.mode ? (
-              <span>{selected.runtime.mode}</span>
-            ) : null}
-            {statusline.permissions &&
-            selected.runtime?.allowAllPermissions !== undefined ? (
-              <span>
-                {selected.runtime.allowAllPermissions ? 'allow all' : 'ask'}
-              </span>
-            ) : null}
-            {statusline.update && selected.runtime?.updateAvailable ? (
-              <span
-                className="web-statusline__update"
-                data-testid="web-statusline-update"
-              >
-                v{selected.runtime.updateAvailable} available · run /update
-              </span>
-            ) : null}
-          </div>
+          <SessionStatusline
+            session={selected}
+            settings={statusline}
+            phone={v2Phone}
+            tasks={statusline.backgroundTasks && selectedSupportsBackgroundTasks ? { snapshot: selectedBackgroundTasks } : undefined}
+            onOpenTasks={openBackgroundTasks}
+          />
         ) : null}
 
         {selected || startingComposerSession ? (

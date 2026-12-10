@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   assertMousePointer,
   assertNoHorizontalOverflow,
+  backgroundTasksFixture,
   createUIScenes,
   oracleLauncher,
   uiContextOptions,
@@ -432,6 +433,129 @@ for (const viewport of uiViewports) {
     }
   })
 }
+
+test.describe('v2-phone status line', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  async function openDenseStatusline(page: Page, baseURL: string, uiV2: boolean) {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2 }
+    const selected = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+    selected.status = 'running'
+    selected.queuedCount = 2
+    selected.runtime!.mode = 'autopilot'
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl: baseURL, knowledgeMode: 'hidden', state,
+      taskSnapshots: { [`${selected.computerId}:${selected.id}`]: backgroundTasksFixture(false) },
+    })
+    await page.goto(fixture.url)
+    return fixture
+  }
+
+  test('keeps all eight pills in one row, including when scrolling with the keyboard', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByTestId('web-statusline')
+      const pills = status.locator('span, button')
+      const tasks = status.getByRole('button', { name: '8 background tasks running, 2 subagents' })
+      await expect(tasks).toBeVisible()
+      await expect(pills).toHaveCount(8)
+      const centers = await pills.evaluateAll((items) => items.map((item) => {
+        const box = item.getBoundingClientRect()
+        return box.top + box.height / 2
+      }))
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+      expect((await status.boundingBox())!.height).toBeLessThanOrEqual(52)
+      await expect(status.getByText('running', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(status.getByText('2 queued', { exact: true })).toBeInViewport({ ratio: 1 })
+      await assertNoHorizontalOverflow(page)
+
+      const scroller = page.getByRole('region', { name: 'Session status' })
+      await expect(scroller).toHaveAttribute('tabindex', '0')
+      await scroller.focus()
+      await expect(scroller).toHaveCSS('outline-style', 'solid')
+      const overflowFade = (edge: 'before' | 'after') => scroller.evaluate(
+        (element, side) => getComputedStyle(element.parentElement!, `::${side}`).content !== 'none',
+        edge,
+      )
+      await expect.poll(() => overflowFade('after')).toBe(true)
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
+      await expect(scroller.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => overflowFade('before')).toBe(true)
+      await expect.poll(() => overflowFade('after')).toBe(false)
+      await page.keyboard.press('Tab')
+      await expect(tasks).toBeFocused()
+      await expect(tasks).toBeInViewport({ ratio: 1 })
+      await expect(tasks).toHaveCSS('outline-style', 'solid')
+      for (let step = 0; step < 3; step += 1) await page.keyboard.press('ArrowRight', { delay: 50 })
+      await expect(tasks).toBeFocused()
+      await expect(tasks).toBeInViewport({ ratio: 1 })
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('dialog', { name: /^Background tasks · / })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(tasks).toBeFocused()
+      await expect(tasks).toBeInViewport({ ratio: 1 })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('starts at the priority pills after switching sessions', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByRole('region', { name: 'Session status' })
+      await status.focus()
+      for (let step = 0; step < 12; step += 1) await page.keyboard.press('ArrowRight')
+      await expect(status.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Sessions', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Sessions', exact: true })
+        .getByRole('button', { name: /^Draft the weekly summary,/ }).click()
+      await expect(status.getByText('0 queued', { exact: true })).toBeInViewport({ ratio: 1 })
+      expect(await status.evaluate((element) => element.scrollLeft)).toBe(0)
+      await expect(status.getByText('idle', { exact: true })).toBeInViewport({ ratio: 1 })
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('swipes to the later pills without moving the phone workspace', async ({ page, baseURL, context }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, true)
+    try {
+      const status = page.getByRole('region', { name: 'Session status' })
+      const last = status.getByText('autopilot', { exact: true })
+      await expect(last).not.toBeInViewport()
+      const { x, y, width, height } = (await status.boundingBox())!
+      const client = await context.newCDPSession(page)
+      const center = Math.round(y + height / 2)
+      const start = Math.round(x + width - 22)
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y: center }] })
+      for (let step = 1; step <= 10; step += 1) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x: start - Math.round((width - 48) * step / 10), y: center }],
+        })
+      }
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(last).toBeInViewport({ ratio: 1 })
+      await expect(page.locator('.sidebar')).not.toHaveClass(/sidebar--open/)
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('leaves the flag-off status line wrapped', async ({ page, baseURL }) => {
+    const fixture = await openDenseStatusline(page, baseURL!, false)
+    try {
+      const status = page.getByTestId('web-statusline')
+      await expect(status.getByText('autopilot', { exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(status).toHaveCSS('flex-wrap', 'wrap')
+      await expect(status).not.toHaveAttribute('tabindex')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
 
 test.describe('v2-composer at 320px', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })

@@ -4550,6 +4550,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarView, setSidebarView] = useState<'sessions' | 'knowledge'>('sessions')
   const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarScrimRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
@@ -11151,7 +11152,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     rootOverride?: string,
     fromRestore = false,
     fragment?: string,
-    keyboardOrigin?: HTMLElement,
+    keyboardSelection = false,
   ): Promise<boolean> {
     knowledgeHydrated.current = true
     const rootId = rootOverride || activeRootId
@@ -11186,8 +11187,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setKnowledgeFragment(fragment)
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
-      if (!desktopLayout && keyboardOrigin && document.activeElement === keyboardOrigin) {
-        knowledgeFocusRequest.current = { opening: true, origin: keyboardOrigin }
+      const origin = document.activeElement
+      if (!desktopLayout && keyboardSelection && drawerOwnsFocus(origin)) {
+        knowledgeFocusRequest.current = { opening: true, origin }
       }
       setSidebarOpen(false)
       return true
@@ -15077,12 +15079,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setOracleOpen(true)
     }
   }
+  function drawerOwnsFocus(origin: Element | null): boolean {
+    const drawer = sidebarRef.current
+    // An open drawer can already have lost focus when one of its controls becomes disabled.
+    return Boolean(drawer?.classList.contains('sidebar--open') &&
+      (origin === document.body || drawer.contains(origin) || origin === sidebarScrimRef.current))
+  }
   function dismissSidebar() {
     const origin = document.activeElement
-    if (!desktopLayout && sidebarRef.current?.contains(origin)) {
-      if (sidebarView === 'knowledge' && knowledgeMode !== 'hidden') {
+    if (!desktopLayout) {
+      if (sidebarView === 'knowledge' && knowledgeMode !== 'hidden' && drawerOwnsFocus(origin)) {
         knowledgeFocusRequest.current = { opening: true, origin }
-      } else if (v2Phone) {
+      } else if (v2Phone && sidebarRef.current?.contains(origin)) {
         if (keyboardOpen) phoneSessionsFocusPending.current = true
         else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
       }
@@ -15805,8 +15813,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                           onClick={(event) =>
                             row.expandable
                               ? void toggleKnowledgeFolder(row.path)
-                              : void openKnowledgeFile(row.path, undefined, false, undefined,
-                                  event.detail === 0 ? event.currentTarget : undefined)
+                              : void openKnowledgeFile(row.path, undefined, false, undefined, event.detail === 0)
                           }
                           role="treeitem"
                           title={row.path}
@@ -15924,6 +15931,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           aria-label="Close sessions"
           className="sidebar-scrim"
           onClick={dismissSidebar}
+          ref={sidebarScrimRef}
           tabIndex={v2Phone ? -1 : undefined}
           type="button"
         />

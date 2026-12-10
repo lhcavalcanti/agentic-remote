@@ -4082,11 +4082,55 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
 
           await page.keyboard.press('Enter')
           const files = panel.getByRole('button', { name: 'Back to files' })
+          const drawer = page.locator('.sidebar')
           await expect(files).toBeFocused()
           await page.keyboard.press('Enter')
-          const document = page.getByRole('treeitem', { name: /release-checklist\.md/ })
-          await document.focus()
+          await expect(drawer).toHaveClass(/sidebar--open/)
+          if (!uiV2) {
+            const scrim = page.locator('.sidebar-scrim')
+            await scrim.focus()
+            await expect(scrim).toBeFocused()
+          }
+          await page.keyboard.press('Escape')
+          await expect(drawer).not.toHaveClass(/sidebar--open/)
+          await expect(files).toBeFocused()
+
           await page.keyboard.press('Enter')
+          const document = page.getByRole('treeitem', { name: /release-checklist\.md/ })
+          const checklistRead = (url: URL) =>
+            url.pathname.endsWith('/file') && url.searchParams.get('path') === 'handbook/release-checklist.md'
+          let releaseRead!: () => void
+          const heldRead = new Promise<void>((resolve) => { releaseRead = resolve })
+          await page.route(checklistRead, async (route) => {
+            await heldRead
+            await route.fallback()
+          })
+          await document.focus()
+          try {
+            await Promise.all([
+              page.waitForRequest((request) => checklistRead(new URL(request.url()))),
+              page.keyboard.press('Enter'),
+            ])
+            if (viewport.name === 'phone') {
+              const collapse = drawer.getByRole('button', { name: 'Collapse all folders' })
+              await collapse.focus()
+              await page.keyboard.press('Enter')
+              await expect(collapse).toBeDisabled()
+              await expect.poll(() => page.evaluate(() => window.document.activeElement === window.document.body)).toBe(true)
+            } else if (uiV2) {
+              await page.getByRole('navigation', { name: 'Phone navigation' })
+                .getByRole('button', { name: 'Sessions', exact: true }).press('Enter')
+              await expect(shell).toHaveAttribute('data-sidebar-view', 'sessions')
+              await expect(drawer.getByRole('heading', { name: /^Sessions \d+/ })).toBeFocused()
+              const search = drawer.getByRole('searchbox', { name: 'Search sessions' })
+              await search.focus()
+              await expect(search).toBeFocused()
+            } else {
+              await page.keyboard.press('Tab')
+              expect(await drawer.evaluate((element) => element.contains(window.document.activeElement))).toBe(true)
+              await expect(document).not.toBeFocused()
+            }
+          } finally { releaseRead() }
           await expect(panel.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
           await expect(files).toBeFocused()
           await page.keyboard.press('Escape')

@@ -893,7 +893,7 @@ test.describe('v2-oracle keyboard focus', () => {
 for (const viewport of uiViewports) {
   test.describe(`v2-oracle composer targets on ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
-    test('keeps mode, model, and message controls at the pointer minimum', async ({ page, baseURL }) => {
+    test('keeps mode, model, message, and queue controls at the pointer minimum', async ({ page, baseURL }) => {
       if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
       const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
       try {
@@ -906,12 +906,28 @@ for (const viewport of uiViewports) {
           panel.getByRole('button', { name: 'Send message', exact: true }),
         ]
         const min = viewport.hasTouch ? 44 : 32
-        for (const control of controls) {
-          const bounds = (await control.boundingBox())!
-          expect(Math.min(bounds.width, bounds.height), await control.getAttribute('aria-label') ?? await control.innerText())
-            .toBeGreaterThanOrEqual(min)
-          await expect(control).toBeInViewport({ ratio: 1 })
+        async function checkTargets(targets: Locator[]) {
+          for (const control of targets) {
+            await expect(control).toBeInViewport({ ratio: 1 })
+            const bounds = (await control.boundingBox())!
+            expect(Math.min(bounds.width, bounds.height), await control.getAttribute('aria-label') ?? await control.innerText())
+              .toBeGreaterThanOrEqual(min)
+          }
         }
+        await checkTargets(controls)
+        const queuedText = 'Review the next checklist'
+        fixture.emit({ type: 'manager.message', message: {
+          id: 'fixture-oracle-queue-target', role: 'user', state: 'queued',
+          content: queuedText, createdAt: FIXTURE_NOW,
+        } })
+        const queue = panel.getByRole('region', { name: 'Queued for Oracle', exact: true })
+        const edit = queue.getByRole('button', { name: `Edit queued message: ${queuedText}`, exact: true })
+        await checkTargets([edit, queue.getByRole('button', { name: `Remove from the queue: ${queuedText}`, exact: true })])
+        await edit.click()
+        await queue.getByRole('textbox', { name: 'Edit queued message 1', exact: true }).fill('Review the updated checklist')
+        const save = queue.getByRole('button', { name: 'Save edit', exact: true })
+        await expect(save).toBeEnabled()
+        await checkTargets([save, queue.getByRole('button', { name: 'Cancel edit', exact: true })])
         await assertNoHorizontalOverflow(page)
       } finally {
         fixture.assertHealthy()

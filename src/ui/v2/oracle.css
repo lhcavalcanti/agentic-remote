@@ -114,7 +114,8 @@
 }
 
 :root[data-ui="v2"] .manager-panel :is(
-  .manager-composer__actions > button, .oracle-mode > button, .oracle-runtime
+  .manager-composer__actions > button, .oracle-mode > button, .oracle-runtime,
+  .oracle-queue__edit, .oracle-queue__remove, .oracle-queue__editor-actions > button
 ) {
   min-inline-size: var(--target-min);
   min-block-size: var(--target-min);

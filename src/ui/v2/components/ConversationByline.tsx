@@ -1,20 +1,21 @@
-import { Bot, SquareTerminal, UserRound } from 'lucide-react'
+import { SquareTerminal } from 'lucide-react'
 import type { AgentProvider, MessageRole } from '../../../../shared/contracts'
-import { providerName } from '../../../session-presentation'
+import { Avatar } from './Avatar'
 
-export function ConversationByline({ role, provider, streaming }: {
+export function ConversationByline({ role, provider }: {
   role: MessageRole
   provider?: AgentProvider
-  streaming?: boolean
 }) {
-  const Icon = role === 'user' ? UserRound : role === 'notice' ? SquareTerminal : Bot
+  if (role === 'user') return <span className="conversation-byline conversation-byline--user">You</span>
   return (
     <span className="conversation-byline">
-      <span className="conversation-byline__mark"><Icon aria-hidden="true" size={12} /></span>
-      <span>{role === 'user' ? 'You' : role === 'notice' ? 'Command' : providerName(provider)}</span>
-      {role === 'assistant' && streaming ? (
-        <span className="conversation-status">Responding</span>
-      ) : null}
+      {role === 'assistant' ? <Avatar variant="session" size={20} decorative />
+        : <span className="conversation-byline__mark"><SquareTerminal aria-hidden="true" size={12} /></span>}
+      <span>{role === 'notice' ? 'Command' : provider === 'claude' ? 'Claude' : 'Copilot'}</span>
     </span>
   )
+}
+
+export function ConversationResponding() {
+  return <span className="conversation-responding"><span aria-hidden="true">···</span>Responding</span>
 }

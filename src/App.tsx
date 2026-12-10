@@ -78,7 +78,8 @@ import { readScheduleLink } from './notifications/schedule-link'
 import { HostMonitorView } from './host-monitor/HostMonitorView'
 import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
-import { ConversationByline } from './ui/v2/components/ConversationByline'
+import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
+import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
 import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
@@ -1857,9 +1858,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
   provider?: AgentProvider
   uiV2: boolean
 }) {
+  const compactPrompt = uiV2 && message.role === 'user'
   const body = message.content ? (
     <ReactMarkdown
-      components={mermaidComponents}
+      components={compactPrompt ? conversationPromptMarkdownComponents : mermaidComponents}
       remarkPlugins={[remarkGfm, remarkSafeBreaks]}
     >
       {message.content}
@@ -1873,9 +1875,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
   )
   return (
     <article className={`message message--${message.role}`} key={message.id}>
-      <div className="message__metadata">
+      <div className={compactPrompt ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
         {uiV2 ? (
-          <ConversationByline role={message.role} provider={provider} streaming={message.streaming} />
+          <ConversationByline role={message.role} provider={provider} />
         ) : (
           <span className="message__label">
             {message.role === 'user'
@@ -1886,9 +1888,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
           </span>
         )}
         <MessageTime value={message.createdAt} />
+        {uiV2 && message.role === 'assistant' && message.streaming ? <ConversationResponding /> : null}
       </div>
       {message.role === 'user' ? (
-        <SentMessageContent className="message__content" content={message.content}>
+        <SentMessageContent className="message__content" content={message.content} compact={compactPrompt}>
           {body}
         </SentMessageContent>
       ) : (
@@ -1904,13 +1907,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
+const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
   return (
     <article
       aria-label="Your message was sent to the terminal and is waiting for the agent"
       className="message message--user message--pending"
     >
-      <div className="message__metadata">
+      <div className={uiV2 ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
         {uiV2 ? <ConversationByline role="user" /> : <span className="message__label">You</span>}
         <span
           className="message__pending"
@@ -1919,12 +1922,17 @@ function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean 
           Pending in terminal
         </span>
       </div>
-      <SentMessageContent className="message__content message__content--plain" content={content}>
-        {content}
+      <SentMessageContent className={uiV2 ? 'message__content' : 'message__content message__content--plain'}
+        content={content} compact={uiV2}>
+        {uiV2 ? (
+          <ReactMarkdown components={conversationPromptMarkdownComponents} remarkPlugins={[remarkGfm, remarkSafeBreaks]}>
+            {content}
+          </ReactMarkdown>
+        ) : content}
       </SentMessageContent>
     </article>
   )
-}
+})
 
 /**
  * The transcript is the largest thing on screen and does not change while the
@@ -2955,6 +2963,8 @@ const mermaidComponents = {
     )
   }),
 }
+
+const conversationPromptMarkdownComponents = { ...mermaidComponents, p: ConversationAttachmentParagraph }
 
 /** The text of a fenced mermaid block, or nothing if that is not what it is. */
 function codeFenceProps(children: ReactNode) {

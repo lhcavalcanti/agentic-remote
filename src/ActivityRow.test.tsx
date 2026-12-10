@@ -110,14 +110,15 @@ describe('ActivityRow', () => {
     delete (document as Partial<Document>).execCommand
   })
 
-  it('shows a text status on existing activity when the v2 preview is enabled', async () => {
+  it('keeps completed activity identifiable without a visible status pill in v2', async () => {
     const message = row()
     const { rerender } = renderTranscript([message])
     const toggle = toggleFor(/^Completed: Bash · Run the activity tests/)
     expect(within(toggle).queryByText('Completed')).not.toBeInTheDocument()
 
     rerender([message], true)
-    expect(within(toggle).getByText('Completed')).toBeVisible()
+    expect(within(toggle).queryByText('Completed')).not.toBeInTheDocument()
+    expect(toggle).toHaveAccessibleName(/^Completed: Bash/)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
     fireEvent.click(toggle)

@@ -6,11 +6,8 @@ import { ConversationByline } from './ConversationByline'
 
 afterEach(cleanup)
 
-it('identifies the provider and stops saying Responding after the stream ends', () => {
-  const { rerender } = render(<ConversationByline role="assistant" provider="claude" streaming />)
-  expect(screen.getByText('Claude Agent')).toBeVisible()
-  expect(screen.getByText('Responding')).toBeVisible()
-
-  rerender(<ConversationByline role="assistant" provider="claude" />)
-  expect(screen.queryByText('Responding')).not.toBeInTheDocument()
+it('identifies the provider with a decorative session mark', () => {
+  render(<ConversationByline role="assistant" provider="claude" />)
+  const byline = screen.getByText('Claude').closest('.conversation-byline')
+  expect(byline?.querySelector('[data-avatar="session"]')).toHaveAttribute('aria-hidden', 'true')
 })

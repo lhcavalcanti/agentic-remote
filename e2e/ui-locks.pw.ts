@@ -37,6 +37,71 @@ const lockedScreenshot = {
   animations: 'disabled', caret: 'hide', maxDiffPixels: 0, threshold: 0.01,
 } as const
 
+async function lockConversationDensity(page: Page, snapshot: string, target: number) {
+  const timeline = page.locator('html[data-ui="v2"] .timeline')
+  const stack = timeline.locator('.message-stack')
+  const short = stack.locator('.message--user').first()
+  const long = stack.locator('.message--user').last()
+  const reply = stack.locator('.message--assistant .message__content > p').first()
+  const activity = stack.locator('.activity-message').first()
+  const expand = long.getByRole('button', { name: 'Read more', exact: true })
+
+  const timelineBox = (await timeline.boundingBox())!
+  const stackBox = (await stack.boundingBox())!
+  const replyBox = (await reply.boundingBox())!
+  const activityBox = (await activity.boundingBox())!
+  const shortBox = (await short.boundingBox())!
+  const shortText = (await short.locator('.message__content').boundingBox())!
+  const timestamp = (await short.locator('time').boundingBox())!
+  expect(stackBox.width / timelineBox.width).toBeGreaterThanOrEqual(0.9)
+  expect(replyBox.x + replyBox.width).toBeCloseTo(stackBox.x + stackBox.width, 0)
+  expect(activityBox.width / stackBox.width).toBeGreaterThanOrEqual(0.95)
+  expect(activityBox.x).toBeCloseTo(stackBox.x, 0)
+  const nameBox = (await stack.locator('.message--assistant').getByText('Copilot', { exact: true }).boundingBox())!
+  const bylineTime = (await stack.locator('.message--assistant time').boundingBox())!
+  expect(replyBox.x).toBeCloseTo(nameBox.x, 0)
+  expect(bylineTime.x - (nameBox.x + nameBox.width)).toBeLessThanOrEqual(16)
+  expect(shortBox.x + shortBox.width).toBeCloseTo(stackBox.x + stackBox.width, 0)
+  expect(shortBox.height).toBeLessThanOrEqual(36)
+  expect(timestamp.y).toBeLessThan(shortText.y + shortText.height)
+  expect((await long.boundingBox())!.width / stackBox.width).toBeGreaterThan(0.6)
+
+  const button = (await expand.boundingBox())!
+  expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(target)
+  await expect(expand).toHaveCSS('font-size', '11.5px')
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await stack.scrollIntoViewIfNeeded()
+  await expect(stack).toBeInViewport({ ratio: 1 })
+  await expect(stack).toHaveScreenshot(snapshot, lockedScreenshot)
+
+  await expand.press('Enter')
+  const less = long.getByRole('button', { name: 'Show less', exact: true })
+  await expect(less).toBeFocused()
+  await expect(less).toHaveAttribute('aria-expanded', 'true')
+  await expect(long.getByRole('button', { name: 'Copy path for field-guide.md' }))
+    .toHaveAttribute('title', '/home/demo/uploads/fixture-session/field-guide.md')
+  await less.press('Enter')
+  await expect(expand).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  const lastAttachment = long.getByRole('button', { name: 'Copy path for checklist.md' })
+  await expect(lastAttachment).toBeFocused()
+  await expect(less).toHaveAttribute('aria-expanded', 'true')
+  await expect(lastAttachment).toBeInViewport({ ratio: 1 })
+}
+
+test.describe('wide desktop v2-conversation density', () => {
+  test.use({ viewport: { width: 1920, height: 1080 }, isMobile: false, hasTouch: false })
+  test('uses most of the available width at 1920 px', async ({ page, baseURL }) => {
+    const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-conversation-density')!.setup(page)
+    try {
+      await lockConversationDensity(page, 'wide-v2-conversation-density.png', 32)
+      await assertNoHorizontalOverflow(page)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 for (const viewport of uiViewports.filter((entry) => entry.name === 'desktop' || entry.name === 'phone')) {
   test.describe(`schedule abandonment ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
@@ -288,6 +353,10 @@ for (const viewport of uiViewports) {
             await expect(sessions).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             return
           }
+          if (name === 'v2-conversation-density') {
+            await lockConversationDensity(page, `${viewport.name}-${name}.png`, viewport.hasTouch ? 44 : 32)
+            return
+          }
           if (name.startsWith('v2-conversation')) {
             const timeline = page.locator('html[data-ui="v2"] .timeline')
             if (name === 'v2-conversation' || name === 'v2-conversation-light') {
@@ -300,7 +369,8 @@ for (const viewport of uiViewports) {
               await expect(response.locator('.message__content')).toHaveCSS('animation-name', 'none')
               await page.emulateMedia({ reducedMotion: 'reduce' })
               const row = timeline.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
-              await expect(row.getByText('Completed')).toBeVisible()
+              await expect(row.getByText('Completed')).toHaveCount(0)
+              if (viewport.hasTouch) await expect(row.locator('.activity-message__chevron')).toHaveCSS('opacity', '1')
               expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
               const fold = timeline.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
               await expect(fold.locator('.conversation-status')).toHaveText('1 failed')
@@ -1593,7 +1663,6 @@ for (const name of ['v2-conversation', 'v2-conversation-light'] as const) {
           transcript.locator('.message--user .conversation-byline'),
           transcript.locator('.message--assistant .message__content'),
           transcript.getByText('Responding'),
-          row.getByText('Completed'),
           row.locator('.activity-message__summary'),
         ]
         for (const sample of samples) {
@@ -1619,10 +1688,11 @@ for (const name of ['v2-conversation-permission', 'v2-conversation-approved'] as
         }, appearance)
         if (name === 'v2-conversation-approved') {
           const receipt = shell.locator('.conversation-approval')
-          expect(await receipt.locator('span').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(4.5)
-          expect(await receipt.locator('svg').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(3)
+          expect(await receipt.getByText('Allow the document validation command?').evaluate(paintedContrast), appearance)
+            .toBeGreaterThanOrEqual(4.5)
         } else {
           const allow = shell.getByRole('button', { name: 'Allow once' })
+          expect(await shell.getByText('Needs your OK').evaluate(paintedContrast), appearance).toBeGreaterThanOrEqual(4.5)
           await page.keyboard.press('Tab')
           await allow.focus()
           await expect(allow).toHaveCSS('outline-style', 'solid')

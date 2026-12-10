@@ -2360,7 +2360,7 @@ const ConversationMessages = memo(function ConversationMessages({
 
 function EmptyConversation({ onCreate, onKnowledge }: {
   onCreate: () => void
-  onKnowledge: () => void
+  onKnowledge: (event: ReactMouseEvent<HTMLButtonElement>) => void
 }) {
   return (
     <div className="empty-state">
@@ -10667,8 +10667,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function closeKnowledgePanel() {
     const origin = document.activeElement
+    const inClosedFiles = !sidebarOpen && sidebarView === 'knowledge' && sidebarRef.current?.contains(origin)
     if (!desktopLayout && (knowledgePanelRef.current?.contains(origin) ||
-        (origin === document.body && knowledgeOpenerRef.current))) {
+        inClosedFiles || (origin === document.body && knowledgeOpenerRef.current))) {
       knowledgeFocusRequest.current = { opening: false, origin }
     }
     setKnowledgeMode('hidden')
@@ -11136,6 +11137,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     rootOverride?: string,
     fromRestore = false,
     fragment?: string,
+    keyboardOrigin?: HTMLElement,
   ): Promise<boolean> {
     knowledgeHydrated.current = true
     const rootId = rootOverride || activeRootId
@@ -11170,6 +11172,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setKnowledgeFragment(fragment)
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
+      if (!desktopLayout && keyboardOrigin && document.activeElement === keyboardOrigin) {
+        knowledgeFocusRequest.current = { opening: true, origin: keyboardOrigin }
+      }
       setSidebarOpen(false)
       return true
     } catch (caught) {
@@ -15059,9 +15064,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
   function dismissSidebar() {
-    if (v2Phone && sidebarRef.current?.contains(document.activeElement)) {
-      if (keyboardOpen) phoneSessionsFocusPending.current = true
-      else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+    const origin = document.activeElement
+    if (!desktopLayout && sidebarRef.current?.contains(origin)) {
+      if (sidebarView === 'knowledge' && knowledgeMode !== 'hidden') {
+        knowledgeFocusRequest.current = { opening: true, origin }
+      } else if (v2Phone) {
+        if (keyboardOpen) phoneSessionsFocusPending.current = true
+        else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
     }
     setSidebarOpen(false)
   }
@@ -15778,10 +15788,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                           }`}
                           data-knowledge-path={row.path}
                           key={row.path}
-                          onClick={() =>
+                          onClick={(event) =>
                             row.expandable
                               ? void toggleKnowledgeFolder(row.path)
-                              : void openKnowledgeFile(row.path)
+                              : void openKnowledgeFile(row.path, undefined, false, undefined,
+                                  event.detail === 0 ? event.currentTarget : undefined)
                           }
                           role="treeitem"
                           title={row.path}
@@ -16257,7 +16268,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : !selected ? (
             <EmptyConversation
               onCreate={openNewSession}
-              onKnowledge={() => setKnowledgeMode('docked')}
+              onKnowledge={(event) => openKnowledgePanel('docked', event.detail === 0, event.currentTarget)}
             />
           ) : loadingTranscript &&
           // An empty window is an answer: a session read ahead, or opened

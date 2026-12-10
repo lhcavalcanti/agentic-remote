@@ -32410,6 +32410,28 @@ describe('App', () => {
     }
   })
 
+  it('moves Knowledge keyboard focus from the empty workspace and restores that opener', async () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    vi.mocked(listSessions).mockResolvedValue([])
+    mockKnowledgeRoots([knowledgeRoot])
+    vi.mocked(listKnowledgeEntries).mockResolvedValue({ path: '.', entries: [] })
+    try {
+      const user = userEvent.setup()
+      render(<App />)
+      const opener = await screen.findByRole('button', { name: 'Open Knowledge' })
+      opener.focus()
+      await user.keyboard('{Enter}')
+
+      const panel = screen.getByRole('complementary', { name: 'Session knowledge' })
+      expect(within(panel).getByRole('button', { name: 'Show files' })).toHaveFocus()
+      await user.keyboard('{Escape}')
+      expect(opener).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
   it('colours the knowledge toggles while they are on', async () => {
     mockKnowledgeRoots([
       {

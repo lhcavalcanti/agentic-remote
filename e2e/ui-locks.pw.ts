@@ -3846,6 +3846,18 @@ for (const viewport of uiViewports.filter(({ hasTouch }) => hasTouch)) {
             await expect(panel).toBeHidden()
             await expect(opener).toBeFocused()
           }
+
+          await page.keyboard.press('Enter')
+          const files = panel.getByRole('button', { name: 'Back to files' })
+          await expect(files).toBeFocused()
+          await page.keyboard.press('Enter')
+          const document = page.getByRole('treeitem', { name: /release-checklist\.md/ })
+          await document.focus()
+          await page.keyboard.press('Enter')
+          await expect(panel.getByRole('heading', { name: 'Release checklist', exact: true })).toBeVisible()
+          await expect(files).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(opener).toBeFocused()
         } finally { fixture.assertHealthy() }
       })
     }

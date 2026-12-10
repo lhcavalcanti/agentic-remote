@@ -1,6 +1,6 @@
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FocusEvent, ReactNode } from 'react'
-import { PauseFollowingContext, sentMessageLength } from './sent-message'
+import { PauseFollowingContext, RevealSentMessageContext, sentMessageLength } from './sent-message'
 
 /**
  * The text of a message the user sent. A long one starts collapsed behind
@@ -25,6 +25,11 @@ export function SentMessageContent({
   const contentRef = useRef<HTMLDivElement>(null)
   const collapsedByReader = useRef(false)
   const focusedControl = useRef<HTMLElement | null>(null)
+  const reveal = useCallback(() => {
+    if (expanded) return
+    pauseFollowing()
+    setExpanded(true)
+  }, [expanded, pauseFollowing])
 
   useLayoutEffect(() => {
     if (expanded && focusedControl.current) {
@@ -43,8 +48,7 @@ export function SentMessageContent({
     const fade = parseFloat(getComputedStyle(currentTarget).lineHeight) || 0
     if (target.getBoundingClientRect().bottom <= currentTarget.getBoundingClientRect().bottom - fade) return
     focusedControl.current = target
-    pauseFollowing()
-    setExpanded(true)
+    reveal()
   }
 
   const length = sentMessageLength(content)
@@ -57,7 +61,7 @@ export function SentMessageContent({
         onFocus={compact ? revealFocusedControl : undefined}
         ref={contentRef}
       >
-        {children}
+        {compact ? <RevealSentMessageContext.Provider value={reveal}>{children}</RevealSentMessageContext.Provider> : children}
       </div>
       <button
         aria-controls={id}

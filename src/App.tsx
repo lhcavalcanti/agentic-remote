@@ -1907,7 +1907,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
+const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
   return (
     <article
       aria-label="Your message was sent to the terminal and is waiting for the agent"
@@ -1922,12 +1922,17 @@ function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean 
           Pending in terminal
         </span>
       </div>
-      <SentMessageContent className="message__content message__content--plain" content={content} compact={uiV2}>
-        {content}
+      <SentMessageContent className={uiV2 ? 'message__content' : 'message__content message__content--plain'}
+        content={content} compact={uiV2}>
+        {uiV2 ? (
+          <ReactMarkdown components={conversationPromptMarkdownComponents} remarkPlugins={[remarkGfm, remarkSafeBreaks]}>
+            {content}
+          </ReactMarkdown>
+        ) : content}
       </SentMessageContent>
     </article>
   )
-}
+})
 
 /**
  * The transcript is the largest thing on screen and does not change while the

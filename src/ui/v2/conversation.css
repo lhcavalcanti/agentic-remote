@@ -166,6 +166,24 @@
   white-space: nowrap;
 }
 
+:root[data-ui="v2"] .timeline .conversation-attachment--copy-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__fallback {
+  max-inline-size: 100%;
+  color: var(--muted-strong);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v2"] .timeline .conversation-attachment__fallback code {
+  display: block;
+  user-select: text;
+}
+
 :root[data-ui="v2"] .timeline :is(.message--activity, .activity-run, .activity-group) {
   margin-block: 0;
 }
@@ -245,7 +263,7 @@
   transition: transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (not (any-pointer: coarse)) {
   :root[data-ui="v2"] .timeline .activity-message--toggle:not(:hover, :focus-visible) > .activity-message__chevron {
     opacity: 0;
   }

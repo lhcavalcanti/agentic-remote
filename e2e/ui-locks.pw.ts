@@ -360,6 +360,7 @@ for (const viewport of uiViewports) {
               await page.emulateMedia({ reducedMotion: 'reduce' })
               const row = timeline.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
               await expect(row.getByText('Completed')).toHaveCount(0)
+              if (viewport.hasTouch) await expect(row.locator('.activity-message__chevron')).toHaveCSS('opacity', '1')
               expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(viewport.hasTouch ? 44 : 32)
               const fold = timeline.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
               await expect(fold.locator('.conversation-status')).toHaveText('1 failed')

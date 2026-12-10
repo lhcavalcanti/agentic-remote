@@ -1,26 +1,37 @@
-import { useState } from 'react'
-import type { ComponentPropsWithoutRef } from 'react'
+import { useContext, useState } from 'react'
+import type { ComponentPropsWithoutRef, MouseEvent } from 'react'
 import { Check, Copy, Paperclip } from 'lucide-react'
 import type { ExtraProps } from 'react-markdown'
 import { copyText } from '../../../copy-text'
+import { RevealSentMessageContext } from '../../../sent-message'
 
 function AttachmentChip({ path }: { path: string }) {
   const name = path.slice(path.lastIndexOf('/') + 1)
     .replace(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}-/i, '')
   const [result, setResult] = useState<'copied' | 'failed'>()
+  const reveal = useContext(RevealSentMessageContext)
+
+  async function copy({ currentTarget }: MouseEvent<HTMLButtonElement>) {
+    const copied = await copyText(path)
+    if (!currentTarget.isConnected) return
+    if (!copied) reveal()
+    setResult(copied ? 'copied' : 'failed')
+  }
 
   return (
-    <span className="conversation-attachment">
+    <span className={`conversation-attachment${result === 'failed' ? ' conversation-attachment--copy-failed' : ''}`}>
       <button aria-label={`Copy path for ${name}`} className="conversation-attachment__copy"
-        onClick={async () => setResult(await copyText(path) ? 'copied' : 'failed')} title={path} type="button">
+        onClick={copy} title={path} type="button">
         <span className="conversation-attachment__chip">
           <Paperclip aria-hidden="true" size={12} />
           <span>{name}</span>
           {result === 'copied' ? <Check aria-hidden="true" size={12} /> : <Copy aria-hidden="true" size={12} />}
         </span>
       </button>
-      <span className="visually-hidden" role="status">
-        {result === 'copied' ? 'Attachment path copied.' : result === 'failed' ? `Could not copy attachment path: ${path}` : ''}
+      <span className={result === 'failed' ? 'conversation-attachment__fallback' : 'visually-hidden'} role="status">
+        {result === 'copied' ? 'Attachment path copied.' : result === 'failed' ? (
+          <>Could not copy. Select this path instead. <code>{path}</code></>
+        ) : ''}
       </span>
     </span>
   )

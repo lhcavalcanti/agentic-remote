@@ -9191,6 +9191,11 @@ button {
     justify-items: stretch;
   }
 
+  .display-diagnostics > summary {
+    min-height: max(40px, var(--target-min, 40px));
+    padding-block: 10px;
+  }
+
   .dialog {
     width: 100%;
     max-width: none;

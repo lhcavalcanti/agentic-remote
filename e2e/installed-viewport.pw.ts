@@ -14,6 +14,7 @@ type Reported = {
   offsetTop?: number
   hidden?: boolean
   quiet?: boolean
+  withholdDocumentScroll?: boolean
 }
 
 const phones = [
@@ -77,6 +78,9 @@ async function launch(page: Page, baseUrl: string, options: { standalone: boolea
     window.addEventListener('resize', withhold, true)
     viewport.addEventListener('resize', withhold, true)
     viewport.addEventListener('scroll', withhold, true)
+    window.addEventListener('scroll', (event) => {
+      if (state.withholdDocumentScroll && event.target === document) event.stopImmediatePropagation()
+    }, true)
     if (!standalone) return
     const matchMedia = window.matchMedia.bind(window)
     window.matchMedia = (query: string) => query.replace(/\s+/g, '') === '(display-mode:standalone)'
@@ -351,35 +355,62 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
     } finally { fixture.assertHealthy() }
   })
 
-  test('lays out to the screen in a simulated short viewport and recovers late document scroll', async ({ page, baseURL }) => {
-    await page.setViewportSize({ width: 402, height: 812 })
-    // Chromium ties vh to the layout viewport. Supply only the large-height
-    // value WebKit reports; the real Chromium fixed viewport remains 812px.
-    const fixture = await launch(page, baseURL!, { standalone: true, uiV2: true, reported: { quiet: true } })
-    try {
-      await page.addStyleTag({ content: ':root .app-shell--fills-screen { --app-screen-height: 874px; }' })
-      const shell = page.locator('.app-shell')
-      await expect(shell).toHaveCSS('height', '874px')
-      await expect(page.locator('#root')).toHaveCSS('height', '874px')
-      expect(await page.evaluate(() => innerHeight)).toBe(812)
-      const bar = (await page.locator('.v2-phone-nav').boundingBox())!
-      expect(bar.y + bar.height).toBe(828)
+  test.describe('with a short layout viewport', () => {
+    test.use({ viewport: { width: 402, height: 812 }, screen: { width: 402, height: 874 } })
 
-      // Allow actual document scroll in Chromium, then mimic a late iOS
-      // scroll restoration after the viewport handler has already run.
+    async function launchShortViewport(page: Page, baseURL: string, withholdDocumentScroll = false) {
+      await page.clock.install()
+      const fixture = await launch(page, baseURL, {
+        standalone: true, uiV2: true, reported: { quiet: true, withholdDocumentScroll },
+      })
+      // Chromium ties vh to the layout viewport. Supply only the large-height
+      // value WebKit reports; the real Chromium fixed viewport remains 812px.
+      await page.addStyleTag({ content: ':root .app-shell--fills-screen { --app-screen-height: 874px; }' })
+      // Allow actual document scroll in Chromium and drain all startup retries.
       await page.addStyleTag({ content: 'html, body { overflow: visible; }' })
-      for (const type of ['focusout', 'visibilitychange', 'pageshow', 'orientationchange']) {
-        const lateScroll = await page.evaluate((event) => {
-          window.scrollTo(0, 30)
-          const target = event === 'focusout' || event === 'visibilitychange' ? document : window
-          target.dispatchEvent(new Event(event))
+      await page.clock.runFor(550)
+      return fixture
+    }
+
+    test('lays out to the full screen independently of the short viewport', async ({ page, baseURL }) => {
+      const fixture = await launchShortViewport(page, baseURL!)
+      try {
+        await expect(page.locator('.app-shell')).toHaveCSS('height', '874px')
+        await expect(page.locator('#root')).toHaveCSS('height', '874px')
+        expect(await page.evaluate(() => [window.screen.height, innerHeight])).toEqual([874, 812])
+        const bar = (await page.locator('.v2-phone-nav').boundingBox())!
+        expect(bar.y + bar.height).toBe(828)
+      } finally { fixture.assertHealthy() }
+    })
+
+    for (const event of ['focusout', 'visibilitychange', 'pageshow', 'orientationchange']) {
+      test(`recovers scroll restored just after ${event} without any scroll event`, async ({ page, baseURL }) => {
+        const fixture = await launchShortViewport(page, baseURL!, true)
+        try {
+          const lateScroll = await page.evaluate((eventType) => {
+            const target = eventType === 'focusout' || eventType === 'visibilitychange' ? document : window
+            target.dispatchEvent(new Event(eventType))
+            window.scrollTo(0, 62)
+            return scrollY
+          }, event)
+          expect(lateScroll).toBeGreaterThan(0)
+          await page.clock.runFor(550)
+          expect(await page.evaluate(() => scrollY)).toBe(0)
+        } finally { fixture.assertHealthy() }
+      })
+    }
+
+    test('recovers document scroll after the last retry without visual viewport events', async ({ page, baseURL }) => {
+      const fixture = await launchShortViewport(page, baseURL!)
+      try {
+        const lateScroll = await page.evaluate(() => {
           window.scrollTo(0, 62)
           return scrollY
-        }, type)
+        })
         expect(lateScroll).toBeGreaterThan(0)
-        await expect.poll(() => page.evaluate(() => scrollY), { message: type }).toBe(0)
-      }
-    } finally { fixture.assertHealthy() }
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+      } finally { fixture.assertHealthy() }
+    })
   })
 
   test('anchors phone sheets, Oracle and update notices to the full shell', async ({ page, baseURL }) => {
@@ -405,7 +436,8 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
     } finally { fixture.assertHealthy() }
   })
 
-  test('shows measured viewport and inset values by the installed version only', async ({ page, baseURL }) => {
+  test('shows measured Display values with reduced motion and refreshes after resume', async ({ page, baseURL }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     const fixture = await launch(page, baseURL!, {
       standalone: true, uiV2: true, reported: { innerHeight: 812, visualHeight: 812, offsetTop: 0 },
     })
@@ -424,6 +456,28 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
       await expect(display).toContainText('scrollY: 0 px')
       await expect(display).toContainText('Header top padding: 62px')
       await expect(display).toContainText('Standalone: yes')
+
+      // The browser reports the new height after pageshow, without a resize.
+      await page.clock.install()
+      await report(page, { quiet: true, innerHeight: 812 }, ['pageshow'])
+      await page.clock.runFor(200)
+      await report(page, { quiet: true, innerHeight: 874 })
+      await page.clock.runFor(350)
+      await expect(display).toContainText('innerHeight: 874 px')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('gives Display a full touch target in classic Settings', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!, { standalone: true })
+    try {
+      await page.getByRole('button', { name: 'Open sessions', exact: true }).tap()
+      await page.getByRole('button', { name: 'App settings', exact: true }).tap()
+      const settings = page.getByRole('dialog', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^App\s+This device/ }).tap()
+      const display = settings.getByText('Display', { exact: true })
+      expect((await display.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+      await display.tap()
+      await expect(settings.getByText('Standalone: yes', { exact: false })).toBeVisible()
     } finally { fixture.assertHealthy() }
   })
 })

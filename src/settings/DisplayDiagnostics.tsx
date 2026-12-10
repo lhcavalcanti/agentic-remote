@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { appViewportSettleDelays } from '../app-viewport'
 import { installedAsApp } from '../pwa'
 
 function rounded(value: number) {
@@ -7,7 +8,7 @@ function rounded(value: number) {
 
 function readDisplay() {
   const probe = document.createElement('span')
-  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none'
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;transition-property:none'
   document.body.append(probe)
   // Measuring an actual box resolves env() even when WebKit leaves it
   // unresolved in a computed custom property.
@@ -39,6 +40,7 @@ function DisplayMeasurements() {
   const [display, setDisplay] = useState<ReturnType<typeof readDisplay>>()
   useEffect(() => {
     let frame: number | undefined
+    let timers: number[] = []
     const refresh = () => {
       if (frame !== undefined) return
       frame = window.requestAnimationFrame(() => {
@@ -47,18 +49,30 @@ function DisplayMeasurements() {
       })
     }
     const viewport = window.visualViewport
-    const events = ['resize', 'scroll', 'pageshow', 'orientationchange']
+    const resample = () => {
+      refresh()
+      for (const timer of timers) window.clearTimeout(timer)
+      timers = appViewportSettleDelays.map((delay) => window.setTimeout(refresh, delay))
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') resample()
+    }
+    const events = ['resize', 'scroll']
+    const settlingEvents = ['pageshow', 'orientationchange']
     for (const event of events) window.addEventListener(event, refresh)
+    for (const event of settlingEvents) window.addEventListener(event, resample)
     viewport?.addEventListener('resize', refresh)
     viewport?.addEventListener('scroll', refresh)
-    document.addEventListener('visibilitychange', refresh)
-    refresh()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    resample()
     return () => {
       if (frame !== undefined) window.cancelAnimationFrame(frame)
+      for (const timer of timers) window.clearTimeout(timer)
       for (const event of events) window.removeEventListener(event, refresh)
+      for (const event of settlingEvents) window.removeEventListener(event, resample)
       viewport?.removeEventListener('resize', refresh)
       viewport?.removeEventListener('scroll', refresh)
-      document.removeEventListener('visibilitychange', refresh)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
 
@@ -82,7 +96,7 @@ export function DisplayDiagnostics() {
   const [expanded, setExpanded] = useState(false)
   if (!installedAsApp()) return null
   return (
-    <details className="dialog-message" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <details className="dialog-message display-diagnostics" onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>Display</summary>
       {expanded ? <DisplayMeasurements /> : null}
     </details>

@@ -1,3 +1,5 @@
+export const appViewportSettleDelays = [50, 250, 500] as const
+
 /**
  * The closed installed shell isn't sized from the reported height. On a
  * compact phone even the fixed viewport can be short, so use the large

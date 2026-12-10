@@ -436,7 +436,7 @@ import {
   type KnowledgeFolders,
 } from './knowledge-tree'
 import { composerMaximumHeight } from './composer-sizing'
-import { appKeyboardOpen, appViewportGeometry, resetStandaloneDocumentScroll } from './app-viewport'
+import { appKeyboardOpen, appViewportGeometry, appViewportSettleDelays, resetStandaloneDocumentScroll } from './app-viewport'
 import {
   activatePwaUpdate,
   clearSessionPushNotifications,
@@ -6602,7 +6602,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const timers = new Set<number>()
     const handleViewportChange = () => {
       updateViewport()
-      for (const delay of [50, 250, 500]) {
+      for (const delay of appViewportSettleDelays) {
         const timer = window.setTimeout(() => {
           timers.delete(timer)
           updateViewport()
@@ -6648,6 +6648,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!viewportFillsScreen) return
+    // iOS can restore document scroll after the viewport retries have ended.
+    const resetScroll = () => resetStandaloneDocumentScroll(window, !keyboardOpenRef.current)
+    window.addEventListener('scroll', resetScroll, { passive: true })
+    return () => window.removeEventListener('scroll', resetScroll)
+  }, [viewportFillsScreen])
 
   useEffect(() => {
     let active = true

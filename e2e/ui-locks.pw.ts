@@ -3365,6 +3365,29 @@ function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 
 test.describe('v2-sessions coarse targets', () => {
   test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
 
+  for (const width of [320, 820]) {
+    test(`keeps the scheduled run and Hide targets separate at ${width}px`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height: phone.viewport.height })
+      const fixture = await createUIScenes(baseURL, { uiV2: true })
+        .find((scene) => scene.name === 'session-origins')!.setup(page)
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const row = list.locator('.session-item').filter({
+          has: page.getByRole('link', { name: 'View run from schedule Morning field guide review' }),
+        })
+        await row.getByRole('button', { name: 'Session actions for Plan the knowledge workspace' }).tap()
+        const hide = row.getByRole('button', { name: 'Hide Plan the knowledge workspace from the list' })
+        const run = row.getByRole('link', { name: 'View run from schedule Morning field guide review' })
+        await expectTouchTargets([hide, run], { width: 44, height: 44 })
+        const hideBox = (await hide.boundingBox())!
+        const runBox = (await run.boundingBox())!
+        expect(hideBox.y).toBeGreaterThanOrEqual(runBox.y + runBox.height)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+
   test('offers row actions on a wide tablet without hover', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')
@@ -3654,7 +3677,9 @@ test.describe('v2-sessions without a selection', () => {
   test('keeps the empty header message in a readable column', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-header')
     try {
-      for (const { computerId, id } of fixture.state.sessions.splice(0)) {
+      // Keep the fixture's read routes available for in-flight fallback reads
+      // while the browser processes the removals.
+      for (const { computerId, id } of fixture.state.sessions) {
         fixture.emit({ type: 'session.removed', computerId, sessionId: id })
       }
       const message = page.locator('.conversation-header').getByText('Ready when you are', { exact: true })

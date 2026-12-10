@@ -529,6 +529,10 @@
     justify-content: flex-end;
   }
 
+  :root[data-ui="v2"] .session-item[data-actions-open]:has(.session-origin-run-link) {
+    row-gap: var(--space-3);
+  }
+
   :root[data-ui="v2"] .session-item__controls > button:not(:disabled) {
     opacity: 1;
   }

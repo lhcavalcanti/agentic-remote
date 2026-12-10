@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "b041c4ceb8f8f68ed124ea3351a930731f4b858b",
+  "built_at_commit": "3989692f86c20a91f30e74950a6e3ca44b0d6e10",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -16478,7 +16478,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3987",
+      "source_location": "L4012",
       "target": "e2e_ui_locks_pw_chromebudget",
       "weight": 1.0
     },
@@ -16489,7 +16489,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3975",
+      "source_location": "L4000",
       "target": "e2e_ui_locks_pw_chrometargets",
       "weight": 1.0
     },
@@ -16577,7 +16577,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3855",
+      "source_location": "L3880",
       "target": "e2e_ui_locks_pw_longtitles",
       "weight": 1.0
     },
@@ -16610,7 +16610,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L4465",
+      "source_location": "L4490",
       "target": "e2e_ui_locks_pw_open",
       "weight": 1.0
     },
@@ -16643,7 +16643,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3944",
+      "source_location": "L3969",
       "target": "e2e_ui_locks_pw_opensessionrows",
       "weight": 1.0
     },
@@ -16731,7 +16731,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3957",
+      "source_location": "L3982",
       "target": "e2e_ui_locks_pw_sessionlistchrome",
       "weight": 1.0
     },
@@ -16742,7 +16742,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3880",
+      "source_location": "L3905",
       "target": "e2e_ui_locks_pw_sessionrowlayout",
       "weight": 1.0
     },
@@ -16753,7 +16753,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3864",
+      "source_location": "L3889",
       "target": "e2e_ui_locks_pw_sessionrowsstate",
       "weight": 1.0
     },
@@ -16764,7 +16764,7 @@
       "relation": "contains",
       "source": "e2e_ui_locks_pw",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3921",
+      "source_location": "L3946",
       "target": "e2e_ui_locks_pw_sessionrowtext",
       "weight": 1.0
     },
@@ -17311,7 +17311,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opensessionrows",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3948",
+      "source_location": "L3973",
       "target": "e2e_ui_locks_pw_sessionrowsstate",
       "weight": 1.0
     },
@@ -17323,7 +17323,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_opensessionrows",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3945",
+      "source_location": "L3970",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -17407,7 +17407,7 @@
       "relation": "calls",
       "source": "e2e_ui_locks_pw_sessionrowsstate",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3865",
+      "source_location": "L3890",
       "target": "e2e_workspace_fixtures_createworkspacefixturestate",
       "weight": 1.0
     },
@@ -387574,7 +387574,7 @@
       "label": "chromeBudget",
       "norm_label": "chromebudget",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3987"
+      "source_location": "L4012"
     },
     {
       "_origin": "ast",
@@ -387585,7 +387585,7 @@
       "label": "chromeTargets",
       "norm_label": "chrometargets",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3975"
+      "source_location": "L4000"
     },
     {
       "_callable": true,
@@ -387680,7 +387680,7 @@
       "label": "longTitles",
       "norm_label": "longtitles",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3855"
+      "source_location": "L3880"
     },
     {
       "_callable": true,
@@ -387752,7 +387752,7 @@
       "label": "openSessionRows()",
       "norm_label": "opensessionrows()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3944"
+      "source_location": "L3969"
     },
     {
       "_callable": true,
@@ -387848,7 +387848,7 @@
       "label": "sessionListChrome()",
       "norm_label": "sessionlistchrome()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3957"
+      "source_location": "L3982"
     },
     {
       "_callable": true,
@@ -387860,7 +387860,7 @@
       "label": "sessionRowLayout()",
       "norm_label": "sessionrowlayout()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3880"
+      "source_location": "L3905"
     },
     {
       "_callable": true,
@@ -387872,7 +387872,7 @@
       "label": "sessionRowsState()",
       "norm_label": "sessionrowsstate()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3864"
+      "source_location": "L3889"
     },
     {
       "_callable": true,
@@ -387884,7 +387884,7 @@
       "label": "sessionRowText()",
       "norm_label": "sessionrowtext()",
       "source_file": "e2e/ui-locks.pw.ts",
-      "source_location": "L3921"
+      "source_location": "L3946"
     },
     {
       "_callable": true,

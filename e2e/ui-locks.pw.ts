@@ -3412,6 +3412,12 @@ for (const viewport of [uiViewports[0], phone]) {
           const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
           for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
           await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+          // Give headless Chromium the same content inset as a classic scrollbar.
+          await page.addStyleTag({
+            content: '.session-list__scroll { border-inline-end: 17px solid transparent; }',
+          })
+          const scroll = list.locator('.session-list__scroll')
+          expect(await scroll.evaluate((element) => element.getBoundingClientRect().width - element.clientWidth)).toBe(17)
         }
         const row = list.locator('.session-item').filter({
           has: page.getByRole('link', { name: 'View run from schedule Morning field guide review' }),
@@ -3420,6 +3426,7 @@ for (const viewport of [uiViewports[0], phone]) {
         const failed = {
           ...scheduled,
           title: 'Review the complete field guide and the scheduled recovery checklist',
+          updatedAt: '2026-09-04T15:59:00.000Z',
           status: 'error' as const,
           restartRecovery: { state: 'failed' as const, detectedAt: FIXTURE_NOW },
           revision: (scheduled.revision ?? 0) + 1,
@@ -3440,10 +3447,19 @@ for (const viewport of [uiViewports[0], phone]) {
         const runBox = (await run.boundingBox())!
         expect(title.y + title.height <= runBox.y || title.x + title.width <= runBox.x).toBe(true)
         const stateBox = (await row.locator('.session-state').boundingBox())!
-        const timeBox = (await row.locator('time').boundingBox())!
+        const time = row.locator('time')
+        await expect(time).toHaveText('3:59 PM')
+        expect(await time.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+        const timeBox = (await time.boundingBox())!
         expect(stateBox.x + stateBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
         const minimum = viewport.hasTouch ? 44 : 32
-        if (!viewport.hasTouch) await row.hover()
+        if (!viewport.hasTouch) {
+          await time.hover()
+          expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
+          const close = row.getByRole('button', { name: `Close ${failed.title}` })
+          await expectTouchTargets([close], { width: minimum, height: minimum })
+          expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
+        }
         await expectTouchTargets([run], { width: minimum, height: minimum })
         await run.click()
         await expect(page.getByRole('dialog', { name: 'Scheduler', exact: true })).toBeVisible()

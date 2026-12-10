@@ -1160,7 +1160,8 @@ export async function buildApp(
     ? createCliCanary({
         dataDirectory,
         copilotBin: process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot',
-        probe: (cwd, signal) => agent.probeTerminalStartup(cwd, signal),
+        retireLeftovers: () => agent.retireLeftoverTerminalProbes(),
+        probe: (cwd, signal, id) => agent.probeTerminalStartup(cwd, signal, id),
         alert: (message) => agent.publishAlert(message),
         cancel: () => agent.endTerminalProbes(),
       })

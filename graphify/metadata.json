@@ -809,9 +809,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 316,
+  "communities": 310,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32432,
+  "edges": 32433,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1271,8 +1271,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "45cac53dc6d833ca8ee3c8cb4b0642d9ee42db8150d121b7884de2f124b015ba",
-    "server/agent-service.test.ts": "9b932e820e2eba3f64284bbc9f5f16af6ae25a96de6b90165d2698f3f1da69dd",
-    "server/agent-service.ts": "da5bbb8576ca21e6e0e520aaefc46c7cd7a817ba704052263c633f02be6e15c6",
+    "server/agent-service.test.ts": "167e668fcffd67d6b2970256b10674bf655397db0e1b66dc5d9115dd66f67e9f",
+    "server/agent-service.ts": "81f8aadb356bbd07726f4f7740680bbbad962ee2589de99d15e44a1745fb0a2b",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1406,8 +1406,8 @@
     "server/manager-structured-memory-store.ts": "c1d7f675b68c6e879578084827bbee4307f678aefc4dc124ff1c8ffa5fc3adee",
     "server/manager-structured-memory-validation.test.ts": "7a4618851ada3517d5c23f55860097fa1146b8112b1bc887a0e88659475c4588",
     "server/manager-structured-memory-validation.ts": "baf36801defb0b887793cfa04f9dbfac7206a588cd480cdb72b4c04ed3466120",
-    "server/manager-tools.test.ts": "6f174784cca8bde7998e74eabbda5e6dfe22a99996886cfec982c5769b9fcb58",
-    "server/manager-tools.ts": "30144d13c49fc18ff7e3585fba12e877be35bc111357eabd18632b8abebef6ce",
+    "server/manager-tools.test.ts": "0c5a9a130710981648eb2d0425368db38fb13963dcb35db36170e4e1c5d5cf0c",
+    "server/manager-tools.ts": "13c96e5286edc6f197a23d6e7e485a6c31bb1db3522e817e7dadd9b0fff3109a",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
     "server/multi-node.test.ts": "a4977830978c93cffccd0caf2eee1ccf4f0b99fe081d32cf05479db6572307ab",
@@ -1523,8 +1523,8 @@
     "server/session-knowledge-routes.ts": "ff5847bd82d63f8227ca6adc1c4d3ae6a329183390b83fdebe2696908815beee",
     "server/session-knowledge-store.test.ts": "d2f592b28cb44ec0bbbabcd0b8eeb1a1ab5e5be243dd195befbc6f20a44e45d8",
     "server/session-knowledge-store.ts": "17bee352ba7ca13b4855a35571b374cba65060ee8bdd449b78097b61046f87f3",
-    "server/session-launcher.test.ts": "fefe33a5a672909e3d1c9bb3e1a8217dfb745e62beb8cf7ef9b8c03d0e8388b5",
-    "server/session-launcher.ts": "b895ed28a0f39f55d5bf3bba0f8005ff4deb86a8ab568edd151cebea97dcb3e2",
+    "server/session-launcher.test.ts": "3b2eed842ff72a6c244aa484e466a6ebcaaa27c0c40044ceaa2b491a460e685c",
+    "server/session-launcher.ts": "04ceb38a965cc87a201d3dec5693527f2e70e5c6e0ea4f9daf004b4af633ace6",
     "server/session-metadata-provenance.test.ts": "be2c62820258c7847f63664e714b26e4b518e41aa9ef7f02bb3efa7aaef97f66",
     "server/session-order-routes.test.ts": "93382ea523ac968c0f044746ed3ab4e157099a260b3c4572aef9cd5d06563e7c",
     "server/session-order-store.test.ts": "604048567f1bbf0d5b7fda1322762a1c47a9d3322d6a90471af17d9837edfe23",
@@ -1594,8 +1594,8 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-queue-delivery.test.ts": "a300a1d649476393150ead2f240cf1338625aac6dc1bc1053cc32a4f26b9fac1",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
-    "server/terminal-session.test.ts": "ffe2cec98ef8ecee0c8c701f8de6d1e7ef9e9eaf544f6fc61d7eb48514291164",
-    "server/terminal-session.ts": "da9f829d9f3d3e4999cab80e274579a6221975f684c43ac9b808cc35f32b006c",
+    "server/terminal-session.test.ts": "4464464657d5fe8c150e703e7e4c653261abb7e31712dea5db7b3dbe1310fc64",
+    "server/terminal-session.ts": "b6ab848a3a1228b47b4b231a15a56851c3f475fa61168ab38f558862400978ba",
     "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
     "server/terminal-startup-queue.test.ts": "48699e49b091f0a936b72d1a483ea2bef7811a2412bd7ee227412c9073480048",
     "server/terminal-test-fixtures.ts": "321d717dda5957ee1b55363144635229050833d51933e4c1e9b34db99d7af598",
@@ -2413,16 +2413,22 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3aab9d5e658eccf8957ea0b8c7d0a72ff0e9d279eab6f4de9e4288a5eac1f4c9",
-    "communities.json": "037a238b473f9aff25a339ab486f1fb98293393a4f87cc81774c8d7ac6e423f1",
-    "graph.html": "0e298364bb30be2a41478df0c1d01def23da0d3f492d750b12d2fef950283993",
-    "graph.json": "b3d1a7835d108d48bdc485698e859c22f3e6b77d5fab68cb3a4605fb04e9d4c7"
+    "GRAPH_REPORT.md": "3ff427315ae9aed19bedbeb15bc416cad43d8c7a945a6daa56112b7c93603b8f",
+    "communities.json": "31709677160e2d29effa4cd74de44621b0de7a9206638efe2a75f98dc53534c7",
+    "graph.html": "501168dd58dad654570674bdc9f7837383ac824af0e33a91d55ae1fbcd94b22a",
+    "graph.json": "dccf7fbcbdce471759aba8639004f3b32ecf125e0001ca845f3d47bf2ff2a060"
   },
   "schema_version": 1,
-  "source_commit": "f98e19304fa3788d6d7a6daeade34882276d3a5c",
-  "source_fingerprint": "0cbd613c36d544581f1834eb2f5793e535ed21bf778b4675dc1f6313582e94c3",
+  "source_commit": "7f528f29d3ff7d4855296d4c74e92a53aa6d4e7c",
+  "source_fingerprint": "05dc086ad5140431cd56cdea370275e825d8f65609a6fd43b8e0310ddae98bdd",
   "working_tree_changes": [
     "server/agent-service.test.ts",
-    "server/agent-service.ts"
+    "server/agent-service.ts",
+    "server/manager-tools.test.ts",
+    "server/manager-tools.ts",
+    "server/session-launcher.test.ts",
+    "server/session-launcher.ts",
+    "server/terminal-session.test.ts",
+    "server/terminal-session.ts"
   ]
 }

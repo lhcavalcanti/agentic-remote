@@ -13127,6 +13127,11 @@ describe('AgentService deletion', () => {
         await service.refreshTranscripts()
         await service.store.updateStatus(sessionId, 'idle')
         expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+        expect(service.getSession(sessionId)?.queueState).toMatchObject({
+          state: 'waiting',
+          promptId: waiting.queuedPrompts![0].id,
+          message: expect.stringContaining('Folder trust'),
+        })
         await expect(service.dispatchQueuedPrompt(sessionId, waiting.queuedPrompts![0].id, content))
           .rejects.toMatchObject({ statusCode: 409 })
         expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content }])

@@ -13165,6 +13165,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       session = { ...session, foregroundTurnActive: false }
     }
     const queued = session.queuedPrompts?.[0]
+    const unresolvedFolderTrust: QueueState | undefined =
+      queued?.folderTrustRequestId && queued.folderTrustRequestId !== session.pendingPermission?.requestId
+        ? {
+          state: 'waiting',
+          promptId: queued.id,
+          message: 'Folder trust was not answered in Agentic Remote. Remove this queued message and send it again after trusting the folder.',
+          updatedAt: queued.createdAt,
+        }
+        : undefined
     const retainedQueueState: QueueState | undefined =
       queued && (session.interruption || session.archivedAt)
         ? {
@@ -13175,7 +13184,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         : undefined
     const queueState =
-      retainedQueueState ?? this.terminalQueueStates.get(session.id) ?? session.queueState
+      retainedQueueState ?? unresolvedFolderTrust ?? this.terminalQueueStates.get(session.id) ?? session.queueState
     session = queueState && session.queuedPrompts?.[0]?.id === queueState.promptId
       ? { ...session, queueState }
       : session.queueState

@@ -57,6 +57,7 @@ export interface SessionPromptDelivery {
   outcome: 'sent' | 'steered' | 'queued'
   delivered: ManagedSession
   receipt?: PromptAcceptanceReceipt
+  queuedForFolderTrust?: true
 }
 
 interface SessionLauncherOptions<Provenance extends object> {
@@ -178,6 +179,18 @@ export class SessionLauncher<Provenance extends object> {
         ? this.host.sendMessage(session.computerId, session.id, input, target.assertActive)
         : this.host.sendMessage(session.computerId, session.id, input)
     }
+    const accepted = async (delivered: ManagedSession, outcome: SessionPromptDelivery['outcome']): Promise<SessionPromptDelivery> => {
+      if (delivered.queuedPrompts?.some((prompt) =>
+        prompt.folderTrustRequestId && prompt.content === content.trim() &&
+        !session.queuedPrompts?.some((previous) => previous.id === prompt.id)
+      )) {
+        // The owner accepted this message. Even if answering fails, the
+        // reader must not send a duplicate while the first copy is queued.
+        await this.trustFolder(target).catch(() => false)
+        return { outcome: 'queued', delivered, queuedForFolderTrust: true }
+      }
+      return { outcome, delivered }
+    }
     target.assertActive?.()
     if (options.deliveryId !== undefined) {
       if (options.steer) throw new Error('Identified root prompts use durable queue acceptance, not steering.')
@@ -197,12 +210,12 @@ export class SessionLauncher<Provenance extends object> {
     if (options.steer) {
       try {
         const delivered = await send({ content, enqueue: false })
-        return { outcome: 'steered', delivered }
+        return accepted(delivered, 'steered')
       } catch (error) {
         // A possibly-delivered steer must never be sent a second time.
         if (deliveryUncertaintyFromError(error) !== false) throw error
         const delivered = await send({ content, enqueue: true })
-        return { outcome: 'queued', delivered }
+        return accepted(delivered, 'queued')
       }
     }
     await this.trustFolder(target)
@@ -213,7 +226,7 @@ export class SessionLauncher<Provenance extends object> {
       if (!(await this.trustFolder(target, this.trustWaitMs))) throw error
       delivered = await send({ content, enqueue: true })
     }
-    return { outcome: session.status === 'running' ? 'queued' : 'sent', delivered }
+    return accepted(delivered, session.status === 'running' ? 'queued' : 'sent')
   }
 
   answerPermission(session: SessionReference, requestId: string, optionId: string, assertActive?: () => void): Promise<ManagedSession> {

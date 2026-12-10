@@ -2971,6 +2971,10 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
       ],
     })
     expect(parseTerminalPermission(scrolledFolderTrustPane)?.requestId).toBe(permission?.requestId)
+    expect(parseTerminalPermission(clippedFolderTrustPane.replace(
+      '/home/user/tmp-trust-858-project',
+      '/home/user/tmp-trust-\n│ │ 858-project │ │',
+    ))?.requestId).toBe(permission?.requestId)
     expect(parseTerminalPermission(clippedFolderTrustPane
       .replace('Confirm folder trust', 'Trust this folder')
       .replace('Do you trust the files in this folder?', 'Allow Copilot to use these files?'),

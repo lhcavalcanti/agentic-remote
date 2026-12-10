@@ -4884,7 +4884,7 @@ function readTerminalFolderTrust(pane: string): { permission: PendingPermission;
   }
   const folder = lines.slice(folderStart, folderEnd).join('\n')
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ kind: 'folder-trust', folder }))
+    .update(JSON.stringify({ kind: 'folder-trust', folder: folder.replaceAll('\n', '') }))
     .digest('hex')
     .slice(0, 24)
   return {

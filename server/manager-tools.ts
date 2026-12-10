@@ -55,6 +55,7 @@ import {
   SessionLaunchPreparationError,
   type SessionLaunch,
   type SessionLaunchInput,
+  type SessionPromptDelivery,
 } from './session-launcher.js'
 
 type ContextTier = NewSessionRuntime['contextTier']
@@ -1612,9 +1613,9 @@ export function createManagerTools(
           }
         }
         const { created, session } = launch
-        let delivered: ManagedSession
+        let delivery: SessionPromptDelivery
         try {
-          delivered = (await launcher.deliverPrompt(launch, args.prompt)).delivered
+          delivery = await launcher.deliverPrompt(launch, args.prompt)
         } catch (error) {
           onActivity({
             tool: 'create_session',
@@ -1625,6 +1626,7 @@ export function createManagerTools(
             `Session ${session.id} (${link(session)}) was created on ${computer.name}, but its task was not delivered: ${errorMessage(error)}. Read it with get_session, answer anything it is waiting on with answer_session, then send the task with send_to_session using that id; do not create another session.`,
           )
         }
+        const { delivered, queuedForFolderTrust } = delivery
         // The session's recorded model, newest read first, is the evidence: the
         // catalog-checked model it was created with until the session's own
         // start or model-change event replaces it.
@@ -1667,7 +1669,8 @@ export function createManagerTools(
             : startedContext === 'long_context' && runsWith === 'default'
               ? ' It reports default context, not the long context asked for; tell the user.'
               : ''
-        return `Started ${link(session)} — id ${session.id} on ${computer.name} (${computer.id}) in ${created.cwd}${mode ? `, ${mode} mode` : ''}, ${modelNote}. Its task was sent.${fallback}${contextNote}`
+        const taskNote = queuedForFolderTrust ? 'Its task was queued behind folder trust; do not send it again.' : 'Its task was sent.'
+        return `Started ${link(session)} — id ${session.id} on ${computer.name} (${computer.id}) in ${created.cwd}${mode ? `, ${mode} mode` : ''}, ${modelNote}. ${taskNote}${fallback}${contextNote}`
       },
       { actsOnSessions: true }
     ),
@@ -1731,13 +1734,14 @@ export function createManagerTools(
         )
         onActivity({
           tool: 'send_to_session',
-          content: `Sent a message to "${session.title}"`,
+          content: `${delivery.queuedForFolderTrust ? 'Queued' : 'Sent'} a message to "${session.title}"`,
           sessionRefs: [ref(
             session,
             deliveredPromptIdentity(session, delivery.delivered, message),
           )],
         })
         const { outcome } = delivery
+        if (delivery.queuedForFolderTrust) return `Queued the message for ${link(session)} behind folder trust; do not send it again.`
         if (outcome === 'steered') return `Sent to ${link(session)}; it was busy, so the message was steered into the work it is doing.`
         if (outcome === 'queued') return `Sent to ${link(session)}; it was busy and could not take the message yet, so it is queued for when it can.`
         return `Sent to ${link(session)}.`

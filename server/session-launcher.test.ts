@@ -330,6 +330,38 @@ describe('SessionLauncher', () => {
     expect(host.replyPermission).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['ask', 'auto-approve'] as const)('reports an accepted trust-held message as queued under %s', async (folderTrust) => {
+    const pendingPermission = trustPermission({
+      options: [
+        trustPermission().options[0],
+        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
+        trustPermission().options[1],
+      ],
+    })
+    const held = session({
+      status: 'waiting',
+      pendingPermission,
+      queuedPrompts: [{
+        id: 'queued', content: 'Review it.', createdAt: '2026-11-13T20:00:00.000Z',
+        folderTrustRequestId: pendingPermission.requestId,
+      }],
+    })
+    vi.mocked(host.readSession)
+      .mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(held)
+    vi.mocked(host.sendMessage).mockResolvedValueOnce(held)
+
+    expect(await launcher.deliverPrompt({ session: session(), folderTrust }, 'Review it.')).toMatchObject({
+      outcome: 'queued',
+    })
+    expect(host.sendMessage).toHaveBeenCalledTimes(1)
+    if (folderTrust === 'auto-approve') {
+      expect(host.replyPermission).toHaveBeenCalledExactlyOnceWith('hub', 'session-1', 'trust-1', { optionId: 'terminal:allow' })
+    } else {
+      expect(host.replyPermission).not.toHaveBeenCalled()
+    }
+  })
+
   it.each([undefined, true])('never retries a steer with uncertainDelivery=%s', async (uncertainDelivery) => {
     const failure = Object.assign(new Error('Steer failed'), { uncertainDelivery })
     vi.mocked(host.sendMessage).mockRejectedValue(failure)

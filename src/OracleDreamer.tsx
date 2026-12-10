@@ -23,7 +23,15 @@ import { sessionActivityTime } from './session-presentation'
 import './dreamer.css'
 
 const reason = (error: unknown) => error instanceof Error ? error.message : 'Dreamer could not be reached.'
-const dreamerChanged = 'oracle-dreamer-changed'
+class DreamerSettingsSaved extends Event {
+  static readonly type = 'oracle-dreamer-settings-saved'
+  readonly snapshot: DreamerSnapshot
+
+  constructor(snapshot: DreamerSnapshot) {
+    super(DreamerSettingsSaved.type)
+    this.snapshot = snapshot
+  }
+}
 export const authoritativeRefresh = 'agentic-remote:authoritative-refresh'
 export const coordinatedAuthoritativeRefresh = 'agentic-remote:coordinated-authoritative-refresh'
 export const authoritativeEvidenceRefreshed = 'agentic-remote:authoritative-evidence-refreshed'
@@ -117,7 +125,7 @@ export function DreamerRefreshOwner() {
 
 function useDreamer(active: boolean, onRefreshed?: () => void) {
   const [snapshot, publishSnapshot] = useState<DreamerSnapshot>()
-  const [error, setError] = useState<string>()
+  const [readFailure, setReadFailure] = useState<{ message: string; notOffered: boolean }>()
   const [unavailable, setUnavailable] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [stale, setStale] = useState(false)
@@ -128,7 +136,7 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     latest.current = next
     publishSnapshot(next)
     setUnavailable(!next.available)
-    setError(undefined)
+    setReadFailure(undefined)
     setStale(false)
     return true
   }, [])
@@ -155,7 +163,10 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
       return undefined
     } catch (caught) {
       if (request === current.current && !retryable?.(caught)) {
-        setError(reason(caught))
+        setReadFailure({
+          message: reason(caught),
+          notOffered: caught instanceof DreamerApiError && caught.notOffered,
+        })
         setStale(Boolean(latest.current))
         if (!(caught instanceof DreamerApiError) || caught.status >= 500) setUnavailable(true)
       }
@@ -171,13 +182,19 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
     let disposed = false
     void Promise.resolve().then(() => { if (!disposed) void refresh() })
     const update = () => { if (!disposed) void refresh() }
+    const settingsSaved = (event: Event) => {
+      if (disposed || !(event instanceof DreamerSettingsSaved) || !acceptSnapshot(event.snapshot)) return
+      current.current += 1
+      setRefreshing(false)
+      if (event.snapshot.available) onRefreshed?.()
+    }
     const refreshAuthoritative = (event: Event) => {
       if (!disposed) {
         waitUntilAuthoritativeRefresh(event, (signal, retryable) => unlessUnavailable(refresh(true, signal, retryable), retryable))
       }
     }
     const timer = window.setInterval(update, 30_000)
-    window.addEventListener(dreamerChanged, update)
+    window.addEventListener(DreamerSettingsSaved.type, settingsSaved)
     window.addEventListener(authoritativeRefresh, refreshAuthoritative)
     window.addEventListener('focus', update)
     return () => {
@@ -185,12 +202,15 @@ function useDreamer(active: boolean, onRefreshed?: () => void) {
       activeDreamerViews -= 1
       current.current += 1
       window.clearInterval(timer)
-      window.removeEventListener(dreamerChanged, update)
+      window.removeEventListener(DreamerSettingsSaved.type, settingsSaved)
       window.removeEventListener(authoritativeRefresh, refreshAuthoritative)
       window.removeEventListener('focus', update)
     }
-  }, [active, refresh])
-  return { snapshot, setSnapshot, error, unavailable, refreshing, stale, failMutation, refresh }
+  }, [acceptSnapshot, active, onRefreshed, refresh])
+  return {
+    snapshot, setSnapshot, error: readFailure?.message, notOffered: readFailure?.notOffered,
+    unavailable, refreshing, stale, failMutation, refresh,
+  }
 }
 
 function ProgressTime({ at }: { at: string }) {
@@ -263,10 +283,11 @@ export function DreamerSettings({ active = true }: { active?: boolean }) {
     setError(undefined)
     setSaved(false)
     try {
-      setSnapshot(await saveDreamerSettings({ revision: draftRevision ?? snapshot.revision, enabled, timeZone: timeZone.trim() }))
+      const next = await saveDreamerSettings({ revision: draftRevision ?? snapshot.revision, enabled, timeZone: timeZone.trim() })
+      setSnapshot(next)
       setDraft(undefined)
       setSaved(true)
-      window.dispatchEvent(new Event(dreamerChanged))
+      window.dispatchEvent(new DreamerSettingsSaved(next))
     } catch (caught) {
       failMutation(caught)
       if (caught instanceof DreamerApiError && caught.status === 409) {
@@ -377,6 +398,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
     snapshot,
     setSnapshot,
     error: loadError,
+    notOffered,
     unavailable,
     refreshing,
     stale,
@@ -549,14 +571,20 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
       setActiveTask(undefined)
     }
   }
-  if (
-    snapshot &&
-    !snapshot.settings.enabled &&
-    !plan &&
-    !snapshot.tasks?.length &&
-    !snapshot.lastError &&
-    !loadError
-  ) return null
+  if (!snapshot) {
+    if (!active || notOffered) return null
+    return (
+      <div className="dreamer-morning__body">
+        {loadError && !refreshing ? (
+          <p className="form-error" role="status">{loadError}</p>
+        ) : (
+          <p className="dialog-message" role="status">Loading Dreamer...</p>
+        )}
+        <button className="secondary-button" onClick={() => void refresh()} type="button">Retry Dreamer</button>
+      </div>
+    )
+  }
+  if (!snapshot.settings.enabled) return null
 
   return (
     <details className="dreamer-morning">
@@ -884,7 +912,7 @@ export function DreamerMorningPlan({ active = true }: { active?: boolean }) {
               </>
             ) : <p>No morning suggestions yet.</p>}
           </>
-        ) : snapshot ? <p>No morning plan yet. When enabled, Dreamer runs at 02:00 in its saved timezone; same-day catch-up ends at 08:00.</p> : !loadError ? <p>Loading Dreamer...</p> : null}
+        ) : <p>No morning plan yet. Dreamer runs at 02:00 in its saved timezone; same-day catch-up ends at 08:00.</p>}
         <button className="secondary-button" disabled={saving} onClick={() => {
           setSaved(false)
           void refresh()

@@ -160,14 +160,6 @@
     display: none;
   }
 
-  :root[data-ui="v2"] .app-shell[data-settings-page] > .v2-phone-nav[data-settings-active] {
-    visibility: visible;
-  }
-
-  :root[data-ui="v2"] .app-shell[data-settings-page]:has(> .v2-phone-nav[data-settings-active]) > .v2-settings-surface {
-    inset-block-end: var(--v2-phone-nav-inset);
-  }
-
   :root[data-ui="v2"] .v2-phone-nav {
     position: absolute;
     z-index: 26;

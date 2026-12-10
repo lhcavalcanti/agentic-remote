@@ -931,7 +931,7 @@
     "e2e/fixtures/fake-voice.ts": "dff97777cbf1f907bf7a8456ee747ddf11b430204e9b913abf07b4ba3ac69fdd",
     "e2e/fixtures/real-voice.ts": "58eb995cf6e4f694f915d14af35334df0155749813d22929bbb1f7ecdd19c26a",
     "e2e/hub-restart.pw.ts": "e871e864a35b069bfa852a756192b676b60c17b5c2e0e82e9de9a25af22f8af0",
-    "e2e/installed-viewport.pw.ts": "cb5c787e782b5d9729793668653b96a6d117e7ba5b7f0ecc85d7f23d76c0e5b6",
+    "e2e/installed-viewport.pw.ts": "1f810e9bfe3604c82aa979a57526c5b0ad59707582d2b24783a81ad0737bb079",
     "e2e/last-opened-session.pw.ts": "20d591bd29f105d015635713e96b8de90b0387c0fc8896a392c5bb4c1613dd34",
     "e2e/live-dictation.pw.ts": "3f1f6403a9686346f3b69e127cdc541779f52fec3fc0cc3803eab4711d2811c5",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
@@ -2415,19 +2415,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f92746320ee42c1171eeda0f1d997e89337f2b77b57526543bbf494f3bd132ae",
+    "GRAPH_REPORT.md": "22ebac455ff00efe1003542d5bf109a29ce0501990facf40194d075830e5195f",
     "communities.json": "00c47872b6cda7dd35c3233280d29ff034d1ffcccfd548881e0a8f04c7d9d244",
-    "graph.html": "b654f3ce0d48734f674d0105a6c247b565099542a66ad607473cb958d9f3be50",
-    "graph.json": "91072d3dfc4325fef211870d9647eae953c35793bbd65f7b37bd6108c9f123f7"
+    "graph.html": "c1390fa9cc4d5f1f919d86d4297e6b944e7b45935dd83e8b591872737739739a",
+    "graph.json": "bc9c1ddfd848c41c3664a810b19d312df5d1dc2d83757e1b1344fed42b37187f"
   },
   "schema_version": 1,
-  "source_commit": "9ab6cc074a620db579e943a6a173c66005321587",
-  "source_fingerprint": "a4c5c1e14d5eaef003111bbf151b2a8e85bfbe0527d5cd1f2520c1c94f470012",
+  "source_commit": "59a84177e9913cc1fed40fe1f1c331025a44d0f7",
+  "source_fingerprint": "4edb654c15bd94ba52517d4770f5253453342ecf8f9c7d9069282d1f53a4bd51",
   "working_tree_changes": [
-    "e2e/installed-viewport.pw.ts",
-    "src/App.tsx",
-    "src/app-viewport.ts",
-    "src/index.css",
-    "src/settings/DisplayDiagnostics.tsx"
+    "e2e/installed-viewport.pw.ts"
   ]
 }

@@ -438,6 +438,7 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
 
   test('shows measured Display values with reduced motion and refreshes after resume', async ({ page, baseURL }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.clock.install()
     const fixture = await launch(page, baseURL!, {
       standalone: true, uiV2: true, reported: { innerHeight: 812, visualHeight: 812, offsetTop: 0 },
     })
@@ -457,8 +458,8 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
       await expect(display).toContainText('Header top padding: 62px')
       await expect(display).toContainText('Standalone: yes')
 
-      // The browser reports the new height after pageshow, without a resize.
-      await page.clock.install()
+      // Drain Display's mount retries before testing a silent change after pageshow.
+      await page.clock.runFor(550)
       await report(page, { quiet: true, innerHeight: 812 }, ['pageshow'])
       await page.clock.runFor(200)
       await report(page, { quiet: true, innerHeight: 874 })

@@ -5345,6 +5345,68 @@ describe('App', () => {
     expect(within(reply).queryByRole('button', { name: /^Show (all|less)$/ })).toBeNull()
   })
 
+  it.each([true, false])('uses compact prompt metadata and attachment paths only in UI v2 (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    const path = '/home/demo/uploads/fixture-session/00000000-0000-4000-8000-000000000000-notes.md'
+    const transmitted = `Check the notes.\n\nAttached file: \`${path}\`\n\n> Attached file: \`/home/demo/example.md\`\n\nKeep \`/home/demo/guide.md\` as inline code.`
+    const fixture = {
+      ...session,
+      messages: [{ id: 'compact-prompt', role: 'user' as const, content: transmitted, createdAt: '2026-07-22T00:00:00.000Z' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([fixture])
+    vi.mocked(getSession).mockResolvedValue(fixture)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      render(<App />)
+      const prompt = (await screen.findByText('Check the notes.')).closest('article')!
+      expect(within(prompt).getByText('You')).toBeInTheDocument()
+      expect(prompt.querySelector('time')).toHaveAttribute('datetime', '2026-07-22T00:00:00.000Z')
+      expect(within(prompt).getByText('/home/demo/guide.md', { selector: 'code' })).toBeInTheDocument()
+      expect(within(prompt).getByText('/home/demo/example.md', { selector: 'blockquote code' })).toBeInTheDocument()
+      if (uiV2) {
+        expect(prompt.querySelector('.message__metadata')).toHaveClass('message__metadata--compact')
+        expect(prompt.querySelector('.conversation-byline__mark')).toBeNull()
+        const attachment = within(prompt).getByRole('button', { name: 'Copy path for notes.md' })
+        expect(attachment).toHaveAttribute('title', path)
+        expect(within(prompt).queryByText(path, { selector: 'code' })).toBeNull()
+        fireEvent.click(attachment)
+        await waitFor(() => expect(writeText).toHaveBeenCalledWith(path))
+        await within(prompt).findByText('Attachment path copied.')
+      } else {
+        expect(prompt.querySelector('.message__metadata')).not.toHaveClass('message__metadata--compact')
+        expect(within(prompt).getByText(path, { selector: 'code' })).toBeInTheDocument()
+        expect(within(prompt).queryByRole('button', { name: /Copy path/ })).toBeNull()
+      }
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('keeps v2 Read more associated with the long prompt it expands', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const content = Array.from({ length: 32 }, (_, index) => `Checkpoint ${index + 1}: inspect the field notes.`).join('\n')
+    const fixture = {
+      ...session,
+      messages: [{ id: 'compact-long-prompt', role: 'user' as const, content, createdAt: '2026-07-22T00:00:00.000Z' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([fixture])
+    vi.mocked(getSession).mockResolvedValue(fixture)
+    render(<App />)
+
+    const readMore = await screen.findByRole('button', { name: 'Read more' })
+    const body = document.getElementById(readMore.getAttribute('aria-controls')!)!
+    expect(body).toHaveTextContent('Checkpoint 32: inspect the field notes.')
+    expect(body).toHaveClass('message__content--collapsed')
+    expect(readMore).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(readMore)
+    expect(readMore).toHaveAccessibleName('Show less')
+    expect(readMore).toHaveAttribute('aria-expanded', 'true')
+    expect(body).not.toHaveClass('message__content--collapsed')
+  })
+
   it('renders MCP activity as a compact, identifiable tool row', async () => {
     const mcpSession: ManagedSession = {
       ...session,

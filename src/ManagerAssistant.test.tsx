@@ -208,7 +208,7 @@ function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<
   vi.mocked(getManager).mockResolvedValue(snapshot)
   const listeners = new Set<(event: ManagerEvent) => void>()
   const onOpenSession = vi.fn(() => true)
-  const onOpenSettings = vi.fn()
+  const onOpenSettings = vi.fn<Props['onOpenSettings']>()
   const props = {
     connectionEpoch: 1,
     subscribe: (listener: (event: ManagerEvent) => void) => {
@@ -751,11 +751,17 @@ describe('ManagerAssistant', () => {
     expect(cancelManager).not.toHaveBeenCalled()
   })
 
-  it('shows the model and opens App settings to change it', async () => {
-    const { onOpenSettings } = setup({ ...empty, settings: { model: 'gpt-6-sol', reasoningEffort: 'high', defaultModel: 'hub-default' } })
+  it.each([false, true])('opens App settings from the Oracle model label (v2: %s)', async (preview) => {
+    const { onOpenSettings } = setup({
+      ...empty, settings: { model: 'gpt-6-sol', reasoningEffort: 'high', defaultModel: 'hub-default' },
+    }, {}, preview)
     await openPanel()
-    fireEvent.click(screen.getByRole('button', { name: 'Oracle model: gpt-6-sol · high. Change it in App settings' }))
-    expect(onOpenSettings).toHaveBeenCalled()
+    const editor = screen.getByRole('textbox', { name: 'Message Oracle' })
+    const model = screen.getByRole('button', { name: 'Oracle model: gpt-6-sol · high. Change it in App settings' })
+    const box = editor.closest('.manager-composer__row')
+    expect(box?.contains(model)).toBe(preview)
+    fireEvent.click(model)
+    expect(onOpenSettings.mock.lastCall?.[0]()).toBe(model)
   })
 
   it('says when the chosen model could not start', async () => {
@@ -2013,6 +2019,19 @@ describe('ManagerAssistant', () => {
         expect.anything(),
         { answerOnly: false },
       ))
+    })
+
+    it('shows the typed mode while v2 Conversation is active and updates it when Ask is selected', async () => {
+      vi.mocked(useOracleConversation).mockReturnValue(conversationState('listening'))
+      setup(empty, {}, true)
+      await openPanel()
+
+      const mode = screen.getByRole('group', { name: 'Oracle mode' })
+      const notice = screen.getByRole('note', { name: 'Conversation mode' })
+      expect(notice).toHaveTextContent('Conversation voice is Ask-only; typed messages use Delegate')
+      fireEvent.click(within(mode).getByRole('button', { name: 'Ask' }))
+      expect(notice).toHaveTextContent('Conversation voice is Ask-only; typed messages use Ask')
+      expect(mode).toHaveAccessibleDescription(notice.textContent!)
     })
 
     it('warns before start and while active that voice has no verified speaker boundary', async () => {

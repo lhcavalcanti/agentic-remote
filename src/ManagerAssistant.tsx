@@ -792,7 +792,7 @@ export function ManagerAssistant({
   onOpenChange: (open: boolean) => void
   onIndicatorChange: (indicator: OracleIndicator) => void
   onOpenSession: (ref: ManagerSessionRef) => boolean
-  onOpenSettings: (opener: HTMLButtonElement) => void
+  onOpenSettings: (getOpener: () => HTMLButtonElement | null) => void
   controlRef?: MutableRefObject<OracleControl | undefined>
   /** Width taken on the left, such as the sessions list, that the panel may not reach into. */
   reservedLeft?: number
@@ -904,6 +904,7 @@ export function ManagerAssistant({
     if (list) followLatest()
   }, [followLatest])
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const modelButtonRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const focusRequestRef = useRef(focusRequest)
   const sessionFocusRef = useRef(onRequestSessionFocus)
@@ -1867,166 +1868,192 @@ export function ManagerAssistant({
             </p>
           </div>
         ) : null}
-        <OracleAttachmentChips attachments={attachments} disabled={sending} />
-        <div className={`manager-composer__row${answerOnly ? ' manager-composer__row--only' : ''}${
-          conversationAvailable ? ' manager-composer__row--conversation' : ''
-        }`}>
-          <input aria-label="Oracle attachments" hidden multiple onChange={(event) => {
-            if (!sending) attachments.intake(Array.from(event.target.files ?? []))
-            event.target.value = ''
-          }} ref={attachmentInputRef} type="file" />
-          <textarea
-            aria-label="Message Oracle"
-            enterKeyHint={phoneEnterCreatesNewline() ? 'enter' : 'send'}
-            onChange={(event) => {
-              if (dictation.draft !== undefined) {
-                dictation.onUserEdit(dictation.draft, event.target.value)
-                return
-              }
-              setRecoveredDraft(false)
-              setDraft(event.target.value)
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={(event) => {
-              const files = Array.from(event.clipboardData.items).filter((item) => item.kind === 'file').flatMap((item) => {
-                const file = item.getAsFile()
-                return file ? [file] : []
-              })
-              if (!files.length) return
-              event.preventDefault()
-              if (!sending) attachments.intake(files)
-            }}
-            placeholder="Ask me anything"
-            ref={inputRef}
-            rows={2}
-            value={dictation.draft ?? draft}
-          />
-          <div className={`manager-composer__actions${
-            conversationAvailable ? ' manager-composer__actions--conversation' : ''
-          }`}>
-            <button aria-label="Attach files to Oracle" className="icon-button manager-composer__attach" disabled={sending} onClick={() => attachmentInputRef.current?.click()} title="Attach files (text up to 1 MiB; PDF and images up to 25 MiB)" type="button">
-              <Paperclip aria-hidden="true" size={17} />
-            </button>
-            {conversationAvailable && !conversation.ownsResources ? (
+        {(() => {
+          const modeHint = conversationActive
+            ? `Conversation voice is Ask-only; typed messages use ${answerOnly ? 'Ask' : 'Delegate'}`
+            : answerOnly ? 'Running work is left alone' : 'Can start and steer sessions'
+          const showVoiceMode = preview && conversationActive
+          const options = (
+            <>
+              <div className="oracle-mode-field">
+                <div aria-describedby="oracle-mode-hint" aria-label="Oracle mode" className="oracle-mode"
+                  role="group" title={preview ? modeHint : undefined}>
+                  <button
+                    aria-pressed={answerOnly}
+                    onClick={() => changeAnswerOnly(true)}
+                    title="Oracle answers from the current state of your sessions and never starts, messages, stops, or changes one"
+                    type="button"
+                  >
+                    Ask
+                  </button>
+                  <button
+                    aria-pressed={!answerOnly}
+                    onClick={() => changeAnswerOnly(false)}
+                    title="Oracle can also start sessions for work you hand it, and message, rename, stop, or close them"
+                    type="button"
+                  >
+                    Delegate
+                  </button>
+                </div>
+                {!showVoiceMode && (
+                  <span className={preview ? 'visually-hidden' : 'oracle-mode__hint'} id="oracle-mode-hint">
+                    {modeHint}
+                  </span>
+                )}
+              </div>
               <button
-                aria-label="Start conversation"
-                className="manager-conversation-toggle"
-                disabled={voice.transcribing || voice.recording || voice.starting || dictating}
-                onClick={() => void startConversation()}
-                title="Start a hands-free conversation with Oracle"
+                aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
+                className="oracle-runtime"
+                onClick={() => onOpenSettings(() => modelButtonRef.current)}
+                ref={modelButtonRef}
+                title={preview ? `${runtimeLabel}. Change Oracle's model in App settings` : "Change Oracle's model in App settings"}
                 type="button"
               >
-                <MessageCircle aria-hidden="true" size={16} />
-                <span>Start conversation</span>
+                {!preview && <SlidersHorizontal aria-hidden="true" size={13} />}
+                {preview ? (
+                  <>
+                    <span className="oracle-runtime__label">{runtimeLabel}</span>
+                    <span className="oracle-runtime__compact">{model ?? 'Copilot'}</span>
+                    <span className="oracle-runtime__fallback">Model</span>
+                  </>
+                ) : <span>{runtimeLabel}</span>}
               </button>
-            ) : null}
-            <button
-              aria-disabled={dictation.status === 'finishing' || undefined}
-              aria-label={dictating ? 'Stop dictation' : voice.transcribing ? 'Transcribing audio' : 'Dictate to Oracle'}
-              className={`icon-button manager-composer__mic${dictating ? ' manager-composer__mic--dictating' : ''}`}
-              disabled={!dictating && (
-                conversationOwnsMicrophone
-                || voice.transcribing
-                || voice.recording
-                || voice.starting
+            </>
+          )
+          return (
+            <>
+              {showVoiceMode && (
+                <p aria-label="Conversation mode" className="manager-composer__status" role="note">
+                  <span id="oracle-mode-hint">{modeHint}</span>
+                </p>
               )}
-              onClick={(event) => {
-                if (!dictating) {
-                  // A failure from the last attempt no longer applies.
-                  setSendError(undefined)
-                  dictationKeyboard.starting(event)
-                  void dictation.start()
-                } else if (dictation.status !== 'finishing') dictation.stop()
-              }}
-              onMouseDown={dictationKeyboard.onMouseDown}
-              ref={microphoneRef}
-              title={dictating
-                ? 'Stop dictation and keep the text'
-                : conversationOwnsMicrophone
-                  ? 'Stop Conversation before using dictation'
-                  : 'Record and transcribe'}
-              type="button"
-            >
-              {dictating
-                ? <Square aria-hidden="true" fill="currentColor" size={13} />
-                : voice.transcribing
-                  ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} />
-                  : <Mic aria-hidden="true" size={17} />}
-            </button>
-            {dictating ? (
-              <button
-                aria-label="Cancel dictation"
-                className="icon-button manager-composer__dictation-cancel"
-                onClick={() => {
-                  dictation.cancel()
-                  microphoneRef.current?.focus()
-                }}
-                title="Remove the dictated text"
-                type="button"
-              >
-                <X aria-hidden="true" size={17} />
-              </button>
-            ) : null}
-            {working ? (
-              <button aria-label="Stop Oracle's reply" className="icon-button manager-composer__stop" onClick={() => void cancelManager()} title="Stop" type="button">
-                <CircleStop aria-hidden="true" size={18} />
-              </button>
-            ) : null}
-            <button
-              aria-label={working ? 'Queue message' : 'Send message'}
-              className="manager-composer__send"
-              disabled={!(dictation.draft ?? draft).trim() || sending || tooLong || Boolean(draftStorageError) ||
-                attachments.blocked || dictation.status === 'finishing'}
-              title={dictation.status === 'finishing' ? 'Finishing dictation'
-                : dictating ? 'Stop dictation and send' : working ? 'Queue (answered after the current reply)' : 'Send'}
-              type="submit"
-            >
-              {sending ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} /> : <ArrowUp aria-hidden="true" size={18} />}
-            </button>
-          </div>
-          {!draftStorageError && draft && recoveredDraft ? (
-            <p className="manager-composer__status" role="status">
-              Recovered saved draft
-            </p>
-          ) : null}
-        </div>
-        <div className="manager-composer__options">
-          <div className="oracle-mode-field">
-            <div aria-describedby="oracle-mode-hint" aria-label="Oracle mode" className="oracle-mode" role="group">
-              <button
-                aria-pressed={answerOnly}
-                onClick={() => changeAnswerOnly(true)}
-                title="Oracle answers from the current state of your sessions and never starts, messages, stops, or changes one"
-                type="button"
-              >
-                Ask
-              </button>
-              <button
-                aria-pressed={!answerOnly}
-                onClick={() => changeAnswerOnly(false)}
-                title="Oracle can also start sessions for work you hand it, and message, rename, stop, or close them"
-                type="button"
-              >
-                Delegate
-              </button>
-            </div>
-            <span className="oracle-mode__hint" id="oracle-mode-hint">
-              {conversationActive
-                ? `Conversation voice is Ask-only; typed messages use ${answerOnly ? 'Ask' : 'Delegate'}`
-                : answerOnly ? 'Running work is left alone' : 'Can start and steer sessions'}
-            </span>
-          </div>
-          <button
-            aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
-            className="oracle-runtime"
-            onClick={(event) => onOpenSettings(event.currentTarget)}
-            title="Change Oracle's model in App settings"
-            type="button"
-          >
-            <SlidersHorizontal aria-hidden="true" size={13} />
-            <span>{runtimeLabel}</span>
-          </button>
-        </div>
+              <OracleAttachmentChips attachments={attachments} disabled={sending} />
+              <div className={`manager-composer__row${answerOnly ? ' manager-composer__row--only' : ''}${
+                !preview && conversationAvailable ? ' manager-composer__row--conversation' : ''
+              }`}>
+                <input aria-label="Oracle attachments" hidden multiple onChange={(event) => {
+                  if (!sending) attachments.intake(Array.from(event.target.files ?? []))
+                  event.target.value = ''
+                }} ref={attachmentInputRef} type="file" />
+                <textarea
+                  aria-label="Message Oracle"
+                  enterKeyHint={phoneEnterCreatesNewline() ? 'enter' : 'send'}
+                  onChange={(event) => {
+                    if (dictation.draft !== undefined) {
+                      dictation.onUserEdit(dictation.draft, event.target.value)
+                      return
+                    }
+                    setRecoveredDraft(false)
+                    setDraft(event.target.value)
+                  }}
+                  onKeyDown={onKeyDown}
+                  onPaste={(event) => {
+                    const files = Array.from(event.clipboardData.items).filter((item) => item.kind === 'file').flatMap((item) => {
+                      const file = item.getAsFile()
+                      return file ? [file] : []
+                    })
+                    if (!files.length) return
+                    event.preventDefault()
+                    if (!sending) attachments.intake(files)
+                  }}
+                  placeholder="Ask me anything"
+                  ref={inputRef}
+                  rows={2}
+                  value={dictation.draft ?? draft}
+                />
+                <div className={preview ? 'manager-composer__toolbar'
+                  : `manager-composer__actions${conversationAvailable ? ' manager-composer__actions--conversation' : ''}`}>
+                  {preview && options}
+                  <button aria-label="Attach files to Oracle" className="icon-button manager-composer__attach" disabled={sending} onClick={() => attachmentInputRef.current?.click()} title="Attach files (text up to 1 MiB; PDF and images up to 25 MiB)" type="button">
+                    <Paperclip aria-hidden="true" size={17} />
+                  </button>
+                  {conversationAvailable && !conversation.ownsResources ? (
+                    <button
+                      aria-label="Start conversation"
+                      className="manager-conversation-toggle"
+                      disabled={voice.transcribing || voice.recording || voice.starting || dictating}
+                      onClick={() => void startConversation()}
+                      title="Start a hands-free conversation with Oracle"
+                      type="button"
+                    >
+                      <MessageCircle aria-hidden="true" size={16} />
+                      <span>Start conversation</span>
+                    </button>
+                  ) : null}
+                  <button
+                    aria-disabled={dictation.status === 'finishing' || undefined}
+                    aria-label={dictating ? 'Stop dictation' : voice.transcribing ? 'Transcribing audio' : 'Dictate to Oracle'}
+                    className={`icon-button manager-composer__mic${dictating ? ' manager-composer__mic--dictating' : ''}`}
+                    disabled={!dictating && (
+                      conversationOwnsMicrophone
+                      || voice.transcribing
+                      || voice.recording
+                      || voice.starting
+                    )}
+                    onClick={(event) => {
+                      if (!dictating) {
+                        // A failure from the last attempt no longer applies.
+                        setSendError(undefined)
+                        dictationKeyboard.starting(event)
+                        void dictation.start()
+                      } else if (dictation.status !== 'finishing') dictation.stop()
+                    }}
+                    onMouseDown={dictationKeyboard.onMouseDown}
+                    ref={microphoneRef}
+                    title={dictating
+                      ? 'Stop dictation and keep the text'
+                      : conversationOwnsMicrophone
+                        ? 'Stop Conversation before using dictation'
+                        : 'Record and transcribe'}
+                    type="button"
+                  >
+                    {dictating
+                      ? <Square aria-hidden="true" fill="currentColor" size={13} />
+                      : voice.transcribing
+                        ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} />
+                        : <Mic aria-hidden="true" size={17} />}
+                  </button>
+                  {dictating ? (
+                    <button
+                      aria-label="Cancel dictation"
+                      className="icon-button manager-composer__dictation-cancel"
+                      onClick={() => {
+                        dictation.cancel()
+                        microphoneRef.current?.focus()
+                      }}
+                      title="Remove the dictated text"
+                      type="button"
+                    >
+                      <X aria-hidden="true" size={17} />
+                    </button>
+                  ) : null}
+                  {working ? (
+                    <button aria-label="Stop Oracle's reply" className="icon-button manager-composer__stop" onClick={() => void cancelManager()} title="Stop" type="button">
+                      <CircleStop aria-hidden="true" size={18} />
+                    </button>
+                  ) : null}
+                  <button
+                    aria-label={working ? 'Queue message' : 'Send message'}
+                    className="manager-composer__send"
+                    disabled={!(dictation.draft ?? draft).trim() || sending || tooLong || Boolean(draftStorageError) ||
+                      attachments.blocked || dictation.status === 'finishing'}
+                    title={dictation.status === 'finishing' ? 'Finishing dictation'
+                      : dictating ? 'Stop dictation and send' : working ? 'Queue (answered after the current reply)' : 'Send'}
+                    type="submit"
+                  >
+                    {sending ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} /> : <ArrowUp aria-hidden="true" size={18} />}
+                  </button>
+                </div>
+                {!draftStorageError && draft && recoveredDraft ? (
+                  <p className="manager-composer__status" role="status">
+                    Recovered saved draft
+                  </p>
+                ) : null}
+              </div>
+              {!preview && <div className="manager-composer__options">{options}</div>}
+            </>
+          )
+        })()}
         {settings?.modelUnavailable ? (
           <p className="oracle-runtime__warning" role="status">
             {unavailableModelLabel(settings)} could not start, so Copilot’s default model is answering.

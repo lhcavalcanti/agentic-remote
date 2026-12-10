@@ -6765,7 +6765,7 @@ describe('App', () => {
     const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
     if (uiV2) {
       expect(await header.findByText('Working', { exact: true })).toBeVisible()
-      expect(header.getByText('Claude Agent · SDK')).toBeVisible()
+      expect(container.querySelector('.conversation-header__provider')).toHaveTextContent('Claude | SDK')
       expect(header.getByText(`on ${computer.name}`)).toBeVisible()
       act(() => {
         MockWebSocket.instances[0]?.onmessage?.({
@@ -23705,6 +23705,32 @@ describe('App', () => {
         name: 'Background tasks · Project chat',
       }),
     ).toHaveTextContent('Review the implementation')
+  })
+
+  it.each([true, false])('offers Background tasks in the session header while asking aside only in UI v2 (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: false, backgroundTasks: false } })
+    vi.mocked(listComputers).mockResolvedValue([{
+      ...taskComputer,
+      providers: taskComputer.providers?.map((provider) =>
+        provider.id === 'copilot' ? { ...provider, supportsSideQuestions: true } : provider),
+    }])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    const { container } = render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+    const question = await screen.findByRole('textbox', { name: 'Side question' })
+    fireEvent.change(question, { target: { value: 'Keep this question' } })
+    expect(screen.queryByTestId('web-statusline')).not.toBeInTheDocument()
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+    const actions = within(header.getByRole('group', { name: 'Session actions' }))
+    if (uiV2) {
+      fireEvent.click(actions.getByRole('button', { name: 'Background tasks' }))
+      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
+      expect(question).toHaveValue('Keep this question')
+    } else {
+      expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
+    }
   })
 
   it('shows the running tasks first in the panel, then the newest finished', async () => {

@@ -3,6 +3,8 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ManagedSession } from '../../shared/contracts'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../../shared/feature-flags'
+import { PreviewFeaturesContext } from '../preview-features'
 import { RuntimeStatus } from './RuntimeStatus'
 
 afterEach(cleanup)
@@ -12,6 +14,28 @@ const session = {
 } as ManagedSession
 
 describe('RuntimeStatus', () => {
+  it('shows a compact model and mode in v2 without losing the full setup details', () => {
+    const onOpen = vi.fn()
+    const preferences = { uiV2: true }
+    render(
+      <PreviewFeaturesContext value={{
+        preferences, hubFlags: defaultHubFeatureFlags,
+        effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags), set: vi.fn(),
+      }}>
+        <RuntimeStatus session={{
+          ...session, status: 'running', runtime: { ...session.runtime, model: 'claude-opus-5.5', mode: 'autopilot' },
+        }} compactTokens={() => '200k'} onOpen={onOpen} />
+      </PreviewFeaturesContext>,
+    )
+    const button = screen.getByRole('button', { name: 'Configure model, effort, and context' })
+    expect(button).toHaveTextContent(/^Opus 5\.5$/)
+    expect(button.querySelector('.composer-runtime__mode-icon')).toHaveAttribute('aria-hidden', 'true')
+    expect(button).toHaveAccessibleDescription(/applies when idle.*claude-opus-5\.5.*high.*200k.*autopilot/)
+    expect(button).toHaveAttribute('title', expect.stringMatching(/applies when idle.*claude-opus-5\.5.*high.*200k.*autopilot/))
+    fireEvent.click(button)
+    expect(onOpen).toHaveBeenCalledOnce()
+  })
+
   it('presents the model family, effort, context and mode as one keyboard button', () => {
     const onOpen = vi.fn()
     render(<RuntimeStatus session={session} compactTokens={() => '200k'} onOpen={onOpen} />)

@@ -1,6 +1,8 @@
-import { BookOpen, History, List, MonitorCog, Plus } from 'lucide-react'
+import { useContext } from 'react'
+import { BookOpen, History, List, MonitorCog } from 'lucide-react'
 import { OracleButton, type OracleIndicator } from '../../../ManagerAssistant'
 import { ShellNavigation } from '../../../rail/ShellNavigation'
+import { SettingsPageNavigationContext } from '../../../settings/settings-page-navigation'
 
 interface DesktopRailProps {
   brandIcon: string
@@ -22,6 +24,7 @@ export function DesktopRail({
   brandIcon, knowledgeOpen, oracle, oracleOpen, unreadCount,
   onSessions, onKnowledge, onRecentlyClosed, onManageComputers, onOracle, onNewSession, onSettings, onOpen,
 }: DesktopRailProps) {
+  const settingsOpen = useContext(SettingsPageNavigationContext)
   return (
     <ShellNavigation
       layout="v2-desktop"
@@ -40,7 +43,7 @@ export function DesktopRail({
       primary={(
         <div className="v2-rail__primary">
           <img alt="" className="v2-rail__mark" height={30} src={brandIcon} width={30} />
-          <button aria-label="Sessions" className="shell-rail__entry" onClick={onSessions} title="Sessions" type="button">
+          <button aria-current={!settingsOpen ? 'page' : undefined} aria-label="Sessions" className="shell-rail__entry" onClick={onSessions} title="Sessions" type="button">
             <List aria-hidden="true" size={20} />
           </button>
           <button aria-label="Knowledge" aria-pressed={knowledgeOpen} className="shell-rail__entry" onClick={onKnowledge} title="Knowledge" type="button">
@@ -48,9 +51,6 @@ export function DesktopRail({
           </button>
           <button aria-label="Recently closed" className="shell-rail__entry" onClick={onRecentlyClosed} title="Recently closed" type="button">
             <History aria-hidden="true" size={20} />
-          </button>
-          <button aria-label="New session" className="shell-rail__entry" onClick={onNewSession} title="New session" type="button">
-            <Plus aria-hidden="true" size={20} />
           </button>
         </div>
       )}

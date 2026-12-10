@@ -145,6 +145,7 @@ import {
   FileText,
   History,
   Layers,
+  ListTodo,
   LoaderCircle,
   Maximize2,
   Menu,
@@ -4584,7 +4585,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  const settingsOpener = useRef<HTMLElement | null>(null)
+  const settingsOpener = useRef<HTMLElement | (() => HTMLElement | null) | null>(null)
   const settingsExitFocus = useRef<{ target: string; from: Element | null } | undefined>(undefined)
   const settingsUsedV2 = useRef(false)
   useLayoutEffect(() => {
@@ -4597,7 +4598,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = settingsExitFocus.current
     if (!request) return
     const { target, from } = request
-    const opener = settingsOpener.current
+    // Switching UI versions can remount Oracle's model button while Settings is open.
+    const source = settingsOpener.current
+    const getOpener = () => typeof source === 'function' ? source() : source
+    const opener = getOpener()
     let frame = 0
     const stop = () => {
       cancelAnimationFrame(frame)
@@ -4626,7 +4630,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       const candidates = target === 'opener'
-        ? [opener, ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+        ? [getOpener(), ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
           [
             '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
             legacyKnowledgeFallback,
@@ -15450,14 +15454,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   const headerSession = uiV2 ? selected ?? selectedStart : undefined
+  const headerMode = executionModeName(headerSession?.executionMode)
   const headerIdentity = headerSession ? (
     <span className="conversation-header__identity">
       <span className="conversation-header__provider">
-        {[providerName(headerSession.provider), executionModeName(headerSession.executionMode)].filter(Boolean).join(' · ')}
+        {headerSession.provider === 'claude' ? 'Claude' : 'Copilot'}
+        {headerMode ? <> <i aria-hidden="true">|</i> {headerMode}</> : null}
       </span>
       <span className="conversation-header__computer" title={headerSession.computerName}>
         on {headerSession.computerName}
       </span>
+    </span>
+  ) : null
+  const headerState = headerSession ? (
+    <span className="conversation-header__state">
       {selected?.archivedAt && selectedComputerOnline ? (
         <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
           <span aria-hidden="true" className="status-dot" />
@@ -15952,13 +15962,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {v2Phone ? (
         <PhoneNavBar
+          needsCount={navigationView.counts.attention}
           oracle={oracleIndicator}
           oracleOpen={oracleOpen}
           sessionsOpen={!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions'}
           sessionsButtonRef={phoneSessionsButtonRef}
           onNewSession={openNewSession}
-          onOracle={togglePhoneOracle}
-          onSessions={togglePhoneSessions}
+          onOracle={(keyboard) => {
+            if (!settingsOpen) return togglePhoneOracle(keyboard)
+            setSettingsOpen(false)
+            setSidebarOpen(false)
+            setOracleOpen(true)
+            if (keyboard) requestSettingsExitFocus('#oracle-panel button[aria-label="Close Oracle"]')
+          }}
+          onSessions={(keyboard) => {
+            if (!settingsOpen) return togglePhoneSessions(keyboard)
+            setSettingsOpen(false)
+            setOracleOpen(false)
+            openSidebar('sessions')
+            if (keyboard) requestSettingsExitFocus('.session-list__heading h2')
+          }}
           onSettings={openShellSettings}
         />
       ) : null}
@@ -16033,6 +16056,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Ready when you are</span>
             )}
           </div>
+          {headerState}
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}
@@ -16079,6 +16103,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
           {selected ? (
             <SessionActions key={selectedKey}>
+              {uiV2 && selectedSupportsBackgroundTasks ? (
+                <button
+                  className="session-action"
+                  onClick={openBackgroundTasks}
+                  type="button"
+                >
+                  <ListTodo aria-hidden="true" size={17} />
+                  <span>Background tasks</span>
+                </button>
+              ) : null}
               {selectedProviderCapability?.supportsSessionRetention ? (
                 <button
                   className="session-action"
@@ -16949,10 +16983,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         defaultBackend={newSessionBackend}
         onClose={closeNewSession}
         onCreating={v2Phone ? (creation, request) => {
+          setSettingsOpen(false)
           setOracleOpen(false)
           startSessionCreation(creation, request)
         } : startSessionCreation}
         onCreated={v2Phone ? (session) => {
+          setSettingsOpen(false)
           setOracleOpen(false)
           sessionReopened(session)
         } : sessionReopened}
@@ -17191,8 +17227,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onIndicatorChange={setOracleIndicator}
         onOpenChange={setOracleOpen}
         onOpenSession={openManagedSession}
-        onOpenSettings={(opener) => {
-          settingsOpener.current = opener
+        onOpenSettings={(getOpener) => {
+          settingsOpener.current = getOpener
           setSettingsSection('settings-oracle-model')
           setSettingsOpen(true)
         }}

@@ -62,7 +62,7 @@
   :root[data-ui="v2"] .app-shell--rail .shell-rail {
     width: var(--v2-rail-width);
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     padding: var(--space-3) 0;
     overflow-y: auto;
   }
@@ -70,7 +70,7 @@
   :root[data-ui="v2"] .v2-rail__primary {
     display: grid;
     justify-items: center;
-    gap: var(--space-1);
+    gap: 6px;
   }
 
   :root[data-ui="v2"] .v2-rail__mark {
@@ -86,13 +86,17 @@
     border-radius: var(--radius-md);
   }
 
-  :root[data-ui="v2"] .shell-rail :is(.shell-rail__entry, .oracle-toggle):is(:hover, [aria-pressed="true"]) {
+  :root[data-ui="v2"] .shell-rail :is(.shell-rail__entry, .oracle-toggle):is(:hover, [aria-pressed="true"], [aria-current="page"]) {
     color: var(--text);
     background: var(--panel-soft);
   }
 
-  :root[data-ui="v2"] .shell-rail .oracle-toggle:not(.oracle-toggle--offline) .oracle-toggle__mark {
-    color: var(--accent-foreground);
+  :root[data-ui="v2"] .shell-rail .oracle-toggle .oracle-toggle__mark {
+    color: var(--muted-strong);
+  }
+
+  :root[data-ui="v2"] .shell-rail .oracle-toggle[aria-expanded="true"] .oracle-toggle__mark {
+    color: var(--text);
   }
 
   :root[data-ui="v2"] .shell-rail .oracle-toggle--working .oracle-toggle__mark::after {
@@ -174,10 +178,10 @@
     align-items: center;
     min-height: var(--v2-phone-nav-height);
     padding: 0;
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
     border-radius: var(--radius-pill);
     background: var(--panel-raised);
-    box-shadow: var(--elevation-2);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
     color: var(--text);
   }
 
@@ -209,20 +213,37 @@
   }
 
   :root[data-ui="v2"] .v2-phone-nav__action:not(:disabled):is([aria-current], [aria-expanded="true"]) {
-    background: var(--panel-soft);
-    color: var(--text);
+    color: light-dark(
+      color-mix(in srgb, var(--accent-foreground) 45%, var(--text)),
+      color-mix(in srgb, var(--accent-foreground) 35%, var(--text))
+    );
   }
 
-  :root[data-ui="v2"] .v2-phone-nav__action:not(:disabled):is([aria-current], [aria-expanded="true"]) :is(svg, .oracle-toggle__mark) {
-    color: var(--accent-foreground);
+  :root[data-ui="v2"] .v2-phone-nav__icon {
+    position: relative;
+    display: inline-grid;
+  }
+
+  :root[data-ui="v2"] .v2-phone-nav__count {
+    position: absolute;
+    inset-block-start: -4px;
+    inset-inline-end: -10px;
+    min-inline-size: 17px;
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--warning);
+    color: light-dark(#fff, #241a00);
+    font-size: 10.5px;
+    line-height: 17px;
+    text-align: center;
   }
 
   :root[data-ui="v2"] .v2-phone-nav__action:disabled {
     cursor: not-allowed;
   }
 
-  :root[data-ui="v2"] .v2-phone-nav__action:not(.oracle-toggle--offline) .oracle-toggle__mark {
-    color: var(--accent-foreground);
+  :root[data-ui="v2"] .v2-phone-nav__action .oracle-toggle__mark {
+    color: inherit;
   }
 
   :root[data-ui="v2"] .v2-phone-nav__action .oracle-toggle__mark::after {
@@ -247,10 +268,15 @@
 
 @media (max-width: 960px) and (not (prefers-reduced-transparency: reduce)) {
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    :root[data-ui="v2"] :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
-      background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+    :root[data-ui="v2"] .v2-phone-nav:not([data-settings-active]) :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
+      background: color-mix(in srgb, var(--panel-raised) 62%, transparent);
       -webkit-backdrop-filter: blur(18px) saturate(1.5);
       backdrop-filter: blur(18px) saturate(1.5);
+    }
+
+    /* Settings ends above the bar, leaving a flat shell background. */
+    :root[data-ui="v2"] .v2-phone-nav[data-settings-active] :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
+      background: color-mix(in srgb, var(--panel-raised) 62%, var(--bg));
     }
   }
 }

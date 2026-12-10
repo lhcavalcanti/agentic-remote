@@ -2905,6 +2905,13 @@ people sharing a hub share its profile. See
 - In the redesigned surfaces, v2 uses at least 44 × 44 CSS px targets for
   coarse pointers and 32 × 32 CSS px for fine pointers instead of the usual
   40 px target (§11). Phone layout still applies through 960 px.
+- V2 Sessions rows show one written primary status. Background-only work
+  reads **Working**; the Tasks action is in the session status line rather
+  than the row. **Session actions → Background tasks** stays available
+  independently of the status line and composer. Row management actions overlay on hover or focus, or open
+  from a disclosure on touch. A contrasting inset edge marks the open row
+  instead of the outside selection marker. Hidden rows retain their hollow
+  marker and accessible name but do not repeat the **Hidden** tag.
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.

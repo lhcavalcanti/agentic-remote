@@ -789,6 +789,7 @@
     "src/ui/v2/components/PhoneNavBar.tsx",
     "src/ui/v2/components/PhoneStatusline.tsx",
     "src/ui/v2/components/oracle-face-state.ts",
+    "src/ui/v2/conversation-attachments.ts",
     "src/use-oracle-attachments.ts",
     "src/use-oracle-conversation.test.tsx",
     "src/use-oracle-conversation.ts",
@@ -808,9 +809,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 320,
+  "communities": 289,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32380,
+  "edges": 32392,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1215,7 +1216,7 @@
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-foldable-chromium-linux.png": "fbda011f49681473f40bd8b0c2e8f7d277b823693a609f545cd3e2e0921be575",
     "e2e/ui-locks.pw.ts-snapshots/tool-call-details-phone-chromium-linux.png": "ffa8d84d91582ac4dbda168195f24f4c49a9749958296440afeade8f327e48c4",
     "e2e/ui-locks.pw.ts-snapshots/wide-v2-conversation-density-chromium-linux.png": "9712b489a6693ef7c442300464a7f1d1dcb16cdd6b0fc8235bb59bd08f995d5f",
-    "e2e/ui-scenes.ts": "f96451ec6f1901fb8643e58e0f09e62db16ea8caec9d936dee2fbb95f95c430d",
+    "e2e/ui-scenes.ts": "17780c99aa711e58659c5b8685b42419dea5513a31c431d944439b05ff35a750",
     "e2e/workspace-fixtures.test.ts": "4d8cd0a70b97e61846d048d1cb355d855212e1f98a4b6ac310aab860e0607eb9",
     "e2e/workspace-fixtures.ts": "1885b6f3eada6eee4d02a0977ed779bb37611b704750dc5c1a3a2db8fee00e96",
     "fixtures/voice/README.md": "44cea5f9fa55172d5e1e325d2a661f71b2c26df9ab0c74ea1f2752de81d9339e",
@@ -1703,8 +1704,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "b0452a53df8bcf4856e42b77b5f468b5fcdb4d7bd7132d94b275b14b870351af",
-    "src/App.tsx": "d26c80df538719849ea6094901fa97a9da7f9300ed34986823e5ab09282b0f10",
+    "src/App.test.tsx": "0a62b24b85b90bfa7f2b6a6712a407cf4420b8b4fb45859e90b28483bd3ceaf8",
+    "src/App.tsx": "8446afaa76f95c44ec31b9a7f3a6a78394ad82afb2d0f7770c50b61434f23b05",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1977,7 +1978,7 @@
     "src/ui/v2/components/Avatar.test.tsx": "36014c01882df50d5f584e7cad2db0f3824f4a86b588d1423c302c21d72544f4",
     "src/ui/v2/components/Avatar.tsx": "61ac26314fa1047d088c58519e03bd843052e58a046630799efe467a9edc018b",
     "src/ui/v2/components/ConversationActivityStatus.tsx": "92f6c7bdda60d257258e233ce23e8a2304f07b9cf1ce951b417a85876d559667",
-    "src/ui/v2/components/ConversationAttachment.tsx": "2f0b61de956ae08507e07810efcba8674ed007e63a53521b72953408152ee53d",
+    "src/ui/v2/components/ConversationAttachment.tsx": "21f83fcc82c0b1186621ed85d978abf0aec4bcb8ba80d06991d84f231f23d241",
     "src/ui/v2/components/ConversationByline.test.tsx": "b2d4c6214f365023b580774479e6100b2b7f0fc92b269e73d4f4cb6ab69b1de6",
     "src/ui/v2/components/ConversationByline.tsx": "5c1d4cefd6e375c1b01d2065e6fcb43efb91e84ef7886d8b758a43e1c0a18aaa",
     "src/ui/v2/components/ConversationPermission.test.tsx": "145d8f7f7ab11a361deabeeb89478f03e349881a02d82457a31b4e743bfbffe7",
@@ -1988,6 +1989,7 @@
     "src/ui/v2/components/PhoneStatusline.tsx": "e96bb6bbb77d852969eff5979baf8254184b294fa5793702086fed95b875bff5",
     "src/ui/v2/components/oracle-face-state.ts": "b9b56d72b47358f1b836fd8a69dcc39608e35d9472fea92b10c341be9ffa7267",
     "src/ui/v2/composer.css": "17dbd9fe17d5389bde651205dc56629fda2339c0212f38ad87ecadae472fc00e",
+    "src/ui/v2/conversation-attachments.ts": "c24900eae346f88aaba389b38abf75fe185d10e253324cbd6d113592f02a7845",
     "src/ui/v2/conversation.css": "aa5e3ebf17aff02a14cd34a14efb97cadc62338ab825708e59813cdb89564ef5",
     "src/ui/v2/dialogs.css": "e21de80ee4f9c102178d29b8c05aa91f66053eb44ed83fe45c7eca475b974cbf",
     "src/ui/v2/index.css": "80b5b2f23a5e73dda58768018fc21b5fad682e701661f95cd1f6360e30da6bb6",
@@ -2015,7 +2017,7 @@
     "vite.config.ts": "7ed3c63ecf18b9ad960d7987885fd86f11742dfc3971c7d72ee135a8a1359e82"
   },
   "mode": "local-ast-only",
-  "nodes": 11155,
+  "nodes": 11161,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2411,21 +2413,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "13cb18424fefb779d0f134996f4a1e71ac1888a923c61174b6af58fd008be2b4",
-    "communities.json": "82437f09a4c62504e5e67ac6d4cfa759ad90d1fd73ffd16b844fe9076df3f41b",
-    "graph.html": "8bffee6870e387b36574f91650a35763df0ec2ced8d0e9c80ec0bca95c103215",
-    "graph.json": "e9720699e39ede6b2f526a2a5aca0282b6b1677af2ed9e1948864dc8e109f8c3"
+    "GRAPH_REPORT.md": "7906b4c46f40958c3f9287fa75c849e4fdbfa9de7d4a0ec246e9a89c4c090ade",
+    "communities.json": "9b5f3d9c8c6b0eaa03fc2031aba023aecdf76ca3101ed3e3e15ee961f4473dbf",
+    "graph.html": "566df2764e8030559a8e4236d78a1e2c96f6ce613394c5fd7de354784a957e9c",
+    "graph.json": "d46c13826fa4ba2778380af50b00a36ba68294cc5dffe085376ef4f1ce678881"
   },
   "schema_version": 1,
-  "source_commit": "e2f8ec4e4ff5021587e197d7424c004791914c3d",
-  "source_fingerprint": "771cf5804f896acbe8861fba91870330062f8635ff2c6661c9735a87dfc0df01",
-  "working_tree_changes": [
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-close-session-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-categories-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-light-chromium-linux.png"
-  ]
+  "source_commit": "3db8552702fef28812be73dfac32def773130b1a",
+  "source_fingerprint": "fd03291402824daf8cb332192c9b55a3514c99221b199d9fd0064cf4b8cf2f92",
+  "working_tree_changes": []
 }

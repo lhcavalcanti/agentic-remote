@@ -108,7 +108,6 @@ import {
   type TerminalQueueOutcome,
 } from './session-store.js'
 import { SessionAdmissions, type PendingQueueAdmission } from './session-admissions.js'
-import { isCliCanarySessionId } from './cli-canary.js'
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
 import { activityNotInLog } from './activity-details.js'
 import {
@@ -164,7 +163,6 @@ import {
   composerHoldsText,
   isTerminalAgentWorking,
   isTerminalOverlay,
-  isTerminalFolderTrustPermission,
   isTerminalSessionInUseConflict,
   terminalInputReady,
   isTerminalSessionInUsePrompt,
@@ -5871,14 +5869,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ),
           )
         }
-        const queueForTrust = async () => {
-          if (answers || replaceTerminalDraft) return undefined
-          const trust = await this.terminalController.pendingPermission?.(sessionId)
-          if (!trust || !isTerminalFolderTrustPermission(trust)) return undefined
-          return this.enqueueTerminalPrompt(sessionId, content, false, undefined, delivery, false, false, trust)
-        }
-        const awaitingTrust = await queueForTrust()
-        if (awaitingTrust) return awaitingTrust
         const canHandleStartup =
           !(pane && isTerminalSessionInUseConflict(pane)) &&
           (ownsStartup ||
@@ -5893,10 +5883,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           ((await this.terminalController.resolveStartupPrompt?.(sessionId)) ??
             false)
         if (!resolvedStartup) {
-          if (canHandleStartup) {
-            const awaitingTrust = await queueForTrust()
-            if (awaitingTrust) return awaitingTrust
-          }
           // Carries a status so the reason reaches the reader: an unclassified
           // failure is reported as a generic server error, which would leave
           // them no better off than the silent loss this replaces.
@@ -6652,7 +6638,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delivery?: DeliveryBoundary,
     steer = false,
     priority = false,
-    folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     const prompt: QueuedPrompt = {
       id: randomUUID(),
@@ -6673,13 +6658,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             answers,
             priority,
           )
-        : await this.store.enqueuePrompt(sessionId, prompt, false, folderTrust)
+        : await this.store.enqueuePrompt(sessionId, prompt)
       if (delivery) delivery.accepted = true
       this.admissions.markCommitted(sessionId)
-      if (!folderTrust) {
-        if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
-        else this.sdkDrainRequested.add(sessionId)
-      }
+      if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
+      else this.sdkDrainRequested.add(sessionId)
       this.publish(queued)
       delivery?.ordered?.()
       return queued
@@ -6694,7 +6677,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delivery?: DeliveryBoundary,
     steer = false,
     priority = false,
-    folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
@@ -6718,7 +6700,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         boundary,
         steer,
         priority,
-        folderTrust,
       )
     } catch (error) {
       if (
@@ -6731,7 +6712,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    if (!wasIdle || folderTrust) {
+    if (!wasIdle) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
       return queued
@@ -8702,11 +8683,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     requestId: string,
     optionId: string,
   ): Promise<SessionDetail> {
-    const reply = () => this.replyPermissionInternal(sessionId, requestId, optionId)
-    const folderTrust = this.store.inspect(sessionId, ({ pendingPermission }) =>
-      pendingPermission?.requestId === requestId && isTerminalFolderTrustPermission(pendingPermission),
-    )
-    return this.publicSession(await (folderTrust ? this.serializeTerminalAdmission(sessionId, reply) : reply()))
+    return this.publicSession(await this.replyPermissionInternal(sessionId, requestId, optionId))
   }
 
   private async replyPermissionInternal(
@@ -8795,24 +8772,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.store.claimTerminalRecovery(sessionId)
     }
 
-    const folderTrust = terminalReplied && isTerminalFolderTrustPermission(request)
-      ? optionId === 'terminal:stop' ? 'deny' : 'allow'
-      : undefined
-    const continuation = folderTrust === 'allow'
-      ? { status: 'idle' as const }
-      : terminalReplied ? await this.terminalContinuationState(
+    const continuation = terminalReplied
+      ? await this.terminalContinuationState(
           sessionId,
           this.answeredTerminalPermissions.get(sessionId)?.repliedAt,
         )
       : { status: 'running' as const, activity: 'Continuing' }
     const updated = await this.store.clearPendingRequest(
-      sessionId, 'pendingPermission', requestId, continuation, folderTrust,
+      sessionId, 'pendingPermission', requestId, continuation,
     )
     this.publish(updated)
-    if (folderTrust === 'allow' && updated.queuedPrompts?.length) {
-      this.clearTerminalQueueRetry(sessionId)
-      this.wakeTerminalQueue(sessionId)
-    }
     return this.publicSession(updated)
   }
 
@@ -10790,20 +10759,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId,
         this.answeredTerminalPermissions.get(sessionId)?.repliedAt,
       )
-      const updated = await this.store.updateIf(sessionId, (session) => {
-        const permission = session.pendingPermission
-        if (!permission || permission.requestId !== stored.permissionId) return false
-        // While an explicit trust answer is settling, only that answer can
-        // clear the card and release or discard the messages it holds.
-        if (isTerminalFolderTrustPermission(permission) &&
-            this.terminalAdmissionOperations.has(sessionId) &&
-            this.answeredTerminalPermissions.get(sessionId)?.requestId === permission.requestId) return false
+      const updated = await this.store.update(sessionId, (session) => {
         session.pendingPermission = undefined
         session.status = continuation.status
         session.activity = continuation.activity
-        return true
       })
-      if (updated) this.publish(updated)
+      this.publish(updated)
     }
     const pending = await this.terminalController.pendingUserInput?.(sessionId)
     if (pending) {
@@ -12238,10 +12199,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.startupTerminalQueues.delete(sessionId)
         return false
       }
-      if (next.folderTrustRequestId) {
-        this.clearTerminalQueueRetry(sessionId)
-        return false
-      }
       if (startup && !this.hasStartupQueueLifecycle(sessionId, stored)) {
         this.startupTerminalQueues.delete(sessionId)
         this.clearTerminalQueueRetry(sessionId)
@@ -13166,15 +13123,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       session = { ...session, foregroundTurnActive: false }
     }
     const queued = session.queuedPrompts?.[0]
-    const unresolvedFolderTrust: QueueState | undefined =
-      queued?.folderTrustRequestId && queued.folderTrustRequestId !== session.pendingPermission?.requestId
-        ? {
-          state: 'waiting',
-          promptId: queued.id,
-          message: 'Folder trust was not answered in Agentic Remote. Remove this queued message and send it again after trusting the folder.',
-          updatedAt: queued.createdAt,
-        }
-        : undefined
     const retainedQueueState: QueueState | undefined =
       queued && (session.interruption || session.archivedAt)
         ? {
@@ -13185,7 +13133,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         : undefined
     const queueState =
-      retainedQueueState ?? unresolvedFolderTrust ?? this.terminalQueueStates.get(session.id) ?? session.queueState
+      retainedQueueState ?? this.terminalQueueStates.get(session.id) ?? session.queueState
     session = queueState && session.queuedPrompts?.[0]?.id === queueState.promptId
       ? { ...session, queueState }
       : session.queueState
@@ -13218,28 +13166,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.terminalController.listSessionPaneRoots?.() ?? Promise.resolve([])
   }
 
-  /** Retires probes before the CLI canary removes their abandoned workspaces. */
-  async retireLeftoverTerminalProbes(): Promise<void> {
-    if (!this.terminalController.endLeftoverProbes) {
-      throw new Error('This computer cannot start terminal sessions')
-    }
-    // Remove provider files only for sessions previously retired as probes.
-    for (const leftover of await this.terminalController.endLeftoverProbes()) {
-      if (!this.store.isRetiredSession(leftover)) continue
-      this.forgetEventLog(leftover)
-      await removeCopilotSessionFiles(leftover)
-    }
-  }
-
   /**
    * Starts Copilot in a disposable tmux session to see whether this version
    * still starts in a way the app can drive, then removes it and its files.
    */
-  async probeTerminalStartup(cwd: string, signal?: AbortSignal, id: string = randomUUID()): Promise<void> {
-    if (!isCliCanarySessionId(id)) throw new Error('Invalid CLI canary session ID')
+  async probeTerminalStartup(cwd: string, signal?: AbortSignal): Promise<void> {
     if (!this.terminalController.probeStartup) {
       throw new Error('This computer cannot start terminal sessions')
     }
+    // A probe a stopped service left running is ended first. Its files are
+    // removed only for a session retired as a probe would have been.
+    for (const leftover of (await this.terminalController.endLeftoverProbes?.()) ?? []) {
+      if (!this.store.isRetiredSession(leftover)) continue
+      this.forgetEventLog(leftover)
+      await removeCopilotSessionFiles(leftover)
+    }
+    const id = randomUUID()
     // Never offered as a session: discovery ignores it from the start, and it
     // stays retired should the service stop before it is removed.
     this.deletedSessionIds.add(id)

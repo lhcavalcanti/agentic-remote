@@ -948,7 +948,6 @@ describe('manager tools', () => {
       choiceCount: 3,
       options: [
         { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
-        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
         { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
       ],
     } })
@@ -961,11 +960,6 @@ describe('manager tools', () => {
     })
     await call('answer_session', { sessionId: 'abc12345', response: 'stop' })
     expect(host.replyPermission).toHaveBeenLastCalledWith('hub', 'abc12345-aaaa', 'trust-1', 'terminal:stop')
-    for (const response of ['Always trust this folder', 'terminal:trust-always']) {
-      const refused = await call('answer_session', { sessionId: 'abc12345', response })
-      expect(refused).toMatchObject({ resultType: 'failure' })
-      expect(JSON.stringify(refused)).toContain('permission card')
-    }
     const unknown = await call('answer_session', { sessionId: 'abc12345', response: 'maybe' })
     expect(JSON.stringify(unknown)).toContain('Trust for this session')
     expect(unknown).toMatchObject({ resultType: 'failure' })
@@ -1056,36 +1050,6 @@ describe('manager tools', () => {
     expect(String(await call('create_session', { title: 'LLM lab', prompt: 'Go.' }))).toContain('Its task was sent.')
     expect(host.sendMessage).toHaveBeenCalledTimes(2)
     expect(host.replyPermission).toHaveBeenCalledTimes(1)
-  })
-
-  it('reports the task as queued when its first send reveals folder trust', async () => {
-    const queued = session('new1', {
-      cwd: '/home/me/src/web',
-      status: 'waiting',
-      pendingPermission: {
-        requestId: 'trust-1',
-        title: 'Trust folder for this session: /home/me/src/web',
-        kind: 'terminal',
-        choiceCount: 3,
-        options: [
-          { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
-          { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
-          { optionId: 'terminal:stop', name: "Don't trust", kind: 'reject_once' },
-        ],
-      },
-      queuedPrompts: [{
-        id: 'queued', content: 'Go.', createdAt: '2026-11-13T20:00:00.000Z',
-        folderTrustRequestId: 'trust-1',
-      }],
-    })
-    vi.mocked(host.readSession)
-      .mockResolvedValueOnce(session('new1'))
-      .mockResolvedValueOnce(queued)
-    vi.mocked(host.sendMessage).mockResolvedValueOnce(queued)
-
-    expect(String(await call('create_session', { title: 'LLM lab', prompt: 'Go.' }))).toContain('Its task was queued')
-    expect(host.sendMessage).toHaveBeenCalledTimes(1)
-    expect(host.replyPermission).toHaveBeenCalledExactlyOnceWith('hub', 'new1', 'trust-1', 'terminal:allow')
   })
 
   it('trusts only a real folder-trust prompt for the folder the session was given', async () => {

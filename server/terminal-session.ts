@@ -599,7 +599,7 @@ export class TmuxTerminalSessionController
         // The probe runs in a folder of its own, which Copilot asks to trust.
         // Answered the way a person would be offered it: for this session.
         const permission = await this.pendingPermission(sessionId)
-        if (!permission || !isTerminalFolderTrustPermission(permission)) {
+        if (!permission?.title.startsWith('Trust folder for this session:')) {
           throw new Error(
             permission
               ? `Copilot asked something the probe does not answer: ${permission.title}`
@@ -904,8 +904,8 @@ export class TmuxTerminalSessionController
   async pendingPermission(
     sessionId: string,
   ): Promise<PendingPermission | undefined> {
-    const owner = await this.boundOwner(sessionId)
-    if (!owner) {
+    const target = await this.boundTarget(sessionId)
+    if (!target) {
       return undefined
     }
     const pane = (
@@ -914,27 +914,12 @@ export class TmuxTerminalSessionController
         '-J',
         '-p',
         '-t',
-        owner.target,
+        target,
         '-S',
         '-80',
       ])
     ).stdout
-    const permission = parseTerminalPermission(pane)
-    return permission && isTerminalFolderTrustPermission(permission) && permission.title.includes('\n')
-      ? (await this.folderTrustInPane(pane, owner))?.permission
-      : permission
-  }
-
-  private async folderTrustInPane(pane: string, owner: TerminalOwner) {
-    const trust = readTerminalFolderTrust(pane)
-    if (!trust) return undefined
-    // Ink can omit the space at a word wrap. Only restore those spaces from
-    // the owning process's directory when it matches every displayed row.
-    const cwd = trust.folderLines.length > 1
-      ? await readlink(`/proc/${owner.pid}/cwd`).catch(() => undefined)
-      : undefined
-    const folder = cwd && matchesRenderedFolder(cwd, trust.folderLines) ? cwd : trust.folderLines.join('\n')
-    return { selected: trust.selected, permission: terminalFolderTrustPermission(folder) }
+    return parseTerminalPermission(pane)
   }
 
   async updateNotice(sessionId: string): Promise<string | undefined> {
@@ -960,7 +945,7 @@ export class TmuxTerminalSessionController
       if (!owner) {
         return false
       }
-      const capture = async () => (
+      const pane = (
         await execFileAsync('tmux', [
           'capture-pane',
           '-J',
@@ -971,9 +956,7 @@ export class TmuxTerminalSessionController
           '-80',
         ])
       ).stdout
-      const pane = await capture()
-      const folderTrust = await this.folderTrustInPane(pane, owner)
-      const current = folderTrust?.permission ?? parseTerminalPermission(pane)
+      const current = parseTerminalPermission(pane)
       if (!current || current.requestId !== request.requestId) {
         throw new Error('The terminal permission request is no longer active')
       }
@@ -981,32 +964,22 @@ export class TmuxTerminalSessionController
         await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Escape'])
         return true
       }
-      const trustOnce = optionId === 'terminal:allow' || optionId === 'terminal:trust-once'
-      if (!trustOnce && !(folderTrust && optionId === 'terminal:trust-always')) {
+      const choiceIndex =
+        optionId === 'terminal:allow' || optionId === 'terminal:trust-once'
+          ? 0
+          : optionId === 'terminal:trust-always'
+            ? 1
+            : undefined
+      if (choiceIndex === undefined) {
         throw new Error('The selected permission option is not available')
-      }
-      if (folderTrust) {
-        const wanted = trustOnce ? 1 : 2
-        const offset = wanted - folderTrust.selected
-        if (offset) {
-          // This menu wraps at either end; repeated Up presses cannot reset it.
-          const keys = Array<string>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
-          await execFileAsync('tmux', ['send-keys', '-t', owner.target, ...keys])
-          for (let attempt = 0; ; attempt += 1) {
-            const active = await this.folderTrustInPane(await capture(), owner)
-            if ((active && active.permission.requestId !== request.requestId) || attempt === 10) {
-              throw new Error('The terminal folder-trust selection could not be confirmed')
-            }
-            if (active?.selected === wanted) break
-            await new Promise((resolve) => setTimeout(resolve, 30))
-          }
-        }
-        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Enter'])
-        return true
       }
       for (let index = 0; index < (current.choiceCount || 2); index += 1) {
         await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Up'])
         await new Promise((resolve) => setTimeout(resolve, 30))
+      }
+      for (let index = 0; index < choiceIndex; index += 1) {
+        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Down'])
+        await new Promise((resolve) => setTimeout(resolve, 40))
       }
       await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Enter'])
       return true
@@ -2920,15 +2893,17 @@ function containsCopiedInteractiveFrame(lines: string[]): boolean {
     }
     const copiedLines = lines.slice(start + 1, index)
     const copied = copiedLines.join('\n')
-    const content = copiedLines.map(cleanDialogLine)
-    const normalized = content.join(' ').replace(/\s+/gu, ' ')
+    const normalized = copiedLines
+      .map(cleanDialogLine)
+      .join(' ')
+      .replace(/\s+/gu, ' ')
     const hasSelect = /enter\s+(?:to\s+)?select/i.test(normalized)
     const copiedDesktop =
       /Install it now\?/i.test(normalized) && /Y\s*\/\s*N/i.test(normalized)
     const copiedCancelable =
-      (/(Session in use|Do you trust the files in this folder\?)/i.test(normalized) ||
-        content.some((line) => FOLDER_TRUST_HEADING.test(line))) &&
-      /esc\s+(?:to\s+)?cancel/i.test(normalized)
+      /(Session in use|Do you trust the files in this folder\?)/i.test(
+        normalized,
+      ) && /esc\s+(?:to\s+)?cancel/i.test(normalized)
     const copiedCommand =
       /Do you want to run this command\?/i.test(normalized) &&
       /esc\s+(?:to\s+)?cancel/i.test(normalized)
@@ -4604,9 +4579,9 @@ export function parseTerminalPermission(
   if (sessionInUse) {
     return sessionInUse
   }
-  const folderTrust = readTerminalFolderTrust(pane)
+  const folderTrust = parseTerminalFolderTrust(pane)
   if (folderTrust) {
-    return terminalFolderTrustPermission(folderTrust.folderLines.join('\n'))
+    return folderTrust
   }
   const rawLines = terminalControlLines(pane)
   const lines = rawLines.map(cleanDialogLine)
@@ -4854,69 +4829,62 @@ function hasPassiveTerminalSessionInUseWarning(pane: string): boolean {
   )
 }
 
-const FOLDER_TRUST_HEADING = /^(?:confirm\s+)?(?:folder trust|trust (?:this|the) folder)\??$/iu
-const FOLDER_TRUST_CHOICES = ['Yes', 'Yes, and remember this folder for future sessions', 'No (Esc)']
-
-export function isTerminalFolderTrustPermission(permission: PendingPermission): boolean {
-  return permission.kind === 'terminal' && permission.choiceCount === 3 &&
-    permission.options[1]?.optionId === 'terminal:trust-always'
-}
-
-function readTerminalFolderTrust(pane: string): { folderLines: string[]; selected: number } | undefined {
+function parseTerminalFolderTrust(pane: string): PendingPermission | undefined {
   const rawLines = terminalControlLines(pane)
   const cleaned = rawLines.map(cleanDialogLine)
-  const footer = cleaned.findLastIndex((line) => /^↑\/↓/u.test(line))
-  const frame = activeBottomFrame(rawLines, footer)
+  const trustQuestion = findTerminalWrappedText(
+    cleaned,
+    'Do you trust the files in this folder?',
+  )
+  const frame = trustQuestion && activeBottomFrame(rawLines, trustQuestion.start)
   if (!frame) {
     return undefined
   }
-  const lines = cleaned.slice(frame.start + 1, frame.end)
-  if (!FOLDER_TRUST_HEADING.test(lines.find(Boolean) ?? '')) {
-    return undefined
-  }
+  const lines = cleaned.slice(frame.start, frame.end + 1)
   // A command may quote the entire trust dialog, even across wrapped lines.
   // Never treat that command's confirmation as permission to trust a folder.
   if (findTerminalWrappedText(lines, 'Do you want to run this command?')) {
     return undefined
   }
-  const menuEnd = footer - frame.start - 1
-  const folderStart = lines.findIndex((line) => /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(line))
-  const folderEnd = lines.findIndex((line, index) => index > folderStart && /^[─━]+$/u.test(line))
-  if (folderStart < 0 || folderEnd < 0 || folderEnd >= menuEnd) return undefined
-  const firstChoice = lines.findIndex((line, index) => index > folderEnd && /^(?:❯\s*)?\d+\.\s/u.test(line))
-  if (firstChoice < 0 || firstChoice >= menuEnd) return undefined
-  const dialog = lines.slice(firstChoice, menuEnd)
+  const header = lines.findLastIndex((line) => line === 'Confirm folder trust')
+  const question = findTerminalWrappedText(
+    lines,
+    'Do you trust the files in this folder?',
+  )
+  if (header < 0 || !question || question.start <= header) {
+    return undefined
+  }
+  const folderStart = lines.findIndex(
+    (line, index) =>
+      index > header && index < question.start && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(line),
+  )
+  if (folderStart < 0) {
+    return undefined
+  }
+  const folderEnd = lines.findIndex(
+    (line, index) => index > folderStart && /^[─━]+$/u.test(line),
+  )
+  if (folderEnd < 0 || folderEnd >= question.start) {
+    return undefined
+  }
+  const folder = lines.slice(folderStart, folderEnd).join('\n')
+  const dialog = lines.slice(question.end + 1)
   const choices = terminalDialogChoices(dialog)
-  const selection = dialog.filter((line) => /^❯\s*\d+\.\s/u.test(line))
-  const selected = Number(/^❯\s*(\d+)\./u.exec(selection[0] || '')?.[1])
-  const instructions = lines.slice(menuEnd).join(' ').replace(/\s+/gu, ' ').trim()
-  const footerMatch = /^↑\/↓\s+(?:to\s+)?navigate\s*·\s*(?:(pgup\/pgdn\s+(?:to\s+)?scroll)\s*·\s*)?enter\s+(?:to\s+)?select\s*·\s*esc\s+(?:to\s+)?cancel$/iu.exec(instructions)
+  const normalizedDialog = dialog.join(' ').replace(/\s+/gu, ' ')
   if (
-    !footerMatch || selection.length !== 1 ||
-    choices.length > FOLDER_TRUST_CHOICES.length ||
-    choices.some((choice, index) => choice.index !== index + 1 || choice.label !== FOLDER_TRUST_CHOICES[index]) ||
-    (choices.length < FOLDER_TRUST_CHOICES.length && !footerMatch[1]) ||
-    (choices.length === 1 && folderEnd - folderStart < 2) ||
-    !choices.some((choice) => choice.index === selected)
+    !dialog.some((line) => /^[>❯]\s*\d+\.\s/u.test(line)) ||
+    !/↑\/↓\s+(?:to\s+)?navigate/i.test(normalizedDialog) ||
+    !/enter\s+(?:to\s+)?select/i.test(normalizedDialog) ||
+    !/esc\s+(?:to\s+)?cancel/i.test(normalizedDialog) ||
+    choices.length !== 3 ||
+    choices[0].index !== 1 || choices[0].label !== 'Yes' ||
+    choices[1].index !== 2 || choices[1].label !== 'Yes, and remember this folder for future sessions' ||
+    choices[2].index !== 3 || choices[2].label !== 'No (Esc)'
   ) {
     return undefined
   }
-  return { folderLines: lines.slice(folderStart, folderEnd), selected }
-}
-
-function matchesRenderedFolder(folder: string, rows: string[]): boolean {
-  let at = 0
-  for (const row of rows) {
-    while (folder[at] === ' ') at += 1
-    if (!row || !folder.startsWith(row, at)) return false
-    at += row.length
-  }
-  return at === folder.length
-}
-
-function terminalFolderTrustPermission(folder: string): PendingPermission {
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ kind: 'folder-trust', folder }))
+    .update(JSON.stringify({ folder, choices }))
     .digest('hex')
     .slice(0, 24)
   return {
@@ -4926,8 +4894,7 @@ function terminalFolderTrustPermission(folder: string): PendingPermission {
     choiceCount: 3,
     options: [
       { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
-      { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
-      { optionId: 'terminal:stop', name: "Don't trust", kind: 'reject_once' },
+      { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
     ],
   }
 }

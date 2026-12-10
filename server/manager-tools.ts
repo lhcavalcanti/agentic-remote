@@ -55,7 +55,6 @@ import {
   SessionLaunchPreparationError,
   type SessionLaunch,
   type SessionLaunchInput,
-  type SessionPromptDelivery,
 } from './session-launcher.js'
 
 type ContextTier = NewSessionRuntime['contextTier']
@@ -1613,9 +1612,9 @@ export function createManagerTools(
           }
         }
         const { created, session } = launch
-        let delivery: SessionPromptDelivery
+        let delivered: ManagedSession
         try {
-          delivery = await launcher.deliverPrompt(launch, args.prompt)
+          delivered = (await launcher.deliverPrompt(launch, args.prompt)).delivered
         } catch (error) {
           onActivity({
             tool: 'create_session',
@@ -1626,7 +1625,6 @@ export function createManagerTools(
             `Session ${session.id} (${link(session)}) was created on ${computer.name}, but its task was not delivered: ${errorMessage(error)}. Read it with get_session, answer anything it is waiting on with answer_session, then send the task with send_to_session using that id; do not create another session.`,
           )
         }
-        const { delivered, queuedForFolderTrust } = delivery
         // The session's recorded model, newest read first, is the evidence: the
         // catalog-checked model it was created with until the session's own
         // start or model-change event replaces it.
@@ -1669,8 +1667,7 @@ export function createManagerTools(
             : startedContext === 'long_context' && runsWith === 'default'
               ? ' It reports default context, not the long context asked for; tell the user.'
               : ''
-        const taskNote = queuedForFolderTrust ? 'Its task was queued behind folder trust; do not send it again.' : 'Its task was sent.'
-        return `Started ${link(session)} — id ${session.id} on ${computer.name} (${computer.id}) in ${created.cwd}${mode ? `, ${mode} mode` : ''}, ${modelNote}. ${taskNote}${fallback}${contextNote}`
+        return `Started ${link(session)} — id ${session.id} on ${computer.name} (${computer.id}) in ${created.cwd}${mode ? `, ${mode} mode` : ''}, ${modelNote}. Its task was sent.${fallback}${contextNote}`
       },
       { actsOnSessions: true }
     ),
@@ -1734,14 +1731,13 @@ export function createManagerTools(
         )
         onActivity({
           tool: 'send_to_session',
-          content: `${delivery.queuedForFolderTrust ? 'Queued' : 'Sent'} a message to "${session.title}"`,
+          content: `Sent a message to "${session.title}"`,
           sessionRefs: [ref(
             session,
             deliveredPromptIdentity(session, delivery.delivered, message),
           )],
         })
         const { outcome } = delivery
-        if (delivery.queuedForFolderTrust) return `Queued the message for ${link(session)} behind folder trust; do not send it again.`
         if (outcome === 'steered') return `Sent to ${link(session)}; it was busy, so the message was steered into the work it is doing.`
         if (outcome === 'queued') return `Sent to ${link(session)}; it was busy and could not take the message yet, so it is queued for when it can.`
         return `Sent to ${link(session)}.`
@@ -1784,7 +1780,7 @@ export function createManagerTools(
     ),
     define(
       'answer_session',
-      "Answer what a session is waiting on: a permission request, including Copilot's folder-trust prompt, or a question or form. Read it first with get_session. For a permission, response names an option or says approve or deny. Permanent folder trust can only be chosen by the user in the permission card. For a question, response is one of its choices or your own answer where it allows one; responses picks several; values fills a form; dismiss cancels a question.",
+      "Answer what a session is waiting on, so it can carry on without the user: a permission request, including Copilot's folder-trust prompt, or a question or form. Read it first with get_session. For a permission, response names an option or says approve or deny. For a question, response is one of its choices or your own answer where it allows one; responses picks several; values fills a form; dismiss cancels a question.",
       z.object({
         sessionId: sessionIdField,
         computer: computerField.optional(),
@@ -1809,9 +1805,6 @@ export function createManagerTools(
         }
         if (permission) {
           const option = response ? permissionOption(permission, response) : undefined
-          if (option?.optionId === 'terminal:trust-always') {
-            throw new ToolFailure('Permanent folder trust must be chosen by the reader in the permission card.')
-          }
           if (!option) {
             throw new ToolFailure(`Choose one of: ${permission.options.map((candidate) => `"${candidate.name}"`).join(', ')}.`)
           }

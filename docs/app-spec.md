@@ -1658,11 +1658,8 @@ Questions and permissions are the highest-priority UI state.
   code blocks MUST scroll within the card rather than overflow the page.
 - Terminal ask-user and permission dialogs MUST be parsed from the live pane.
 - CLI folder-trust prompts MUST be shown as permission cards with the folder
-  path and explicit choices to trust for this session, always trust this folder,
-  or not trust it. Persistent trust MUST require an explicit reader choice.
-  Automatic approval under a folder-trust policy MUST use session-only trust
-  and only for the session's own folder. A first message held by the card MUST
-  be delivered once after approval and MUST NOT be sent after denial.
+  path, an explicit one-session trust action, and Stop. The app MUST NOT
+  silently trust folders or select persistent trust.
 - A CLI Session in use confirmation MUST expose Resume anyway and Go back in
   a permission card, including its warning about concurrent clients. Creating,
   recovering, or restarting a terminal, sending a message, or running a command
@@ -1924,8 +1921,7 @@ Questions and permissions are the highest-priority UI state.
     the outcome, once Copilot has exited. A probe whose tmux session cannot
     be ended, or whose Copilot outlives it, MUST fail;
   - a probe a stopped service left running MUST be ended before the next one
-    starts. Its workspace MUST be removed after retirement, and its Copilot
-    session files MUST be removed only if its session was retired;
+    starts, and its files removed only if its session was retired;
   - stopping the service MUST cancel a check under way, recording and
     reporting nothing, so the version is checked again on the next start. No
     probe MAY start once stopping has begun, and one launched while the

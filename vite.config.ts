@@ -26,6 +26,7 @@ const fastWorkers: number | string =
 // The rest of the real-tmux suite, which takes most of the full run.
 const tmuxTests = [
   'server/active-sessions.test.ts',
+  'server/cli-canary.test.ts',
   'server/terminal-form-viewport.test.ts',
   'server/terminal-session.test.ts',
   'server/terminal-startup-queue.test.ts',
@@ -58,7 +59,6 @@ const slowTests = [
   'server/background-task-stop.test.ts',
   'server/claude-agent-service.test.ts',
   'server/claude-recovery-admission.test.ts',
-  'server/cli-canary.test.ts',
   'server/client-presence.test.ts',
   'server/command-catalog-cache.test.ts',
   'server/computer-manager-metadata.test.ts',

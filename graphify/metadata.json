@@ -960,7 +960,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "5ae54e756cd9338f0eead902404c3228dcffb3f09492708eb648bd3d233a04c3",
+    "e2e/ui-locks.pw.ts": "7a1139d73fdc39c077749c4722fda8b91e0d690da5742710cc6484a48380e407",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1977,7 +1977,7 @@
     "src/ui/v2/components/DesktopRail.tsx": "67fd32c59295fe91e383949ba37bda5bbc4df223f9dd2673a1bcfe278ac2b30c",
     "src/ui/v2/components/PhoneNavBar.test.tsx": "5ae8f940766eebfc1b5a638ea6130c1b0c11a063c287f07fc32a2f2f444abbb8",
     "src/ui/v2/components/PhoneNavBar.tsx": "09054e4f0ce1d523fee3ebeef4f211d88699150a8ff59c95de8be0141d0458b0",
-    "src/ui/v2/components/PhoneStatusline.tsx": "5d50462e2822b7683aaed64b6a265ab439a45603410e21b3f7007e6f1f7ae73e",
+    "src/ui/v2/components/PhoneStatusline.tsx": "e96bb6bbb77d852969eff5979baf8254184b294fa5793702086fed95b875bff5",
     "src/ui/v2/components/oracle-face-state.ts": "abb0345190a412c25a585871c26986021a2dcf2ab1d1d13184534fbb578a7beb",
     "src/ui/v2/composer.css": "17dbd9fe17d5389bde651205dc56629fda2339c0212f38ad87ecadae472fc00e",
     "src/ui/v2/conversation.css": "070305a9ad067321fff4d0ecb7b7cc2119a2db7db6f38235f7df65f06d0bcc4e",
@@ -2399,17 +2399,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "cd535db2f5a5c325d26f2c7b11e576c09c07a20867a0fda2ba67db6a93705723",
+    "GRAPH_REPORT.md": "2466b161603972b07594d2b301db3a51eb96e7b093451d77a96a46e9591d1df8",
     "communities.json": "522420d76b38666df6991ae22af270127d4c1f8db16823e89370872e1d4d2514",
-    "graph.html": "39c0e2ad9841fb630796259987aacaca5bbe5b1fce398835ee78325f14fc252f",
-    "graph.json": "edec6f54ee5f45febff7e4981e8d113f2a6cdee688b5add11a3124d43785bc73"
+    "graph.html": "632a71ba64b6594cf1553f875dc92f337abc27e8dfcb2cbdb810e342ea616ebc",
+    "graph.json": "32b75810b489f6908e27a828ea7f64f80e8017b8b78bdd9575d882e2012edbab"
   },
   "schema_version": 1,
-  "source_commit": "0b9df12f1c4d9534469ec41d31a24a5db6072555",
-  "source_fingerprint": "2bf6e579877fd63c55cce343f85b52812149fd192e25b8189b0caa5930d7d309",
+  "source_commit": "9420265c5d0b0894a65122718953cc9a67916819",
+  "source_fingerprint": "f06840a9b860d81247091f70483ba22cfbf54be6fe2caa939b650be5b1af1f2d",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "src/composer/SessionStatusline.tsx",
-    "src/ui/v2/composer.css"
+    "src/ui/v2/components/PhoneStatusline.tsx"
   ]
 }

@@ -39,9 +39,11 @@ export function PhoneStatusline({ children }: { children: ReactNode }) {
   }
 
   function scrollFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
+    // Native arrow scrolling could carry a focused pill out of view.
+    if (event.target !== event.currentTarget) return
     event.currentTarget.scrollBy({ left: event.key === 'ArrowRight' ? 48 : -48, behavior: 'instant' })
   }
 

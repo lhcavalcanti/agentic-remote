@@ -40,7 +40,7 @@ export function PhoneNavBar({
           aria-controls={phoneSessionsId}
           aria-current={!oracleOpen && !settingsOpen ? 'page' : undefined}
           aria-describedby={needsCount > 0 ? needsDescription : undefined}
-          aria-expanded={sessionsOpen}
+          aria-expanded={sessionsOpen && !settingsOpen}
           className="v2-phone-nav__action"
           onClick={(event) => onSessions(event.detail === 0)}
           ref={sessionsButtonRef}

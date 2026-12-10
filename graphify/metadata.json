@@ -960,7 +960,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "ea942103d79d221ddbed0d9a91c337447ad41c03bc8a6e15a2ba04911bdc570c",
+    "e2e/ui-locks.pw.ts": "5c1b78a2a3e277db8faacb64eb334d0d21c1de0152f3f3fb08d180f19644110b",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1976,7 +1976,7 @@
     "src/ui/v2/components/ConversationPermission.tsx": "04430d75c2535c15bb3ed5ea030a6d228c6a8dca21279aa4609af8b1ba3504c1",
     "src/ui/v2/components/DesktopRail.tsx": "e1878a669991c06d5f0721fa08614c9a0e685c1b90b9950e331edfdcc5fa75a8",
     "src/ui/v2/components/PhoneNavBar.test.tsx": "911c94d7974b3a3797abc94c628217058191b3b0d36d1fee4937498a639df4d9",
-    "src/ui/v2/components/PhoneNavBar.tsx": "ac7fd66d15a3221df72fdce56f0b002f8a5f3da3177b5ae793d99087a000a9fb",
+    "src/ui/v2/components/PhoneNavBar.tsx": "7a7d28095da5d401009a5a46f5047bcefdd3464b66f937d0403c74c63db01d27",
     "src/ui/v2/components/PhoneStatusline.tsx": "e96bb6bbb77d852969eff5979baf8254184b294fa5793702086fed95b875bff5",
     "src/ui/v2/components/oracle-face-state.ts": "abb0345190a412c25a585871c26986021a2dcf2ab1d1d13184534fbb578a7beb",
     "src/ui/v2/composer.css": "17dbd9fe17d5389bde651205dc56629fda2339c0212f38ad87ecadae472fc00e",
@@ -2399,31 +2399,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "02e951bb925965ab0eacd6f9044cd4a81a97da598c8fbb52fa14c59198932417",
+    "GRAPH_REPORT.md": "8fc6fd4e2440f96ad00d1d8fc0f9f995eaa521039d5c765218dc247ea6615f6f",
     "communities.json": "0a67880d8325180674dcced67829e72b8b965816bc9b732f2c08b5c03903e58a",
-    "graph.html": "e40aa7e797e2290d7c0156949a5d44a2fe492f7524dd69b91263b6b690d94069",
-    "graph.json": "4e20a1a660b839836c88ce25f64617999e10f5eda654f83e002dd103e9995506"
+    "graph.html": "01785f51640dd1e0e03c0f19bd21e2094f94ac4e48666ef5a26b4c6655f660e7",
+    "graph.json": "b27e7c5989ae34a824fed449b8c8a537158a5bce7407c074defc2f4f38095a84"
   },
   "schema_version": 1,
-  "source_commit": "972514868b8671dd83f2e43bc9db2e833decffc2",
-  "source_fingerprint": "bd1db0bade7af848a20a466ac6c577653b1096b55783a039bea1652d7cb8080e",
+  "source_commit": "991a13a215ef6a514a8c2ea23f77a43b7501d11d",
+  "source_fingerprint": "db2b207695be707381f589d2578019e84914957fe739a046ace6a8724d0ec996",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-oracle-panel-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-categories-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-shell-sessions-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-oracle-panel-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-categories-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-light-chromium-linux.png",
-    "src/App.tsx",
-    "src/ui/v2/components/PhoneNavBar.test.tsx",
-    "src/ui/v2/components/PhoneNavBar.tsx",
-    "src/ui/v2/shell.css"
+    "src/ui/v2/components/PhoneNavBar.tsx"
   ]
 }

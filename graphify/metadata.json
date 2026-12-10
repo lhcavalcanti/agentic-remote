@@ -964,7 +964,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "aa7a7bfee706aeb2e630227429ae796b67a08143278f523927d51c5e0a332e8d",
+    "e2e/ui-locks.pw.ts": "7fd3b40599915e22a137ad59dea31a97dff75391ba6902d4b311eea43d680347",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -2415,18 +2415,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "fa6fadfc0d27eca9887a9979bcd9d39ad87842b5fd406057b21ad012750649c2",
+    "GRAPH_REPORT.md": "73fe7baeb9b5cab601b30db5abeeed2280b813fddced5677f002c6f18d74df5d",
     "communities.json": "9b687421973fa5f8ade76d1912cf487336efa603857b17f713411b03ba00b82b",
-    "graph.html": "50e60b966c1caa8514ed9cd1065b977d4fffedec5fe8693d0e381cc4cdb01df4",
-    "graph.json": "ba9f0ab6b7508d1a57ad0c2528045f777a62dd281c0f3ba7b94b25faba7ba536"
+    "graph.html": "437aab980bbf8968c3465db9eb9061a50883020112d14243eb05971557d530c7",
+    "graph.json": "d9c88755f9d423e728080e84598bb4746e7e675a384edd3c0ee68571fbfb668d"
   },
   "schema_version": 1,
-  "source_commit": "5151cac854a63112c5691650a3beab55a5ee438a",
-  "source_fingerprint": "7831eb74b2b12db8eeaa852e03b3b195df1f0395340ccdba35984aa444dedbba",
-  "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
-  ]
+  "source_commit": "93e89b03ebc4310a458e9394dfc203c6324d2d64",
+  "source_fingerprint": "d1bbe259c1efca773bdc098d44c3a63c68fe97743b892eea5c0c0c2f8b34f7a1",
+  "working_tree_changes": []
 }

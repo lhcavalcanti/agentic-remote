@@ -268,10 +268,15 @@
 
 @media (max-width: 960px) and (not (prefers-reduced-transparency: reduce)) {
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    :root[data-ui="v2"] :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
+    :root[data-ui="v2"] .v2-phone-nav:not([data-settings-active]) :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
       background: color-mix(in srgb, var(--panel-raised) 62%, transparent);
       -webkit-backdrop-filter: blur(18px) saturate(1.5);
       backdrop-filter: blur(18px) saturate(1.5);
+    }
+
+    /* Settings ends above the bar, leaving a flat shell background. */
+    :root[data-ui="v2"] .v2-phone-nav[data-settings-active] :is(.v2-phone-nav__pill, .v2-phone-nav__plus) {
+      background: color-mix(in srgb, var(--panel-raised) 62%, var(--bg));
     }
   }
 }

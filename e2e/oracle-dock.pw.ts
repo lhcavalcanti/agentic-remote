@@ -59,6 +59,7 @@ async function openDockedOracle(page: Page) {
   await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
 }
 
+const followUpTitle = 'Review the checklist'
 const dreamerWithTasks: DreamerSnapshot = {
   available: true,
   revision: 3,
@@ -70,10 +71,10 @@ const dreamerWithTasks: DreamerSnapshot = {
     timeZone: 'UTC',
     coverage: [],
     omitted: 0,
-    items: [{ id: 'review', label: 'Review the checklist', reason: 'Follow up on the draft.', source: 'task', taskId: 'fixture-review', status: 'pending' }],
+    items: [{ id: 'review', label: followUpTitle, reason: 'Follow up on the draft.', source: 'task', taskId: 'fixture-review', status: 'pending' }],
   },
   tasks: [{
-    id: 'fixture-review', revision: 1, title: 'Review the checklist', summary: 'The draft is ready.',
+    id: 'fixture-review', revision: 1, title: followUpTitle, summary: 'The draft is ready.',
     nextAction: 'Read the draft.', owner: 'user', status: 'ready', sourceEventIds: [], attempts: [],
     createdAt: FIXTURE_NOW, updatedAt: FIXTURE_NOW,
   }],
@@ -92,7 +93,13 @@ for (const viewport of [
         baseUrl: baseURL!, knowledgeMode: 'hidden', manager: longConversation(), state, dreamer: dreamerWithTasks,
       })
       try {
-        await page.goto(fixture.url)
+        // The socket's startup refresh still reads Dreamer independently of Oracle.
+        const [startupDreamer] = await Promise.all([
+          page.waitForResponse((response) =>
+            response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/manager/dreamer'),
+          page.goto(fixture.url),
+        ])
+        expect(await startupDreamer.json()).toEqual(dreamerWithTasks)
         if (uiV2) await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
         const launcher = oracleLauncher(page)
         await expect(launcher).toBeVisible()
@@ -102,6 +109,7 @@ for (const viewport of [
         const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
         await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).toBeVisible()
         await expect(oracle).not.toContainText(/Morning plan|Loading Dreamer|Retry Dreamer/)
+        await expect(oracle).not.toContainText(followUpTitle)
         expect(reads()).toBe(beforeOpen)
       } finally { fixture.assertHealthy() }
     })

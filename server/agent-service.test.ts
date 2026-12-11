@@ -9291,14 +9291,22 @@ describe('AgentService deletion', () => {
       const leftover = randomUUID()
       const unrelated = randomUUID()
       const { service, terminal, directory } = await probeService(async () => undefined)
-      Object.assign(terminal, { endLeftoverProbes: vi.fn(async () => [leftover, unrelated]) })
+      const endLeftoverProbes = vi.fn(async (_workspaces: string, ownsProbe: (id: string) => boolean) => {
+        expect(ownsProbe(leftover)).toBe(true)
+        expect(ownsProbe(unrelated)).toBe(false)
+        return [leftover, unrelated]
+      })
+      Object.assign(terminal, { endLeftoverProbes })
       await service.store.retireSessionIds([leftover])
       for (const id of [leftover, unrelated]) await mkdir(sessionFiles(directory, id), { recursive: true })
 
-      await service.retireLeftoverTerminalProbes()
+      const workspaces = path.join(directory, 'cli-canary')
+      await service.retireLeftoverTerminalProbes(workspaces)
 
       await expect(stat(sessionFiles(directory, leftover))).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(sessionFiles(directory, unrelated))).resolves.toBeDefined()
+      await service.endTerminalProbes(workspaces)
+      expect(endLeftoverProbes.mock.calls.map(([dir]) => dir)).toEqual([workspaces, workspaces])
       await service.stop()
     })
 
@@ -13090,18 +13098,22 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('recognizes folder trust when a wrapped path line looks like a menu choice', () => {
+  it.each([
+    ['/home/user/projects', '/home/user/projects'],
+    ['/home/user/projects │ │\n│ │ 2. Research', '/home/user/projects\n2. Research'],
+  ])('recognizes folder trust with only Yes visible below %j', (renderedPath, folder) => {
     const pane = clippedFolderTrustPane
-      .replace('/home/user/tmp-trust-858-project', '/home/user/projects │ │\n│ │ 2. Research')
+      .replace('/home/user/tmp-trust-858-project', renderedPath)
       .split('\n').filter((line) => !line.includes('2. Yes, and remember')).join('\n')
     expect(parseTerminalPermission(pane)).toMatchObject({
-      title: 'Trust folder for this session: /home/user/projects\n2. Research',
+      title: `Trust folder for this session: ${folder}`,
       options: [
         { optionId: 'terminal:allow' },
         { optionId: 'terminal:trust-always' },
         { optionId: 'terminal:stop' },
       ],
     })
+    expect(parseTerminalPermission(pane.replace('pgup/pgdn to scroll · ', ''))).toBeUndefined()
   })
 
   it.each([

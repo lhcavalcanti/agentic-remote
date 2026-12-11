@@ -271,7 +271,7 @@ describe('createCliCanary', () => {
     })
 
     await expect(subject.check()).resolves.toBe('passed')
-    expect(retireLeftovers).toHaveBeenCalledOnce()
+    expect(retireLeftovers).toHaveBeenCalledExactlyOnceWith(path.join(directory, 'cli-canary'))
     expect(probe).toHaveBeenCalledOnce()
   })
 

@@ -207,10 +207,10 @@ export interface TerminalSessionController {
    */
   probeStartup?(sessionId: string, cwd: string, signal?: AbortSignal): Promise<void>
   /**
-   * Ends probes a stopped service left running, once their Copilot has
-   * exited, and says which sessions they were.
+   * Ends probes owned by this runtime's workspace directory and retired
+   * session records, and returns their IDs after their processes exit.
    */
-  endLeftoverProbes?(): Promise<string[]>
+  endLeftoverProbes?(workspaces: string, ownsProbe: (id: string) => boolean): Promise<string[]>
 }
 
 interface TerminalOwner {
@@ -644,11 +644,12 @@ export class TmuxTerminalSessionController
     if (failure) throw failure
   }
 
-  async endLeftoverProbes(): Promise<string[]> {
+  async endLeftoverProbes(workspaces: string, ownsProbe: (id: string) => boolean): Promise<string[]> {
+    const root = path.resolve(workspaces)
     let listed = ''
     try {
       listed = (await execFileAsync('tmux', [
-        'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_start_command}',
+        'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_start_command}\t#{pane_start_path}',
       ])).stdout
     } catch (error) {
       if (tmuxNotInstalled(error) || (await noTmuxServer(error))) return []
@@ -656,14 +657,20 @@ export class TmuxTerminalSessionController
     }
     const probes = new Map<string, { pids: number[]; sessionId?: string }>()
     for (const line of listed.split('\n')) {
-      const [name, pid, command = ''] = line.split('\t')
+      const [name, pid, command = '', startPath = ''] = line.split('\t')
       if (!name?.startsWith(PROBE_SESSION_PREFIX)) continue
       const probe = probes.get(name) ?? { pids: [] }
       probe.pids.push(Number(pid))
-      probe.sessionId ??= /--session-id\s+([0-9a-f-]{36})/iu.exec(command)?.[1]
+      const id = /--session-id\s+([0-9a-f-]{36})(?:\s|$)/iu.exec(command)?.[1]
+      const ownedPath = startPath === root ||
+        (path.dirname(startPath) === root && /^workspace-[a-z\d]{6}$/iu.test(path.basename(startPath)))
+      if (id && ownedPath && name === `${PROBE_SESSION_PREFIX}${id.slice(0, 8)}` && ownsProbe(id)) {
+        probe.sessionId = id
+      }
       probes.set(name, probe)
     }
     for (const [name, probe] of probes) {
+      if (!probe.sessionId) continue
       const leftBehind = await endProbeSession(name, probe.pids)
       if (leftBehind) throw new Error(leftBehind)
     }
@@ -4896,7 +4903,6 @@ function readTerminalFolderTrust(pane: string): { folderLines: string[]; selecte
     choices.length > FOLDER_TRUST_CHOICES.length ||
     choices.some((choice, index) => choice.index !== index + 1 || choice.label !== FOLDER_TRUST_CHOICES[index]) ||
     (choices.length < FOLDER_TRUST_CHOICES.length && !footerMatch[1]) ||
-    (choices.length === 1 && folderEnd - folderStart < 2) ||
     !choices.some((choice) => choice.index === selected)
   ) {
     return undefined

@@ -78,6 +78,8 @@ test('returns focus to the Oracle model button after switching UI versions in Se
     const settings = page.getByRole('main', { name: 'App settings' })
     await settings.getByRole('button', { name: /^All settings$/ }).click()
     await settings.getByRole('button', { name: /^Interface/ }).click()
+    // Let category navigation finish moving focus before pressing Space.
+    await expect(settings.getByRole('heading', { name: 'Interface', exact: true })).toBeFocused()
     await settings.getByRole('checkbox', { name: 'UI v2' }).press('Space')
     const legacy = page.getByRole('dialog', { name: 'App settings' })
     await legacy.getByRole('button', { name: 'Close', exact: true }).click()
@@ -87,6 +89,7 @@ test('returns focus to the Oracle model button after switching UI versions in Se
     await model.press('Enter')
     await legacy.getByRole('searchbox', { name: 'Search settings' }).fill('UI v2')
     await legacy.getByRole('button', { name: /^Interface/ }).press('Enter')
+    await expect(legacy.getByRole('heading', { name: 'Interface', exact: true })).toBeFocused()
     await legacy.getByRole('checkbox', { name: 'UI v2' }).press('Space')
     await settings.getByRole('button', { name: 'Close settings', exact: true }).press('Enter')
     await expect(settings).toBeHidden()

@@ -11,6 +11,20 @@ export function isCliCanarySessionId(value: string): value is UUID {
   return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value)
 }
 
+function probeMarker(workspaces: string, sessionId: UUID): string {
+  return path.join(workspaces, `${PROBE_MARKER_PREFIX}${sessionId}`)
+}
+
+export async function hasCliCanaryProbeMarker(workspaces: string, id: string): Promise<boolean> {
+  if (!isCliCanarySessionId(id)) return false
+  try {
+    return (await lstat(probeMarker(workspaces, id))).isFile()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
 export interface CliCanaryState {
   /** The last Copilot CLI version a probe passed on. */
   verifiedVersion?: string
@@ -275,7 +289,7 @@ export function createCliCanary(options: {
       const sessionId = randomUUID()
       try {
         // Record ownership before starting Copilot, outside its empty cwd.
-        await writeFile(path.join(workspaces, `${PROBE_MARKER_PREFIX}${sessionId}`), '', { flag: 'wx', mode: 0o600 })
+        await writeFile(probeMarker(workspaces, sessionId), '', { flag: 'wx', mode: 0o600 })
         await options.probe(workspace, signal, sessionId)
       } finally {
         await removeRetiredWorkspaces(workspaces)

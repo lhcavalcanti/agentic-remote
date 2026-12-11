@@ -1924,10 +1924,11 @@ Questions and permissions are the highest-priority UI state.
     the outcome, once Copilot has exited. A probe whose tmux session cannot
     be ended, or whose Copilot outlives it, MUST fail;
   - a probe a stopped service left running MUST be ended before the next one
-    starts, but only if both its startup folder and retired session record
-    belong to this data directory. Its workspace MUST be removed after
-    retirement, and its Copilot session files MUST be removed only if its
-    session was retired;
+    starts, but only if its retired session record and workspace belong to
+    this data directory. If tmux does not report the startup folder, check
+    the current folder, or the recorded probe marker when neither folder
+    is available. Its workspace MUST be removed after retirement, and its
+    Copilot session files MUST be removed only if its session was retired;
   - stopping the service MUST cancel a check under way, recording and
     reporting nothing, so the version is checked again on the next start. No
     probe MAY start once stopping has begun, and one launched while the

@@ -9,6 +9,7 @@ import {
   isDirectCopilotSessionProcess,
   processStartTimeMs,
 } from './active-sessions.js'
+import { hasCliCanaryProbeMarker } from './cli-canary.js'
 import { noTmuxServer, tmuxNotInstalled } from './tmux-errors.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
@@ -649,7 +650,7 @@ export class TmuxTerminalSessionController
     let listed = ''
     try {
       listed = (await execFileAsync('tmux', [
-        'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_start_command}\t#{pane_start_path}',
+        'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_start_command}\t#{pane_start_path}\t#{pane_current_path}',
       ])).stdout
     } catch (error) {
       if (tmuxNotInstalled(error) || (await noTmuxServer(error))) return []
@@ -657,15 +658,19 @@ export class TmuxTerminalSessionController
     }
     const probes = new Map<string, { pids: number[]; sessionId?: string }>()
     for (const line of listed.split('\n')) {
-      const [name, pid, command = '', startPath = ''] = line.split('\t')
+      const [name, pid, command = '', startPath = '', currentPath = ''] = line.split('\t')
       if (!name?.startsWith(PROBE_SESSION_PREFIX)) continue
       const probe = probes.get(name) ?? { pids: [] }
       probe.pids.push(Number(pid))
       const id = /--session-id\s+([0-9a-f-]{36})(?:\s|$)/iu.exec(command)?.[1]
-      const ownedPath = startPath === root ||
-        (path.dirname(startPath) === root && /^workspace-[a-z\d]{6}$/iu.test(path.basename(startPath)))
-      if (id && ownedPath && name === `${PROBE_SESSION_PREFIX}${id.slice(0, 8)}` && ownsProbe(id)) {
-        probe.sessionId = id
+      if (id && name === `${PROBE_SESSION_PREFIX}${id.slice(0, 8)}` && ownsProbe(id)) {
+        // tmux 3.2a omits pane_start_path. Never override a reported foreign
+        // path, and when neither path is available require the local marker.
+        const directory = startPath || currentPath
+        const owned = directory
+          ? directory === root || (path.dirname(directory) === root && /^workspace-[a-z\d]{6}$/iu.test(path.basename(directory)))
+          : await hasCliCanaryProbeMarker(root, id)
+        if (owned) probe.sessionId = id
       }
       probes.set(name, probe)
     }

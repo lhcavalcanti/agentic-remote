@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionLaunchCommand, sessionScopeProbe } from './session-scope.js'
 import { TmuxTerminalSessionController } from './terminal-session.js'
@@ -202,17 +205,21 @@ describe('owners of sessions started in a scope', () => {
     }
   })
 
-  it('ends only retired probes in its own workspace directory on a shared tmux server', async () => {
-    const workspaces = '/host/data/cli-canary'
+  it('verifies ownership of old and new tmux probes on a shared server', async () => {
+    const workspaces = await mkdtemp(path.join(tmpdir(), 'cli-canary-scope-'))
     const leftover = randomUUID()
     const foreign = randomUUID()
     const unretired = randomUUID()
     const legacy = randomUUID()
+    const marked = randomUUID()
+    const unverified = randomUUID()
     const panes = [
-      [leftover, 4242, `${workspaces}/workspace-a1b2c3`],
-      [foreign, 4243, `${workspaces}-other/workspace-d4e5f6`],
-      [unretired, 4244, `${workspaces}/workspace-g7h8i9`],
-      [legacy, 4245, workspaces],
+      [leftover, 4242, `${workspaces}/workspace-a1b2c3`, ''],
+      [foreign, 4243, `${workspaces}-other/workspace-d4e5f6`, workspaces],
+      [unretired, 4244, '', `${workspaces}/workspace-g7h8i9`],
+      [legacy, 4245, '', workspaces],
+      [marked, 4246, '', ''],
+      [unverified, 4247, '', ''],
     ] as const
     const killed: string[] = []
     vi.spyOn(process, 'kill').mockImplementation(() => {
@@ -222,9 +229,10 @@ describe('owners of sessions started in a scope', () => {
       expect(file).toBe('tmux')
       if (args[0] === 'list-panes') {
         return {
-          stdout: panes.map(([id, pid, dir]) => [
+          stdout: panes.map(([id, pid, start, current]) => [
             `agentic-remote-canary-${id.slice(0, 8)}`, pid,
-            [...scope, '/opt/copilot', '--yolo', '--session-id', id].join(' '), dir,
+            [...scope, '/opt/copilot', '--yolo', '--session-id', id].join(' '), start,
+            ...(args.at(-1)?.includes('#{pane_current_path}') ? [current] : []),
           ].join('\t')).join('\n'),
           stderr: '',
         }
@@ -234,9 +242,14 @@ describe('owners of sessions started in a scope', () => {
       return { stdout: '', stderr: '' }
     })
 
-    await expect(new TmuxTerminalSessionController().endLeftoverProbes(
-      workspaces, (id) => id !== unretired,
-    )).resolves.toEqual([leftover, legacy])
-    expect(killed).toEqual([leftover, legacy].map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
+    try {
+      await writeFile(path.join(workspaces, `probe-${marked}`), '')
+      await expect(new TmuxTerminalSessionController().endLeftoverProbes(
+        workspaces, (id) => id !== unretired,
+      )).resolves.toEqual([leftover, legacy, marked])
+      expect(killed).toEqual([leftover, legacy, marked].map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
+    } finally {
+      await rm(workspaces, { recursive: true, force: true })
+    }
   })
 })

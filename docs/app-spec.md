@@ -1926,8 +1926,9 @@ Questions and permissions are the highest-priority UI state.
   - a probe a stopped service left running MUST be ended before the next one
     starts, but only if its retired session record and workspace belong to
     this data directory. If tmux does not report the startup folder, check
-    the current folder, or the recorded probe marker when neither folder
-    is available. Its workspace MUST be removed after retirement, and its
+    the current folder. Use the recorded probe marker when no folder is
+    reported or the reported workspace under this data directory is missing.
+    Its workspace MUST be removed after retirement, and its
     Copilot session files MUST be removed only if its session was retired;
   - stopping the service MUST cancel a check under way, recording and
     reporting nothing, so the version is checked again on the next start. No

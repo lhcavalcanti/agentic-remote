@@ -92,8 +92,9 @@ type SessionActions = {
   onToggleSessionUnread: (session: ManagedSession) => void
 }
 
-export function SessionState({ presentation }: {
+export function SessionState({ presentation, activityTitle }: {
   presentation: SessionPresentation
+  activityTitle?: string
 }) {
   const dotState = presentation.state === 'question' || presentation.state === 'permission'
     ? 'waiting'
@@ -101,7 +102,7 @@ export function SessionState({ presentation }: {
   return (
     <span
       className={`session-state session-state--${presentation.state}`}
-      title={presentation.description}
+      title={activityTitle ? `${presentation.description}\n${activityTitle}` : presentation.description}
     >
       <span aria-hidden="true" className={`status-dot status-dot--${dotState}`} />
       {presentation.label}
@@ -252,7 +253,7 @@ function SortableSessionItem({
     : presentation
   const state = !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
     ? null
-    : <SessionState presentation={rowPresentation} />
+    : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />
   const badges = (
     <span className="session-item__badges">
       <em className="provider-badge">

@@ -327,18 +327,14 @@
   padding-inline: 0;
 }
 
-:root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link)
-  :is(.session-item__top, .session-item__text > strong, .session-item__where) {
-  padding-inline-end: calc(var(--target-min) + var(--space-1));
-}
-
 :root[data-ui="v2"] .session-item__body:has(> .session-origin-run-link) .session-item__where {
   min-height: calc(var(--target-min) - var(--space-2));
 }
 
 :root[data-ui="v2"] .session-list .session-item__body > .session-origin-run-link {
   position: absolute;
-  inset: auto 0 calc(-1 * var(--space-2)) auto;
+  inset-block-end: calc(-1 * var(--space-2));
+  inset-inline-end: 0;
   min-width: var(--target-min);
 }
 
@@ -469,24 +465,64 @@
     min-height: calc(var(--target-min) - var(--space-2));
   }
 
+  /* The three actions share the time slot, not the folder's share of the line. */
+  :root[data-ui="v2"] .session-item:has(> .session-item__controls)
+    .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
+    min-inline-size: calc(3 * var(--target-min));
+    margin-inline: auto 0;
+    text-align: end;
+  }
+
+  :root[data-ui="v2"] .session-item__computer + .session-item__cwd {
+    min-inline-size: 6ch;
+  }
+
+  :root[data-ui="v2"] .session-item__body:has(.session-item__computer):not(:has(> .session-origin-run-link)) {
+    container: category-session-body / inline-size;
+  }
+
+  @container category-session-body (inline-size < 12rem) {
+    /* Keep both labels on their own line above the shared time and action slot. */
+    :root[data-ui="v2"] .session-item__where {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: var(--space-1);
+    }
+
+    :root[data-ui="v2"] .session-item__time {
+      grid-column: 1 / -1;
+      min-block-size: calc(var(--target-min) - var(--space-2));
+    }
+  }
+
   :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link) > .session-item__open {
     padding-block-end: var(--target-min);
   }
 
   :root[data-ui="v2"] .session-list .session-item__body > .session-origin-run-link {
-    inset-block-end: calc(var(--target-min) - var(--space-2));
+    inset-block-end: 0;
   }
 
   :root[data-ui="v2"] .session-item > .session-item__controls {
     position: absolute;
     grid-area: auto;
     z-index: 1;
-    inset: auto auto 0 var(--space-1);
+    inset-block-end: 2px;
+    inset-inline-end: var(--space-2);
     gap: 0;
     border-radius: var(--radius-sm);
     background: var(--v2-row-fill);
     box-shadow: 0 0 0 1px var(--border);
     transition: opacity var(--duration-fast) var(--ease-standard);
+  }
+
+  :root[data-ui="v2"] .session-item:has(.session-origin-run-link) > .session-item__controls {
+    inset-block-end: var(--space-2);
+    inset-inline-end: calc(var(--space-2) + var(--target-min) + var(--space-1));
+  }
+
+  :root[data-ui="v2"] .session-item__controls > button:focus-visible {
+    outline-offset: -2px;
   }
 
   :root[data-ui="v2"] .session-item:not(:hover, :focus-within) > .session-item__controls {
@@ -495,7 +531,12 @@
   }
 }
 
-@media (max-width: 960px), (hover: none) {
+@media (width < 961px), (hover: none) {
+  :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link)
+    :is(.session-item__top, .session-item__text > strong, .session-item__where) {
+    padding-inline-end: calc(var(--target-min) + var(--space-1));
+  }
+
   :root[data-ui="v2"] .session-list .session-item:has(> .session-item__action-toggle) {
     grid-template-columns: minmax(0, 1fr) auto;
   }

@@ -1236,7 +1236,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "00d195ffdf51f4db7cb1729965c89e0732aa26d356e8fa2803f07aff9eee177b",
+    "package.json": "81f5b5bc5cf54cd2fa5b1a08c168b73a21c2970bd40846406a2ca3db5b07af70",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1691,8 +1691,8 @@
     "shared/transcription-models.ts": "9b0f9429703f900ab6d9f4a3b7331a40bb3a7af71218a0ae4ec9cf625eba151a",
     "shell/README.md": "dcf5503d5d63d96141b16af9cf196462b2c04ceabfd96332bac5ee497e38afc4",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "a9df2cb1b67e2a4f129cf1f566201f0dcd46d691655954e24458f6aaca682b12",
-    "shell/src-tauri/Cargo.toml": "6d2e28d6623faf3a011b8256574d987388b79af1a947c74287c39bbeca8b8480",
+    "shell/package.json": "7dbe9b6e1f68b16f870318912147a4644b826bce4b41b367d374e819008df149",
+    "shell/src-tauri/Cargo.toml": "52a5f6edd5282e111fad417ffa8ebdcefce3325287d2e78c4e184756249130da",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -1700,7 +1700,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "e5a8dcfa36a4324355fc6e9377a0b56eaa28f0183948aaedfcbc5eabbbfff2d9",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "46b0f835e40758fade782413e422d928b1242123f9e301b3a1ae7321f0c5fb08",
+    "shell/src-tauri/tauri.conf.json": "c3f6273a2cc0dd82c8e9fa3f90fef1bbb283d6909fbb754bd9ae3ae7732bd119",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -2421,30 +2421,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c4aa7905f490c5d81ff901dc245c55f4ef3c10ddddabf71b498466c11986dda6",
+    "GRAPH_REPORT.md": "8cf5b6f42006dd56656ed306dd829d20206383cf95af51351a81f2d0f0b3e262",
     "communities.json": "0196d7b9a00442d1f8bb5b29a104c868191074bcfdf77c61be88c6ccf7146cdd",
-    "graph.html": "262fd694edd99af68d9b1fa890ed4372e10353aae83b9c9bb7bfbfa967c0bece",
-    "graph.json": "f6d032238c3d3b4d1b70b9da322dc7c3176308e3614337f7ee79b79708fbe6df"
+    "graph.html": "3d956e63bb0f207bec344a349cf0bccb843001d0c1a7d2c248fdcdcb523327e3",
+    "graph.json": "9c097c790b97fea3308bae2ef7b5c2877bcf24de8545675a7cd7a0a39650248e"
   },
   "schema_version": 1,
-  "source_commit": "0264d8794cfc73c487791ff3f2a09f294dde3c0d",
-  "source_fingerprint": "b7bd7f23bcf85c41d72816a3e42a21db272f70cedf56a97b40a0cb4c6385e0a9",
+  "source_commit": "dd49296e9a0a3b50f92449864442d599acc76868",
+  "source_fingerprint": "4bb67711f325683f0aa16871ff3b937f852b5393c02a0795228f5e2abfb1f508",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-oracle-launcher-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-oracle-panel-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-categories-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-shell-sessions-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-oracle-launcher-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-oracle-panel-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-categories-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-light-chromium-linux.png",
-    "src/ui/v2/components/PhoneNavBar.test.tsx",
-    "src/ui/v2/components/PhoneNavBar.tsx"
+    "package.json",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json"
   ]
 }

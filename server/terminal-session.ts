@@ -646,7 +646,17 @@ export class TmuxTerminalSessionController
   }
 
   async endLeftoverProbes(workspaces: string, ownsProbe: (id: string) => boolean): Promise<string[]> {
-    const root = path.resolve(workspaces)
+    const canonicalDirectory = async (directory: string) => {
+      if (!path.isAbsolute(directory)) return undefined
+      try {
+        return await realpath(directory)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+        throw error
+      }
+    }
+    const root = await canonicalDirectory(workspaces)
+    if (!root) return []
     let listed = ''
     try {
       listed = (await execFileAsync('tmux', [
@@ -667,8 +677,9 @@ export class TmuxTerminalSessionController
         // tmux 3.2a omits pane_start_path. Never override a reported foreign
         // path, and when neither path is available require the local marker.
         const directory = startPath || currentPath
+        const canonical = await canonicalDirectory(directory)
         const owned = directory
-          ? directory === root || (path.dirname(directory) === root && /^workspace-[a-z\d]{6}$/iu.test(path.basename(directory)))
+          ? canonical && (canonical === root || (path.dirname(canonical) === root && /^workspace-[a-z\d]{6}$/iu.test(path.basename(canonical))))
           : await hasCliCanaryProbeMarker(root, id)
         if (owned) probe.sessionId = id
       }

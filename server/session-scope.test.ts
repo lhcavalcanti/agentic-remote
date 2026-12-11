@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -205,21 +205,27 @@ describe('owners of sessions started in a scope', () => {
     }
   })
 
-  it('verifies ownership of old and new tmux probes on a shared server', async () => {
-    const workspaces = await mkdtemp(path.join(tmpdir(), 'cli-canary-scope-'))
+  it('verifies ownership of old and new tmux probes through a symlinked data directory', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'cli-canary-scope-'))
+    const workspaces = path.join(directory, 'owned', 'cli-canary')
+    const alias = path.join(directory, 'alias')
     const leftover = randomUUID()
     const foreign = randomUUID()
     const unretired = randomUUID()
     const legacy = randomUUID()
     const marked = randomUUID()
     const unverified = randomUUID()
+    const escaped = randomUUID()
+    const foreignWorkspace = `${workspaces}-other/workspace-d4e5f6`
+    const symlinkedWorkspace = `${workspaces}/workspace-q1r2s3`
     const panes = [
       [leftover, 4242, `${workspaces}/workspace-a1b2c3`, ''],
-      [foreign, 4243, `${workspaces}-other/workspace-d4e5f6`, workspaces],
-      [unretired, 4244, '', `${workspaces}/workspace-g7h8i9`],
+      [foreign, 4243, foreignWorkspace, workspaces],
+      [unretired, 4244, '', `${workspaces}/workspace-a1b2c3`],
       [legacy, 4245, '', workspaces],
       [marked, 4246, '', ''],
       [unverified, 4247, '', ''],
+      [escaped, 4248, symlinkedWorkspace, workspaces],
     ] as const
     const killed: string[] = []
     vi.spyOn(process, 'kill').mockImplementation(() => {
@@ -243,13 +249,17 @@ describe('owners of sessions started in a scope', () => {
     })
 
     try {
+      await mkdir(`${workspaces}/workspace-a1b2c3`, { recursive: true })
+      await mkdir(foreignWorkspace, { recursive: true })
+      await symlink(path.dirname(workspaces), alias)
+      await symlink(foreignWorkspace, symlinkedWorkspace)
       await writeFile(path.join(workspaces, `probe-${marked}`), '')
       await expect(new TmuxTerminalSessionController().endLeftoverProbes(
-        workspaces, (id) => id !== unretired,
+        path.join(alias, 'cli-canary'), (id) => id !== unretired,
       )).resolves.toEqual([leftover, legacy, marked])
       expect(killed).toEqual([leftover, legacy, marked].map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
     } finally {
-      await rm(workspaces, { recursive: true, force: true })
+      await rm(directory, { recursive: true, force: true })
     }
   })
 })

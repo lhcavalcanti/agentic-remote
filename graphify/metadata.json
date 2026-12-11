@@ -1548,7 +1548,7 @@
     "server/session-resources.ts": "df2e7398e0c4fc859df93c0130e2ea19c56003297d74bc9aafc39b57ed5f4889",
     "server/session-retention.test.ts": "68f12f2b6e49463ecec2acaa8498a861fcb3110cd47171dc1ff882038a614ef9",
     "server/session-retention.ts": "30c36ad2384c744c1d4aab69b833ab5df3502ef334eab198ede50c158c3fdc08",
-    "server/session-scope.test.ts": "425047dfb0bd8448070fd097a51a0f1ba138d9beaaa82122ec5e5ff8f6ba0faf",
+    "server/session-scope.test.ts": "92421141425c9cb8aa58b4f75c85d52e10df2ba3b9be1014bec124fc8722ffd3",
     "server/session-scope.ts": "c2d40372ebbb1cb7179113bb8d2055619a719946b9b9b1875d89a5f3c14c11ea",
     "server/session-service.ts": "7d4be6d4c5dee6b94582a11ad3153c203983f1e056976ca9394f8c209c139eb4",
     "server/session-store-durability.test.ts": "98c102fdc1cf166869c510cd4bf1ed96f5692926d48e9dda56cff90c58e325e6",
@@ -1597,7 +1597,7 @@
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "597514cda63188c61fb26ffcad3e31558b051d8bf427da6c1ae0ff8a84d264b1",
-    "server/terminal-session.ts": "0a770188ae63dc4c996fa6c203f1ebd81086cb5b32f716b0b7a97cbf3c98434e",
+    "server/terminal-session.ts": "39bac35aa46691b5b99e4eb685026eb83b73d972fe670b3e6626601d2048d166",
     "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "321d717dda5957ee1b55363144635229050833d51933e4c1e9b34db99d7af598",
@@ -2417,17 +2417,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6d983c3b706dc837f303059e24e0719eeac841589c1ed2ec680f0e3ff40a1ee3",
+    "GRAPH_REPORT.md": "250c2ea02b69814e9af34af1a99a15fe34ad3341270ee89053f849376cf4e72e",
     "communities.json": "9fcba6972035e6c22969d252365060843c9eb159940f0922a50cf36c330a606c",
-    "graph.html": "1c07296314fcf46e22b605ba21881f201125c2449ca575af0fb04f554b440f82",
-    "graph.json": "d59c1fab3820b284afb4710ff6266dcf47e4289db750924421f3bed939497027"
+    "graph.html": "f217417450f3010489749afc46089550276ea6f7091fff7babcf86870afc54ba",
+    "graph.json": "f89711e6ec3483ff03d8c4fb6ab154be4d7bac34d763301172704a3b3d23c54f"
   },
   "schema_version": 1,
-  "source_commit": "3b9553746932b4822488dd2626004fb9bf5c1e99",
-  "source_fingerprint": "09f2878695ebf74c0f26c18fdd6762c65bafc55dddfdf412928587908e466083",
+  "source_commit": "7b25daf247d2a8373bce6abd1bf3d7c3d46b7d74",
+  "source_fingerprint": "7f3eb9f4c2f2943034d6cebc5e688d719f1a1b68a9bc9f10864b909b4a2d5bbe",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/cli-canary.ts",
     "server/session-scope.test.ts",
     "server/terminal-session.ts"
   ]

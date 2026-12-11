@@ -202,8 +202,19 @@ describe('owners of sessions started in a scope', () => {
     }
   })
 
-  it('ends a leftover probe whose pane was started in a scope', async () => {
+  it('ends only retired probes in its own workspace directory on a shared tmux server', async () => {
+    const workspaces = '/host/data/cli-canary'
     const leftover = randomUUID()
+    const foreign = randomUUID()
+    const unretired = randomUUID()
+    const legacy = randomUUID()
+    const panes = [
+      [leftover, 4242, `${workspaces}/workspace-a1b2c3`],
+      [foreign, 4243, `${workspaces}-other/workspace-d4e5f6`],
+      [unretired, 4244, `${workspaces}/workspace-g7h8i9`],
+      [legacy, 4245, workspaces],
+    ] as const
+    const killed: string[] = []
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('No such process'), { code: 'ESRCH' })
     })
@@ -211,14 +222,21 @@ describe('owners of sessions started in a scope', () => {
       expect(file).toBe('tmux')
       if (args[0] === 'list-panes') {
         return {
-          stdout: `agentic-remote-canary-${leftover.slice(0, 8)}\t4242\t${[...scope, '/opt/copilot', '--yolo', '--session-id', leftover].join(' ')}\n`,
+          stdout: panes.map(([id, pid, dir]) => [
+            `agentic-remote-canary-${id.slice(0, 8)}`, pid,
+            [...scope, '/opt/copilot', '--yolo', '--session-id', id].join(' '), dir,
+          ].join('\t')).join('\n'),
           stderr: '',
         }
       }
       if (args[0] === 'has-session') throw new Error(`can't find session: ${args.at(-1)}`)
+      if (args[0] === 'kill-session') killed.push(args.at(-1)!)
       return { stdout: '', stderr: '' }
     })
 
-    await expect(new TmuxTerminalSessionController().endLeftoverProbes()).resolves.toEqual([leftover])
+    await expect(new TmuxTerminalSessionController().endLeftoverProbes(
+      workspaces, (id) => id !== unretired,
+    )).resolves.toEqual([leftover, legacy])
+    expect(killed).toEqual([leftover, legacy].map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
   })
 })

@@ -13231,12 +13231,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /** Retires probes before the CLI canary removes their abandoned workspaces. */
-  async retireLeftoverTerminalProbes(): Promise<void> {
+  async retireLeftoverTerminalProbes(workspaces: string): Promise<void> {
     if (!this.terminalController.endLeftoverProbes) {
       throw new Error('This computer cannot start terminal sessions')
     }
     // Remove provider files only for sessions previously retired as probes.
-    for (const leftover of await this.terminalController.endLeftoverProbes()) {
+    for (const leftover of await this.terminalController.endLeftoverProbes(
+      workspaces, (id) => this.store.isRetiredSession(id),
+    )) {
       if (!this.store.isRetiredSession(leftover)) continue
       this.forgetEventLog(leftover)
       await removeCopilotSessionFiles(leftover)
@@ -13265,8 +13267,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /** Ends any probe still running; its own call then removes its files. */
-  async endTerminalProbes(): Promise<void> {
-    await this.terminalController.endLeftoverProbes?.()
+  async endTerminalProbes(workspaces: string): Promise<void> {
+    await this.terminalController.endLeftoverProbes?.(workspaces, (id) => this.store.isRetiredSession(id))
   }
 
   /** A problem that needs someone's attention: shown and sent as a notification. */

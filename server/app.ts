@@ -1160,10 +1160,10 @@ export async function buildApp(
     ? createCliCanary({
         dataDirectory,
         copilotBin: process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot',
-        retireLeftovers: () => agent.retireLeftoverTerminalProbes(),
+        retireLeftovers: (workspaces) => agent.retireLeftoverTerminalProbes(workspaces),
         probe: (cwd, signal, id) => agent.probeTerminalStartup(cwd, signal, id),
         alert: (message) => agent.publishAlert(message),
-        cancel: () => agent.endTerminalProbes(),
+        cancel: (workspaces) => agent.endTerminalProbes(workspaces),
       })
     : undefined
   // Ready only once the service has started, so the probe never races the

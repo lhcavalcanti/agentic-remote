@@ -785,7 +785,7 @@ process.on('SIGHUP', () => setTimeout(() => {
   }, 30_000)
 
   it('ends probes a stopped service left running, and only those', async () => {
-    const { controller, receipt } = await probeFixture(`
+    const { controller, receipt, workspace } = await probeFixture(`
 process.stdin.on('error', () => undefined)
 setInterval(() => undefined, 1000)
 process.on('SIGHUP', () => setTimeout(() => {
@@ -796,18 +796,18 @@ process.on('SIGHUP', () => setTimeout(() => {
 `)
     const leftover = randomUUID()
     await execFileAsync('tmux', [
-      'new-session', '-d', '-s', `agentic-remote-canary-${leftover.slice(0, 8)}`,
+      'new-session', '-d', '-s', `agentic-remote-canary-${leftover.slice(0, 8)}`, '-c', workspace,
       process.env.COPILOT_BIN!, '--yolo', '--session-id', leftover,
     ])
     await eventually(() => readFile(receipt, 'utf8').catch(() => ''), Boolean)
 
-    await expect(controller.endLeftoverProbes()).resolves.toEqual([leftover])
+    await expect(controller.endLeftoverProbes(workspace, (id) => id === leftover)).resolves.toEqual([leftover])
 
     expect(JSON.parse(await readFile(receipt, 'utf8')).shutDown).toBe(true)
     expect(await probeSessions()).toEqual([])
     const remaining = (await execFileAsync('tmux', ['list-sessions', '-F', '#{session_name}'])).stdout
     expect(remaining).toContain(`agentic-probe-${process.pid}`)
-    await expect(controller.endLeftoverProbes()).resolves.toEqual([])
+    await expect(controller.endLeftoverProbes(workspace, (id) => id === leftover)).resolves.toEqual([])
   }, 30_000)
 
   it('says what the terminal showed when a probe cannot reach the prompt', async () => {

@@ -240,16 +240,17 @@ export function createCliCanary(options: {
   dataDirectory: string
   copilotBin: string
   probe(cwd: string, signal: AbortSignal, sessionId: UUID): Promise<void>
-  retireLeftovers(): Promise<void>
+  retireLeftovers(workspaces: string): Promise<void>
   alert(message: string): void
-  cancel?(): Promise<void>
+  cancel?(workspaces: string): Promise<void>
 }): CliCanary {
   const state = cliCanaryStateFile(path.join(options.dataDirectory, 'cli-canary.json'))
-  const workspaces = path.join(options.dataDirectory, 'cli-canary')
+  const workspaces = path.resolve(options.dataDirectory, 'cli-canary')
+  const { cancel } = options
   const reap = async () => {
     // This namespace belongs entirely to the CLI canary. Do not remove any
     // part of it until the abandoned probe is no longer using it.
-    await options.retireLeftovers()
+    await options.retireLeftovers(workspaces)
     await removeRetiredWorkspaces(workspaces)
   }
   return new CliCanary({
@@ -283,6 +284,6 @@ export function createCliCanary(options: {
     readState: state.read,
     writeState: state.write,
     alert: options.alert,
-    ...(options.cancel ? { cancel: options.cancel } : {}),
+    ...(cancel ? { cancel: () => cancel(workspaces) } : {}),
   })
 }

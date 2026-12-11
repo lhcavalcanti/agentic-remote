@@ -436,7 +436,7 @@ import {
   type KnowledgeFolders,
 } from './knowledge-tree'
 import { composerMaximumHeight } from './composer-sizing'
-import { appKeyboardOpen, appViewportGeometry } from './app-viewport'
+import { appKeyboardOpen, appViewportGeometry, appViewportSettleDelays, resetStandaloneDocumentScroll } from './app-viewport'
 import {
   activatePwaUpdate,
   clearSessionPushNotifications,
@@ -818,13 +818,14 @@ function settingsNotice(state: SettingsProfileState): string | undefined {
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
   if (typeof window === 'undefined') {
-    return { fillsWindow: false, height: 800, offsetTop: 0 }
+    return { fillsWindow: false, fillsScreen: false, height: 800, offsetTop: 0 }
   }
   const viewport = window.visualViewport
   return appViewportGeometry({
     innerHeight: window.innerHeight,
     visualHeight: viewport?.height,
     visualOffsetTop: viewport?.offsetTop,
+    layoutWidth: document.documentElement.clientWidth || window.innerWidth,
     standalone: installedAsApp(),
     keyboardOpen,
   })
@@ -4744,6 +4745,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [viewportFillsWindow, setViewportFillsWindow] = useState(() =>
     currentAppViewportGeometry(false).fillsWindow,
   )
+  const [viewportFillsScreen, setViewportFillsScreen] = useState(() =>
+    currentAppViewportGeometry(false).fillsScreen,
+  )
   const [viewportHeight, setViewportHeight] = useState(() =>
     currentAppViewportGeometry(false).height,
   )
@@ -6590,13 +6594,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const geometry = currentAppViewportGeometry(open)
       setKeyboardOpen(open)
       setViewportFillsWindow(geometry.fillsWindow)
+      setViewportFillsScreen(geometry.fillsScreen)
       setViewportHeight(geometry.height)
       setViewportOffsetTop(geometry.offsetTop)
+      resetStandaloneDocumentScroll(window, geometry.fillsScreen)
     }
     const timers = new Set<number>()
     const handleViewportChange = () => {
       updateViewport()
-      for (const delay of [50, 250, 500]) {
+      for (const delay of appViewportSettleDelays) {
         const timer = window.setTimeout(() => {
           timers.delete(timer)
           updateViewport()
@@ -6627,6 +6633,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
+    if (currentAppViewportGeometry(false).fillsScreen) handleViewportChange()
     return () => {
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('scroll', handleViewportChange)
@@ -6641,6 +6648,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!viewportFillsScreen) return
+    // iOS can restore document scroll after the viewport retries have ended.
+    const resetScroll = () => resetStandaloneDocumentScroll(window, !keyboardOpenRef.current)
+    window.addEventListener('scroll', resetScroll, { passive: true })
+    return () => window.removeEventListener('scroll', resetScroll)
+  }, [viewportFillsScreen])
 
   useEffect(() => {
     let active = true
@@ -15490,6 +15505,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       className={`app-shell ${v2Desktop || (desktopRail && !v2Phone) ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
       } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        viewportFillsScreen ? 'app-shell--fills-screen' : ''
+      } ${
         signInExpired ? 'app-shell--signed-out' : ''
       } ${
         oracleOpen &&
@@ -15511,8 +15528,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       onTouchStart={sidebarTouchStart}
       style={
         {
-          // A window the shell fills gets no pixel height: the one it reports
-          // can be wrong, and what reads these falls back to the window's.
+          // Closed installed layouts use CSS geometry, not reported pixels.
           ...(viewportFillsWindow
             ? {}
             : {

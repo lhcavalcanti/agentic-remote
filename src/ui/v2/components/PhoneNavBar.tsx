@@ -28,14 +28,10 @@ export function PhoneNavBar({
   return (
     <div className="v2-phone-nav" data-settings-active={settingsOpen ? '' : undefined}>
       <nav aria-label="Phone navigation" className="v2-phone-nav__pill">
-        {oracle.available ? (
-          <OracleButton navigation className="v2-phone-nav__action" indicator={oracle} onToggle={(event) => onOracle(event.detail === 0)} open={oracleOpen && !settingsOpen} />
-        ) : (
-          <button aria-label="Oracle, unavailable" className="v2-phone-nav__action" disabled type="button">
-            <OracleIcon aria-hidden="true" size={22} strokeWidth={2} />
-            <span>Oracle</span>
-          </button>
-        )}
+        <button aria-current={settingsOpen ? 'page' : undefined} className="v2-phone-nav__action" onClick={(event) => onSettings(event.currentTarget)} type="button">
+          <SlidersVertical aria-hidden="true" size={22} />
+          <span>Settings</span>
+        </button>
         <button
           aria-controls={phoneSessionsId}
           aria-current={!oracleOpen && !settingsOpen ? 'page' : undefined}
@@ -52,10 +48,14 @@ export function PhoneNavBar({
           </span>
           <span>Sessions</span>
         </button>
-        <button aria-current={settingsOpen ? 'page' : undefined} className="v2-phone-nav__action" onClick={(event) => onSettings(event.currentTarget)} type="button">
-          <SlidersVertical aria-hidden="true" size={22} />
-          <span>Settings</span>
-        </button>
+        {oracle.available ? (
+          <OracleButton navigation className="v2-phone-nav__action" indicator={oracle} onToggle={(event) => onOracle(event.detail === 0)} open={oracleOpen && !settingsOpen} />
+        ) : (
+          <button aria-label="Oracle, unavailable" className="v2-phone-nav__action" disabled type="button">
+            <OracleIcon aria-hidden="true" size={22} strokeWidth={2} />
+            <span>Oracle</span>
+          </button>
+        )}
       </nav>
       <button aria-label="New session" className="v2-phone-nav__plus" onClick={onNewSession} type="button">
         <Plus aria-hidden="true" size={26} />

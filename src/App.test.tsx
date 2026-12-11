@@ -3976,7 +3976,7 @@ describe('App', () => {
     ))
   })
 
-  it('refreshes the morning plan and live task bar from authoritative sources without mutating tasks', async () => {
+  it('waits for Dreamer and the live task bar during authoritative refresh without mutating tasks', async () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
@@ -4036,104 +4036,6 @@ describe('App', () => {
     }))
     await waitFor(() => expect(freshness()).not.toBeInTheDocument())
     expect(cancelBackgroundTask).not.toHaveBeenCalled()
-  })
-
-  it.each(['none', 'listing', 'tasks'] as const)('uses coordinated authoritative refresh when retrying Dreamer evidence (refused read: %s)', async (refused) => {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    vi.mocked(listComputers).mockResolvedValue([taskComputer])
-    vi.mocked(getManager).mockResolvedValue({
-      available: true,
-      status: 'idle',
-      messages: [],
-      queued: 0,
-      managedSessions: [],
-    })
-    vi.mocked(getDreamer).mockResolvedValue({
-      available: true,
-      revision: 3,
-      settings: { enabled: true, timeZone: 'UTC' },
-      plan: {
-        id: 'morning-plan',
-        localDate: '2026-11-02',
-        timeZone: 'America/Los_Angeles',
-        createdAt: '2026-11-02T10:00:00.000Z',
-        coverage: [],
-        omitted: 0,
-        items: [{
-          id: 'session-review',
-          label: 'Session needs attention',
-          reason: 'Authoritative session evidence is unavailable.',
-          status: 'pending',
-          source: 'session',
-          computerId: session.computerId,
-          sessionId: session.id,
-          completionSourceUnavailable: true,
-          sourceState: 'unavailable',
-          sourceStateReason: 'The owning session is offline or unavailable. Reconnect it, then refresh.',
-        }],
-      },
-    })
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Oracle' })).at(-1)!)
-    await screen.findByRole('dialog', { name: 'Oracle' })
-    fireEvent.click(await screen.findByText('Morning plan'))
-    const retry = await screen.findByRole('button', {
-      name: 'Retry evidence for Session needs attention',
-    })
-    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
-    vi.mocked(listSessionListing).mockClear()
-    vi.mocked(getDreamer).mockClear()
-    vi.mocked(listBackgroundTasks).mockClear()
-
-    let finishComputers: (() => void) | undefined
-    if (refused === 'listing') {
-      vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Evidence listing refused', 403))
-      vi.mocked(listComputers).mockImplementationOnce(() => new Promise((resolve) => {
-        finishComputers = () => resolve([taskComputer])
-      }))
-    }
-    if (refused === 'tasks') {
-      vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new SubmissionError('Evidence tasks refused', 403))
-    }
-
-    try {
-      fireEvent.click(retry)
-      if (refused === 'listing') {
-        const oracle = screen.getByRole('dialog', { name: 'Oracle' })
-        expect(await within(oracle).findByText('Evidence listing refused')).toBeVisible()
-        await act(async () => { finishComputers?.() })
-        await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
-        expect(within(oracle).queryByText('Evidence listing refused')).not.toBeInTheDocument()
-      } else if (refused === 'tasks') {
-        const oracle = screen.getByRole('dialog', { name: 'Oracle' })
-        expect(await within(oracle).findByText('Evidence tasks refused')).toBeVisible()
-        const beforePoll = vi.mocked(getDreamer).mock.calls.length
-        await act(async () => { window.dispatchEvent(new Event('focus')) })
-        expect(getDreamer).toHaveBeenCalledTimes(beforePoll + 1)
-        expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
-        let timeOutTasks!: () => void
-        vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((_resolve, reject) => {
-          timeOutTasks = () => reject(Object.assign(new Error('Task read timed out'), { hubUnreachable: true }))
-        }))
-        fireEvent.click(retry)
-        await act(async () => undefined)
-        expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
-        await act(async () => { timeOutTasks() })
-        expect(within(oracle).getByText('Evidence tasks refused')).toBeVisible()
-        await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
-        expect(listBackgroundTasks).toHaveBeenCalledTimes(3)
-        expect(within(oracle).queryByText('Evidence tasks refused')).not.toBeInTheDocument()
-      } else {
-        await waitFor(() => {
-          expect(listSessionListing).toHaveBeenCalled()
-          expect(getDreamer).toHaveBeenCalled()
-          expect(listBackgroundTasks).toHaveBeenCalledWith(session.computerId, session.id)
-        })
-      }
-    } finally {
-      await act(async () => { finishComputers?.() })
-    }
   })
 
   it('still refreshes background tasks when a session event lands during the passive detail read', async () => {
@@ -4247,7 +4149,6 @@ describe('App', () => {
     await screen.findByRole('textbox', { name: 'Message' })
     fireEvent.click((await screen.findAllByRole('button', { name: 'Oracle' })).at(-1)!)
     await screen.findByRole('dialog', { name: 'Oracle' })
-    await waitFor(() => expect(getDreamer).toHaveBeenCalled())
 
     const listingBeforeReconnect = vi.mocked(listSessionListing).mock.calls.length
     const managerBeforeReconnect = vi.mocked(getManager).mock.calls.length

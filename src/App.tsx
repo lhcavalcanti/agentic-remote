@@ -90,13 +90,8 @@ import type {
 } from './settings/types'
 import { PreviewFeaturesProvider } from './PreviewFeaturesProvider'
 import {
-  coordinatedAuthoritativeRefresh,
   dispatchAuthoritativeRefresh,
   DreamerRefreshOwner,
-  waitUntilAuthoritativeRefresh,
-  AuthoritativeRefreshRequest,
-  authoritativeEvidenceRefreshed,
-  type EvidenceReadScope,
 } from './OracleDreamer'
 import { isManagerEvent } from '../shared/manager'
 import type { ManagerClientDefaults, ManagerEvent, ManagerSessionRef } from '../shared/manager'
@@ -8207,7 +8202,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const refreshSnapshot = async (
       retryable: (error: unknown) => boolean,
       observeFailure: (caught: unknown) => void,
-      reportEvidence: (scope: EvidenceReadScope, failure?: PromiseRejectedResult) => void,
+      reportListing: (failure?: PromiseRejectedResult) => void,
     ): Promise<void> => {
       // Refreshes overlap: a reconnect and a tab becoming visible can each
       // start one. Without a generation the slower response applies last and
@@ -8246,7 +8241,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const startedAtSequence = eventSequenceRef.current
       const notice = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
         observeFailure(caught)
-        reportEvidence('listing', { status: 'rejected', reason: caught })
+        reportListing({ status: 'rejected', reason: caught })
         throw caught
       })
       const listings = await Promise.allSettled([notice(listSessionListing()), notice(listComputers())])
@@ -8257,7 +8252,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const listing = sessionListing.value
       const loadedComputers = computerListing.value
-      reportEvidence('listing')
+      reportListing()
       const { accepts, retired, ambiguous } = fenceSessionSnapshot(
         listing, loadedComputers, startedAtSequence, asked, asked > snapshotApplied.current,
       )
@@ -8269,7 +8264,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             observeFailure(caught)
             throw caught
           })))
-        reportEvidence('tasks', preferredRefreshFailure(results, retryable))
         if (detailFailure) results.unshift(detailFailure)
         const failed = preferredRefreshFailure(results, retryable)
         if (failed) throw failed.reason
@@ -8553,11 +8547,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
 
     // Only the listing failing is a failure to load sessions. The selected
-    // session's detail, Oracle and Dreamer only leave the data stale; Oracle
-    // and Dreamer also report their own failures.
+    // session's detail, Oracle and Dreamer only leave the data stale.
     const refreshAllAuthoritativeState = async (
       onSessionListFailed?: (message: string) => void,
-      onEvidenceRefused?: (scope: EvidenceReadScope, message: string) => void,
     ) => {
       const generation = ++authoritativeRefreshGeneration.current
       const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
@@ -8592,16 +8584,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       void recentlyClosedRef.current.refresh()
       const startedAtMuteRevision = muteRevisionRef.current
       const settled = await Promise.allSettled([
-        refreshSnapshot(retryable, observeFailure, (scope, failure) => {
+        refreshSnapshot(retryable, observeFailure, (failure) => {
           if (!isCurrent()) return
           if (failure) {
             if (retryable(failure.reason) && document.visibilityState === 'visible') return
-            const message = hubReadErrorMessage(failure.reason)
-            if (scope === 'listing') onSessionListFailed?.(message)
-            onEvidenceRefused?.(scope, message)
+            onSessionListFailed?.(hubReadErrorMessage(failure.reason))
           } else {
-            if (scope === 'listing') setSessionLoadError(undefined)
-            window.dispatchEvent(new CustomEvent(authoritativeEvidenceRefreshed, { detail: scope }))
+            setSessionLoadError(undefined)
           }
         }),
         dispatchAuthoritativeRefresh(retryable, observeFailure),
@@ -8634,12 +8623,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       throw failed.reason
     }
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
-    const handleCoordinatedAuthoritativeRefresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState(
-        undefined,
-        event instanceof AuthoritativeRefreshRequest ? event.options.onEvidenceRefused : undefined,
-      ))
-    }
 
     const clearSocketRetry = () => {
       if (retry !== undefined) window.clearTimeout(retry)
@@ -9027,10 +9010,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
 
     connect()
-    window.addEventListener(
-      coordinatedAuthoritativeRefresh,
-      handleCoordinatedAuthoritativeRefresh,
-    )
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('online', handleOnline)
     return () => {
@@ -9041,10 +9020,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
         authoritativeRefreshRef.current = async () => undefined
       }
-      window.removeEventListener(
-        coordinatedAuthoritativeRefresh,
-        handleCoordinatedAuthoritativeRefresh,
-      )
       document.removeEventListener('visibilitychange', handleVisibility)
       unsubscribeSignIn()
       clearSocketRetry()

@@ -898,6 +898,7 @@ export interface WorkspaceFixtureOptions {
   directoryListings?: Record<string, string[]>
   /** The manager agent's snapshot; absent keeps the manager hidden. */
   manager?: ManagerSnapshot
+  dreamer?: DreamerSnapshot
   /** Keeps a speech model download or switch where it is, for a still picture of it. */
   holdSpeechModelProgress?: boolean
   /** Omitted keeps the hub notification center disabled, as in production. */
@@ -1110,6 +1111,9 @@ export async function setupWorkspaceFixture(
   let notificationRevision = 0
   const extraKnowledgeFiles = options.extraKnowledgeFiles ?? 0
   const directoryListings = options.directoryListings ?? {}
+  let dreamer: DreamerSnapshot = options.dreamer ?? {
+    available: true, revision: 0, settings: { enabled: false, timeZone: 'UTC' }, tasks: [],
+  }
   if (!Number.isInteger(extraKnowledgeFiles) || extraKnowledgeFiles < 0 || extraKnowledgeFiles > 200) {
     throw new Error('Use between 0 and 200 synthetic extra Knowledge files.')
   }
@@ -1529,12 +1533,17 @@ export async function setupWorkspaceFixture(
       return
     }
     if (method === 'GET' && path === '/api/manager/dreamer') {
-      await respond({
-        available: true,
-        revision: 0,
-        settings: { enabled: false, timeZone: 'UTC' },
-        tasks: [],
-      } satisfies DreamerSnapshot)
+      await respond(dreamer)
+      return
+    }
+    if (options.dreamer && method === 'PUT' && path === '/api/manager/dreamer/settings') {
+      const { revision, enabled, timeZone } = request.postDataJSON() as DreamerSnapshot['settings'] & { revision: number }
+      if (revision !== dreamer.revision) {
+        await respond({ error: 'Stale Dreamer settings' }, 409)
+        return
+      }
+      dreamer = { ...dreamer, revision: revision + 1, settings: { enabled, timeZone } }
+      await respond(dreamer)
       return
     }
     // The hub's settings profile under the hub's own rules, so the seeded

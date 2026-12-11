@@ -62,7 +62,6 @@ import { useLiveDictation } from './dictation/use-live-dictation'
 import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
   authoritativeRefresh,
-  DreamerMorningPlan,
   waitUntilAuthoritativeRefresh,
 } from './OracleDreamer'
 
@@ -1562,7 +1561,6 @@ export function ManagerAssistant({
           </button>
         </p>
       ) : null}
-      <DreamerMorningPlan active={open} />
       <ScheduleProposalCards active={open} refreshKey={scheduleProposalEpoch} />
       {confirmReset ? (
         <div className="manager-panel__confirm" role="alertdialog" aria-label="Start a new conversation">

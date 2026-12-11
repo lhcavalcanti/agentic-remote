@@ -38,6 +38,7 @@ import {
 } from './background-task-adapter.js'
 import { SessionStore } from './session-store.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
+import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
@@ -9232,9 +9233,11 @@ describe('AgentService deletion', () => {
         cancel: vi.fn(async () => false),
         probeStartup: vi.fn(probeStartup),
       }
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
-        new FakeCopilotClient(),
+        client,
         async () => [],
         async () => undefined,
         async () => [],
@@ -9272,18 +9275,38 @@ describe('AgentService deletion', () => {
       await service.stop()
     })
 
+    it('rejects an invalid canary session ID before launching or retiring it', async () => {
+      const { service, terminal } = await probeService(async () => undefined)
+      try {
+        await expect(service.probeTerminalStartup('/canary/workspace', undefined, 'not-a-uuid'))
+          .rejects.toThrow('Invalid CLI canary session ID')
+        expect(terminal.probeStartup).not.toHaveBeenCalled()
+        expect(service.store.isRetiredSession('not-a-uuid')).toBe(false)
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('removes a leftover probe\'s files only when it was retired as a probe', async () => {
       const leftover = randomUUID()
       const unrelated = randomUUID()
       const { service, terminal, directory } = await probeService(async () => undefined)
-      Object.assign(terminal, { endLeftoverProbes: vi.fn(async () => [leftover, unrelated]) })
+      const endLeftoverProbes = vi.fn(async (_workspaces: string, ownsProbe: (id: string) => boolean) => {
+        expect(ownsProbe(leftover)).toBe(true)
+        expect(ownsProbe(unrelated)).toBe(false)
+        return [leftover, unrelated]
+      })
+      Object.assign(terminal, { endLeftoverProbes })
       await service.store.retireSessionIds([leftover])
       for (const id of [leftover, unrelated]) await mkdir(sessionFiles(directory, id), { recursive: true })
 
-      await service.probeTerminalStartup('/canary/workspace')
+      const workspaces = path.join(directory, 'cli-canary')
+      await service.retireLeftoverTerminalProbes(workspaces)
 
       await expect(stat(sessionFiles(directory, leftover))).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(sessionFiles(directory, unrelated))).resolves.toBeDefined()
+      await service.endTerminalProbes(workspaces)
+      expect(endLeftoverProbes.mock.calls.map(([dir]) => dir)).toEqual([workspaces, workspaces])
       await service.stop()
     })
 
@@ -13073,6 +13096,140 @@ describe('AgentService deletion', () => {
     // choose from it, with nothing to say the prompt never arrived.
     expect(terminal.send).not.toHaveBeenCalled()
     await service.stop()
+  })
+
+  it.each([
+    ['/home/user/projects', '/home/user/projects'],
+    ['/home/user/projects │ │\n│ │ 2. Research', '/home/user/projects\n2. Research'],
+  ])('recognizes folder trust with only Yes visible below %j', (renderedPath, folder) => {
+    const pane = clippedFolderTrustPane
+      .replace('/home/user/tmp-trust-858-project', renderedPath)
+      .split('\n').filter((line) => !line.includes('2. Yes, and remember')).join('\n')
+    expect(parseTerminalPermission(pane)).toMatchObject({
+      title: `Trust folder for this session: ${folder}`,
+      options: [
+        { optionId: 'terminal:allow' },
+        { optionId: 'terminal:trust-always' },
+        { optionId: 'terminal:stop' },
+      ],
+    })
+    expect(parseTerminalPermission(pane.replace('pgup/pgdn to scroll · ', ''))).toBeUndefined()
+  })
+
+  it.each([
+    ['terminal:allow', 'composer'],
+    ['terminal:trust-always', 'composer'],
+    ['terminal:stop', 'composer'],
+    [undefined, 'composer'],
+    ['terminal:allow', 'owned desktop install'],
+    ['terminal:allow', 'external desktop install'],
+    ['terminal:allow', 'unknown owned overlay'],
+  ] as const)('handles the first message waiting for folder trust with decision %s and %s', async (optionId, nextView) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-folder-trust-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const sessionId = client.session.sessionId
+    const content = 'Synthetic folder trust check'
+    const composer = readyComposer()
+    const desktopInstall = [
+      '╭───────────────────────────────────────────────╮',
+      'THE GITHUB COPILOT APP',
+      'Now generally available!',
+      'Install it now?',
+      '❯ Yes, install      No, thanks',
+      '←/→ to choose · Enter to select · Y / N',
+      '╰───────────────────────────────────────────────╯',
+    ].join('\n')
+    const unknownOverlay = 'Settings\n❯ allowedUrls\n↑/↓ navigate · enter edit · esc close'
+    let pane = clippedFolderTrustPane.replace('/home/user/tmp-trust-858-project', directory)
+    const send = vi.fn(async () => {
+      expect(pane).toBe(composer)
+      return true
+    })
+    const owned = nextView === 'owned desktop install' || nextView === 'unknown owned overlay'
+    const resolveStartupPrompt = vi.fn(async () => {
+      expect(pane).toBe(desktopInstall)
+      pane = composer
+      return true
+    })
+    const terminal = {
+      has: async () => true,
+      send,
+      sendWhenIdle: send,
+      cancel: async () => true,
+      capture: async () => pane,
+      pendingPermission: async () => parseTerminalPermission(pane),
+      ownsStartupPrompt: () => owned && pane !== composer,
+      canHandleStartupPrompt: async (_id: string, captured: string) => owned && captured === desktopInstall,
+      resolveStartupPrompt,
+      replyPermission: async () => {
+        pane = nextView === 'composer' ? composer
+          : nextView === 'unknown owned overlay' ? unknownOverlay : desktopInstall
+        await service.refreshTranscripts()
+        return true
+      },
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: sessionId, cwd: directory, title: 'New terminal session', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => [],
+      async () => undefined,
+      terminal,
+    )
+    await service.start()
+    try {
+      const waiting = await service.sendMessage(sessionId, content)
+      expect(waiting).toMatchObject({ status: 'waiting', queuedPrompts: [{ content }] })
+      const permission = waiting.pendingPermission
+      expect(permission?.options.map((option) => option.optionId))
+        .toEqual(['terminal:allow', 'terminal:trust-always', 'terminal:stop'])
+      expect(send).not.toHaveBeenCalled()
+
+      if (optionId === undefined) {
+        // A redraw can remove the card, but doesn't establish that trust was granted.
+        pane = readyComposer()
+        await service.refreshTranscripts()
+        await service.store.updateStatus(sessionId, 'idle')
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+        expect(service.getSession(sessionId)?.queueState).toMatchObject({
+          state: 'waiting',
+          promptId: waiting.queuedPrompts![0].id,
+          message: expect.stringContaining('Folder trust'),
+        })
+        await expect(service.dispatchQueuedPrompt(sessionId, waiting.queuedPrompts![0].id, content))
+          .rejects.toMatchObject({ statusCode: 409 })
+        expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content }])
+        expect(send).not.toHaveBeenCalled()
+        return
+      }
+      const answered = await service.replyPermission(sessionId, permission!.requestId, optionId)
+      expect(answered.pendingPermission).toBeUndefined()
+      if (nextView === 'external desktop install' || nextView === 'unknown owned overlay') {
+        await vi.waitFor(() => {
+          expect(service.getSession(sessionId)?.queueState?.message).toContain('full-screen view')
+        })
+        expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content }])
+        expect(resolveStartupPrompt).not.toHaveBeenCalled()
+        expect(send).not.toHaveBeenCalled()
+        return
+      }
+      if (optionId !== 'terminal:stop') {
+        await vi.waitFor(() => {
+          expect(send).toHaveBeenCalledWith(sessionId, content)
+          expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+        })
+      } else {
+        expect(answered.queuedPrompts).toEqual([])
+      }
+      await service.refreshTranscripts()
+      expect(send).toHaveBeenCalledTimes(optionId === 'terminal:stop' ? 0 : 1)
+      expect(resolveStartupPrompt).toHaveBeenCalledTimes(nextView === 'owned desktop install' ? 1 : 0)
+    } finally {
+      await service.stop()
+    }
   })
 
   it.each(['external', 'owned-message', 'owned-command'] as const)('requires explicit session-use consent for %s admission', async (mode) => {

@@ -24,6 +24,7 @@ import {
   fixtureActivityDetails,
   fixtureActivityMessages,
   fixtureBackgroundTasks,
+  fixtureComputers,
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 import { scheduleSchema, scheduleRunSchema } from '../shared/schedules'
@@ -3715,6 +3716,47 @@ test.describe('v2-sessions coarse targets', () => {
   })
 })
 
+async function expectRowActionPlacement(row: Locator) {
+  await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '1')
+  const { bounds, contentEnd, controls, run, time, labels } = await row.evaluate((element) => {
+    const style = getComputedStyle(element)
+    const rtl = style.direction === 'rtl'
+    const box = (node: Element) => {
+      const { left, right, top, bottom } = node.getBoundingClientRect()
+      return { start: rtl ? -right : left, end: rtl ? -left : right, top, bottom }
+    }
+    const bounds = box(element)
+    const run = element.querySelector('.session-origin-run-link')
+    return {
+      bounds,
+      contentEnd: bounds.end - parseFloat(style.paddingInlineEnd) - parseFloat(style.borderInlineEndWidth),
+      controls: box(element.querySelector('.session-item__controls')!),
+      run: run ? box(run) : null,
+      time: box(element.querySelector('time')!),
+      labels: Array.from(element.querySelectorAll(
+        '.session-state, .session-item__text > strong, .session-item__cwd, .session-item__computer',
+      ), (label) => ({ name: label.className || label.tagName, ...box(label) })),
+    }
+  })
+  expect(Math.abs((run ?? controls).end - contentEnd), 'row content end').toBeLessThanOrEqual(1)
+  expect(controls.start).toBeGreaterThanOrEqual(bounds.start)
+  expect(controls.end).toBeLessThanOrEqual(bounds.end)
+  expect(controls.top).toBeGreaterThanOrEqual(bounds.top)
+  expect(controls.bottom).toBeLessThanOrEqual(bounds.bottom)
+  for (const label of labels) {
+    expect(controls.start < label.end && label.start < controls.end &&
+      controls.top < label.bottom && label.top < controls.bottom, `${label.name} overlap`).toBe(false)
+  }
+  if (run) {
+    expect(run.start - controls.end).toBeGreaterThanOrEqual(0)
+    expect(run.start - controls.end).toBeLessThanOrEqual(8)
+    expect(Math.abs(run.bottom - controls.bottom)).toBeLessThanOrEqual(1)
+  } else {
+    expect(controls.start < time.end && time.start < controls.end &&
+      controls.top < time.bottom && time.top < controls.bottom, 'time slot overlap').toBe(true)
+  }
+}
+
 for (const viewport of [uiViewports[0], phone]) {
   test.describe(`v2-sessions fidelity ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
@@ -3818,9 +3860,19 @@ for (const viewport of [uiViewports[0], phone]) {
           expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
           const close = row.getByRole('button', { name: `Close ${failed.title}` })
           const controls = (await row.locator('.session-item__controls').boundingBox())!
-          expect(controls.y).toBeGreaterThanOrEqual(Math.max(runBox.y + runBox.height, timeBox.y + timeBox.height))
+          expect(controls.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height)
+          await expectRowActionPlacement(row)
           await expectTouchTargets([close], { width: minimum, height: minimum })
           expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
+          await expect(row).toHaveScreenshot('desktop-v2-sessions-scheduled-row-actions.png', lockedScreenshot)
+          await page.mouse.move(0, 0)
+          await row.evaluate((element) => element.setAttribute('dir', 'rtl'))
+          await row.locator('.session-item__open').focus()
+          await page.keyboard.press('Tab')
+          await expect(run).toBeFocused()
+          await page.keyboard.press('Tab')
+          await expect(close).toBeFocused()
+          await expectRowActionPlacement(row)
         }
         await expectTouchTargets([run], { width: minimum, height: minimum })
         await run.click()
@@ -3835,6 +3887,72 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
+  test('keeps both computer and folder labels visible in narrow category rows', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+    try {
+      const computerName = 'Studio computer for the complete field guide recovery review'
+      await page.route('**/api/computers', (route) => route.fulfill({
+        json: { computers: fixtureComputers.map((computer) =>
+          computer.id === 'fixture-studio' ? { ...computer, name: computerName } : computer) },
+      }))
+      await page.reload()
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      await page.addStyleTag({
+        content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+      })
+      const scroll = list.locator('.session-list__scroll')
+      expect(await scroll.evaluate((element) => element.getBoundingClientRect().width - element.clientWidth)).toBe(17)
+      const row = list.locator('.session-category__sessions .session-item').filter({
+        has: page.getByText('Draft the weekly summary', { exact: true }),
+      })
+      await expect(row.locator('.session-item__computer')).toHaveText(computerName)
+      const expectVisibleDetails = async (scene: string) => {
+        const { visibleText, overlap } = await row.evaluate((element) => {
+          const [computer, folder, time] = ['.session-item__computer', '.session-item__cwd', 'time']
+            .map((selector) => element.querySelector(selector)!)
+          const visibleText = [computer, folder].map((label) => {
+            const range = document.createRange()
+            range.selectNodeContents(label)
+            const text = range.getBoundingClientRect()
+            const box = label.getBoundingClientRect()
+            return Math.max(0, Math.min(text.right, box.right) - Math.max(text.left, box.left))
+          })
+          const [first, second, third] = [computer, folder, time].map((label) => label.getBoundingClientRect())
+          const intersects = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+          return {
+            visibleText,
+            overlap: intersects(first, second) || intersects(first, third) || intersects(second, third),
+          }
+        })
+        expect(visibleText[0], `${scene}: computer text`).toBeGreaterThanOrEqual(24)
+        expect(visibleText[1], `${scene}: folder text`).toBeGreaterThanOrEqual(24)
+        expect(overlap, `${scene}: computer, folder and time overlap`).toBe(false)
+      }
+      for (const width of [220, 300]) {
+        if (width === 300) {
+          for (const key of ['Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowRight', 'ArrowRight']) {
+            await resizer.press(key)
+          }
+        }
+        await expect(resizer).toHaveAttribute('aria-valuenow', String(width))
+        for (const direction of ['ltr', 'rtl']) {
+          await list.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
+          await page.mouse.move(0, 0)
+          await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
+          await expectVisibleDetails(`${width}px ${direction} at rest`)
+          await row.getByText('Draft the weekly summary', { exact: true }).hover()
+          await expectRowActionPlacement(row)
+          await expectVisibleDetails(`${width}px ${direction} on hover`)
+        }
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('opens the row from its center even after hover controls appear', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')
     try {
@@ -3843,20 +3961,39 @@ test.describe('v2-sessions narrow desktop', () => {
       await expect(resizer).toHaveAttribute('aria-valuenow', '220')
       const title = page.getByRole('navigation', { name: 'Sessions', exact: true }).getByText('Review session recovery', { exact: true })
       const box = (await title.boundingBox())!
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       const row = page.locator('.session-item').filter({
         has: page.getByText('Review session recovery', { exact: true }),
       })
+      const actions = row.locator('.session-item__controls')
+      const close = actions.getByRole('button', { name: 'Close Review session recovery' })
+      const hide = actions.getByRole('button', { name: 'Hide Review session recovery from the list' })
+      const unread = actions.getByRole('button', { name: /^Mark Review session recovery as (unread|read)$/ })
       const time = row.locator('time')
-      const timeBox = (await time.boundingBox())!
-      await page.mouse.move(timeBox.x + timeBox.width / 2, timeBox.y + timeBox.height / 2)
-      expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
       await expect(time).toHaveAttribute('title', /^Last activity:/)
-      await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '1')
-      await expectTouchTargets([row.getByRole('button', { name: 'Close Review session recovery' })], { width: 32, height: 32 })
+      const lastActivity = await time.getAttribute('title')
+      const state = row.locator('.session-state')
+      await state.hover()
+      expect(await state.evaluate((element) => element.matches(':hover'))).toBe(true)
+      await expect(actions).toHaveCSS('opacity', '1')
+      expect((await state.getAttribute('title'))?.split('\n')).toContain(lastActivity)
+      await expect(row.locator('.session-item__open')).not.toHaveAccessibleName(/Last activity:/)
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await expectRowActionPlacement(row)
+      await expectTouchTargets([close, hide, unread], { width: 32, height: 32 })
+      await expect(row).toHaveScreenshot('desktop-v2-sessions-row-actions.png', lockedScreenshot)
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       await expect(page.locator('.conversation-header')).toContainText('Review session recovery')
       await expect(page.getByRole('dialog', { name: /^Close session/ })).toHaveCount(0)
+      await page.mouse.move(0, 0)
+      await page.getByRole('searchbox', { name: 'Search sessions' }).focus()
+      await expect(actions).toHaveCSS('opacity', '0')
+      await row.evaluate((element) => element.setAttribute('dir', 'rtl'))
+      await row.locator('.session-item__open').focus()
+      for (const action of [close, hide, unread]) {
+        await page.keyboard.press('Tab')
+        await expect(action).toBeFocused()
+        await expectRowActionPlacement(row)
+      }
     } finally {
       fixture.assertHealthy()
     }

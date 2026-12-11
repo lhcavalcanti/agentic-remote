@@ -477,6 +477,24 @@
     min-inline-size: 6ch;
   }
 
+  :root[data-ui="v2"] .session-item__body:has(.session-item__computer):not(:has(> .session-origin-run-link)) {
+    container: category-session-body / inline-size;
+  }
+
+  @container category-session-body (inline-size < 12rem) {
+    /* Keep both labels on their own line above the shared time and action slot. */
+    :root[data-ui="v2"] .session-item__where {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: var(--space-1);
+    }
+
+    :root[data-ui="v2"] .session-item__time {
+      grid-column: 1 / -1;
+      min-block-size: calc(var(--target-min) - var(--space-2));
+    }
+  }
+
   :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link) > .session-item__open {
     padding-block-end: var(--target-min);
   }

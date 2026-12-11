@@ -3887,7 +3887,7 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
-  test('keeps the folder visible beside a long computer name in a category', async ({ page, baseURL }) => {
+  test('keeps both computer and folder labels visible in narrow category rows', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')
     try {
       const computerName = 'Studio computer for the complete field guide recovery review'
@@ -3898,16 +3898,56 @@ test.describe('v2-sessions narrow desktop', () => {
       await page.reload()
       const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
       for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
-      await expect(resizer).toHaveAttribute('aria-valuenow', '220')
-      const row = page.locator('.session-category__sessions .session-item').filter({
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      await page.addStyleTag({
+        content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+      })
+      const scroll = list.locator('.session-list__scroll')
+      expect(await scroll.evaluate((element) => element.getBoundingClientRect().width - element.clientWidth)).toBe(17)
+      const row = list.locator('.session-category__sessions .session-item').filter({
         has: page.getByText('Draft the weekly summary', { exact: true }),
       })
       await expect(row.locator('.session-item__computer')).toHaveText(computerName)
-      const folder = row.locator('.session-item__cwd')
-      await expect(folder).toBeVisible()
-      expect((await folder.boundingBox())!.width).toBeGreaterThanOrEqual(24)
-      await row.locator('.session-item__open').focus()
-      await expectRowActionPlacement(row)
+      const expectVisibleDetails = async (scene: string) => {
+        const { visibleText, overlap } = await row.evaluate((element) => {
+          const [computer, folder, time] = ['.session-item__computer', '.session-item__cwd', 'time']
+            .map((selector) => element.querySelector(selector)!)
+          const visibleText = [computer, folder].map((label) => {
+            const range = document.createRange()
+            range.selectNodeContents(label)
+            const text = range.getBoundingClientRect()
+            const box = label.getBoundingClientRect()
+            return Math.max(0, Math.min(text.right, box.right) - Math.max(text.left, box.left))
+          })
+          const [first, second, third] = [computer, folder, time].map((label) => label.getBoundingClientRect())
+          const intersects = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+          return {
+            visibleText,
+            overlap: intersects(first, second) || intersects(first, third) || intersects(second, third),
+          }
+        })
+        expect(visibleText[0], `${scene}: computer text`).toBeGreaterThanOrEqual(24)
+        expect(visibleText[1], `${scene}: folder text`).toBeGreaterThanOrEqual(24)
+        expect(overlap, `${scene}: computer, folder and time overlap`).toBe(false)
+      }
+      for (const width of [220, 300]) {
+        if (width === 300) {
+          for (const key of ['Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowRight', 'ArrowRight']) {
+            await resizer.press(key)
+          }
+        }
+        await expect(resizer).toHaveAttribute('aria-valuenow', String(width))
+        for (const direction of ['ltr', 'rtl']) {
+          await list.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
+          await page.mouse.move(0, 0)
+          await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
+          await expectVisibleDetails(`${width}px ${direction} at rest`)
+          await row.getByText('Draft the weekly summary', { exact: true }).hover()
+          await expectRowActionPlacement(row)
+          await expectVisibleDetails(`${width}px ${direction} on hover`)
+        }
+      }
     } finally {
       fixture.assertHealthy()
     }

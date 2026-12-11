@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { TERMINAL_STARTUP_TIMEOUT_MS } from '../shared/terminal-timing.js'
-import { readFile, readlink, realpath, stat } from 'node:fs/promises'
+import { lstat, readFile, readlink, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -657,6 +657,27 @@ export class TmuxTerminalSessionController
     }
     const root = await canonicalDirectory(workspaces)
     if (!root) return []
+    const workspaceName = (directory: string) => /^workspace-[a-z\d]{6}$/iu.test(path.basename(directory))
+    const ownsWorkspace = async (id: string, startPath: string, currentPath: string) => {
+      // Old tmux can omit pane_start_path. Never override a reported foreign
+      // path; a marker is enough only with no path or a missing local workspace.
+      const directory = startPath || currentPath
+      if (!directory) return hasCliCanaryProbeMarker(root, id)
+      const canonical = await canonicalDirectory(directory)
+      if (canonical) {
+        return canonical === root || (path.dirname(canonical) === root && workspaceName(canonical))
+      }
+      const missing = startPath || currentPath.replace(/ \(deleted\)$/u, '')
+      if (!workspaceName(missing) || await canonicalDirectory(path.dirname(missing)) !== root) return false
+      try {
+        // A dangling symlink is still an entry, not a deleted workspace.
+        await lstat(missing)
+        return false
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        return hasCliCanaryProbeMarker(root, id)
+      }
+    }
     let listed = ''
     try {
       listed = (await execFileAsync('tmux', [
@@ -673,15 +694,9 @@ export class TmuxTerminalSessionController
       const probe = probes.get(name) ?? { pids: [] }
       probe.pids.push(Number(pid))
       const id = /--session-id\s+([0-9a-f-]{36})(?:\s|$)/iu.exec(command)?.[1]
-      if (id && name === `${PROBE_SESSION_PREFIX}${id.slice(0, 8)}` && ownsProbe(id)) {
-        // tmux 3.2a omits pane_start_path. Never override a reported foreign
-        // path, and when neither path is available require the local marker.
-        const directory = startPath || currentPath
-        const canonical = await canonicalDirectory(directory)
-        const owned = directory
-          ? canonical && (canonical === root || (path.dirname(canonical) === root && /^workspace-[a-z\d]{6}$/iu.test(path.basename(canonical))))
-          : await hasCliCanaryProbeMarker(root, id)
-        if (owned) probe.sessionId = id
+      if (id && name === `${PROBE_SESSION_PREFIX}${id.slice(0, 8)}` &&
+          ownsProbe(id) && await ownsWorkspace(id, startPath, currentPath)) {
+        probe.sessionId = id
       }
       probes.set(name, probe)
     }

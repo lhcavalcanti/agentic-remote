@@ -216,8 +216,14 @@ describe('owners of sessions started in a scope', () => {
     const marked = randomUUID()
     const unverified = randomUUID()
     const escaped = randomUUID()
+    const deleted = randomUUID()
+    const deletedLegacy = randomUUID()
+    const foreignMissing = randomUUID()
+    const unmarkedMissing = randomUUID()
+    const dangling = randomUUID()
     const foreignWorkspace = `${workspaces}-other/workspace-d4e5f6`
     const symlinkedWorkspace = `${workspaces}/workspace-q1r2s3`
+    const danglingWorkspace = `${workspaces}/workspace-l1i2n3`
     const panes = [
       [leftover, 4242, `${workspaces}/workspace-a1b2c3`, ''],
       [foreign, 4243, foreignWorkspace, workspaces],
@@ -226,6 +232,11 @@ describe('owners of sessions started in a scope', () => {
       [marked, 4246, '', ''],
       [unverified, 4247, '', ''],
       [escaped, 4248, symlinkedWorkspace, workspaces],
+      [deleted, 4249, `${alias}/cli-canary/workspace-abc901`, ''],
+      [deletedLegacy, 4250, '', `${workspaces}/workspace-abc902 (deleted)`],
+      [foreignMissing, 4251, `${workspaces}-other/workspace-abc903`, ''],
+      [unmarkedMissing, 4252, `${workspaces}/workspace-abc904`, ''],
+      [dangling, 4253, danglingWorkspace, ''],
     ] as const
     const killed: string[] = []
     vi.spyOn(process, 'kill').mockImplementation(() => {
@@ -253,11 +264,15 @@ describe('owners of sessions started in a scope', () => {
       await mkdir(foreignWorkspace, { recursive: true })
       await symlink(path.dirname(workspaces), alias)
       await symlink(foreignWorkspace, symlinkedWorkspace)
-      await writeFile(path.join(workspaces, `probe-${marked}`), '')
+      await symlink(`${foreignWorkspace}-missing`, danglingWorkspace)
+      for (const id of [marked, escaped, deleted, deletedLegacy, foreignMissing, dangling]) {
+        await writeFile(path.join(workspaces, `probe-${id}`), '')
+      }
+      const owned = [leftover, legacy, marked, deleted, deletedLegacy]
       await expect(new TmuxTerminalSessionController().endLeftoverProbes(
         path.join(alias, 'cli-canary'), (id) => id !== unretired,
-      )).resolves.toEqual([leftover, legacy, marked])
-      expect(killed).toEqual([leftover, legacy, marked].map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
+      )).resolves.toEqual(owned)
+      expect(killed).toEqual(owned.map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

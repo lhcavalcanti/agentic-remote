@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { DreamerSnapshot } from '../shared/dreamer'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
+import { oracleLauncher } from './ui-scenes'
 import { createWorkspaceFixtureState, FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
 
 // Several windows tall, so only the transcript's own scroll can hold it.
@@ -56,6 +58,89 @@ async function openDockedOracle(page: Page) {
   await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
   await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
 }
+
+const followUpTitle = 'Review the checklist'
+const dreamerWithTasks: DreamerSnapshot = {
+  available: true,
+  revision: 3,
+  settings: { enabled: true, timeZone: 'UTC' },
+  plan: {
+    id: 'fixture-morning-plan',
+    localDate: FIXTURE_NOW.slice(0, 10),
+    createdAt: FIXTURE_NOW,
+    timeZone: 'UTC',
+    coverage: [],
+    omitted: 0,
+    items: [{ id: 'review', label: followUpTitle, reason: 'Follow up on the draft.', source: 'task', taskId: 'fixture-review', status: 'pending' }],
+  },
+  tasks: [{
+    id: 'fixture-review', revision: 1, title: followUpTitle, summary: 'The draft is ready.',
+    nextAction: 'Read the draft.', owner: 'user', status: 'ready', sourceEventIds: [], attempts: [],
+    createdAt: FIXTURE_NOW, updatedAt: FIXTURE_NOW,
+  }],
+}
+
+for (const viewport of [
+  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  for (const uiV2 of [false, true]) {
+    test(`omits Dreamer from ${viewport.name} Oracle with UI v2 ${uiV2 ? 'on' : 'off'}`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height })
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2 }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, knowledgeMode: 'hidden', manager: longConversation(), state, dreamer: dreamerWithTasks,
+      })
+      try {
+        // The socket's startup refresh still reads Dreamer independently of Oracle.
+        const [startupDreamer] = await Promise.all([
+          page.waitForResponse((response) =>
+            response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/manager/dreamer'),
+          page.goto(fixture.url),
+        ])
+        expect(await startupDreamer.json()).toEqual(dreamerWithTasks)
+        if (uiV2) await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const launcher = oracleLauncher(page)
+        await expect(launcher).toBeVisible()
+        const reads = () => fixture.requests.filter(({ path }) => path.startsWith('/api/manager/dreamer')).length
+        const beforeOpen = reads()
+        await launcher.click()
+        const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).toBeVisible()
+        await expect(oracle).not.toContainText(/Morning plan|Loading Dreamer|Retry Dreamer/)
+        await expect(oracle).not.toContainText(followUpTitle)
+        expect(reads()).toBe(beforeOpen)
+      } finally { fixture.assertHealthy() }
+    })
+  }
+}
+
+test('still loads and saves Dreamer in Oracle Settings', async ({ page, baseURL }) => {
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true }
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: baseURL!, knowledgeMode: 'hidden', manager: longConversation(), state, dreamer: dreamerWithTasks,
+  })
+  try {
+    await page.goto(fixture.url)
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+    await oracleLauncher(page).click()
+    await page.getByRole('dialog', { name: 'Oracle', exact: true }).getByRole('button', { name: /^Oracle model:/ }).click()
+    const dreamer = page.getByRole('main', { name: 'App settings' }).getByRole('region', { name: 'Dreamer settings' })
+    const enabled = dreamer.getByRole('checkbox', { name: 'Enable Dreamer' })
+    const timezone = dreamer.getByRole('textbox', { name: 'Dreamer timezone' })
+    await expect(enabled).toBeChecked()
+    await expect(timezone).toHaveValue('UTC')
+    await enabled.uncheck()
+    await timezone.fill('Europe/Berlin')
+    const saved = page.waitForRequest((request) =>
+      request.method() === 'PUT' && new URL(request.url()).pathname === '/api/manager/dreamer/settings')
+    await dreamer.getByRole('button', { name: 'Save Dreamer' }).click()
+    expect((await saved).postDataJSON()).toEqual({ revision: 3, enabled: false, timeZone: 'Europe/Berlin' })
+    await expect(dreamer.getByRole('status')).toHaveText('Dreamer settings saved.')
+  } finally { fixture.assertHealthy() }
+})
 
 test('returns focus to the Oracle model button after switching UI versions in Settings', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 })

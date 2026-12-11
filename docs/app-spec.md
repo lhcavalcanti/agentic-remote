@@ -1342,33 +1342,30 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   before success. Disable, expiry, shutdown and restart MUST prevent stale
   workers from replacing a committed plan. Bounds and storage failures MUST
   be reported without silently resetting state.
-- While Dreamer is enabled, Oracle MUST present the dated morning plan with
-  priority reorder, skip and restore. While disabled, Oracle MUST hide the
-  Morning plan card without deleting any saved plan or follow-up tasks.
-  Re-enabling Dreamer shows the retained work again. Memory and carried review
-  items MAY also be marked done as plan review state. A session-derived item
-  MUST NOT expose generic **Done**:
-  only a trusted completion proposal may expose **Review completion**, and an
-  explicit confirmation MUST re-read the exact message and persist bounded
+- The Oracle panel MUST NOT display the Morning plan, task review controls,
+  or Dreamer loading and retry states. Opening the panel MUST NOT fetch Dreamer.
+  Settings retains enablement and timezone controls. The hub retains saved
+  plans, follow-up tasks and the review API. Memory and carried review items
+  MAY be marked done as plan review state. A session-derived item MUST NOT be
+  marked done without trusted completion evidence. An explicit confirmation
+  MUST re-read the exact message and persist bounded
   provenance before marking the item done. The same item/evidence pair MUST be
   idempotent; changed, missing, plain-text, background-agent, or failed-tool
   evidence MUST be refused. Completion evidence older than the latest root user
   turn MUST also be refused. These actions MUST never prompt, resume, stop,
   close, or otherwise mutate a session. Concurrent stale edits MUST be refused
   and refreshed.
-- Refresh and evidence retry MUST reload and reconcile authoritative sessions,
-  live background tasks and the current Dreamer plan without duplicating cards
-  or discarding the active draft/order. Offline, pending, stale and error states
+- The app-wide authoritative refresh MUST still reload and reconcile sessions,
+  live background tasks and Dreamer. Offline, pending, stale and error states
   MUST remain distinct and actionable. Background Tasks is the live provider
-  task surface; the morning plan is durable review state. Review edits affect
-  only the latter, while both participate in the same authoritative refresh.
+  task surface; the stored morning plan is durable review state.
   A hub without Dreamer answers 503; that MUST count as its answer, not a
   failed refresh. Only the session list's own failure MAY report sessions as
   failed to load; a failure reading the selected session, Oracle, or Dreamer
   MUST only mark the data stale.
 - A journal-derived plan item is a suggestion only. It MUST say that Oracle has
-  not investigated or assigned the work, MUST NOT expose a generic completion
-  action, and MUST NOT be treated as execution evidence. Asking Oracle to
+  not investigated or assigned the work, MUST NOT allow generic completion,
+  and MUST NOT be treated as execution evidence. Asking Oracle to
   investigate MUST create or reuse a durable task with an owner, next action,
   status and replay-safe source identity before the suggestion is retired.
   The task MUST retain its source plan/item identity, and the suggestion MUST
@@ -1376,8 +1373,6 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   investigation requests, including carried session suggestions, MUST reuse
   that task and attempt. A retry after a lost response MUST reuse the
   original investigation request ID with the latest loaded plan revision.
-  A refresh started before an investigation or dispatch failed MUST NOT
-  clear the failure feedback.
 - Durable Oracle tasks MAY be created from the existing proactive lifecycle
   inbox or an explicit Morning Plan investigation. They MUST persist before
   inbox acknowledgement or execution dispatch, use idempotent request IDs, and
@@ -1404,8 +1399,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   attempt. Journal text, assistant prose, task labels, idle state and failed
   tools MUST NOT imply completion. Late evidence from an older attempt MAY
   update that attempt's history but MUST NOT replace the current attempt's
-  status. User-owned tasks instead MUST expose explicit **Mark complete** and
-  **Dismiss** actions; either terminal disposition MUST be durable,
+  status. User-owned tasks instead require an explicit completion or dismissal
+  request; either terminal disposition MUST be durable,
   idempotent and release active-task capacity.
 - Oracle-owned findings MUST include an executable prompt. Task-origin Oracle
   turns MAY create, continue, answer or cancel execution sessions only for the
@@ -1421,7 +1416,7 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   durable lookup rather than depending on the bounded public Oracle snapshot.
 - Every successful Dreamer or task mutation MUST return the reconciled
   authoritative plan, task, evidence and available action projection in that
-  response; the UI MUST NOT temporarily lose task controls until refresh.
+  response.
 - While enabled and available, Dreamer MUST refresh session progress at start,
   on enablement and every 5 minutes, without a model call or a morning-plan
   rewrite:
@@ -1455,10 +1450,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   text MUST be single-line, bounded, escaped and labelled untrusted data.
   Proactive turns MUST NOT receive it, and an unreadable cache MUST NOT block
   an answer.
-- Dreamer settings and, while Dreamer is enabled, the morning plan MUST show
-  the last refresh time, unreachable computers and any refresh error;
-  settings also show the next refresh. There is no manual refresh or extra
-  setting.
+- Dreamer settings MUST show the last and next refresh times, unreachable
+  computers and any refresh error. There is no manual progress refresh or
+  extra setting.
 - Dreamer MUST NOT raise overnight notifications, send speech or automatically
   dispatch work. Proactive analysis uses the existing hub lifecycle stream and
   durable Oracle queue; execution begins only from an explicit task action.

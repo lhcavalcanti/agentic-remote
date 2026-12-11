@@ -6,6 +6,20 @@ import { PhoneNavBar } from './PhoneNavBar'
 
 afterEach(cleanup)
 
+it('orders the phone navigation buttons from Settings to New session', () => {
+  const actions = { onOracle: vi.fn(), onSessions: vi.fn(), onSettings: vi.fn(), onNewSession: vi.fn() }
+  render(<PhoneNavBar {...actions}
+    oracle={{ available: true, status: 'idle', unread: false, queued: 0 }}
+    needsCount={0} oracleOpen={false} sessionsOpen={false} />)
+
+  expect(screen.getAllByRole('button')).toEqual([
+    screen.getByRole('button', { name: 'Settings' }),
+    screen.getByRole('button', { name: 'Sessions' }),
+    screen.getByRole('button', { name: 'Oracle' }),
+    screen.getByRole('button', { name: 'New session' }),
+  ])
+})
+
 it('offers navigation and starts New session only on activation', () => {
   const actions = { onOracle: vi.fn(), onSessions: vi.fn(), onSettings: vi.fn(), onNewSession: vi.fn() }
   render(<PhoneNavBar {...actions}

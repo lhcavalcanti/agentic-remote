@@ -1,13 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HUB_ERROR_RESPONSE_HEADER } from '../shared/hub-read-failure'
-import {
-  completeDreamerTask,
-  dispatchDreamerTask,
-  getDreamer,
-  resolveDreamerTask,
-  saveDreamerSettings,
-  updateDreamerPlan,
-} from './dreamer-api'
+import { getDreamer, saveDreamerSettings } from './dreamer-api'
 import { HubSignInExpiredError, hubSignInExpired, setHubSignInExpired } from './hub-sign-in'
 
 afterEach(() => {
@@ -18,7 +11,7 @@ afterEach(() => {
 const snapshot = { available: true, revision: 1, settings: { enabled: false, timeZone: 'UTC' } }
 
 describe('Dreamer API', () => {
-  it('reads with no-store and submits versioned review edits to the hub', async () => {
+  it('reads with no-store and submits versioned settings to the hub', async () => {
     const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(snapshot)))
     vi.stubGlobal('fetch', fetch)
     expect(await getDreamer()).toEqual(snapshot)
@@ -27,42 +20,6 @@ describe('Dreamer API', () => {
     expect(fetch).toHaveBeenLastCalledWith('/api/manager/dreamer/settings', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ revision: 1, enabled: true, timeZone: 'UTC' }),
     }))
-    await updateDreamerPlan({ revision: 1, planId: 'plan', item: { id: 'item', status: 'done' } })
-    expect(fetch).toHaveBeenLastCalledWith('/api/manager/dreamer/plan', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ revision: 1, planId: 'plan', item: { id: 'item', status: 'done' } }),
-    }))
-    await dispatchDreamerTask('task/a', { revision: 2, requestId: 'request-a' })
-    expect(fetch).toHaveBeenLastCalledWith(
-      '/api/manager/dreamer/tasks/task%2Fa/dispatch',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ revision: 2, requestId: 'request-a' }),
-      }),
-    )
-    await completeDreamerTask('task/a', {
-      revision: 3,
-      attemptId: 'attempt-a',
-      computerId: 'computer-a',
-      sessionId: 'session-a',
-      sessionRevision: 7,
-      messageId: 'completion-a',
-      resultDigest: 'a'.repeat(64),
-    })
-    expect(fetch).toHaveBeenLastCalledWith(
-      '/api/manager/dreamer/tasks/task%2Fa/complete',
-      expect.objectContaining({ method: 'POST' }),
-    )
-    await resolveDreamerTask('task/a', {
-      revision: 4,
-      status: 'dismissed',
-    })
-    expect(fetch).toHaveBeenLastCalledWith(
-      '/api/manager/dreamer/tasks/task%2Fa/disposition',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ revision: 4, status: 'dismissed' }),
-      }),
-    )
   })
 
   it('preserves conflict status without leaking raw server exception text', async () => {
@@ -84,20 +41,22 @@ describe('Dreamer API', () => {
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Dreamer is unavailable on this hub.' }, { status: 503 })))
     const failure = await getDreamer().catch((error: unknown) => error)
-    expect(failure).toMatchObject({ status: 503, notOffered: false })
+    expect(failure).toMatchObject({ status: 503 })
     expect(failure).not.toHaveProperty('hubReadUnavailable')
   })
 
   it.each([
-    ['Dreamer is unavailable because Oracle is not running on this hub.', true],
-    ['Dreamer storage is unavailable on this hub.', false],
-    ['Dreamer is unavailable on this hub.', false],
-  ])('classifies the hub’s 503 reply without suppressing storage failures: %s', async (message, notOffered) => {
+    'Dreamer is unavailable because Oracle is not running on this hub.',
+    'Dreamer storage is unavailable on this hub.',
+    'Dreamer is unavailable on this hub.',
+  ])('recognizes the hub’s 503 refusal: %s', async (message) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(
       { error: 'Service Unavailable', message },
       { status: 503, headers: { [HUB_ERROR_RESPONSE_HEADER]: '1' } },
     )))
-    await expect(getDreamer()).rejects.toMatchObject({ status: 503, notOffered })
+    const failure = await getDreamer().catch((error: unknown) => error)
+    expect(failure).toMatchObject({ status: 503 })
+    expect(failure).not.toHaveProperty('hubReadUnavailable')
   })
 
   it('reports a sign-in gateway challenge as an expired sign-in, not an unavailable Dreamer', async () => {

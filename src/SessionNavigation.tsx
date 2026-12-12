@@ -110,27 +110,31 @@ export function SessionState({ presentation, activityTitle }: {
   )
 }
 
-function CompactSessionText({ title, unread, state, session, details }: {
+function CompactSessionText({ title, unread, state, session, details, time }: {
   title: string
   unread?: boolean
   state: ReactNode
   session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance'>
   details: ReactNode
+  time?: ReactNode
 }) {
   const mode = executionModeName(session.executionMode)
   return (
     <span className="session-item__text session-item__text--compact">
       {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
       <strong>{title}</strong>
+      {session.provenance?.origin !== 'user'
+        ? <SessionOriginBadge compact provenance={session.provenance} /> : null}
       {state}
       <small className="session-item__where">
-        {session.provenance?.origin !== 'user'
-          ? <SessionOriginBadge compact provenance={session.provenance} /> : null}
-        <span className="session-item__identity">
-          <span className="session-item__provider">{session.provider === 'claude' ? 'Claude' : 'Copilot'}</span>
-          {mode ? ` · ${mode}` : null}{' · '}
+        <span className="session-item__details">
+          <span className="session-item__identity">
+            <span className="session-item__provider">{session.provider === 'claude' ? 'Claude' : 'Copilot'}</span>
+            {mode ? ` · ${mode}` : null}<span className="session-item__separator">{' · '}</span>
+          </span>
+          {details}
         </span>
-        {details}
+        {time}
       </small>
     </span>
   )
@@ -316,10 +320,12 @@ function SortableSessionItem({
     <>
       {showComputer ? <span className="session-item__computer">{computerName}</span> : null}
       <span className="session-item__cwd">{shortPath(session.cwd)}</span>
-      <time className="session-item__time" dateTime={activity.dateTime} title={activity.title}>
-        {activity.label}
-      </time>
     </>
+  )
+  const time = (
+    <time className="session-item__time" dateTime={activity.dateTime} title={activity.title}>
+      {activity.label}
+    </time>
   )
   const tasks = !uiV2 && runningBackgroundTasks > 0 ? (
     <button
@@ -390,13 +396,13 @@ function SortableSessionItem({
           {...dragsRow}
         >
           {uiV2 ? (
-            <CompactSessionText title={session.title} unread={unread} state={state} session={session} details={details} />
+            <CompactSessionText title={session.title} unread={unread} state={state} session={session} details={details} time={time} />
           ) : (
             <span className="session-item__text">
               {badges}
               {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
               <strong>{session.title}</strong>
-              <small className="session-item__where">{details}</small>
+              <small className="session-item__where">{details}{time}</small>
             </span>
           )}
         </button>

@@ -3734,7 +3734,7 @@ async function expectRowActionPlacement(row: Locator) {
       run: run ? box(run) : null,
       time: box(element.querySelector('time')!),
       labels: Array.from(element.querySelectorAll(
-        '.session-state, .session-item__text > strong, .session-item__cwd, .session-item__computer',
+        '.session-state, .session-item__text > strong, .session-item__cwd, .session-item__computer, .session-item__identity, .session-origin-badge',
       ), (label) => ({ name: label.className || label.tagName, ...box(label) })),
     }
   })
@@ -3853,9 +3853,9 @@ for (const viewport of [uiViewports[0], phone]) {
         const origin = row.getByRole('img', { name: /^Started by schedule/ })
         await expect(details.getByText('Copilot', { exact: true })).toBeVisible()
         await expect(origin).toBeVisible()
-        const detailsBox = (await details.boundingBox())!
+        const text = (await row.locator('.session-item__text').boundingBox())!
         const originBox = (await origin.boundingBox())!
-        expect(originBox.x + originBox.width).toBeLessThanOrEqual(detailsBox.x + detailsBox.width)
+        expect(originBox.x + originBox.width).toBeLessThanOrEqual(text.x + text.width)
         const run = row.getByRole('link', { name: 'View run from schedule Morning field guide review' })
         const title = (await row.locator('.session-item__text > strong').boundingBox())!
         const runBox = (await run.boundingBox())!
@@ -3899,7 +3899,7 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
-  test('keeps both computer and folder labels visible in narrow category rows', async ({ page, baseURL }) => {
+  test('keeps identity and folder visible in narrow rows, including category origins', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')
     try {
       const computerName = 'Studio computer for the complete field guide recovery review'
@@ -3919,9 +3919,13 @@ test.describe('v2-sessions narrow desktop', () => {
       const row = list.locator('.session-category__sessions .session-item').filter({
         has: page.getByText('Draft the weekly summary', { exact: true }),
       })
+      const groupRow = list.locator('.session-item').filter({
+        has: page.getByText('Check handbook links', { exact: true }),
+      })
+      const categorySession = fixture.state.sessions.find((session) => session.id === IDLE_SESSION_ID)!
       await expect(row.locator('.session-item__computer')).toHaveText(computerName)
       await expect(row.locator('.session-state > .status-dot')).toBeHidden()
-      const expectTwoLines = async (scene: string) => {
+      const expectTwoLines = async (scene: string, atRest: boolean) => {
         const { height, title, state, dot, details, folder, computer, time } = await row.evaluate((element) => {
           const rtl = getComputedStyle(element).direction === 'rtl'
           const box = (selector: string) => {
@@ -3939,39 +3943,61 @@ test.describe('v2-sessions narrow desktop', () => {
             time: box('time'),
           }
         })
-        expect(height, scene).toBeGreaterThanOrEqual(50)
-        expect(height, scene).toBeLessThanOrEqual(56)
+        if (atRest) {
+          expect(height, scene).toBeGreaterThanOrEqual(50)
+          expect(height, scene).toBeLessThanOrEqual(56)
+          expect(Math.abs(folder.center - time.center), scene).toBeLessThanOrEqual(2)
+        }
         expect(dot.end, scene).toBeLessThanOrEqual(title.start)
         expect(title.end, scene).toBeLessThanOrEqual(state.start)
         expect(Math.abs(state.center - title.center), scene).toBeLessThanOrEqual(2)
         expect(Math.abs(dot.center - title.center), scene).toBeLessThanOrEqual(2)
         expect(title.bottom, scene).toBeLessThanOrEqual(details.top)
-        expect(Math.abs(folder.center - time.center), scene).toBeLessThanOrEqual(2)
-        expect(Math.abs(computer.center - time.center), scene).toBeLessThanOrEqual(2)
-        expect(Math.abs(state.end - time.end), scene).toBeLessThanOrEqual(1)
+        expect(Math.abs(folder.center - computer.center), scene).toBeLessThanOrEqual(2)
+        expect.soft(Math.abs(state.end - time.end), scene).toBeLessThanOrEqual(1)
       }
-      const expectVisibleDetails = async (scene: string) => {
-        const { visibleText, overlap } = await row.evaluate((element) => {
-          const [computer, folder, time] = ['.session-item__computer', '.session-item__cwd', 'time']
-            .map((selector) => element.querySelector(selector)!)
-          const visibleText = [computer, folder].map((label) => {
-            const range = document.createRange()
+      const expectVisibleDetails = async (target: Locator, scene: string, mode: string, actionsVisible: boolean) => {
+        const identity = target.locator('.session-item__identity')
+        await expect(identity).toContainText(`Copilot · ${mode}`)
+        const { identityWidth, identityTextWidth, visibleText, overlap, actionOverlap, timeOverlap, midpointOpens } = await target.evaluate((element) => {
+          const labels = [...element.querySelectorAll('.session-item__computer, .session-item__cwd')]
+          const identity = element.querySelector('.session-item__identity')!
+          const box = (node: Element) => node.getBoundingClientRect()
+          const textWidth = (label: Element) => {
+            const range = new Range()
             range.selectNodeContents(label)
             const text = range.getBoundingClientRect()
-            const box = label.getBoundingClientRect()
-            return Math.max(0, Math.min(text.right, box.right) - Math.max(text.left, box.left))
-          })
-          const [first, second, third] = [computer, folder, time].map((label) => label.getBoundingClientRect())
+            const bounds = box(label)
+            return Math.max(0, Math.min(text.right, bounds.right) - Math.max(text.left, bounds.left))
+          }
           const intersects = (a: DOMRect, b: DOMRect) =>
             a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+          const labelsWithoutTime = [...labels, ...element.querySelectorAll('.session-item__identity, .session-origin-badge')].map(box)
+          const time = box(element.querySelector('time')!)
+          const controls = box(element.querySelector('.session-item__controls')!)
+          const boxes = [...labelsWithoutTime, time]
+          const bounds = box(element)
+          const midpoint = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
           return {
-            visibleText,
-            overlap: intersects(first, second) || intersects(first, third) || intersects(second, third),
+            identityWidth: identity.clientWidth,
+            identityTextWidth: identity.scrollWidth,
+            visibleText: labels.map((label) => ({ name: label.className, width: textWidth(label) })),
+            overlap: boxes.some((first, index) => boxes.slice(index + 1).some((second) => intersects(first, second))),
+            actionOverlap: [...labelsWithoutTime, ...[...element.querySelectorAll('.session-state, .session-item__text > strong')].map(box)]
+              .some((label) => intersects(controls, label)),
+            timeOverlap: intersects(controls, time),
+            midpointOpens: element.querySelector('.session-item__open')!.contains(midpoint),
           }
         })
-        expect(visibleText[0], `${scene}: computer text`).toBeGreaterThanOrEqual(24)
-        expect(visibleText[1], `${scene}: folder text`).toBeGreaterThanOrEqual(24)
-        expect(overlap, `${scene}: computer, folder and time overlap`).toBe(false)
+        expect.soft(identityWidth, `${scene}: provider and mode`).toBeGreaterThan(0)
+        expect.soft(identityTextWidth, `${scene}: identity text clipped`).toBeLessThanOrEqual(identityWidth + 1)
+        for (const { name, width } of visibleText) expect.soft(width, `${scene}: ${name}`).toBeGreaterThanOrEqual(24)
+        expect.soft(overlap, `${scene}: metadata overlap`).toBe(false)
+        expect.soft(midpointOpens, `${scene}: row midpoint opens`).toBe(true)
+        if (actionsVisible) {
+          expect.soft(actionOverlap, `${scene}: controls overlap with labels`).toBe(false)
+          expect.soft(timeOverlap, `${scene}: controls share time slot`).toBe(true)
+        }
       }
       for (const width of [220, 300]) {
         if (width === 300) {
@@ -3980,16 +4006,38 @@ test.describe('v2-sessions narrow desktop', () => {
           }
         }
         await expect(resizer).toHaveAttribute('aria-valuenow', String(width))
-        for (const direction of ['ltr', 'rtl']) {
-          await list.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
-          await page.mouse.move(0, 0)
-          await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
-          await expectTwoLines(`${width}px ${direction} at rest`)
-          await expectVisibleDetails(`${width}px ${direction} at rest`)
-          await row.getByText('Draft the weekly summary', { exact: true }).hover()
-          await expectRowActionPlacement(row)
-          await expectTwoLines(`${width}px ${direction} on hover`)
-          await expectVisibleDetails(`${width}px ${direction} on hover`)
+        for (const kind of ['group', 'category', 'category with origin'] as const) {
+          const target = kind === 'group' ? groupRow : row
+          if (kind !== 'group') {
+            const session = {
+              ...categorySession,
+              provenance: kind === 'category' ? categorySession.provenance : { origin: 'manager' as const },
+              revision: (categorySession.revision ?? 0) + (width === 220 ? 1 : 3) + (kind === 'category' ? 0 : 1),
+            }
+            fixture.emit({ type: 'session.upserted', session })
+            const origin = row.locator('.session-origin-badge')
+            if (kind === 'category') await expect(origin).toHaveCount(0)
+            else await expect(origin).toBeVisible()
+            await expect(row.locator('.session-origin-run-link')).toHaveCount(0)
+          }
+          const actions = target.locator('.session-item__controls')
+          for (const direction of ['ltr', 'rtl']) {
+            await list.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
+            const scene = `${width}px ${direction} ${kind}`
+            for (const interaction of ['rest', 'hover', 'focus'] as const) {
+              await page.mouse.move(0, 0)
+              await resizer.focus()
+              if (interaction === 'hover') await target.locator('.session-item__text > strong').hover()
+              if (interaction === 'focus') {
+                await target.locator('.session-item__open').focus()
+                await page.keyboard.press('Tab')
+                await expect(actions.locator('.session-item__close')).toBeFocused()
+              }
+              await expect(actions).toHaveCSS('opacity', interaction === 'rest' ? '0' : '1')
+              if (kind !== 'group') await expectTwoLines(scene, interaction === 'rest')
+              await expectVisibleDetails(target, `${scene} ${interaction}`, kind === 'group' ? 'tmux' : 'SDK', interaction !== 'rest')
+            }
+          }
         }
       }
     } finally {
@@ -4003,8 +4051,6 @@ test.describe('v2-sessions narrow desktop', () => {
       const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
       for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
       await expect(resizer).toHaveAttribute('aria-valuenow', '220')
-      const title = page.getByRole('navigation', { name: 'Sessions', exact: true }).getByText('Review session recovery', { exact: true })
-      const box = (await title.boundingBox())!
       const row = page.locator('.session-item').filter({
         has: page.getByText('Review session recovery', { exact: true }),
       })
@@ -4021,6 +4067,7 @@ test.describe('v2-sessions narrow desktop', () => {
       await expect(actions).toHaveCSS('opacity', '1')
       expect((await state.getAttribute('title'))?.split('\n')).toContain(lastActivity)
       await expect(row.locator('.session-item__open')).not.toHaveAccessibleName(/Last activity:/)
+      const box = (await row.boundingBox())!
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
       await expectRowActionPlacement(row)
       await expectTouchTargets([close, hide, unread], { width: 32, height: 32 })
@@ -4039,6 +4086,42 @@ test.describe('v2-sessions narrow desktop', () => {
         await expectRowActionPlacement(row)
       }
     } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('keeps all three starting dots clear of the title in both directions', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+    let finishCreation!: () => void
+    const creationReady = new Promise<void>((resolve) => { finishCreation = resolve })
+    try {
+      await page.route((url) => /^\/api\/computers\/[^/]+\/sessions$/.test(url.pathname), async (route) => {
+        if (route.request().method() === 'POST') await creationReady
+        await route.fallback()
+      })
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      await list.getByRole('button', { name: 'New session', exact: true }).click()
+      await page.getByRole('dialog', { name: 'New session', exact: true })
+        .getByRole('button', { name: 'Create session', exact: true }).click()
+      const row = list.locator('.session-item--creating')
+      const title = row.getByText('Creating session', { exact: true })
+      const dots = row.locator('.session-creation-dots')
+      await expect(dots.locator('i')).toHaveCount(3)
+      for (const direction of ['ltr', 'rtl'] as const) {
+        await row.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
+        for (const interaction of ['rest', 'hover', 'focus'] as const) {
+          await page.mouse.move(0, 0)
+          await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+          if (interaction === 'hover') await title.hover()
+          if (interaction === 'focus') await row.getByRole('button').focus()
+          const titleBox = (await title.boundingBox())!
+          const dotsBox = (await dots.boundingBox())!
+          const gap = direction === 'ltr' ? titleBox.x - dotsBox.x - dotsBox.width : dotsBox.x - titleBox.x - titleBox.width
+          expect.soft(gap, `${direction} ${interaction}: starting dots and title`).toBeGreaterThanOrEqual(0)
+        }
+      }
+    } finally {
+      finishCreation()
       fixture.assertHealthy()
     }
   })

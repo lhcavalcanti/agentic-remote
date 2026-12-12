@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { findActiveCopilotProcesses, stopActiveCopilotSession } from './active-sessions.js'
+import { parseProcessStat } from './host-telemetry/process-proc.js'
+import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
 import { TmuxTerminalSessionController } from './terminal-session.js'
+import { tmuxTarget } from './tmux-socket-routing.js'
 
 const roots: string[] = []
 
@@ -37,7 +40,9 @@ else if (args[0] === 'list-panes') {
   }
   const pid = socket === 'managed-test' ? process.env.FAKE_MANAGED_PID || process.ppid
     : socket === (process.env.FAKE_LEGACY_SOCKET || 'default') ? process.env.FAKE_LEGACY_PID || 99999999 : 99999999
-  console.log(args.at(-1) === '#{pane_pid}' ? pid : pid + '\\t%0')
+  const format = args.at(-1)
+  console.log(format === '#{pane_pid}' ? pid
+    : format === '#{pane_id}\\t#{pane_pid}' ? '%0\\t' + pid : pid + '\\t%0')
 }
 else if (args[0] === 'capture-pane') console.log(socket)
 else if (args[0] === 'send-keys') console.log('sent')
@@ -162,6 +167,7 @@ it('addresses the dedicated pane when the default server also has pane %0', asyn
         { pid: legacy.pid, sessionId: legacyId, source: 'argument' },
       ],
     })
+
     expect(await controller.capture(managedId)).toContain('managed-test')
     expect(await controller.capture(legacyId)).toContain('default')
     expect(await controller.dismissUserInput(managedId)).toBe(true)
@@ -170,6 +176,36 @@ it('addresses the dedicated pane when the default server also has pane %0', asyn
       ['-L', 'managed-test', 'send-keys', '-t', '%0', 'Escape'],
       ['send-keys', '-t', '%0', 'Escape'],
     ])
+  } finally {
+    legacy.kill()
+    await exited
+  }
+})
+
+it.skipIf(process.platform !== 'linux')('retains verified attribution on a readable socket when another is unreadable', async () => {
+  await fakeTmux()
+  vi.stubEnv('TMUX', '')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
+  const legacy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  const exited = once(legacy, 'exit')
+  try {
+    await once(legacy, 'spawn')
+    const legacyPid = legacy.pid!
+    vi.stubEnv('FAKE_LEGACY_PID', String(legacyPid))
+    const observed = new SessionPaneRoots()
+    for (const [sessionId, socket, pid] of [
+      ['legacy', undefined, legacyPid],
+      ['managed', 'managed-test', process.pid],
+    ] as const) {
+      const start = parseProcessStat(await readFile(`/proc/${pid}/stat`, 'utf8'))!.startTime
+      await observed.observe(sessionId, { rootPid: pid, target: tmuxTarget('%0', socket) }, pid, start)
+    }
+    vi.stubEnv('FAKE_UNREADABLE_SOCKET', 'default')
+    expect(await observed.listSessionPaneRoots()).toEqual([
+      { sessionId: 'managed', panePid: process.pid, paneStartTime: expect.any(Number) },
+    ])
+    vi.stubEnv('FAKE_UNREADABLE_SOCKET', undefined)
+    expect((await observed.listSessionPaneRoots()).map(({ sessionId }) => sessionId)).toEqual(['legacy', 'managed'])
   } finally {
     legacy.kill()
     await exited

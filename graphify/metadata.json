@@ -812,9 +812,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 293,
+  "communities": 307,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32526,
+  "edges": 32538,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1363,7 +1363,7 @@
     "server/host-telemetry/sampler.ts": "eceba9b84c4fd4305556472224ac97ab133aec1abc169bb26fb84c97a8e7058f",
     "server/host-telemetry/service.ts": "ccb13b5338b2e62dc76c3334ec7207d489abb20f96ed7177ddc8746dbb23109b",
     "server/host-telemetry/session-pane-roots.test.ts": "61bed8aceff142cc003356896f1fe8931da1aed76f90d75596a93112b90efb7d",
-    "server/host-telemetry/session-pane-roots.ts": "8f1ecaf406ffb7bfeca1534c27afe65016b9cb1902e9e591856d78d93b9e64db",
+    "server/host-telemetry/session-pane-roots.ts": "6330b7f4e6ffa678c9a7641b5f3b21290fd1ad4e1c13a1db727e37259519bbb3",
     "server/host-telemetry/socket.ts": "9502923fbc9f5d06fecc8d8d72da77c98f4cb62d83323ec195b31df5fb5d8185",
     "server/host-telemetry/test-fixtures.ts": "36f63a2bd0a8aca646d379e9ba7a8278a7d87d6313ae901fe49c3db1b06100cb",
     "server/host-telemetry/transport.test.ts": "10eacd86c8f668abac081bfcdad0fc9113249933f959982f1bdf9e0dca451e1d",
@@ -1609,7 +1609,7 @@
     "server/tmux-errors.ts": "2c205965ce6ea3baa1f20607258890902d524b010fa05cb674354f595fd0eaad",
     "server/tmux-fixture-root.test.ts": "3aa9fbcbf4c287e0b001be8e66c1e28414b9cb1ccdda1db186f05c9ac57010dd",
     "server/tmux-fixture-watchdog.ts": "a576e4831d1a1a6f7c14602f303c07988d692da3aeef6a0f37e537fd382f938b",
-    "server/tmux-socket-routing.test.ts": "aeef551b7d4f6ea7021c9765ba717e30eb6d38ecb3a846ee9624af63403736f1",
+    "server/tmux-socket-routing.test.ts": "52129e8e1381e49964b4caea57aebd4f9d7775c1de2b081704f0ed08a18ff0ee",
     "server/tmux-socket-routing.ts": "04b2e779821c2e780343e59e789ee42d8e8d3a4386957a03adabf4d0d3529cd6",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "510624b773fb1a18b460a1afa022a4e141a6409392098ec6cf1860cf89bb2fc5",
@@ -2025,7 +2025,7 @@
     "vite.config.ts": "2042a5ed74086724da86fabc8194a606b1efa581230b09693e8a9ccf2214ac02"
   },
   "mode": "local-ast-only",
-  "nodes": 11189,
+  "nodes": 11190,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2423,16 +2423,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5bf7a7019b076446438348471e989700d11f6a281cbaeb205eed844b88a4461f",
-    "communities.json": "e487fb4f4382e2774ed313dc533d3fe881fc6d05d7d51a82010f6da0a6e4d819",
-    "graph.html": "8d8b0b14c1e189b277000f938211b1c6eac729fc97908478612b53a922d5d76f",
-    "graph.json": "bff354b4b5f729c69bbb352f3b0008cde644e3a863583f9a941ce4ee0acb79db"
+    "GRAPH_REPORT.md": "23d4c77372f1f151d68d33c6a605e754d497cd9f1ff8acb91858360b52819f40",
+    "communities.json": "4aad97555c890d26f2a324b8d8e602ae14978694c1da60091957f3def1a26e80",
+    "graph.html": "e3eeee9ab8e50297944895aacdacd55a313e81b870e1502a485ef5c82b7b10fb",
+    "graph.json": "5bb4b076a080e6376063acbdfd143a4d47cce69b1f09cdcd7d0015fe88e579c0"
   },
   "schema_version": 1,
-  "source_commit": "961078eb7e2f4c9ae5b503693b84cb131e1c86aa",
-  "source_fingerprint": "a431deebac136ab32b2df6d6abb976db736d63b508cb699a146619ea2240fb85",
+  "source_commit": "8482ebecd732d72e7d9d5ffb1455bd7d2cf99c5b",
+  "source_fingerprint": "faa77070782b241efbc9ac6d438df551049f269728a92c07ce01ea7153f2df50",
   "working_tree_changes": [
-    "server/tmux-socket-routing.test.ts",
-    "server/tmux-socket-routing.ts"
+    "server/host-telemetry/session-pane-roots.ts",
+    "server/tmux-socket-routing.test.ts"
   ]
 }

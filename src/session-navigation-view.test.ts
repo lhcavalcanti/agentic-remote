@@ -55,6 +55,14 @@ describe('fork groups for visible Sessions rows', () => {
     const b = child('b', a)
     expect(groupSessionForks([a, b])).toEqual([{ session: a, children: [] }, { session: b, children: [] }])
   })
+
+  it('steps from the parent into the same forks shown beneath it', () => {
+    const fork = child('search prototype', first)
+    const roster = new Map([['one', [fork, hidden, first]]])
+    const { visible } = sessionNavigationView(computers, roster, {}, '', 'all')
+    expect(visible.map(({ id }) => id)).toEqual([hidden.id, first.id, fork.id])
+    expect(stepVisibleSession(visible, 'one:first', 1)).toEqual(fork)
+  })
 })
 
 describe('shared session navigation view', () => {

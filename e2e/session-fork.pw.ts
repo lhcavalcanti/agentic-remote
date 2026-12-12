@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createWorkspaceFixtureState, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
@@ -12,6 +12,44 @@ for (const viewport of [
 ] as const) {
   test.describe(viewport.name, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+
+    test('nests both forks together and keeps a matching child visible without its parent', async ({ page, baseURL }) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const parent = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+      for (const [id, title] of [['fork-search', 'Prototype the search panel'], ['fork-index', 'Review source indexing']]) {
+        state.sessions.push({
+          ...parent, id, title, isOpen: true, updatedAt: FIXTURE_NOW,
+          forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: FIXTURE_NOW },
+        })
+      }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+      })
+      try {
+        await page.goto(fixture.url)
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        if (viewport.isMobile) {
+          await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true }).click()
+        }
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const group = list.getByRole('group', { name: `Forks of ${parentTitle}`, exact: true })
+        const parentRow = list.getByRole('button', { name: /^Plan the knowledge workspace,/ })
+        const searchFork = group.getByRole('button', { name: /^Prototype the search panel,/ })
+        const indexFork = group.getByRole('button', { name: /^Review source indexing,/ })
+        await expect(searchFork).toBeVisible()
+        await expect(indexFork).toBeVisible()
+        const parentBounds = (await parentRow.boundingBox())!
+        const childBounds = (await searchFork.boundingBox())!
+        expect(childBounds.x).toBeGreaterThan(parentBounds.x)
+        expect(childBounds.y).toBeGreaterThanOrEqual(parentBounds.y + parentBounds.height)
+
+        await list.getByRole('searchbox', { name: 'Search sessions' }).fill('Prototype the search panel')
+        await expect(parentRow).toBeHidden()
+        await expect(group).toHaveCount(0)
+        await expect(list.getByRole('button', { name: /^Prototype the search panel,/ })).toBeVisible()
+      } finally { fixture.assertHealthy() }
+    })
 
     test('forks from the header, opens the child, and links back to its parent', async ({ page, baseURL }) => {
       const state = createWorkspaceFixtureState()

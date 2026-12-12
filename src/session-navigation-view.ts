@@ -159,6 +159,21 @@ export function groupSessionForks(sessions: readonly ManagedSession[]): SessionF
   return roots
 }
 
+export function sessionForkDisplayOrder(rows: readonly SessionForkRow[]): ManagedSession[] {
+  const ordered: ManagedSession[] = []
+  const pending = [...rows].reverse()
+  while (pending.length) {
+    const { session, children } = pending.pop()!
+    ordered.push(session)
+    for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index])
+  }
+  return ordered
+}
+
+function visibleOrder(sessions: ManagedSession[]): ManagedSession[] {
+  return sessions.some(({ forkedFrom }) => forkedFrom) ? sessionForkDisplayOrder(groupSessionForks(sessions)) : sessions
+}
+
 const noHiddenSessions: HiddenSessions = { keys: new Set(), shown: false }
 const noUnreadSessions: ReadonlySet<string> = new Set()
 const noCategories: CategorizedSessions = { categories: [] }
@@ -258,8 +273,8 @@ export function sessionNavigationView(
     }
   })
   const visible = [
-    ...categories.flatMap((section) => section.sessions),
-    ...groups.flatMap((group) => group.sessions),
+    ...categories.flatMap(({ sessions }) => visibleOrder(sessions)),
+    ...groups.flatMap(({ sessions }) => visibleOrder(sessions)),
   ]
   return {
     categories,

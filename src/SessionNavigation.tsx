@@ -14,6 +14,7 @@ import {
   Ellipsis,
   Eye,
   EyeOff,
+  GitFork,
   GripVertical,
   History,
   Mail,
@@ -47,10 +48,13 @@ import {
 import type { SessionPresentation, SessionSort } from './session-presentation'
 import {
   categoryNewSession,
+  groupSessionForks,
+  sessionForkDisplayOrder,
   type SessionCategorySection,
   type SessionFilter,
   type SessionNavigationView,
 } from './session-navigation-view'
+import { SessionForkRows } from './SessionForkRows'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
 import { usePreviewFeature } from './preview-features'
@@ -256,6 +260,7 @@ function SortableSessionItem({
     : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />
   const badges = (
     <span className="session-item__badges">
+      {session.forkedFrom ? <GitFork aria-hidden="true" className="session-fork-row-icon" size={14} /> : null}
       <em className="provider-badge">
         {session.provider === 'claude' ? 'Claude' : 'Copilot'}
       </em>
@@ -328,6 +333,7 @@ function SortableSessionItem({
           aria-current={selected ? 'page' : undefined}
           aria-label={[
             session.title,
+            session.forkedFrom ? `Forked from ${session.forkedFrom.title}` : undefined,
             unread ? 'unread' : undefined,
             sessionOriginDescription(session.provenance),
             session.retention?.pinned ? 'kept for review' : undefined,
@@ -486,18 +492,29 @@ function SortableComputerGroup({
     isDragging,
   } = useSortable({ id: `computer:${computer.id}`, disabled: reorderDisabled })
   const { press, keys } = splitRowListeners(listeners)
+  const forkRows = groupSessionForks(sessions)
+  const ordered = sessionForkDisplayOrder(forkRows)
   const shownKeys = new Set(sessions.map(sessionKey))
-  const rows: ({ session: ManagedSession } | { creation: PendingSessionCreation })[] = [
-    ...sessions.flatMap((session) => [
-      ...pendingCreations
-        .filter((creation) => creation.before === sessionKey(session))
-        .map((creation) => ({ creation })),
-      { session },
-    ]),
-    ...pendingCreations
-      .filter((creation) => !creation.before || !shownKeys.has(creation.before))
-      .map((creation) => ({ creation })),
-  ]
+  const startingAtEnd = pendingCreations.filter((creation) => !creation.before || !shownKeys.has(creation.before))
+  const positions = new Map<string, number>()
+  let position = 0
+  for (const session of ordered) {
+    for (const creation of pendingCreations) {
+      if (creation.before === sessionKey(session)) positions.set(creation.id, position++)
+    }
+    position += 1
+  }
+  for (const creation of startingAtEnd) positions.set(creation.id, position++)
+  const renderCreation = (creation: PendingSessionCreation) => (
+    <PendingSessionItem
+      computerName={computer.name}
+      creation={creation}
+      key={creation.id}
+      onSelect={actions.onSelectPendingCreation}
+      position={positions.get(creation.id)!}
+      selected={creation.id === selectedKey}
+    />
+  )
   return (
     <section
       aria-label={computer.name}
@@ -543,37 +560,29 @@ function SortableComputerGroup({
         </small>
       </header>
       <SortableContext
-        items={sessions.map((session) => `session:${sessionKey(session)}`)}
+        items={ordered.map((session) => `session:${sessionKey(session)}`)}
         strategy={verticalListSortingStrategy}
       >
         <div className="computer-session-group__sessions">
-          {rows.map((row, position) =>
-            'creation' in row ? (
-              <PendingSessionItem
-                computerName={computer.name}
-                creation={row.creation}
-                key={row.creation.id}
-                onSelect={actions.onSelectPendingCreation}
-                position={position}
-                selected={row.creation.id === selectedKey}
-              />
-            ) : (
+          <SessionForkRows rows={forkRows} renderRow={(session) => (
+            <>
+              {pendingCreations.filter((creation) => creation.before === sessionKey(session)).map(renderCreation)}
               <SortableSessionItem
                 {...actions}
-                backgroundTasks={taskSnapshot(backgroundTasks, row.session)}
+                backgroundTasks={taskSnapshot(backgroundTasks, session)}
                 computerName={computer.name}
                 reorderDisabled={reorderDisabled}
                 sorting={sorting}
-                key={sessionKey(row.session)}
                 online={computer.online}
                 recoverableClose={Boolean(computer.providers?.some(
                   (provider) => provider.supportsRecoverableClose === true,
                 ))}
-                selected={sessionKey(row.session) === selectedKey}
-                session={row.session}
+                selected={sessionKey(session) === selectedKey}
+                session={session}
               />
-            ),
-          )}
+            </>
+          )} />
+          {startingAtEnd.map(renderCreation)}
           {sessions.length === 0 && pendingCreations.length === 0 ? (
             <p className="computer-session-group__empty">
               {filtering
@@ -784,7 +793,8 @@ function SessionCategorySectionView({
   // A session dropped anywhere on the category, header included, goes into it.
   const { setNodeRef } = useDroppable({ id: `category:${category.id}` })
   const { active, over } = useDndContext()
-  const rowIds = section.sessions.map((session) => `session:${sessionKey(session)}`)
+  const forkRows = groupSessionForks(section.sessions)
+  const rowIds = sessionForkDisplayOrder(forkRows).map((session) => `session:${sessionKey(session)}`)
   const dropping = Boolean(active && String(active.id).startsWith('session:') && over &&
     (over.id === `category:${category.id}` || rowIds.includes(String(over.id))))
   return (
@@ -870,7 +880,7 @@ function SessionCategorySectionView({
       </header>
       <div className="session-category__sessions" id={listId}>
         <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
-          {section.sessions.map((session) => {
+          <SessionForkRows rows={forkRows} renderRow={(session) => {
             const computer = computers.get(session.computerId)
             return (
               <SortableSessionItem
@@ -889,7 +899,7 @@ function SessionCategorySectionView({
                 sorting={sorting}
               />
             )
-          })}
+          }} />
         </SortableContext>
         {section.collapsed && section.more > 0 && !section.countsOnly ? (
           <button

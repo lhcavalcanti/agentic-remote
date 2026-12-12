@@ -19,8 +19,9 @@ current turn, and does not interrupt the parent.
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review
   compares **A**, visible indented children with a thin connector, and **B**,
-  an inline `2 forks` disclosure. The choice affects only the presentation.
-  If the owner has not chosen after the review window, use A. Filtering out
+  an inline `2 forks` disclosure. Phase 1 uses A unless the owner picks B
+  before implementation. `SessionForkRows` owns that presentation and
+  reuses the existing row for both parents and children. Filtering out
   a parent must not hide an otherwise matching child. Children remain
   independent if a parent is closed, archived or deleted. Closing a parent
   with open children explains that they stay open; it never closes them.

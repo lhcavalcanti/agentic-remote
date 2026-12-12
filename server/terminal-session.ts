@@ -108,6 +108,11 @@ export interface TerminalCancelOptions {
   turnOpen?: () => Promise<boolean>
 }
 
+export interface TerminalLaunchOptions extends TmuxLaunchScope {
+  /** Called after preflight, immediately before sending the creation command. */
+  onLaunchAttempt?: () => void
+}
+
 export interface TerminalSessionController {
   listSessionPaneRoots?(): Promise<SessionPaneRoot[]>
   create?(
@@ -116,7 +121,7 @@ export interface TerminalSessionController {
     title: string,
     allowAllPermissions?: boolean,
     runtime?: SessionRuntimeInfo,
-    scope?: TmuxLaunchScope,
+    options?: TerminalLaunchOptions,
   ): Promise<{ sessionName: string; windowId: string }>
   reopen?(
     sessionId: string,
@@ -476,7 +481,7 @@ export class TmuxTerminalSessionController
     title: string,
     allowAllPermissions = true,
     runtime?: SessionRuntimeInfo,
-    scope?: TmuxLaunchScope,
+    options?: TerminalLaunchOptions,
   ): Promise<{ sessionName: string; windowId: string }> {
     return this.launchWindow(
       sessionId,
@@ -485,7 +490,7 @@ export class TmuxTerminalSessionController
       allowAllPermissions,
       runtime,
       false,
-      scope,
+      options,
     )
   }
 
@@ -513,7 +518,7 @@ export class TmuxTerminalSessionController
     allowAllPermissions: boolean,
     runtime: SessionRuntimeInfo | undefined,
     resumeExisting: boolean,
-    scope?: TmuxLaunchScope,
+    options?: TerminalLaunchOptions,
   ): Promise<{ sessionName: string; windowId: string }> {
     const creation = this.creationQueue.then(() =>
       this.createWindow(
@@ -523,7 +528,7 @@ export class TmuxTerminalSessionController
         allowAllPermissions,
         runtime,
         resumeExisting,
-        scope,
+        options,
       ),
     )
     this.creationQueue = creation.then(
@@ -2691,9 +2696,9 @@ export class TmuxTerminalSessionController
     allowAllPermissions: boolean,
     runtime?: SessionRuntimeInfo,
     resumeExisting = false,
-    scope?: TmuxLaunchScope,
+    options?: TerminalLaunchOptions,
   ): Promise<{ sessionName: string; windowId: string }> {
-    const socket = scope ? scope.socket : await launchTmuxSocket()
+    const socket = options ? options.socket : await launchTmuxSocket()
     const sessions = (await listTmuxSessions(socket)).filter(({ name }) => !name.startsWith(PROBE_SESSION_PREFIX))
     const managed = isTmuxSocketLabel(socket)
     const configured = process.env.AGENTIC_REMOTE_TMUX_SESSION?.trim() || (managed ? 'agentic-remote' : '')
@@ -2759,6 +2764,7 @@ export class TmuxTerminalSessionController
           ...environment,
           ...detachedTmuxCommand(command),
         ]
+    options?.onLaunchAttempt?.()
     const output = (await execTmux(args, { socket })).stdout.trim()
     const [sessionName, window] = output.split('\t', 2)
     if (!sessionName || !/^@\d+$/u.test(window ?? '')) {

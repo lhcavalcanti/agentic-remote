@@ -4926,14 +4926,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           }
         })
       }
-      launchAttempted = true
       await create.call(this.terminalController,
         id,
         launch.cwd,
         launch.title,
         launch.runtime?.allowAllPermissions === true,
         launch.runtime,
-        scope,
+        { ...scope, onLaunchAttempt: () => { launchAttempted = true } },
       )
       const migrated = await this.store.setBackend(id, 'terminal')
       this.externalSessionIds.add(id)

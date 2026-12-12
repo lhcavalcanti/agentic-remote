@@ -31,6 +31,10 @@ appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({
 }) + '\\n')
 const socket = args[0] === '-L' || args[0] === '-S' ? args.shift() && args.shift() : 'default'
 if (args[0] === 'list-sessions') {
+  if (process.env.FAKE_PREFLIGHT_ERROR) {
+    console.error('fixture socket is unreadable')
+    process.exit(1)
+  }
   console.log(process.env.FAKE_PROBE_ONLY ? 'agentic-remote-canary-abcd1234\\t0\\t1' : 'agentic-remote\\t0\\t1')
 }
 else if (args[0] === 'list-panes') {
@@ -151,15 +155,21 @@ it('never joins a disposable probe when opening the first managed user window', 
   expect(launches[0]).toEqual(expect.arrayContaining(['new-session', '-s', 'agentic-remote']))
 })
 
-it('honors the captured move destination instead of selecting the socket again', async () => {
+it.each([false, true])('honors the captured move socket and reports launch only after preflight (error: %s)', async (preflightError) => {
   const calls = await fakeTmux()
   vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
-  const scope = { socket: await launchTmuxSocket() }
+  const onLaunchAttempt = vi.fn()
+  const options = { socket: await launchTmuxSocket(), onLaunchAttempt }
   vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', undefined)
+  vi.stubEnv('FAKE_PREFLIGHT_ERROR', preflightError ? '1' : undefined)
   const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
-  await expect(controller.create(randomUUID(), '/work', 'Sample', false, undefined, scope))
-    .rejects.toThrow('end of fake launch')
-  expect((await calls())[0].args.slice(0, 3)).toEqual(['-L', 'managed-test', 'list-sessions'])
+  await expect(controller.create(randomUUID(), '/work', 'Sample', false, undefined, options))
+    .rejects.toThrow(preflightError ? 'fixture socket is unreadable' : 'end of fake launch')
+  expect((await calls()).map(({ args }) => args.slice(0, 3))).toEqual([
+    ['-L', 'managed-test', 'list-sessions'],
+    ...(preflightError ? [] : [['-L', 'managed-test', 'new-window']]),
+  ])
+  expect(onLaunchAttempt).toHaveBeenCalledTimes(preflightError ? 0 : 1)
 })
 
 it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy', '/fixture/link/../legacy'])(

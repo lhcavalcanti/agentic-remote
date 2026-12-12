@@ -6474,7 +6474,9 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it.each([undefined, 'managed'])('restores the SDK owner after a failed move to launch socket %s', async (socket) => {
+  it.each([
+    [undefined, true], ['managed', true], ['managed', false],
+  ] as const)('restores the SDK owner after a failed move to %s (launch issued: %s)', async (socket, issued) => {
     vi.stubEnv('TMUX', undefined)
     vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', socket)
     vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', undefined)
@@ -6484,7 +6486,11 @@ describe('AgentService deletion', () => {
     client.models = [configurableModel()]
     const store = new SessionStore(path.join(directory, 'state'))
     const terminal = {
-      create: vi.fn(async () => {
+      create: vi.fn(async (
+        _id: string, _cwd: string, _title: string, _allowAll: boolean, _runtime: unknown,
+        scope?: { onLaunchAttempt?: () => void },
+      ) => {
+        if (issued) scope?.onLaunchAttempt?.()
         throw new Error('tmux creation failed')
       }),
       has: vi.fn(async () => false),
@@ -6492,6 +6498,7 @@ describe('AgentService deletion', () => {
       cancel: vi.fn(async () => true),
     }
     const stopLaunch = vi.fn(async (_id: string, scope?: { socket?: string }) => {
+      if (!issued) throw new Error('Destination socket unreadable')
       if (!scope || scope.socket !== socket) throw new Error('Unrelated socket unreadable')
     })
     const service = new AgentService(
@@ -6513,9 +6520,10 @@ describe('AgentService deletion', () => {
 
     expect(terminal.create).toHaveBeenCalledExactlyOnceWith(
       created.id, directory, path.basename(directory), false,
-      expect.objectContaining({ allowAllPermissions: false }), { socket },
+      expect.objectContaining({ allowAllPermissions: false }), { socket, onLaunchAttempt: expect.any(Function) },
     )
-    expect(stopLaunch).toHaveBeenCalledExactlyOnceWith(created.id, { socket })
+    if (issued) expect(stopLaunch).toHaveBeenCalledExactlyOnceWith(created.id, { socket })
+    else expect(stopLaunch).not.toHaveBeenCalled()
     expect(client.resumedSessionIds).toEqual([created.id])
     expect(store.backend(created.id)).toBe('sdk')
     expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)

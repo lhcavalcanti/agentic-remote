@@ -98,7 +98,9 @@ export function ForkSessionDialog({ parent, pending, onSubmit, onClose }: {
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <div className="dialog__actions">
           <button className="secondary-button" disabled={pending} type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" disabled={pending || !title.trim()} type="submit">{pending ? 'Forking…' : 'Fork'}</button>
+          <button className="primary-button" disabled={!title.trim()} aria-disabled={pending || undefined} type="submit">
+            {pending ? 'Forking…' : 'Fork'}
+          </button>
         </div>
       </form>
     </DialogFrame>

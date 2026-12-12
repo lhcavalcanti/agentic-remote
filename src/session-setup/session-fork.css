@@ -84,6 +84,15 @@
   margin: 0;
 }
 
+.session-fork-dialog .primary-button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.session-fork-dialog .primary-button[aria-disabled="true"]:hover {
+  background: var(--accent);
+}
+
 .session-fork-origin {
   display: flex;
   align-items: center;

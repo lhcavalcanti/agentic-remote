@@ -102,5 +102,46 @@ for (const viewport of [
         await expect(page.getByRole('dialog', { name: /^Close “/ })).toContainText('One fork will stay open')
       } finally { fixture.assertHealthy() }
     })
+
+    test('keeps keyboard focus on Fork when the first request is refused', async ({ page, baseURL }) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+      })
+      let release = () => {}
+      const pending = new Promise<void>((resolve) => { release = resolve })
+      let requests = 0
+      await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
+        if (++requests > 1) return route.fallback()
+        await pending
+        await route.fulfill({ status: 409, json: { error: 'The parent folder is busy. Try again.' } })
+      })
+      try {
+        await page.goto(fixture.url)
+        await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+        await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+        const name = dialog.getByRole('textbox', { name: 'Name' })
+        await name.fill('Prototype the search panel')
+        const fork = dialog.getByRole('button', { name: /^Fork(?:ing…)?$/ })
+        await fork.focus()
+        await page.keyboard.press('Enter')
+        await expect(fork).toBeDisabled()
+        await page.keyboard.press('Enter')
+        release()
+
+        await expect(dialog.getByRole('alert')).toHaveText('The parent folder is busy. Try again.')
+        await expect(fork).toBeFocused()
+        await expect(name).toHaveValue('Prototype the search panel')
+        expect(requests).toBe(1)
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
+        expect(requests).toBe(2)
+      } finally {
+        release()
+        fixture.assertHealthy()
+      }
+    })
   })
 }

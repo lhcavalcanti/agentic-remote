@@ -959,7 +959,7 @@
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "efb4f1490e85454bca8b624f68acf038fe8a53fcc8e290d5dbecfb6d754dec29",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
-    "e2e/session-fork.pw.ts": "3594b0868d90d46a0177e50cde10083e98cf444ffb4414d73d9519073f5e56bb",
+    "e2e/session-fork.pw.ts": "8842195e7d0d097d096e8a553e2f9a0fcc6ca9fe12c0156a8576fe9be3cb1bf4",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
     "e2e/session-navigation-history.pw.ts": "0a08dc24560264eb73821f7e9cfa90aa215cb2034afc5344b3aa4f98a66f193d",
@@ -1942,12 +1942,12 @@
     "src/session-resource-commands.ts": "d78077a8ff92795de261d41fff61dcc8227a50a511905280716bfae658655849",
     "src/session-response-order.test.ts": "c7142b82fa253d8e1f54c9dbc87c2d4b48546df4f9becaabf327eec9f6fbc826",
     "src/session-response-order.ts": "88fefaa9745fb2a0dda485a07185f5bfb1cd5a978e44dc0f1c7f31231d02739c",
-    "src/session-setup/ForkSessionDialog.tsx": "aa1071afc091dec024b03ba727d67b4a1f97439f3f2725d683e885fdffb0b5c9",
+    "src/session-setup/ForkSessionDialog.tsx": "b5b26df190f749245ad72dccb2ef6c08a45ce58c939d66ad42782355bfffac5b",
     "src/session-setup/NewSessionDialog.test.tsx": "effe6a8f3dc6c28063d36b5ab45122c706fd70ba95e66a26d986b4ff06a23435",
     "src/session-setup/NewSessionDialog.tsx": "e540daf9e8b122cf1bac0bfc00021776e1b4591f88e0a208e2baef656c63f67a",
     "src/session-setup/RuntimeDialog.tsx": "f8c3d2bfcf5ff8a6f876bf554b2537fb100e6815d6cd9bf100d3ee6a9d2e9cc4",
     "src/session-setup/runtime-presentation.ts": "563a6837cb687d0b247a1bb18e15e8afabc1880036dd216ef3b22989bf89c7a1",
-    "src/session-setup/session-fork.css": "0cc9a9dda40d1d1947d00bc4da2c89cca810a1a05511c6575b7b72e65ec98c38",
+    "src/session-setup/session-fork.css": "2fc0ae81d46ce18045132857e1f2fb7c661d1df5e8eca24e42453d0b5c0c84e4",
     "src/session-setup/types.ts": "9907803d7cd5cda69a527c47eadf83bec4e7aadd8487e8d3790dba50e919771d",
     "src/session-transcript.test.ts": "74b3c1ad222de1dce5f398bdb4a7a14879b9b882907d1ec73f328ba3cea1daa4",
     "src/session-transcript.ts": "c35003d3cc128a54ed2b7529005fb877dc03c269afdd0a5b50a3134e99a91d85",
@@ -2437,16 +2437,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8353a8bd95dd7ab5140971f302c87d6e7be1feba23903b7ca9018a808c2d8e1e",
+    "GRAPH_REPORT.md": "0085666a6e4d7e078480246728fe82134536da622c05de253deaca5db268553e",
     "communities.json": "968a9b4cc0fbac82830b8cf9feb51b7659a2d6712a6109e111dfb7403a08c9ae",
-    "graph.html": "2524e90f8f6e7f60e82658982ed9d0595f74eedf69c886cf13c7e4ee353b263b",
-    "graph.json": "641de82c2a2c5758418824974884a08d5c837d2268047597e4d33d58f4a83d6a"
+    "graph.html": "a634b043daef89667bc3a8e8c6dd881679865055c780ec0ea7c483605c4f7d78",
+    "graph.json": "728772fcf514877006c124582c7ee6fff4f1da5354eddc2c656c8bea34cdc8e4"
   },
   "schema_version": 1,
-  "source_commit": "34065c9405e8bdc8c04600cbcd9f7e14a44c054a",
-  "source_fingerprint": "895f4fbd50e947a5862b05323f5d9ef074f7d5eb7515915290dd60082556b660",
+  "source_commit": "fad630d9c9e23393f2e2a8f5f07d887991a87fcc",
+  "source_fingerprint": "6297a876de5af34d484c74c2774a6f11e5f253960f6c3e2020399a9219b02e94",
   "working_tree_changes": [
-    "server/agent-service-side-question.test.ts",
-    "server/agent-service.ts"
+    "e2e/session-fork.pw.ts",
+    "src/session-setup/ForkSessionDialog.tsx",
+    "src/session-setup/session-fork.css"
   ]
 }

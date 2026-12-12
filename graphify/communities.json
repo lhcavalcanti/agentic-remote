@@ -5025,7 +5025,7 @@
       "e2e_session_prefetch_pw",
       "e2e_transcript_window_pw",
       "e2e_transcript_window_pw_viewtop",
-      "e2e_ui_locks_pw_narrowcategoryforks",
+      "e2e_ui_locks_pw_narrowsessionforks",
       "e2e_ui_locks_pw_openv2shell",
       "e2e_workspace_fixtures",
       "e2e_workspace_fixtures_advancespeechmodels",

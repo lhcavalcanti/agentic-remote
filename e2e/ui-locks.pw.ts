@@ -3554,7 +3554,7 @@ function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 
   return (lighter + 0.05) / (darker + 0.05)
 }
 
-function narrowCategoryForks(scheduled: boolean, failed = false) {
+function narrowSessionForks(scheduled: boolean, failed = false, inCategory = true) {
   const state = createWorkspaceFixtureState()
   state.settings.values.previewFeatures = { uiV2: true, schedulerView: true }
   const seed = state.sessions.find(({ id }) => id === IDLE_SESSION_ID)!
@@ -3576,12 +3576,14 @@ function narrowCategoryForks(scheduled: boolean, failed = false) {
     } : undefined,
   }))
   state.sessions.push(...rows)
-  state.sessionCategories = {
-    revision: 1,
-    categories: [{
-      id: 'fixture-fork-category', name: 'Field guide', collapsed: false,
-      sessions: rows.map(({ computerId, id }) => `${computerId}:${id}`),
-    }],
+  if (inCategory) {
+    state.sessionCategories = {
+      revision: 1,
+      categories: [{
+        id: 'fixture-fork-category', name: 'Field guide', collapsed: false,
+        sessions: rows.map(({ computerId, id }) => `${computerId}:${id}`),
+      }],
+    }
   }
   return { state, rows }
 }
@@ -3589,14 +3591,24 @@ function narrowCategoryForks(scheduled: boolean, failed = false) {
 test.describe('v2-sessions coarse targets', () => {
   test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
 
-  for (const scheduled of [false, true]) {
-    test(`keeps category fork metadata readable at 320px ${scheduled ? 'with' : 'without'} Run`, async ({ page, baseURL }) => {
-      await page.setViewportSize({ width: 320, height: phone.viewport.height })
-      const { state, rows } = narrowCategoryForks(scheduled)
+  for (const { width, scheduled, computerName } of [
+    { width: 320, scheduled: false },
+    { width: 320, scheduled: true },
+    { width: 390, scheduled: true, computerName: 'Studio workstation east' },
+  ]) {
+    test(`keeps category fork metadata readable at ${width}px ${scheduled ? 'with' : 'without'} Run`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height: phone.viewport.height })
+      const { state, rows } = narrowSessionForks(scheduled)
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: baseURL!, state, sessionForks: true, scheduler: { schedules: [], runs: [] },
       })
       try {
+        if (computerName) {
+          await page.route('**/api/computers', (route) => route.fulfill({
+            json: { computers: fixtureComputers.map((computer) =>
+              computer.id === rows[0]!.computerId ? { ...computer, name: computerName } : computer) },
+          }))
+        }
         await page.goto(fixture.url)
         await page.getByRole('navigation', { name: 'Phone navigation' })
           .getByRole('button', { name: 'Sessions', exact: true }).tap()
@@ -3612,6 +3624,7 @@ test.describe('v2-sessions coarse targets', () => {
             const open = row.locator('.session-item__open')
             const toggle = row.getByRole('button', { name: `Session actions for ${title}` })
             const run = row.locator('.session-origin-run-link')
+            if (computerName) await expect(row.locator('.session-item__computer')).toHaveText(computerName)
             await expect(run).toHaveCount(scheduled ? 1 : 0)
             await expectTouchTargets(scheduled ? [open, toggle, run] : [open, toggle], { width: 44, height: 44 })
             for (const expanded of [false, true]) {
@@ -4134,17 +4147,17 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
-  for (const scheduled of [false, true]) {
+  for (const [scheduled, inCategory] of [[false, true], [true, true], [false, false]] as const) {
     for (const failed of [false, true]) {
-      test(`keeps narrow category forks readable ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
-        const { state, rows } = narrowCategoryForks(scheduled, failed)
+      test(`keeps narrow ${inCategory ? 'category' : 'computer group'} forks readable ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
+        const { state, rows } = narrowSessionForks(scheduled, failed, inCategory)
         const fixture = await setupWorkspaceFixture(page, {
           baseUrl: baseURL!, state, sessionForks: true, scheduler: { schedules: [], runs: [] },
         })
         try {
           await page.goto(fixture.url)
           const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
-          const category = list.getByRole('region', { name: 'Category Field guide' })
+          const section = list.getByRole('region', { name: inCategory ? 'Category Field guide' : rows[0]!.computerName, exact: true })
           const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
           for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
           await expect(resizer).toHaveAttribute('aria-valuenow', '220')
@@ -4157,7 +4170,7 @@ test.describe('v2-sessions narrow desktop', () => {
             await list.evaluate((el, dir) => el.setAttribute('dir', dir), direction)
             for (const [level, session] of rows.entries()) {
               const open = page.getByRole('button', { name: new RegExp(`^${session.title},`) })
-              const row = category.locator('.session-item').filter({ has: open })
+              const row = section.locator('.session-item').filter({ has: open })
               const run = row.locator('.session-origin-run-link')
               const actions = row.locator('.session-item__controls')
               await expect(row.locator('.session-state')).toHaveText(failed ? 'Recovery failed' : 'Idle')
@@ -4209,7 +4222,7 @@ test.describe('v2-sessions narrow desktop', () => {
                     width: box(find('.session-item__text')).width,
                     title: measure('.session-item__text > strong').painted,
                     identity: measure('.session-item__identity'),
-                    computer: measure('.session-item__computer').painted,
+                    computer: element.querySelector('.session-item__computer') ? measure('.session-item__computer').painted : null,
                     folder: measure('.session-item__cwd').painted,
                     time: measure('time'),
                     state: measure('.session-state').painted,
@@ -4226,7 +4239,7 @@ test.describe('v2-sessions narrow desktop', () => {
                 expect.soft(geometry.title, `${scene}: title in ${geometry.width}px`).toBeGreaterThanOrEqual(24)
                 expect.soft(geometry.state, `${scene}: status`).toBeGreaterThanOrEqual(16)
                 expect.soft(geometry.identity.painted, `${scene}: provider and mode`).toBeGreaterThanOrEqual(geometry.identity.width - 1)
-                expect.soft(geometry.computer, `${scene}: computer`).toBeGreaterThanOrEqual(24)
+                if (inCategory) expect.soft(geometry.computer, `${scene}: computer`).toBeGreaterThanOrEqual(24)
                 expect.soft(geometry.folder, `${scene}: folder`).toBeGreaterThanOrEqual(24)
                 expect.soft(geometry.time.painted, `${scene}: time`).toBeGreaterThanOrEqual(geometry.time.width - 1)
                 expect.soft(geometry.forkWidth, `${scene}: fork indicator`).toBe(level > 0 ? 14 : 0)

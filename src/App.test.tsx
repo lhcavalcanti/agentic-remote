@@ -26337,6 +26337,33 @@ describe('App', () => {
       expect(saveSessionUnread).toHaveBeenCalledTimes(1)
     })
 
+    it('does not create a Read later reveal when a newer read beats the save response', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      let finishSave!: (order: typeof hubSessionOrder) => void
+      vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = resolve
+      }))
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      fireEvent.change(nav.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+
+      hubMarksUnread(session.id)
+      const response = structuredClone(hubSessionOrder)
+      hubSessionOrder = { ...hubSessionOrder, revision: hubSessionOrder.revision + 1, unread: [] }
+      emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+      await act(async () => finishSave(response))
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+
+      hubMarksUnread(session.id)
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+      expect(hubSessionOrder.unread).toContain(key(session.id))
+    })
+
     it.each(['hide', 'read', 'collapse'] as const)('ends the Read later reveal after %s', async (action) => {
       seedHubSettings({ previewFeatures: { uiV2: true } })
       listed([session, other], [])

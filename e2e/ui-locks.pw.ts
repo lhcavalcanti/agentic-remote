@@ -3585,6 +3585,32 @@ test.describe('v2-sessions coarse targets', () => {
     }
   })
 
+  test('Read later focuses the row after the New session dialog closes', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+        await route.fallback()
+      })
+      const readLater = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await readLater.tap()
+      await expect(readLater).toBeDisabled()
+      await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+      await expect(dialog).toBeVisible()
+      finishSave()
+      const drawer = page.locator('.sidebar')
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(drawer.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
+
   for (const width of [320, 820]) {
     test(`keeps the scheduled run and Hide targets separate at ${width}px`, async ({ page, baseURL }) => {
       await page.setViewportSize({ width, height: phone.viewport.height })

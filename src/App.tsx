@@ -4927,6 +4927,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [hiddenSessionKeys, setHiddenSessionKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
+  const acknowledgedHiddenKeysRef = useRef(hiddenSessionKeys)
   const [showHiddenSessions, setShowHiddenSessions] = useState(false)
   const [savingHiddenVisibility, setSavingHiddenVisibility] = useState(false)
   const savingHiddenVisibilityRef = useRef(false)
@@ -4979,6 +4980,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setSessionOrder(snapshot.order)
       // A hub that predates hiding sends neither field.
       const hidden = new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : [])
+      acknowledgedHiddenKeysRef.current = hidden
       setHiddenSessionKeys(hidden)
       setShowHiddenSessions(snapshot.showHidden === true)
       // Nor unread: nothing is.
@@ -15107,7 +15109,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // leaves the session unread.
   /** Answers whether the hub took the change; one already on its way is not sent again. */
   function changeSessionUnread(
-    session: ManagedSession, unread: boolean, requested: boolean, onSaved?: (snapshot: SessionOrderSnapshot) => void,
+    session: ManagedSession, unread: boolean, requested: boolean, onSaved?: () => void,
   ): Promise<boolean> {
     const key = sessionKey(session)
     if (unreadSavesRef.current.has(key)) return Promise.resolve(false)
@@ -15115,9 +15117,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setUnreadSaves(new Map(unreadSavesRef.current))
     return (async () => {
       try {
-        const snapshot = await saveSessionUnread(session.computerId, session.id, unread)
-        applySessionOrderSnapshot(snapshot)
-        onSaved?.(snapshot)
+        applySessionOrderSnapshot(await saveSessionUnread(session.computerId, session.id, unread))
+        onSaved?.()
         return true
       } catch (caught) {
         void syncSessionOrderRef.current()
@@ -15159,19 +15160,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = Symbol()
     readLaterRequestRef.current = request
     if (readIntentRef.current?.key === key) readIntentRef.current = undefined
-    void changeSessionUnread(session, true, true, (snapshot) => {
+    void changeSessionUnread(session, true, true, () => {
       if (readLaterRequestRef.current !== request || selectedKeyStateRef.current !== key ||
         !canReadLater(selectedRef.current)) return
       // Release the reader before the save settles a turn-end or visibility read.
       historyIntentRef.current = 'push'
       showReadLaterList()
       const category = sessionCategoryOf(sessionCategoryListRef.current, key)
-      setReadLaterReveal({
+      setReadLaterReveal(unreadSessionKeysRef.current.has(key) ? {
         key,
-        hidden: snapshot.hidden?.includes(key) === true,
+        hidden: acknowledgedHiddenKeysRef.current.has(key),
         categoryId: category?.id,
         categoryCollapsed: category?.collapsed,
-      })
+      } : undefined)
       readLaterFocusRef.current = key
     }).then(() => {
       if (readLaterRequestRef.current === request) readLaterRequestRef.current = undefined
@@ -15181,14 +15182,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const key = readLaterFocusRef.current
     const sidebar = sidebarRef.current
-    if (!key || selectedKey || sidebarView !== 'sessions' || !sidebar || sidebar.inert ||
+    if (!key || selectedKey || modalOpen || sidebarView !== 'sessions' || !sidebar || sidebar.inert ||
       (v2Phone && (!sidebarOpen || phoneOracleOpen))) return
     const row = Array.from(sidebar.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]'))
       .find((button) => button.dataset.sessionKey === key)
     const target = row ?? sidebar.querySelector<HTMLElement>('.session-list__heading h2')
     target?.focus()
     if (target === document.activeElement) readLaterFocusRef.current = undefined
-  }, [phoneOracleOpen, readLaterReveal, selectedKey, sidebarOpen, sidebarView, v2Phone])
+  }, [modalOpen, phoneOracleOpen, readLaterReveal, selectedKey, sidebarOpen, sidebarView, v2Phone])
 
   function closeShellView() {
     setShellView(undefined)

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionLaunchCommand, sessionScopeProbe } from './session-scope.js'
 import { TmuxTerminalSessionController } from './terminal-session.js'
 
@@ -20,6 +20,12 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
 // Written out by hand: what tmux has to be asked to run.
 const scope = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'OOMPolicy=continue', '--']
 const cleanEnv = ['/usr/bin/env', '-u', 'TMUX', '-u', 'TMUX_PANE', '--']
+
+beforeEach(() => {
+  vi.stubEnv('TMUX', undefined)
+  vi.stubEnv('TMUX_PANE', undefined)
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', undefined)
+})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -207,7 +213,6 @@ describe('owners of sessions started in a scope', () => {
   })
 
   it.each([false, true])('reaps only owned probes even if another socket fails (%s)', async (unreadable) => {
-    vi.stubEnv('TMUX', '')
     vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', unreadable ? 'other-socket' : undefined)
     const directory = await mkdtemp(path.join(tmpdir(), 'cli-canary-scope-'))
     const workspaces = path.join(directory, 'owned', 'cli-canary')

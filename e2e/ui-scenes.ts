@@ -917,7 +917,10 @@ export function createUIScenes(
         await page.getByRole('button', { name: 'Configure model, effort, and context', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
       } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
-        await page.getByRole('main').getByRole('button', { name: 'New session', exact: true }).click()
+        const surface = name === 'v2-dialogs-new-session' && page.viewportSize()!.width <= 960
+          ? page.locator('.v2-phone-nav')
+          : page.getByRole('main')
+        await surface.getByRole('button', { name: 'New session', exact: true }).click()
         const dialog = page.getByRole('dialog', { name: name === 'v2-dialogs-new-session' ? 'New session' : 'Choose a folder', exact: true })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)

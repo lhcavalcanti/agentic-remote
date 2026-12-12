@@ -4147,6 +4147,44 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
+  test('keeps fitting computer-group metadata on one line at rest', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const session = state.sessions.find(({ id }) => id === IDLE_SESSION_ID)!
+    session.cwd = '/home/demo/lab'
+    session.updatedAt = '2026-09-03T11:58:00.000Z'
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state })
+    try {
+      await page.goto(fixture.url)
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+      await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+      await page.addStyleTag({
+        content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+      })
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      const scroll = list.locator('.session-list__scroll')
+      expect(await scroll.evaluate((el) => el.getBoundingClientRect().width - el.clientWidth)).toBe(17)
+      const row = list.locator('.session-item').filter({
+        has: page.getByRole('button', { name: /^Draft the weekly summary,/ }),
+      })
+      await row.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
+      for (const direction of ['ltr', 'rtl'] as const) {
+        await list.evaluate((el, dir) => el.setAttribute('dir', dir), direction)
+        const folder = (await row.getByText('~/lab', { exact: true }).boundingBox())!
+        const time = (await row.getByText('Sep 3', { exact: true }).boundingBox())!
+        expect.soft((await row.boundingBox())!.height, `${direction}: two-line row`).toBeLessThanOrEqual(56)
+        expect.soft(folder.width, `${direction}: folder width`).toBeGreaterThanOrEqual(24)
+        expect.soft(Math.abs(folder.y + folder.height / 2 - time.y - time.height / 2),
+          `${direction}: time beside the folder`).toBeLessThanOrEqual(2)
+      }
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   for (const [scheduled, inCategory] of [[false, true], [true, true], [false, false]] as const) {
     for (const failed of [false, true]) {
       test(`keeps narrow ${inCategory ? 'category' : 'computer group'} forks readable ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
@@ -4202,7 +4240,8 @@ test.describe('v2-sessions narrow desktop', () => {
                     const text = range.getBoundingClientRect()
                     let { left, right } = box(label)
                     for (let ancestor = label.parentElement; ancestor && ancestor !== element; ancestor = ancestor.parentElement) {
-                      if (!['hidden', 'clip'].includes(getComputedStyle(ancestor).overflowX)) continue
+                      const style = getComputedStyle(ancestor)
+                      if (style.display === 'contents' || !['hidden', 'clip'].includes(style.overflowX)) continue
                       left = Math.max(left, box(ancestor).left)
                       right = Math.min(right, box(ancestor).right)
                     }

@@ -773,14 +773,16 @@ change the behavior or access policy of another machine.
 ## Dedicated tmux socket cutover
 
 Leave `AGENTIC_REMOTE_TMUX_SOCKET` unset for the first promotion. This keeps
-launches on the default socket and makes rollback to an older release safe.
+launches on the legacy socket (default, or the service's inherited `TMUX`
+socket) and makes rollback to an older release safe.
 Do not activate the setting until both the current release and every release
 eligible for automatic or manual rollback contain dual-socket discovery.
 
 After rollout approval, set `AGENTIC_REMOTE_TMUX_SOCKET=agentic-remote` in the
 service environment on the computer that owns the panes. New panes and probes
-use that socket; existing legacy panes are still discovered and controlled on
-the default socket. Restarts and in-place relaunches do not move surviving
+use that socket; existing legacy panes remain discoverable on the default or
+inherited socket. Retain any existing inherited `TMUX` configuration during
+the transition. Restarts and in-place relaunches do not move surviving
 panes. Verify both cohorts through the hub and with the documented SSH attach
 commands. Keep the socket label and `TMUX_TMPDIR` unchanged while either
 cohort is live.

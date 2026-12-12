@@ -72,8 +72,9 @@ Replace the first `agentic-remote` if the operator chose a different socket
 label, and the second if the managed session has a different name. For sessions
 still on the legacy socket, use `tmux -L default list-sessions` to find the
 session, then `tmux -L default attach -t SESSION`. Use the same `TMUX_TMPDIR`
-as the service if it is set. Existing panes keep their socket and are not
-moved or relaunched at cutover.
+as the service if it is set. If the service used a nondefault inherited
+socket, attach with `tmux -S /absolute/path/to/socket attach -t SESSION`.
+Existing panes keep their socket and are not moved or relaunched at cutover.
 
 The dedicated socket keeps a bare `tmux` command run by Copilot from selecting
 the managed server. This protects against accidents, not deliberate same-user

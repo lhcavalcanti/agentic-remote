@@ -212,7 +212,11 @@ export interface TerminalSessionController {
    * Ends probes owned by this runtime's workspace directory and retired
    * session records, and returns their IDs after their processes exit.
    */
-  endLeftoverProbes?(workspaces: string, ownsProbe: (id: string) => boolean): Promise<string[]>
+  endLeftoverProbes?(
+    workspaces: string,
+    ownsProbe: (id: string) => boolean,
+    onRetired?: (id: string) => Promise<void>,
+  ): Promise<string[]>
 }
 
 interface TerminalOwner {
@@ -649,12 +653,26 @@ export class TmuxTerminalSessionController
     if (failure) throw failure
   }
 
-  async endLeftoverProbes(workspaces: string, ownsProbe: (id: string) => boolean): Promise<string[]> {
-    const ids = await Promise.all(tmuxSockets().map((socket) => this.endProbesOnSocket(workspaces, ownsProbe, socket)))
-    return ids.flat()
+  async endLeftoverProbes(
+    workspaces: string,
+    ownsProbe: (id: string) => boolean,
+    onRetired?: (id: string) => Promise<void>,
+  ): Promise<string[]> {
+    const results = await Promise.allSettled(tmuxSockets().map(
+      (socket) => this.endProbesOnSocket(workspaces, ownsProbe, onRetired, socket),
+    ))
+    return results.flatMap((result) => {
+      if (result.status === 'rejected') throw result.reason
+      return result.value
+    })
   }
 
-  private async endProbesOnSocket(workspaces: string, ownsProbe: (id: string) => boolean, socket?: string): Promise<string[]> {
+  private async endProbesOnSocket(
+    workspaces: string,
+    ownsProbe: (id: string) => boolean,
+    onRetired?: (id: string) => Promise<void>,
+    socket?: string,
+  ): Promise<string[]> {
     const canonicalDirectory = async (directory: string) => {
       if (!path.isAbsolute(directory)) return undefined
       try {
@@ -713,6 +731,7 @@ export class TmuxTerminalSessionController
       if (!probe.sessionId) continue
       const leftBehind = await endProbeSession(name, probe.pids, socket)
       if (leftBehind) throw new Error(leftBehind)
+      await onRetired?.(probe.sessionId)
     }
     return [...probes.values()].flatMap((probe) => probe.sessionId ? [probe.sessionId] : [])
   }
@@ -2515,11 +2534,12 @@ export class TmuxTerminalSessionController
     expectedTarget?: string,
     fresh = false,
   ): Promise<TerminalOwner | undefined> {
-    const candidates = (await this.activeProcesses(fresh)).filter(
+    const active = await this.activeProcesses(fresh)
+    const candidates = active.filter(
       (candidate) => candidate.sessionId === sessionId,
     )
     for (const processInfo of candidates) {
-      const pane = await tmuxTargetForPid(processInfo.pid)
+      const pane = await tmuxTargetForPid(processInfo.pid, expectedTarget)
       if (pane && (!expectedTarget || pane.target === expectedTarget)) {
         await this.processPaneRoots.observe(sessionId, pane, processInfo.pid, processInfo.startTime)
         return {
@@ -2529,6 +2549,7 @@ export class TmuxTerminalSessionController
         }
       }
     }
+    if (active.socketFailure) throw active.socketFailure.cause
     return undefined
   }
 
@@ -2592,7 +2613,7 @@ export class TmuxTerminalSessionController
     ) {
       return this.activeProcessCache.processes
     }
-    const processes = findActiveCopilotProcesses()
+    const processes = findActiveCopilotProcesses(true)
     this.activeProcessCache = {
       expiresAt: now + 500,
       processes,
@@ -2669,15 +2690,16 @@ export class TmuxTerminalSessionController
     resumeExisting = false,
   ): Promise<{ sessionName: string; windowId: string }> {
     const socket = launchTmuxSocket()
-    const sessions = await listTmuxSessions(socket)
-    const configured = process.env.AGENTIC_REMOTE_TMUX_SESSION?.trim()
+    const sessions = (await listTmuxSessions(socket)).filter(({ name }) => !name.startsWith(PROBE_SESSION_PREFIX))
+    const managed = socket !== undefined && !path.isAbsolute(socket)
+    const configured = process.env.AGENTIC_REMOTE_TMUX_SESSION?.trim() || (managed ? 'agentic-remote' : '')
     const selected = configured
       ? sessions.find((session) => session.name === configured)
       : sessions.toSorted(
           (left, right) =>
             right.attached - left.attached || left.createdAt - right.createdAt,
         )[0]
-    if (configured && !selected && !socket) {
+    if (configured && !selected && !managed) {
       throw new Error(`Configured tmux session not found: ${configured}`)
     }
     const copilot = process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot'
@@ -5532,13 +5554,17 @@ async function waitForComposerPaste(
 
 async function tmuxTargetForPid(
   pid: number,
+  expectedTarget?: string,
 ): Promise<{ target: string; rootPid: number } | undefined> {
-  const panes = await Promise.all(tmuxSockets().map(async (socket) => ({
+  const sockets = expectedTarget === undefined ? tmuxSockets() : [tmuxTargetSocket(expectedTarget)]
+  const panes = await Promise.allSettled(sockets.map(async (socket) => ({
     socket,
     output: await listPaneTargets(socket),
   })))
   const ancestors = await processAncestors(pid)
-  for (const { output, socket } of panes) {
+  for (const candidate of panes) {
+    if (candidate.status === 'rejected') continue
+    const { output, socket } = candidate.value
     for (const line of output.split('\n')) {
       const [panePid, target] = line.split('\t', 2)
       const root = Number.parseInt(panePid, 10)
@@ -5547,6 +5573,8 @@ async function tmuxTargetForPid(
       }
     }
   }
+  const failure = panes.find((candidate) => candidate.status === 'rejected')
+  if (failure) throw failure.reason
   return undefined
 }
 

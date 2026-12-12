@@ -1,4 +1,5 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
+import path from 'node:path'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
@@ -14,12 +15,23 @@ function managedTmuxSocket(): string | undefined {
 
 export function launchTmuxSocket(): string | undefined {
   const managed = managedTmuxSocket()
-  return process.env.AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH === '1' ? undefined : managed
+  return process.env.AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH === '1' || !managed
+    ? inheritedTmuxSocket() : managed
+}
+
+function inheritedTmuxSocket(): string | undefined {
+  const inherited = /^(.+),\d+,\d+$/u.exec(process.env.TMUX ?? '')?.[1]
+  if (!inherited || !path.isAbsolute(inherited)) return undefined
+  const directory = path.resolve(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid?.()}`)
+  const socket = path.normalize(inherited)
+  return socket === path.join(directory, 'default') ||
+    socket === path.join(directory, managedTmuxSocket() ?? 'default') ? undefined : socket
 }
 
 export function tmuxSockets(): Array<string | undefined> {
   const managed = managedTmuxSocket()
-  return managed ? [undefined, managed] : [undefined]
+  const inherited = inheritedTmuxSocket()
+  return [undefined, ...(inherited ? [inherited] : []), ...(managed ? [managed] : [])]
 }
 
 // tmux pane/window IDs are only unique within a server. NUL cannot occur
@@ -50,7 +62,8 @@ export function execTmux(args: string[], options?: ExecFileOptions & { socket?: 
   const env = { ...process.env, ...execOptions.env }
   delete env.TMUX
   delete env.TMUX_PANE
-  return execute('tmux', socket ? ['-L', socket, ...command] : command, { ...execOptions, env, encoding: 'utf8' })
+  const selector = socket ? [path.isAbsolute(socket) ? '-S' : '-L', socket] : []
+  return execute('tmux', [...selector, ...command], { ...execOptions, env, encoding: 'utf8' })
 }
 
 export function detachedTmuxCommand(command: string[]): string[] {

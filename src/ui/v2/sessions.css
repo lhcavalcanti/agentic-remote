@@ -628,13 +628,23 @@
       flex-wrap: wrap;
     }
 
-    :root[data-ui="v2"] .session-item:where(:not(:hover, :focus-within), :has(.session-origin-run-link))
+    :root[data-ui="v2"] .session-item:not(:hover, :focus-within)
+      .session-item__body:not(:has(> .session-origin-run-link))
       .session-item__where:not(:has(.session-item__computer)) > .session-item__details {
       display: contents;
     }
 
-    :root[data-ui="v2"] .session-item__details:not(:has(> .session-item__computer)) > .session-item__cwd {
+    :root[data-ui="v2"] .session-item__body:not(:has(> .session-origin-run-link))
+      .session-item__details:not(:has(> .session-item__computer)) > .session-item__cwd {
       flex-basis: 24px;
+    }
+
+    /* Keep the folder with its provider, and wrap the time before truncating the path. */
+    :root[data-ui="v2"] .session-item__body:has(> .session-origin-run-link)
+      .session-item__where:not(:has(.session-item__computer)) > .session-item__details {
+      flex: 1 0 auto;
+      max-inline-size: 100%;
+      font-size: 0.625rem;
     }
   }
 

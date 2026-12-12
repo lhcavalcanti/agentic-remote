@@ -4116,8 +4116,20 @@ for (const viewport of [uiViewports[0], phone]) {
         expect(stateBox.x + stateBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
         const minimum = viewport.hasTouch ? 44 : 32
         if (!viewport.hasTouch) {
+          const folder = details.getByText('~/field-notes', { exact: true })
+          const expectFolderBeforeTime = async () => {
+            await expect(folder).toBeVisible()
+            expect(await folder.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+            const folderBox = (await folder.boundingBox())!
+            expect((await time.boundingBox())!.y).toBeGreaterThanOrEqual(folderBox.y + folderBox.height)
+          }
+          await page.mouse.move(0, 0)
+          await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+          await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
+          await expectFolderBeforeTime()
           await time.hover()
           expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
+          await expectFolderBeforeTime()
           const close = row.getByRole('button', { name: `Close ${failed.title}` })
           const controls = (await row.locator('.session-item__controls').boundingBox())!
           expect(controls.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height)
@@ -4133,6 +4145,7 @@ for (const viewport of [uiViewports[0], phone]) {
           await page.keyboard.press('Tab')
           await expect(close).toBeFocused()
           await expectRowActionPlacement(row)
+          await expectFolderBeforeTime()
         }
         await expectTouchTargets([run], { width: minimum, height: minimum })
         await run.click()

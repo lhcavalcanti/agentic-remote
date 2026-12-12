@@ -981,7 +981,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "9722f0f6946033224639d7a1fa7d4514c3cad2703f408e3a3005c914accfff9f",
+    "e2e/ui-locks.pw.ts": "ffc021b50dbff7d8dd8f3f669c335a6a431dbc4e99e6d7fd99ab6096099fc1c9",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1060,7 +1060,7 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-chromium-linux.png": "4aee9cbb4349cf2469643fd2aff113227e5f1ebbca95c620806bbf4cf676ea2d",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-light-chromium-linux.png": "8aee5bd225a25160266f4055c95a45d9619457e644869d049ceed6604335ca24",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png": "c71c9fe72c8d84ceb08d68d4734fafb548d2e7e2949bb8074d1b54d82ea88462",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png": "f304c16e196734c6edd63d97d4835e8c5259fa9042d6de262fa6825534c662fd",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png": "2139c550ec6533d357f54c22572898953c1de48fd58f8556b68fa8b573d4210d",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-categories-chromium-linux.png": "58b96e4d511e4de8cd38b73cc3e8c7d3497cbf53a3a872eaf5a0fd4839908276",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-chromium-linux.png": "8a472a628182e4932ec2886552fda5922a7b468842e2dc73ad30ca2c0eba4a77",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png": "e2d494400f7dc2547968a027703da64fb3aef28fae30ace6168b113287f64d85",
@@ -2028,7 +2028,7 @@
     "src/ui/v2/index.css": "e0b8a7a60ead4cee04f575af4810a09ae00fa30a2f2a34a0b5dc847c38b2846e",
     "src/ui/v2/listening-visual.css": "2c717d8f0276c7376cdedafe2f25eac26394a20d772dc259106dfcd7dd11c9df",
     "src/ui/v2/oracle.css": "9f00dba289b9956613566fe8dcee0521be699a9fe9ea3b95db703b694569389b",
-    "src/ui/v2/sessions.css": "e16de8ee3d4abb5defe48ca6fb46c1c861dd0b775b7fc01e8de054825057496e",
+    "src/ui/v2/sessions.css": "124403b614f4c55aadb7813603b6e924375a09ceff4c04d7a8d39c96f8825e94",
     "src/ui/v2/settings.css": "b1c2afb12ef77eb4f4e610e2441ff9a7ffd759da7f6589726f099be5308d1467",
     "src/ui/v2/shell.css": "e6113fc4530b636486d2bd52e778d45a651422e7c4ea9cadf8eef78ffe0ad0ed",
     "src/use-oracle-attachments.ts": "ce185bc9944cd83bc7fcbb7f8f8c49d01877e4c58e3384685e5c8170baa04873",
@@ -2457,17 +2457,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a2b7641d7f80b6d10a857871e938493b082c94713258950598a5764da3365b78",
+    "GRAPH_REPORT.md": "188198aba663117190ad11bc463ca295e82f15d90fa2ba1d33fec8efc8c0794d",
     "communities.json": "f89e0796e31ece7670af246525022a1217eebe395ba947ddee6d2582186d3313",
-    "graph.html": "e61156a9b72f2fa0e93822a0e44182e78c11764893e0d5d46bd43fe1d1324078",
-    "graph.json": "f8b486f8616ff0d1968e6669e3553bcd3593c374606081f27eca6fce8f20ca4c"
+    "graph.html": "399053e757dded484d2defb45df1369e0113734accdca4672797f1d8988f9f19",
+    "graph.json": "d724e7f8be89937a3b71f4547ae8c04f7b3253cdff8ffc1bbc5a2f80ad834854"
   },
   "schema_version": 1,
-  "source_commit": "ae4063ee4d17f6b0b2fa3476126f5f3a42b158fd",
-  "source_fingerprint": "582d333c73fe989275deebbe725c32bab2951a89e7e641cf8407215e3fdd06db",
+  "source_commit": "41443939e639d34d79e155a70475edcda900ab23",
+  "source_fingerprint": "cfc79e88bfd80a01f9c7f35daf09889f3c986b5faed19d41446a898e93206fe8",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-scheduled-row-actions-chromium-linux.png",
     "src/ui/v2/sessions.css"
   ]

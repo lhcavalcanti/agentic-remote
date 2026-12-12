@@ -681,18 +681,11 @@ function holdingRenderer(held: string) {
   return { renderer, release: () => releaseHeld(waiting) }
 }
 
-function openSessionActions() {
-  const trigger = screen.getByRole('button', { name: 'Session actions' })
+async function openSessionActions() {
+  const trigger = await screen.findByRole('button', { name: 'Session actions' })
   if (trigger.getAttribute('aria-expanded') !== 'true') {
     fireEvent.click(trigger)
   }
-}
-
-function sessionAction(name: string) {
-  openSessionActions()
-  return within(
-    screen.getByRole('group', { name: 'Session actions' }),
-  ).getByRole('button', { name })
 }
 
 /** Answers the Close confirmation: to reopen later, or for good. */
@@ -703,11 +696,12 @@ function confirmClose(choice: 'Close session' | 'Delete permanently' | 'Cancel' 
 }
 
 async function findSessionAction(name: string) {
-  await screen.findByRole('button', { name: 'Session actions' })
-  openSessionActions()
-  return within(
+  await openSessionActions()
+  const actions = within(
     screen.getByRole('group', { name: 'Session actions' }),
-  ).findByRole('button', { name })
+  )
+  // Avoid another timer turn once the menu is open: composer focus can close it.
+  return actions.queryByRole('button', { name }) ?? actions.findByRole('button', { name })
 }
 
 describe('App', () => {
@@ -3108,8 +3102,7 @@ describe('App', () => {
     })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Session retention' }))
+    fireEvent.click(await findSessionAction('Session retention'))
     const dialog = await screen.findByRole('dialog', { name: 'Session retention' })
 
     fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close' }), {
@@ -10477,7 +10470,7 @@ describe('App', () => {
       fireEvent.paste(textarea, { clipboardData: { getData: () => pasted } })
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
-      fireEvent.click(sessionAction('Close session'))
+      fireEvent.click(await findSessionAction('Close session'))
       confirmClose()
       await waitFor(() => expect(screen.queryByText('Project chat')).not.toBeInTheDocument())
       await act(async () => {
@@ -10654,7 +10647,7 @@ describe('App', () => {
       clipboardData: { getData: () => pasted },
     })
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() =>
       expect(clearConversation).toHaveBeenCalledWith(
         'computer-1',
@@ -10962,7 +10955,7 @@ describe('App', () => {
     fireEvent.paste(textarea, {
       clipboardData: { getData: () => pasted },
     })
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(clearConversation).toHaveBeenCalledOnce())
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
@@ -13073,7 +13066,7 @@ describe('App', () => {
       ),
     )
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
 
     await waitFor(() =>
       expect(clearConversation).toHaveBeenCalledWith('computer-1', 'session-1'),
@@ -14832,7 +14825,7 @@ describe('App', () => {
     vi.mocked(getSession).mockResolvedValue(kept)
     render(<App />)
     await screen.findByText('Hello agent')
-    openSessionActions()
+    await openSessionActions()
     for (const name of ['Restart session', 'Move session to tmux']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -14888,8 +14881,7 @@ describe('App', () => {
     vi.mocked(configureRetention).mockResolvedValue({ ...session, retention: { pinned: true } })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Session retention' }))
+    fireEvent.click(await findSessionAction('Session retention'))
     const dialog = await screen.findByRole('dialog', { name: 'Session retention' })
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Keep for review' }))
     await waitFor(() => expect(within(dialog).getByRole('checkbox')).toBeChecked())
@@ -14913,9 +14905,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(
-      sessionAction('Mute session notifications'),
-    )
+    fireEvent.click(await findSessionAction('Mute session notifications'))
 
     await waitFor(() =>
       expect(setSessionNotificationsMuted).toHaveBeenCalledWith(
@@ -14925,7 +14915,7 @@ describe('App', () => {
       ),
     )
     expect(
-      sessionAction('Unmute session notifications'),
+      await findSessionAction('Unmute session notifications'),
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -16326,7 +16316,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Rename session'))
+    fireEvent.click(await findSessionAction('Rename session'))
 
     // The frame takes the focus only when the dialog has not placed it
     // itself. Pulling it back here would take the reader out of the field
@@ -17028,9 +17018,19 @@ describe('App', () => {
   })
 
   it('renames the selected session from the conversation header', async () => {
-    render(<App />)
-    await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Rename session'))
+    let answer!: (lastOpened: LastOpenedSession | null) => void
+    vi.mocked(fetchLastOpenedSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    // Keep the startup fallback from opening the header before the mock answers.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { render(<App />) })
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Session actions' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+    queueMicrotask(() => answer(null))
+    fireEvent.click(await findSessionAction('Rename session'))
     fireEvent.change(screen.getByLabelText('Session name'), {
       target: { value: 'Renamed project' },
     })
@@ -17726,7 +17726,7 @@ describe('App', () => {
     })
     try {
       fireEvent.click(edit)
-      fireEvent.click(sessionAction('Rename session'))
+      fireEvent.click(await findSessionAction('Rename session'))
       const name = screen.getByLabelText('Session name')
       act(() => {
         while (frames.length) frames.shift()!(0)
@@ -18862,7 +18862,7 @@ describe('App', () => {
         const editor = await screen.findByLabelText('Message')
         await waitFor(() => expect(editor).toHaveValue(recovery.content))
         if (surface === 'rename') {
-          fireEvent.click(sessionAction('Rename session'))
+          fireEvent.click(await findSessionAction('Rename session'))
           fireEvent.change(screen.getByLabelText('Session name'), { target: { value: returned.title } })
           fireEvent.submit(screen.getByLabelText('Session name').closest('form')!)
         } else if (surface === 'queue removal') {
@@ -18960,7 +18960,7 @@ describe('App', () => {
       try {
         render(<App />)
         await screen.findByLabelText('Message')
-        fireEvent.click(sessionAction('Rename session'))
+        fireEvent.click(await findSessionAction('Rename session'))
         fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Held serialized rename' } })
         fireEvent.submit(screen.getByLabelText('Session name').closest('form')!)
         await waitFor(() => expect(release).toBeDefined())
@@ -20291,7 +20291,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     expect(screen.getByRole('dialog', { name: 'Close session' })).toHaveTextContent(
       'Close “Project chat” on development? You can reopen it from Recently closed for 14 days.',
     )
@@ -20311,7 +20311,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     const dialog = screen.getByRole('dialog', { name: 'Close session' })
     expect(within(dialog).getByRole('button', { name: 'Close session' })).toHaveFocus()
     await user.keyboard('{Enter}')
@@ -20325,7 +20325,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose('Delete permanently')
 
     await waitFor(() => {
@@ -20358,7 +20358,7 @@ describe('App', () => {
     })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() => expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-1'))
 
@@ -20379,7 +20379,7 @@ describe('App', () => {
   it('drops a Close confirmation whose session was closed elsewhere', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     expect(screen.getByRole('dialog', { name: 'Close session' })).toBeInTheDocument()
 
     act(() => {
@@ -20440,7 +20440,7 @@ describe('App', () => {
   it('shows a session closed here under Recently closed, and deletes it for good from there', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     const entry = await screen.findByRole('button', { name: 'Recently closed, 1 session' })
     vi.mocked(listClosedSessions).mockResolvedValue([
@@ -20460,7 +20460,7 @@ describe('App', () => {
     const target = resourceSession()
     render(<App />)
     await screen.findByLabelText('Message')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument())
     act(() => {
@@ -20559,7 +20559,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-1'),
@@ -20592,7 +20592,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -20621,7 +20621,7 @@ describe('App', () => {
     )
     // Only the session being closed waits for its close.
     expect(screen.getByRole('button', { name: 'Close Project chat' })).toBeDisabled()
-    expect(sessionAction('Close session')).toBeDisabled()
+    expect(await findSessionAction('Close session')).toBeDisabled()
     const closeSecond = screen.getByRole('button', { name: 'Close Second chat' })
     expect(closeSecond).toBeEnabled()
 
@@ -20671,7 +20671,7 @@ describe('App', () => {
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-2'),
     )
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -20701,7 +20701,7 @@ describe('App', () => {
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-2'),
     )
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -20729,7 +20729,7 @@ describe('App', () => {
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-2'),
     )
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument(),
@@ -20757,9 +20757,7 @@ describe('App', () => {
     const textarea = screen.getByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Keep this draft' } })
 
-    fireEvent.click(
-      sessionAction('Clear conversation'),
-    )
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() =>
       expect(clearConversation).toHaveBeenCalledWith(
         'computer-1',
@@ -20786,7 +20784,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    fireEvent.click(sessionAction('Restart session'))
+    fireEvent.click(await findSessionAction('Restart session'))
     await waitFor(() =>
       expect(restartSession).toHaveBeenCalledWith(
         'computer-1',
@@ -20810,7 +20808,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    const restart = sessionAction('Restart session')
+    const restart = await findSessionAction('Restart session')
     expect(restart).toBeEnabled()
     fireEvent.click(restart)
 
@@ -20863,7 +20861,7 @@ describe('App', () => {
     const textarea = screen.getByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Keep this recovery draft' } })
 
-    fireEvent.click(sessionAction('Recover conversation'))
+    fireEvent.click(await findSessionAction('Recover conversation'))
 
     await waitFor(() =>
       expect(recoverConversation).toHaveBeenCalledWith(
@@ -20887,7 +20885,7 @@ describe('App', () => {
     await screen.findByText('Hello agent')
     const textarea = screen.getByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Keep this manual recovery draft' } })
-    const recover = sessionAction('Recover conversation')
+    const recover = await findSessionAction('Recover conversation')
     await waitFor(() => expect(recover).toBeEnabled())
     fireEvent.click(recover)
 
@@ -20986,7 +20984,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    expect(sessionAction('Recover conversation')).toBeDisabled()
+    expect(await findSessionAction('Recover conversation')).toBeDisabled()
     expect(recoverConversation).not.toHaveBeenCalled()
   })
 
@@ -21012,7 +21010,7 @@ describe('App', () => {
       await screen.findByText('Hello agent')
       await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
 
-      expect(sessionAction('Recover conversation')).toBeDisabled()
+      expect(await findSessionAction('Recover conversation')).toBeDisabled()
       expect(recoverConversation).not.toHaveBeenCalled()
     },
   )
@@ -21064,10 +21062,7 @@ describe('App', () => {
 
     render(<App />)
 
-    await findSessionAction('Move session to tmux')
-    fireEvent.click(
-      sessionAction('Move session to tmux'),
-    )
+    fireEvent.click(await findSessionAction('Move session to tmux'))
 
     await waitFor(() =>
       expect(moveSessionToTmux).toHaveBeenCalledWith(
@@ -21075,7 +21070,7 @@ describe('App', () => {
         'session-1',
       ),
     )
-    openSessionActions()
+    await openSessionActions()
     expect(
       screen.queryByRole('button', { name: 'Move session to tmux' }),
     ).not.toBeInTheDocument()
@@ -21098,7 +21093,7 @@ describe('App', () => {
     render(<App />)
 
     await screen.findByLabelText('Message')
-    openSessionActions()
+    await openSessionActions()
     expect(
       screen.queryByRole('button', { name: 'Move session to tmux' }),
     ).not.toBeInTheDocument()
@@ -25504,7 +25499,7 @@ describe('App', () => {
       })
       try {
         fireEvent.click(ask)
-        fireEvent.click(sessionAction('Rename session'))
+        fireEvent.click(await findSessionAction('Rename session'))
         const name = screen.getByLabelText('Session name')
         expect(name).toHaveFocus()
         act(() => {
@@ -27199,7 +27194,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Include hidden sessions' }))
       .toHaveTextContent('Hidden1'))
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
     // Such a node reports a plain removal, then a session nothing links to it.
     act(() => {
@@ -27274,7 +27269,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Include hidden sessions' }))
       .toHaveTextContent('Hidden2'))
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
     act(() => {
       emit({ type: 'session.removed', computerId: computer.id, sessionId: session.id })
@@ -27653,7 +27648,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByLabelText('Message')
     fireEvent.click(screen.getByRole('button', { name: 'Session knowledge' }))
-    const action = sessionAction('Rename session')
+    const action = await findSessionAction('Rename session')
     action.focus()
     fireEvent.keyDown(action, { key: 'Escape' })
     expect(screen.queryByRole('group', { name: 'Session actions' })).toBeNull()
@@ -27671,7 +27666,7 @@ describe('App', () => {
         data: JSON.stringify({ type: 'computer.updated', computer: { ...computer, online: false } }),
       } as MessageEvent)
     })
-    openSessionActions()
+    await openSessionActions()
     for (const name of ['Rename session', 'Restart session', 'Clear conversation', 'Close session', 'Move session to tmux']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -27695,7 +27690,7 @@ describe('App', () => {
     vi.mocked(getSession).mockResolvedValue(pending)
     render(<App />)
     await screen.findByRole('heading', { name: 'Keep this pending' })
-    openSessionActions()
+    await openSessionActions()
     for (const name of ['Restart session', 'Clear conversation', 'Move session to tmux']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -30792,7 +30787,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -30891,12 +30886,10 @@ describe('App', () => {
     await screen.findAllByText('Project chat')
     await waitFor(() => expect(answerSettings).toBeDefined())
 
-    fireEvent.click(
-      sessionAction('Mute session notifications'),
-    )
+    fireEvent.click(await findSessionAction('Mute session notifications'))
     await findSessionAction('Unmute session notifications')
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
         data: JSON.stringify({
@@ -31106,7 +31099,7 @@ describe('App', () => {
       fireEvent.change(textarea, { target: { value: 'Continue after clear' } })
       await waitFor(() => expect(MockWebSocket.instances[0]).toBeDefined())
       if (localClear) {
-        fireEvent.click(sessionAction('Clear conversation'))
+        fireEvent.click(await findSessionAction('Clear conversation'))
         await waitFor(() => expect(answerClear).toBeDefined())
       }
       // This earlier effect delivers the next frame after removal rendered,
@@ -31162,7 +31155,7 @@ describe('App', () => {
       }))
       render(<App />)
       await screen.findAllByText('Project chat')
-      fireEvent.click(sessionAction('Clear conversation'))
+      fireEvent.click(await findSessionAction('Clear conversation'))
       await waitFor(() => expect(accept).toBeDefined())
       if (source === 'removal') {
         await act(async () => {
@@ -32060,7 +32053,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
 
     await act(async () => {
@@ -32125,7 +32118,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
 
     // B is cleared into C before A's answer names B. Moving the draft into B
@@ -32395,7 +32388,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
 
     // Clearing gives the session a new id, so its reading position has to
     // travel with it rather than being stranded under the old one.
@@ -33200,9 +33193,8 @@ describe('App', () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
 
     render(<App />)
-    await screen.findAllByText('Project chat')
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Keep this draft across clear' } })
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Keep this draft across clear' } })
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(releaseClear).toBeDefined())
 
     // The server removes the old session and creates a replacement, and the
@@ -33395,11 +33387,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
-    await waitFor(() =>
-      expect(
-        sessionAction('Unmute session notifications'),
-      ).toBeInTheDocument(),
-    )
+    await findSessionAction('Unmute session notifications')
 
     // Removal and upsert arrive separately. Following the replacement keeps
     // the conversation selected and silenced across the gap, instead of
@@ -33431,7 +33419,7 @@ describe('App', () => {
       ),
     )
     expect(
-      sessionAction('Unmute session notifications'),
+      await findSessionAction('Unmute session notifications'),
     ).toBeInTheDocument()
   })
 
@@ -33522,7 +33510,7 @@ describe('App', () => {
     render(<App />)
     const textarea = await screen.findByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Draft worth keeping' } })
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(releaseClear).toBeDefined())
 
     // A node on an older build sends no replacement link, so the removal
@@ -33553,7 +33541,7 @@ describe('App', () => {
     )
     expect(screen.getByLabelText('Message')).toHaveValue('Draft worth keeping')
     expect(
-      sessionAction('Unmute session notifications'),
+      await findSessionAction('Unmute session notifications'),
     ).toBeInTheDocument()
     confirmSpy.mockRestore()
   })

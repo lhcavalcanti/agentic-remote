@@ -43,7 +43,8 @@ export function ForkSessionDialog({ parent, pending, onSubmit, onClose }: {
         title: title.trim(),
         workspace,
         ...(model !== parentModel && model ? { model } : {}),
-        ...(effort !== parentEffort && knownEfforts.has(effort) ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
+        ...((model !== parentModel || effort !== parentEffort) && knownEfforts.has(effort)
+          ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
       })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not fork this session.')

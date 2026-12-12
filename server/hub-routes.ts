@@ -1396,6 +1396,11 @@ export async function registerHubRoutes(
       manager.emit('event', { type: 'session.upserted', session })
       await orderWork
       assertPairing()
+      try { await categoryLifecycle?.inheritFork(computerId, sessionId, session.id) }
+      catch (error) {
+        app.log.error({ err: error }, 'Fork was created but its parent category could not be copied')
+      }
+      assertPairing()
       return reply.code(201).send({ session })
     },
   )

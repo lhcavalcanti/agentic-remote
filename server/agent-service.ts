@@ -1131,6 +1131,8 @@ export class SessionEventProjection {
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
 
+  constructor(readonly metadataStart = 0) {}
+
   /**
    * Whether `events` continue the log taken in so far: the same first event,
    * no fewer events, and the last one taken in still in its place. A log
@@ -1147,9 +1149,10 @@ export class SessionEventProjection {
   /** Takes in the events that follow those already taken in. */
   takeIn(events: readonly SessionEvent[]): void {
     if (events.length <= this.count) return
+    this.transcript.apply(events.slice(this.count))
     // Split after each empty-response notice, so the status reads the tasks
     // as of the notice rather than as of the end of what was appended.
-    let start = this.count
+    let start = Math.max(this.metadataStart, this.count)
     for (let index = start; index < events.length; index += 1) {
       if (!isEmptyResponseNotice(events[index])) continue
       this.apply(events.slice(start, index + 1))
@@ -1163,7 +1166,6 @@ export class SessionEventProjection {
 
   private apply(events: readonly SessionEvent[]): void {
     this.backgroundTasks.apply(events)
-    this.transcript.apply(events)
     this.question.apply(events)
     this.lifecycle.apply(events)
     this.runtimeTracker.apply(events)
@@ -2132,8 +2134,8 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
  * the person while they run. A process that started or resumed since closes
  * whatever the previous one left open.
  */
-export function foregroundTurnOpen(events: SessionEvent[]): boolean {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
+export function foregroundTurnOpen(events: readonly SessionEvent[], start = 0): boolean {
+  for (let index = events.length - 1; index >= start; index -= 1) {
     const event = events[index]
     if (event.type === 'session.start' || event.type === 'session.resume') {
       return false
@@ -3047,6 +3049,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const forkCwd = worktree?.cwd ?? cwd
         if (this.stopped) throw new SideQuestionError('The session service is stopping', 503)
         launching = forkId
+        const forkedAt = new Date().toISOString()
         if (terminal) {
           await reopen?.(forkId, forkCwd, title, false, runtime)
         } else {
@@ -3073,8 +3076,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const child = await this.store.create({
           id: forkId, cwd: forkCwd, title, updatedAt: now, isOpen: true, status: 'idle',
           messages: messagesFromHistory(events), runtime,
-          forkedFrom: { sessionId: id, title: parent.title, forkedAt: now },
-        }, { managedOpen: true, backend: terminal ? 'terminal' : 'sdk', customTitle: true })
+          forkedFrom: { sessionId: id, title: parent.title, forkedAt },
+        }, {
+          managedOpen: true, backend: terminal ? 'terminal' : 'sdk', customTitle: true,
+          forkCopiedThrough: events.at(-1)?.id,
+        })
         committed = forkId
         this.deletedSessionIds.delete(forkId)
         if (terminal) this.externalSessionIds.add(forkId)
@@ -4631,7 +4637,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         observation,
       )
     }
-    const lastLifecycle = events.findLast(isForegroundLifecycleEvent)
+    const lastLifecycle = this.liveForkEvents(sessionId, events).findLast(isForegroundLifecycleEvent)
     const completed =
       lastLifecycle?.type === 'assistant.turn_end' ||
       lastLifecycle?.type === 'session.idle'
@@ -4672,7 +4678,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return stored
     }
-    const events = await this.sessionEventReader(stored.id)
+    const events = this.liveForkEvents(stored.id, await this.sessionEventReader(stored.id))
     const latestLifecycle = events.findLast(
       (event) =>
         isForegroundLifecycleEvent(event) &&
@@ -6889,7 +6895,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // footer would look.
   private async terminalTurnOpen(sessionId: string): Promise<boolean> {
     try {
-      return foregroundTurnOpen(await this.sessionEventReader(sessionId))
+      return foregroundTurnOpen(this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId)))
     } catch {
       return false
     }
@@ -8184,7 +8190,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           current.pendingPermission || current.pendingUserInput) return false
       const tasks = await this.listBackgroundTasks(sessionId)
       if (!tasks.supported || tasks.tasks.some((task) => task.status === 'running' || task.status === 'queued')) return false
-      const events = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const lifecycle = events.findLast(isForegroundLifecycleEvent)
       const providerStatus = statusFromEvents(events)
       const admittedAt = Math.max(0,
@@ -8235,7 +8241,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return
     }
-    const events = await this.sessionEventReader(sessionId)
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const latestLifecycle = events.findLast(isForegroundLifecycleEvent)
     if (
       !latestLifecycle ||
@@ -9775,7 +9781,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       this.hydratedSessions.add(sessionId)
-      const lastLifecycle = events.findLast(isForegroundLifecycleEvent)
+      const liveEvents = this.liveForkEvents(sessionId, events)
+      const lastLifecycle = liveEvents.findLast(isForegroundLifecycleEvent)
       const acceptedReply = this.store.sdkAcceptedReply(sessionId)
       if (acceptedReply &&
           (acceptedReply.kind !== 'permission' || !acceptedReply.providerRequestId)) {
@@ -9886,7 +9893,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         acceptedReply?.kind === 'permission' ||
         lastLifecycle?.type === 'permission.requested' ||
         this.store.get(sessionId)?.pendingPermission ||
-        hasUnresolvedPermissionEvent(events)
+        hasUnresolvedPermissionEvent(liveEvents)
       ) {
         const interrupted = await this.store.settleSdkRecovery(
           sessionId,
@@ -10532,6 +10539,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const projection = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, events)
       : undefined
+    const metadata = projection ? events : this.liveForkEvents(sessionId, events)
     if (projection) {
       this.replaceBackgroundTasks(
         sessionId,
@@ -10550,7 +10558,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const historyMessages = projection ? projection.messages() : messagesFromHistory(events)
     const eventUserInput = projection
       ? projection.pendingUserInput()
-      : pendingUserInputFromEvents(events)
+      : pendingUserInputFromEvents(metadata)
     const external = this.externalSessionIds.has(sessionId)
     const watermark = this.liveTranscriptWatermarks.get(sessionId)
     const lastEventTimestamp = events.at(-1)?.timestamp
@@ -10567,19 +10575,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
-    const loggedStatus = projection ? projection.status() : statusFromEvents(events)
-    const loggedForeground = foregroundTurnOpen(events)
+    const loggedStatus = projection ? projection.status() : statusFromEvents(metadata)
+    const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
     const runtimeFromLog = projection?.runtime()
     const loggedCwd = projection?.workingDirectory(undefined)
     const contextCwd = projection
       ? projection.contextChanged()
-      : contextChangedInEvents(events)
+      : contextChangedInEvents(metadata)
     const dispatchTime = queueDispatchAt ? Date.parse(queueDispatchAt) : NaN
     const completion = queueDispatchAt && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
-      : foregroundCompletedSince(events, dispatchTime))
+      : foregroundCompletedSince(metadata, dispatchTime))
     const recordedTurn = projection?.foregroundTurnRecordedSince(dispatchTime)
     const expired = projection && handoff
       ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
@@ -10624,10 +10632,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       activity,
       (session) => runtimeFromLog
         ? runtimeFromLog(session.runtime, this.modelPromptLimits)
-        : runtimeInfoFromEvents(events, session.runtime, this.modelPromptLimits),
+        : runtimeInfoFromEvents(metadata, session.runtime, this.modelPromptLimits),
       (session) => projection
         ? loggedCwd || session.cwd
-        : workingDirectoryFromEvents(events, session.cwd),
+        : workingDirectoryFromEvents(metadata, session.cwd),
       contextCwd,
       (session) => {
         const storedUserInput =
@@ -10650,27 +10658,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // What follows can wait on a terminal, which says nothing about how
     // costly taking this session's changes in is.
     takeIn.endedAt = performance.now()
-    const latestCompletionAt = events.findLast(
-      (event) =>
-        // A turn that handed its work to background agents ends before
-        // they do, so the last agent finishing is the completion a prompt
-        // queued behind them is waiting on.
-        isForegroundCompletionEvent(event) ||
-        event.type === 'subagent.completed' ||
-        event.type === 'subagent.failed',
-    )?.timestamp
     const firstQueuedAt = updated.queuedPrompts?.[0]?.createdAt
-    if (
-      status === 'idle' &&
-      this.externalSessionIds.has(sessionId) &&
-      firstQueuedAt &&
-      latestCompletionAt &&
-      Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt)
-    ) {
-      // The turn holding the queue just ended: its head goes in now, not
-      // when its wait for Copilot's prompt was next due to look.
-      if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
-      await this.drainTerminalQueue(sessionId)
+    if (status === 'idle' && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
+      // A turn that handed its work to background agents ends before
+      // they do, so the last agent finishing is the completion a prompt
+      // queued behind them is waiting on.
+      const latestCompletionAt = events.findLast((event, index) =>
+        index >= (projection?.metadataStart ?? 0) && (isForegroundCompletionEvent(event) ||
+          event.type === 'subagent.completed' || event.type === 'subagent.failed'))?.timestamp
+      if (latestCompletionAt && Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt)) {
+        // The turn holding the queue just ended: its head goes in now, not
+        // when its wait for Copilot's prompt was next due to look.
+        if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
+        await this.drainTerminalQueue(sessionId)
+      }
     }
   }
 
@@ -10796,7 +10797,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const log = events || (await this.sessionEventReader(sessionId))
     const pending = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, log).pendingUserInput()
-      : pendingUserInputFromEvents(log)
+      : pendingUserInputFromEvents(this.liveForkEvents(sessionId, log))
     if (
       !pending ||
       this.answeredPersistedInputs.get(sessionId)?.requestId ===
@@ -10987,7 +10988,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     since?: string,
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
-      const events = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const relevant = since
         ? events.filter(
             (event) =>
@@ -11320,7 +11321,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): SessionEventProjection {
     const cached = this.eventProjections.get(sessionId)
     this.eventProjections.delete(sessionId)
-    const projection = cached?.continues(events) ? cached : new SessionEventProjection()
+    const projection = cached?.continues(events) ? cached : new SessionEventProjection(this.forkMetadataStart(sessionId, events))
     projection.takeIn(events)
     // Not kept for a session on its way out, which nothing would forget again.
     if (this.deletedSessionIds.has(sessionId)) return projection
@@ -11330,6 +11331,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.eventProjections.delete(oldest)
     }
     return projection
+  }
+
+  private forkMetadataStart(sessionId: string, events: readonly SessionEvent[]): number {
+    const fork = this.store.forkHistory(sessionId)
+    if (!fork) return 0
+    // Keep the whole conversation, but copied events are not evidence of
+    // the child's selected model, working folder, or pending work.
+    if (fork.copiedThrough) {
+      const boundary = events.findIndex(({ id }) => id === fork.copiedThrough)
+      if (boundary >= 0) return boundary + 1
+    }
+    const forkedAt = Date.parse(fork.forkedAt)
+    const start = events.findIndex(({ timestamp }) => Date.parse(timestamp) >= forkedAt)
+    return start >= 0 ? start : events.length
+  }
+
+  private liveForkEvents(sessionId: string, events: SessionEvent[]): SessionEvent[] {
+    const start = this.forkMetadataStart(sessionId, events)
+    return start ? events.slice(start) : events
   }
 
   /** Drops what is cached about a session's event log: its events and projection. */
@@ -11485,7 +11505,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!terminalObserved) {
       const events = await session.getEvents()
       if (!this.isCurrentSdkOwner(sessionId, session, generation)) return
-      const lastLifecycle = events.findLast(isForegroundLifecycleEvent)
+      const lastLifecycle = this.liveForkEvents(sessionId, events).findLast(isForegroundLifecycleEvent)
       if (
         lastLifecycle?.type !== 'assistant.turn_end' &&
         lastLifecycle?.type !== 'session.idle'
@@ -12594,9 +12614,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const projection = this.eventProjection(sessionId, events)
         return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())
       }
+      const liveEvents = this.liveForkEvents(sessionId, events)
       return backgroundShellsEvidence(
-        backgroundTasksFromEvents(events, { assumeBackground: true, limit: Infinity }),
-        statusFromEvents(events),
+        backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
+        statusFromEvents(liveEvents),
       )
     } catch {
       return { turnOver: false, shellsRunning: false }

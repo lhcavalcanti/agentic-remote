@@ -3,7 +3,9 @@ import type { ComputerSummary, ManagedSession } from '../shared/contracts'
 import type { CollapsedCategoryShows } from '../shared/session-categories'
 import {
   categoryNewSession,
+  forkAncestorOf,
   groupSessionForks,
+  pendingForkAnchor,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -62,6 +64,21 @@ describe('fork groups for visible Sessions rows', () => {
     const { visible } = sessionNavigationView(computers, roster, {}, '', 'all')
     expect(visible.map(({ id }) => id)).toEqual([hidden.id, first.id, fork.id])
     expect(stepVisibleSession(visible, 'one:first', 1)).toEqual(fork)
+  })
+
+  it('recognizes an indirect own-descendant drop without following another computer', () => {
+    const fork = child('child', first)
+    const grandchild = child('grandchild', fork)
+    expect(forkAncestorOf([first, fork, last, grandchild], 'one:first', 'one:grandchild')).toBe(true)
+    expect(forkAncestorOf([first, fork, last, grandchild], 'two:last', 'one:grandchild')).toBe(false)
+  })
+
+  it('places a pending unrelated row before the whole family instead of inside it', () => {
+    const fork = child('pending-sibling', first)
+    const rows = groupSessionForks([first, last, fork])
+    expect(pendingForkAnchor(rows, 'one:pending-sibling')).toBe('one:first')
+    expect(pendingForkAnchor(rows, 'two:last')).toBe('two:last')
+    expect(pendingForkAnchor(rows, 'one:filtered')).toBeUndefined()
   })
 })
 

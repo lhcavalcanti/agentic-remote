@@ -54,6 +54,7 @@ for (const viewport of [
     test('forks from the header, opens the child, and links back to its parent', async ({ page, baseURL }) => {
       const state = createWorkspaceFixtureState()
       state.settings.values.previewFeatures = { uiV2: true }
+      state.models.push({ ...state.models[0], id: 'alternate-model', name: 'Alternate model' })
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
       })
@@ -78,10 +79,17 @@ for (const viewport of [
         await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
         await name.fill('Prototype the search panel')
         await dialog.getByRole('radio', { name: /^New worktree/ }).check()
+        if (!viewport.isMobile) {
+          await dialog.getByRole('combobox', { name: 'Model' }).selectOption('alternate-model')
+          await dialog.getByRole('combobox', { name: 'Effort' }).selectOption('medium')
+        }
         const request = page.waitForRequest((request) =>
           request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/fork'))
         await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
-        expect((await request).postDataJSON()).toEqual({ title: 'Prototype the search panel', workspace: 'worktree' })
+        expect((await request).postDataJSON()).toEqual({
+          title: 'Prototype the search panel', workspace: 'worktree',
+          ...(!viewport.isMobile ? { model: 'alternate-model', reasoningEffort: 'medium' } : {}),
+        })
         await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
         const origin = page.getByRole('link', { name: `Forked from ${parentTitle}`, exact: true })
         await expect(origin).toBeVisible()

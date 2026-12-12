@@ -120,15 +120,38 @@ export interface SessionForkRow {
   children: SessionForkRow[]
 }
 
+function forkParentKey(session: ManagedSession): string | undefined {
+  return session.forkedFrom ? `${session.computerId}:${session.forkedFrom.sessionId}` : undefined
+}
+
+export function forkAncestorOf(sessions: readonly ManagedSession[], ancestor: string, child: string): boolean {
+  const byKey = new Map(sessions.map((session) => [sessionKey(session), session]))
+  const seen = new Set([child])
+  let session = byKey.get(child)
+  while (session) {
+    const parent = forkParentKey(session)
+    if (!parent || seen.has(parent) || !byKey.has(parent)) return false
+    if (parent === ancestor) return true
+    seen.add(parent)
+    session = byKey.get(parent)
+  }
+  return false
+}
+
+export function pendingForkAnchor(rows: readonly SessionForkRow[], before?: string): string | undefined {
+  if (!before) return undefined
+  const family = rows.find((row) => sessionForkDisplayOrder([row]).some((session) => sessionKey(session) === before))
+  return family ? sessionKey(family.session) : undefined
+}
+
 /** Group only the rows this section already shows; do not change filtering or counts. */
 export function groupSessionForks(sessions: readonly ManagedSession[]): SessionForkRow[] {
   const rows = new Map<string, SessionForkRow>(sessions.map((session) =>
     [sessionKey(session), { session, children: [] }]))
   const parents = new Map<string, string>()
   for (const [key, { session }] of rows) {
-    if (!session.forkedFrom) continue
-    const parent = `${session.computerId}:${session.forkedFrom.sessionId}`
-    if (parent !== key && rows.has(parent)) parents.set(key, parent)
+    const parent = forkParentKey(session)
+    if (parent && parent !== key && rows.has(parent)) parents.set(key, parent)
   }
   const checked = new Set<string>()
   for (const key of parents.keys()) {

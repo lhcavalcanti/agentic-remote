@@ -2536,6 +2536,32 @@ describe('multi-node hub', () => {
     }
   })
 
+  it('seats a fork in its parent’s existing category without removing the parent', async () => {
+    const service = new FakeSessionService(session('parent', 'Original'))
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-fork-category'),
+      logger: false, role: 'hub', service,
+    })
+    const computerId = identity.info.id
+    try {
+      expect((await app.inject({ url: '/api/sessions' })).statusCode).toBe(200)
+      const category = await app.inject({
+        method: 'POST', url: '/api/session-categories',
+        payload: { revision: 0, id: 'research', name: 'Research', sessions: [{ computerId, sessionId: 'parent' }] },
+      })
+      expect(category.statusCode, category.body).toBe(200)
+      const fork = await app.inject({
+        method: 'POST', url: `/api/computers/${computerId}/sessions/parent/fork`, payload: { workspace: 'same-folder' },
+      })
+      expect(fork.statusCode, fork.body).toBe(201)
+      expect((await app.inject({ url: '/api/session-categories' })).json()).toMatchObject({
+        sessionCategories: { categories: [{ id: 'research', sessions: [`${computerId}:parent`, `${computerId}:fixture-fork`] }] },
+      })
+    } finally {
+      await app.close()
+    }
+  })
+
   it('rejects untrusted hub hosts and origins', async () => {
     vi.stubEnv(
       'AGENTIC_REMOTE_ALLOWED_ORIGINS',

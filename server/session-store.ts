@@ -243,6 +243,7 @@ interface StoredState {
 }
 
 interface StoredSession extends SessionDetail {
+  forkCopiedThrough?: string
   archivedMessages?: ChatMessage[]
   managedOpen?: boolean
   backend?: 'sdk' | 'terminal'
@@ -649,6 +650,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     managedOpen: _managedOpen,
     backend,
     customTitle: _customTitle,
+    forkCopiedThrough: _forkCopiedThrough,
     queueDispatchAt: _queueDispatchAt,
     terminalHandoff: _terminalHandoff,
     terminalQueueDispatch,
@@ -1232,12 +1234,18 @@ export class SessionStore {
     return this.isRetiredSession(id) ? undefined : this.state.sessions[id]?.backend
   }
 
+  forkHistory(id: string): { copiedThrough?: string; forkedAt: string } | undefined {
+    const session = this.state.sessions[id]
+    return session?.forkedFrom ? { copiedThrough: session.forkCopiedThrough, forkedAt: session.forkedFrom.forkedAt } : undefined
+  }
+
   async create(
     session: SessionDetail,
     options: {
       managedOpen?: boolean
       backend?: 'sdk' | 'terminal'
       customTitle?: boolean
+      forkCopiedThrough?: string
     } = {},
   ): Promise<SessionDetail> {
     const incoming = cloneSession(session)
@@ -1267,6 +1275,7 @@ export class SessionStore {
         ),
         managedOpen: options.managedOpen,
         ...(options.customTitle ? { customTitle: true } : {}),
+        ...(options.forkCopiedThrough ? { forkCopiedThrough: options.forkCopiedThrough } : {}),
         executionMode: undefined,
         backend: options.backend,
       }
@@ -1394,7 +1403,7 @@ export class SessionStore {
         // A copied transcript can still contain the parent's permission events.
         session.runtime = session.forkedFrom ? { ...nextRuntime, allowAllPermissions: false } : nextRuntime
       }
-      if (nextCwd && !session.forkedFrom && (!session.contextCwd || contextCwd)) {
+      if (nextCwd && (contextCwd || (!session.forkedFrom && !session.contextCwd))) {
         session.cwd = nextCwd
         session.contextCwd ||= contextCwd
       }

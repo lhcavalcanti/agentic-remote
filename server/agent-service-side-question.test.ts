@@ -8,6 +8,7 @@ import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
 
 type ForkRequest = { sessionId: string; toEventId?: string; name?: string }
+type FixtureEvent = { id?: string; type: string; timestamp?: string; data?: unknown }
 
 function forkSession(id: string, ask: (question: string) => Promise<{ answer: string }>) {
   return {
@@ -93,9 +94,9 @@ afterEach(async () => {
 })
 
 async function fixture(
-  events: { id?: string; type: string }[] = [],
+  events: FixtureEvent[] = [],
   clientOptions: { fork?: boolean } = {},
-  forkEvents = new Map<string, { id?: string; type: string }[]>(),
+  forkEvents = new Map<string, FixtureEvent[]>(),
   backend: 'sdk' | 'terminal' = 'sdk',
 ) {
   const directory = await mkdtemp(path.join(tmpdir(), 'side-question-'))
@@ -217,6 +218,44 @@ describe('AgentService managed forks', () => {
     await store.replaceTranscript(child.id, child.messages, 'idle', undefined, { allowAllPermissions: true }, '/old-parent-folder')
     await store.syncWorkspaceMetadata(child.id, { cwd: '/old-parent-folder' })
     expect(store.get(child.id)).toMatchObject({ cwd: directory, runtime: { allowAllPermissions: false } })
+  })
+
+  it.each(['sdk', 'terminal'] as const)('replays copied messages, but applies only live %s runtime metadata', async (backend) => {
+    const inherited = [...completed, {
+      id: 'parent-model', type: 'session.model_change',
+      data: { newModel: 'historical-model', reasoningEffort: 'low' },
+    }]
+    const copies = new Map<string, FixtureEvent[]>([['fork-1', inherited]])
+    const { service, store, directory } = await fixture(inherited, {}, copies, backend)
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'current-model', reasoningEffort: 'high' }
+    })
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+    copies.set(child.id, [...inherited, {
+      id: 'new-cwd', type: 'session.context_changed', data: { cwd: `${directory}/notes` },
+    }])
+    await service['takeInTranscript'](child.id, store.observeTranscript(child.id), 'fork-log-1', {})
+    expect(store.get(child.id)).toMatchObject({
+      cwd: `${directory}/notes`, runtime: { model: 'current-model', reasoningEffort: 'high', allowAllPermissions: false },
+      messages: expect.arrayContaining([expect.objectContaining({ content: 'First question' })]),
+    })
+  })
+
+  it('does not recover a copied ask-user request after a fork refresh', async () => {
+    const inherited = [...completed, {
+      id: 'parent-question', type: 'tool.execution_start',
+      data: {
+        toolCallId: 'parent-call', toolName: 'ask_user', arguments: { question: 'A question for the parent' },
+      },
+    }].map((event, index) => ({ timestamp: `2026-10-12T00:00:0${index}.000Z`, ...event }))
+    const { service, store, directory } = await fixture(inherited, {}, new Map([['fork-1', inherited]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+    await service['takeInTranscript'](child.id, store.observeTranscript(child.id), 'fork-log-1', {})
+    await service['recoverHiddenUserInput'](child.id)
+    expect(store.get(child.id)?.pendingUserInput).toBeUndefined()
+    expect(store.get(child.id)?.status).toBe('idle')
   })
 })
 

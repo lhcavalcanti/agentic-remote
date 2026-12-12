@@ -225,6 +225,7 @@ import {
 } from '../shared/session-categories'
 import {
   categoryNewSession,
+  forkAncestorOf,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -14743,13 +14744,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const activeSession = sessions.find(
       (session) => sessionKey(session) === activeKey,
     )
-    if (!activeSession || dropSessionInCategory(event, activeSession)) {
+    if (!activeSession) return
+    const overKey = overId.startsWith('session:') ? overId.slice('session:'.length) : undefined
+    if (overKey) {
+      const section = navigationView.categories.find(({ sessions }) =>
+        sessions.some((session) => sessionKey(session) === activeKey)) ??
+        navigationView.groups.find(({ computer }) => computer.id === activeSession.computerId)
+      if (section && (
+        forkAncestorOf(section.sessions, activeKey, overKey) ||
+        forkAncestorOf(section.sessions, overKey, activeKey)
+      )) return
+    }
+    if (dropSessionInCategory(event, activeSession)) {
       return
     }
-    if (!overId.startsWith('session:')) {
+    if (!overKey) {
       return
     }
-    const overKey = overId.slice('session:'.length)
     const overSession = sessions.find(
       (session) => sessionKey(session) === overKey,
     )

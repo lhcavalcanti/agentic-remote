@@ -49,6 +49,7 @@ import type { SessionPresentation, SessionSort } from './session-presentation'
 import {
   categoryNewSession,
   groupSessionForks,
+  pendingForkAnchor,
   sessionForkDisplayOrder,
   type SessionCategorySection,
   type SessionFilter,
@@ -494,13 +495,13 @@ function SortableComputerGroup({
   const { press, keys } = splitRowListeners(listeners)
   const forkRows = groupSessionForks(sessions)
   const ordered = sessionForkDisplayOrder(forkRows)
-  const shownKeys = new Set(sessions.map(sessionKey))
-  const startingAtEnd = pendingCreations.filter((creation) => !creation.before || !shownKeys.has(creation.before))
+  const placements = pendingCreations.map((creation) => ({ creation, anchor: pendingForkAnchor(forkRows, creation.before) }))
+  const startingAtEnd = placements.flatMap(({ anchor, creation }) => anchor ? [] : [creation])
   const positions = new Map<string, number>()
   let position = 0
   for (const session of ordered) {
-    for (const creation of pendingCreations) {
-      if (creation.before === sessionKey(session)) positions.set(creation.id, position++)
+    for (const { creation, anchor } of placements) {
+      if (anchor === sessionKey(session)) positions.set(creation.id, position++)
     }
     position += 1
   }
@@ -566,7 +567,7 @@ function SortableComputerGroup({
         <div className="computer-session-group__sessions">
           <SessionForkRows rows={forkRows} renderRow={(session) => (
             <>
-              {pendingCreations.filter((creation) => creation.before === sessionKey(session)).map(renderCreation)}
+              {placements.flatMap(({ anchor, creation }) => anchor === sessionKey(session) ? [renderCreation(creation)] : [])}
               <SortableSessionItem
                 {...actions}
                 backgroundTasks={taskSnapshot(backgroundTasks, session)}

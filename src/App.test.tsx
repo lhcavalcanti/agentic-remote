@@ -26247,6 +26247,67 @@ describe('App', () => {
       else Reflect.deleteProperty(document, 'visibilityState')
     })
 
+    it('saves Read later, focuses the unread row, and does not auto-read it on refresh', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([{ ...session, status: 'running' }, other], [])
+      let finishSave!: (order: typeof hubSessionOrder) => void
+      vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = resolve
+      }))
+      render(<App />)
+      const readLater = await screen.findByRole('button', {
+        name: 'Read later: mark Project chat unread and go back to sessions',
+      })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+      expect(saveSessionUnread).toHaveBeenCalledWith(computer.id, session.id, true)
+      expect(readLater).toBeDisabled()
+      expect(readLater).toHaveAttribute('aria-busy', 'true')
+
+      emit({ type: 'session.upserted', session: { ...session, status: 'idle' } })
+      hubMarksUnread(session.id)
+      setVisibility('hidden')
+      setVisibility('visible')
+      await act(async () => finishSave(structuredClone(hubSessionOrder)))
+
+      const row = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      await waitFor(() => expect(row).toHaveFocus())
+      expect(row).not.toHaveAttribute('aria-current')
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(window.location.search).toBe('')
+      const listings = vi.mocked(listSessionListing).mock.calls.length
+      await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
+      expect(listSessionListing).toHaveBeenCalledTimes(listings + 1)
+      setVisibility('hidden')
+      setVisibility('visible')
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+      expect(row).not.toHaveAttribute('aria-current')
+
+      fireEvent.click(row)
+      await waitFor(() =>
+        expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
+      expect(saveSessionUnread).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the session open and reports a refused Read later save', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      vi.mocked(saveSessionUnread).mockRejectedValueOnce(new Error('Hub unavailable'))
+      render(<App />)
+
+      const readLater = await screen.findByRole('button', {
+        name: 'Read later: mark Project chat unread and go back to sessions',
+      })
+      fireEvent.click(readLater)
+      expect(await within(screen.getByRole('main'))
+        .findByText('Could not mark Project chat as unread: Hub unavailable')).toBeVisible()
+      expect(readLater).toBeEnabled()
+      expect(screen.getByLabelText('Message')).toBeVisible()
+      expect(hubSessionOrder.unread).toEqual([])
+    })
+
     it('marks a session read when you open it, and leaves the others unread', async () => {
       const third = { ...session, id: 'third-work', title: 'Third work', messages: [] }
       listed([session, other, third], [other.id, third.id])

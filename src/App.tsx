@@ -126,6 +126,7 @@ import {
   ArrowUp,
   Bell,
   BellOff,
+  Bookmark,
   BookOpen,
   Bot,
   ChevronDown,
@@ -4067,6 +4068,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, BackgroundTaskSnapshot>
   >({})
   const [selectedKey, setSelectedKey] = useState<string>()
+  const [readLaterKey, setReadLaterKey] = useState<string>()
+  const readLaterFocusRef = useRef<string>(undefined)
+  const readLaterRequestRef = useRef<symbol>(undefined)
+  const stayInSessionListRef = useRef(false)
   const queuedDispatchInFlight = useRef(new Map<string, string>())
   const composerInitialReadFailure = useRef<string | undefined>(undefined)
   const initialComposerStorage = useRef<ComposerStorageSnapshot | undefined>(
@@ -5259,6 +5264,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   const applyInitialSelection = useCallback(
     (loaded: ManagedSession[], answeredFor?: Set<string>) => {
+      if (stayInSessionListRef.current) return
       const requestedKey = initialUrlSelection.current
         ? followReplacementsRef.current(initialUrlSelection.current)
         : undefined
@@ -5720,7 +5726,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       sessionFilter,
       { keys: listedHiddenKeys, shown: showHiddenSessions },
       listedUnreadKeys,
-      { categories: categorizedSessions, selectedKey, collapsedShows: sessionCategories.collapsedShows },
+      {
+        categories: categorizedSessions,
+        selectedKey,
+        revealedKey: !selectedKey ? readLaterKey : undefined,
+        collapsedShows: sessionCategories.collapsedShows,
+      },
     ),
     [
       orderedComputers,
@@ -5733,6 +5744,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       listedUnreadKeys,
       categorizedSessions,
       selectedKey,
+      readLaterKey,
       sessionCategories.collapsedShows,
     ],
   )
@@ -7612,7 +7624,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Opening another session ends the hold on the last one.
     unreadHoldRef.current = undefined
     readIntentRef.current = undefined
-    if (selectedKey) requestReadRef.current(selectedKey)
+    if (selectedKey) {
+      stayInSessionListRef.current = false
+      readLaterRequestRef.current = undefined
+      requestReadRef.current(selectedKey)
+    }
   }, [selectedKey])
   const selectedTurnRef = useRef<{ key?: string; status?: SessionStatus }>({})
   useEffect(() => {
@@ -7953,8 +7969,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // An upsert can settle the pending ref before this render's fallback runs.
     // Its session membership must come from the same latest snapshot.
     setSelectedKey((current) =>
-      // The first choice is waiting for the hub to say what was last opened.
-      !current && initialChoiceWaiting.current
+      // Respect an intentional return to the list as well as a pending startup choice.
+      !current && (stayInSessionListRef.current || initialChoiceWaiting.current)
         ? current
       // A session still starting is open until it exists or is discarded.
       : isPendingSessionKey(current)
@@ -11550,6 +11566,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
+    readLaterRequestRef.current = undefined
+    stayInSessionListRef.current = false
+    setReadLaterKey(undefined)
     const key = sessionKey(session)
     const alreadyChosen = key === selectedKeyStateRef.current
     historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
@@ -15025,7 +15044,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // change you asked for reports one: a read that fails on its own just
   // leaves the session unread.
   /** Answers whether the hub took the change; one already on its way is not sent again. */
-  function changeSessionUnread(session: ManagedSession, unread: boolean, requested: boolean): Promise<boolean> {
+  function changeSessionUnread(
+    session: ManagedSession, unread: boolean, requested: boolean, onSaved?: () => void,
+  ): Promise<boolean> {
     const key = sessionKey(session)
     if (unreadSavesRef.current.has(key)) return Promise.resolve(false)
     unreadSavesRef.current.set(key, unread)
@@ -15033,6 +15054,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return (async () => {
       try {
         applySessionOrderSnapshot(await saveSessionUnread(session.computerId, session.id, unread))
+        onSaved?.()
         return true
       } catch (caught) {
         void syncSessionOrderRef.current()
@@ -15067,6 +15089,44 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     else if (unreadHoldRef.current === key) unreadHoldRef.current = undefined
     changeSessionUnread(session, unread, true)
   }
+
+  function readSessionLater(session: ManagedSession) {
+    const key = sessionKey(session)
+    if (unreadSavesRef.current.has(key)) return
+    const request = Symbol()
+    readLaterRequestRef.current = request
+    if (readIntentRef.current?.key === key) readIntentRef.current = undefined
+    void changeSessionUnread(session, true, true, () => {
+      if (readLaterRequestRef.current !== request || selectedKeyStateRef.current !== key) return
+      // Release the reader before the save settles a turn-end or visibility read.
+      readIntentRef.current = undefined
+      unreadHoldRef.current = undefined
+      stayInSessionListRef.current = true
+      selectedKeyStateRef.current = undefined
+      selectedRef.current = undefined
+      pendingOpen.current = undefined
+      setSelectedKey(undefined)
+      setLocationKnowledgeTarget(undefined)
+      setReadLaterKey(key)
+      readLaterFocusRef.current = key
+      setError(undefined)
+      if (v2Phone) openSidebar('sessions')
+      else setSidebarView('sessions')
+    }).then(() => {
+      if (readLaterRequestRef.current === request) readLaterRequestRef.current = undefined
+    })
+  }
+
+  useEffect(() => {
+    if (!readLaterKey || readLaterFocusRef.current !== readLaterKey || selectedKey ||
+      sidebarView !== 'sessions' || (v2Phone && !sidebarOpen)) return
+    readLaterFocusRef.current = undefined
+    const sidebar = sidebarRef.current
+    const row = Array.from(sidebar?.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]') ?? [])
+      .find((button) => button.dataset.sessionKey === readLaterKey)
+    const target = row ?? sidebar?.querySelector<HTMLElement>('.session-list__heading h2')
+    target?.focus()
+  }, [readLaterKey, selectedKey, sidebarOpen, sidebarView, v2Phone])
 
   function closeShellView() {
     setShellView(undefined)
@@ -15637,8 +15697,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 filter={sessionFilter}
                 showHidden={showHiddenSessions}
                 showHiddenSaving={savingHiddenVisibility}
-                onQueryChange={setSessionQuery}
-                onFilterChange={setSessionFilter}
+                onQueryChange={(query) => {
+                  setReadLaterKey(undefined)
+                  setSessionQuery(query)
+                }}
+                onFilterChange={(filter) => {
+                  setReadLaterKey(undefined)
+                  setSessionFilter(filter)
+                }}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
                 refreshMessage={refreshMessage}
@@ -16084,14 +16150,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span className="header-action-label">Ask</span>
             </button>
           ) : null}
-          <button
-            aria-label="New session"
-            className="icon-button"
-            onClick={openNewSession}
-            type="button"
-          >
-            <Plus size={21} />
-          </button>
+          {uiV2 && selected ? (
+            <div className="conversation-header__session-entry">
+              <button
+                aria-busy={unreadSaves.has(sessionKey(selected)) || undefined}
+                aria-label={`Read later: mark ${selected.title} unread and go back to sessions`}
+                className="icon-button read-later"
+                disabled={unreadSaves.has(sessionKey(selected))}
+                onClick={() => readSessionLater(selected)}
+                title="Read later"
+                type="button"
+              >
+                <Bookmark aria-hidden="true" size={18} />
+                <span className="header-action-label">Read later</span>
+              </button>
+              {v2Phone ? null : (
+                <button aria-label="New session" className="icon-button" onClick={openNewSession} type="button">
+                  <Plus size={21} />
+                </button>
+              )}
+            </div>
+          ) : (
+            <button aria-label="New session" className="icon-button" onClick={openNewSession} type="button">
+              <Plus size={21} />
+            </button>
+          )}
           {selected ? (
             <SessionActions key={selectedKey}>
               {uiV2 && selectedSupportsBackgroundTasks ? (

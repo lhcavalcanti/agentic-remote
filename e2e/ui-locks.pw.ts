@@ -3761,6 +3761,42 @@ for (const viewport of [uiViewports[0], phone]) {
   test.describe(`v2-sessions fidelity ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
 
+    test('Read later focuses the unread row and reopening reads it', async ({ page, baseURL }) => {
+      if (viewport.hasTouch) await page.setViewportSize({ width: 320, height: phone.viewport.height })
+      const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+      try {
+        const title = 'Plan the knowledge workspace'
+        const header = page.locator('.conversation-header')
+        const button = header.getByRole('button', { name: `Read later: mark ${title} unread and go back to sessions` })
+        const target = viewport.hasTouch ? 44 : 32
+        await expectTouchTargets([button], { width: target, height: target })
+        await expect(header.getByRole('button', { name: 'New session', exact: true })).toHaveCount(viewport.hasTouch ? 0 : 1)
+        if (!viewport.hasTouch) await expect(button.getByText('Read later', { exact: true })).toBeVisible()
+        if (viewport.hasTouch) await button.tap()
+        else await button.click()
+
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const unreadRow = list.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })
+        await expect(unreadRow).toBeFocused()
+        await expect(unreadRow.locator('.session-item__unread-dot')).toBeVisible()
+        await expect(unreadRow).not.toHaveAttribute('aria-current', 'page')
+        await expect(page).toHaveURL((url) => !url.searchParams.has('session'))
+        const filter = list.getByRole('button', { name: 'Unread', exact: true })
+        await filter.click()
+        await expect(unreadRow).toBeVisible()
+        await unreadRow.click()
+        await expect(button).toBeVisible()
+        if (viewport.hasTouch) await page.getByRole('button', { name: 'Sessions', exact: true }).click()
+        await expect(filter).toHaveAttribute('aria-pressed', 'true')
+        await expect(unreadRow).toHaveCount(0)
+        await list.getByRole('button', { name: 'All', exact: true }).click()
+        await expect(list.getByRole('button', { name: /^Plan the knowledge workspace,/ }))
+          .not.toHaveAccessibleName(/unread/)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('aligns one primary state on the badge line and time at the same edge', async ({ page, baseURL }) => {
       const fixture = await openScene(page, baseURL, 'v2-sessions-list')
       try {

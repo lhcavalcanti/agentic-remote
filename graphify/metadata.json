@@ -1597,7 +1597,7 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
-    "server/terminal-session.test.ts": "597514cda63188c61fb26ffcad3e31558b051d8bf427da6c1ae0ff8a84d264b1",
+    "server/terminal-session.test.ts": "d4323ffe5aa6aa567e8712affbef6dcaf9201e337f5e0db763e5915f2aa3c52e",
     "server/terminal-session.ts": "91a8bf8bc913b5448dea5be2245e0392f948ac8b3eab123f708323caa36edd96",
     "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
@@ -2419,18 +2419,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "856ff39a42006b25e6f84b61d02f65a6c24120db67cbe0e10f287e2400558f7a",
+    "GRAPH_REPORT.md": "6688a9c5327bd22d9045e46ce53434be9dfb5456183609b7162693cb43eae558",
     "communities.json": "5cb8e7ceb3b0d711caec3df3136268d9ddec3e7983ea872d48012e8770746367",
-    "graph.html": "33ea781f5b408506b1831ea858e54686b625971b0e5680e7f36f681a5406e72d",
-    "graph.json": "1dd291e9b583d4b27aee5324a3cfbfbb0dc8c085cde40748e87b8c6751d22b55"
+    "graph.html": "b5d98baaa218a3f9f300c09f7f915ec5356eec558d4c66adfb35cfc953ecafe4",
+    "graph.json": "b29aaa710d4c772e1af65b261177efdae7085d0249743142a993f6d5d8fd80f7"
   },
   "schema_version": 1,
-  "source_commit": "e13d385e4d54e800b0e1ea831d3f257453b12684",
-  "source_fingerprint": "eccfce266e0ecc7e1cb039e3c09ce71585d1da627886674bae389a8a20f2a26d",
+  "source_commit": "9ae6294dcea2e0ecf1fe2b400cc52ccc0d994d89",
+  "source_fingerprint": "ccf8f7a4e7637ffa801086e0b4984827c197cbbdcd4923163d28619dd1fccd65",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/terminal-session.test.ts"
   ]
 }

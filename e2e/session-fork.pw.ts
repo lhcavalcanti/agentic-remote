@@ -47,7 +47,9 @@ for (const viewport of [
         await list.getByRole('searchbox', { name: 'Search sessions' }).fill('Prototype the search panel')
         await expect(parentRow).toBeHidden()
         await expect(group).toHaveCount(0)
-        await expect(list.getByRole('button', { name: /^Prototype the search panel,/ })).toBeVisible()
+        const standaloneFork = list.getByRole('button', { name: /^Prototype the search panel, Forked from Plan the knowledge workspace,/ })
+        await expect(standaloneFork).toBeVisible()
+        await expect(standaloneFork.locator('.session-fork-row-icon')).toBeVisible()
       } finally { fixture.assertHealthy() }
     })
 

@@ -1,0 +1,206 @@
+:root[data-ui="v2"] .listening-visual {
+  display: inline-flex;
+  color: var(--accent-foreground);
+  pointer-events: none;
+}
+
+:root[data-ui="v2"] .listening-visual svg {
+  display: block;
+  inline-size: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+:root[data-ui="v2"] .listening-visual__ticks {
+  display: none;
+}
+
+:root[data-ui="v2"] .listening-visual[data-motion="static"] .listening-visual__ticks {
+  display: initial;
+  stroke: var(--muted);
+}
+
+:root[data-ui="v2"] .listening-visual--bars {
+  flex: none;
+  inline-size: var(--space-8);
+}
+
+:root[data-ui="v2"] :is(.composer-record-button, .manager-composer__mic):has(> .listening-visual--halo) {
+  position: relative;
+}
+
+:root[data-ui="v2"] .listening-visual--halo {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end center;
+  border-radius: inherit;
+  color: var(--accent-contrast);
+}
+
+:root[data-ui="v2"] .listening-visual__ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent-foreground);
+  border-radius: inherit;
+  transform: scale(var(--listening-scale, 1));
+}
+
+:root[data-ui="v2"] .listening-visual--halo svg,
+:root[data-ui="v2"] .listening-visual--halo[data-motion="static"] .listening-visual__ring {
+  display: none;
+}
+
+:root[data-ui="v2"] .listening-visual--halo[data-motion="static"] svg {
+  display: block;
+  inline-size: var(--space-7);
+  margin-block-end: 2px;
+}
+
+:root[data-ui="v2"] .listening-visual--halo[data-motion="static"] .listening-visual__ticks {
+  stroke: currentColor;
+}
+
+:root[data-ui="v2"] .listening-stage {
+  --listening-follow-space: calc(max(40px, var(--target-min), var(--listening-dock-width, 0px))
+    + max(var(--space-4), var(--app-safe-area-right)) + var(--space-2));
+  container: listening-stage / size;
+  grid-area: timeline;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  min-block-size: 0;
+  pointer-events: none;
+}
+
+:root[data-ui="v2"] .listening-stage[hidden] {
+  display: none;
+}
+
+:root[data-ui="v2"] .listening-stage[data-oracle-open] {
+  --listening-oracle-cover: max(0px, calc(var(--oracle-panel-width) - var(--listening-stage-beyond, 0px)));
+}
+
+:root[data-ui="v2"] .workspace--docked .listening-stage[data-oracle-open] {
+  --listening-stage-beyond: var(--knowledge-width);
+}
+
+:root[data-ui="v2"] .listening-stage:not(.listening-stage--oracle) {
+  margin-right: var(--listening-oracle-cover, 0px);
+}
+
+:root[data-ui="v2"] .timeline-dock:has(> :is(.timeline-follow__button, .oracle-bubble)) + .listening-stage {
+  --listening-dock-space: var(--listening-follow-space);
+  container-name: listening-stage listening-stage-dock;
+}
+
+:root[data-ui="v2"] .timeline-dock:has(> .oracle-bubble) + .listening-stage {
+  --listening-dock-width: 64px;
+  --listening-dock-height: 64px;
+}
+
+:root[data-ui="v2"] .timeline-dock:has(> .oracle-bubble):has(> .timeline-follow__button) + .listening-stage {
+  --listening-dock-height: calc(64px + 10px + max(40px, var(--target-min)));
+}
+
+:root[data-ui="v2"] .listening-stage--oracle {
+  position: absolute;
+  inset: 0;
+}
+
+:root[data-ui="v2"] .manager-transcript__follow + .listening-stage--oracle {
+  right: var(--listening-follow-space);
+}
+
+:root[data-ui="v2"] :is(.timeline, .manager-transcript, .manager-empty):focus-within ~ .listening-stage {
+  visibility: hidden;
+}
+
+:root[data-ui="v2"] .listening-stage__card {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  inline-size: min(calc(100% - 2 * var(--space-4)), 18rem);
+  padding: var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel-raised);
+  box-shadow: var(--elevation-1);
+}
+
+:root[data-ui="v2"] .listening-stage:not(.listening-stage--oracle) > .listening-stage__card {
+  min-inline-size: 0;
+  inline-size: min(calc(100% - 2 * var(--space-4) - var(--listening-dock-space, 0px)), 18rem);
+  margin-right: var(--listening-dock-space, 0px);
+}
+
+@media not (prefers-reduced-transparency: reduce) {
+  :root[data-ui="v2"] .listening-stage__card {
+    background: color-mix(in srgb, var(--panel-raised) 94%, transparent);
+  }
+}
+
+:root[data-ui="v2"] .listening-stage__status {
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v2"] .listening-visual--center {
+  inline-size: 100%;
+}
+
+:root[data-ui="v2"] .listening-stage__stop {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  pointer-events: auto;
+}
+
+:root[data-ui="v2"] .listening-stage__stop:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@container listening-stage (max-height: 12rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    grid-template-columns: auto minmax(var(--space-7), 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1);
+  }
+}
+
+@container listening-stage-dock (min-height: 24rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    --listening-dock-space: 0px;
+    margin-block-end: calc(var(--listening-dock-height, max(40px, var(--target-min))) + var(--space-6));
+  }
+}
+
+@container listening-stage-dock (max-height: 12rem) and (max-width: 19rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    display: none;
+  }
+}
+
+@container listening-stage-dock (12rem < height < 24rem) and (max-width: 16rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    display: none;
+  }
+}
+
+@container listening-stage (max-height: 12rem) and (max-width: 13.5rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    display: none;
+  }
+}
+
+@container listening-stage (max-height: 54px) or (max-width: 9rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    display: none;
+  }
+}

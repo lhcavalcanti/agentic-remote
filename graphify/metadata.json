@@ -1619,8 +1619,8 @@
     "server/tmux-errors.ts": "2cabe9f5c2edfccef5efb2e0ce074b1ede4917ae871489f00c492c149af83201",
     "server/tmux-fixture-root.test.ts": "3aa9fbcbf4c287e0b001be8e66c1e28414b9cb1ccdda1db186f05c9ac57010dd",
     "server/tmux-fixture-watchdog.ts": "a576e4831d1a1a6f7c14602f303c07988d692da3aeef6a0f37e537fd382f938b",
-    "server/tmux-socket-routing.test.ts": "db60868b829b0424c8125d5825fbc226ac2a40bca5bef57c4a05bc16468044e1",
-    "server/tmux-socket-routing.ts": "fdae881a48449c1653d488f8335d71a87bb83177329b916734b255da6d96c4ee",
+    "server/tmux-socket-routing.test.ts": "42869cc84b40cc98064166ed6385ad88351e25bf523102e79cf56545221588b4",
+    "server/tmux-socket-routing.ts": "0eb03dccbe2f22aca8de35f1d73ca4dafc4cc6b07f846eb43138cb5555c2db44",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "510624b773fb1a18b460a1afa022a4e141a6409392098ec6cf1860cf89bb2fc5",
     "server/tmux-test-helpers.ts": "bc6430c917d4d694d33d31665f04643f0b5de5dd8e42a7bafe1f5e0fb118348b",
@@ -2441,19 +2441,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d64c4380baf0855677b4ad5994ba6b0eebcbeed14d9cf0b20cbc5fe11c06d1b9",
+    "GRAPH_REPORT.md": "c3a413c30187365283a2b5cddcf834fcbb8cdeb2b7b5d560d92df4fc2320ff27",
     "communities.json": "e332d05e75c9be9ee72b645c6e4488287b60963fb953d2efe2114b83a3237351",
-    "graph.html": "f3c662f8b8891ebb6feaea28eb1a6b332a15ebae43b0b3ed446ee1920c4db89b",
-    "graph.json": "ccf51ba6d3ae4b9d7a3dd2ff2d834170984021efc0ff7989a998df8200d92490"
+    "graph.html": "8daf9982bc947e4c467880730978759a9bc9ea7729804c73be0c405681c6f18d",
+    "graph.json": "7525cd4337c3ed44cb031e7bd0f7db71cf1d4064cb4d7449a9e4813a8364e65b"
   },
   "schema_version": 1,
-  "source_commit": "12121ab07cecd493cdad372e9920483c69493c50",
-  "source_fingerprint": "3489b63486eb5ea74a1e5782aed6be6e273f9681e5bf0a596741115fc36571a6",
+  "source_commit": "71bf14bc335848f9d1c562d9b504e8b5dc67367b",
+  "source_fingerprint": "390f21d548097ca53ec2637a4265fd9c2a9a21c61239d956ae4405f629f9e87c",
   "working_tree_changes": [
-    "server/active-sessions.ts",
-    "server/host-telemetry/session-pane-roots.ts",
-    "server/terminal-session.ts",
-    "server/tmux-errors.ts",
     "server/tmux-socket-routing.test.ts",
     "server/tmux-socket-routing.ts"
   ]

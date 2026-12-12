@@ -107,7 +107,7 @@ it.skipIf(process.platform !== 'linux')('deduplicates only verified socket alias
   await mkdir(path.join(physical, 'child'), { recursive: true })
   await symlink(path.join(physical, 'child'), path.join(root, 'link'))
   for (const socket of [legacy, effectiveDefault]) {
-    await mkdir(path.dirname(socket), { recursive: true })
+    await mkdir(path.dirname(socket), { mode: 0o700, recursive: true })
     await writeFile(socket, '')
   }
   vi.stubEnv('TMUX_TMPDIR', `${root}/link/..`)
@@ -120,6 +120,24 @@ it.skipIf(process.platform !== 'linux')('deduplicates only verified socket alias
   const defaultLaunch = await launchTmuxSocket()
   expect(defaultLaunch).toBeUndefined()
   expect(await tmuxSockets()).toHaveLength(2)
+})
+
+it.skipIf(process.platform !== 'linux')('retains the explicit inherited route when tmux would reject its label directory', async () => {
+  const calls = await fakeTmux()
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', '1')
+  const root = roots.at(-1)!
+  const actual = path.join(root, 'actual')
+  await mkdir(actual, { mode: 0o700 })
+  await symlink(actual, path.join(root, `tmux-${process.getuid!()}`))
+  const socket = path.join(actual, 'default')
+  await writeFile(socket, '')
+  vi.stubEnv('TMUX', socket)
+  expect(await tmuxSockets()).toHaveLength(3)
+
+  const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+  await expect(controller.create(randomUUID(), '/work', 'Sample')).rejects.toThrow('end of fake launch')
+  expect((await calls())[0].args.slice(0, 3)).toEqual(['-S', socket, 'list-sessions'])
 })
 
 it('never joins a disposable probe when opening the first managed user window', async () => {

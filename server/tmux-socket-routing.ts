@@ -1,5 +1,5 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
-import { realpath } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { socketIdentity } from './tmux-errors.js'
@@ -34,6 +34,12 @@ async function legacyTmuxSocket(managed?: string): Promise<string | undefined> {
   const root = await realpath(process.env.TMUX_TMPDIR || '/tmp').catch(() => undefined)
   if (!root) return socket
   const directory = path.join(root, `tmux-${uid}`)
+  // tmux's label lookup rejects symlinks, foreign owners, and unsafe
+  // permissions on this directory even if -S can reach its socket.
+  const labelDirectory = await lstat(directory).catch(() => undefined)
+  if (!labelDirectory?.isDirectory() || labelDirectory.uid !== uid || (labelDirectory.mode & 0o007) !== 0) {
+    return socket
+  }
   const [identity, ...labelled] = await Promise.all(
     [inherited, path.join(directory, 'default'), path.join(directory, managed)]
       .map((candidate) => socketIdentity(candidate).catch(() => undefined)),

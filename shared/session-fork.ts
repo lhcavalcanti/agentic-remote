@@ -8,3 +8,7 @@ export const forkSessionSchema = z.object({
 }).strict()
 
 export type ForkSessionInput = z.infer<typeof forkSessionSchema>
+
+export function defaultForkTitle(parentTitle: string): string {
+  return `${parentTitle.slice(0, 153).replace(/[\uD800-\uDBFF]$/, '')} (fork)`
+}

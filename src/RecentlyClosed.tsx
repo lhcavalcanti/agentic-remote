@@ -47,6 +47,7 @@ function relative(at: number, now: number): string {
 export function CloseSessionDialog({
   session,
   recoverable,
+  openForks = 0,
   onCloseSession,
   onDelete,
   onCancel,
@@ -54,6 +55,7 @@ export function CloseSessionDialog({
   session: ManagedSession
   /** The owning computer keeps closed sessions to reopen. */
   recoverable: boolean
+  openForks?: number
   onCloseSession: () => void
   onDelete: () => void
   onCancel: () => void
@@ -93,6 +95,7 @@ export function CloseSessionDialog({
           {providerName(session.provider)} session and its history.
         </p>
       )}
+      {openForks ? <p className="dialog-message">{openForks === 1 ? 'One fork will stay open.' : `${openForks} forks will stay open.`}</p> : null}
       {uiV2 ? <DialogActions className="close-session-dialog__actions" primary={primary} cancel={cancel} /> : (
         <div className="close-session-dialog__actions">{primary}{cancel}</div>
       )}

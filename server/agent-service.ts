@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import { forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
+import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
@@ -3002,7 +3002,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (terminal && !reopen) {
       throw new SideQuestionError('Resuming forks in tmux is unavailable on this computer.', 501)
     }
-    const title = options.title ?? `${Array.from(parent.title).slice(0, 153).join('')} (fork)`
+    const title = options.title ?? defaultForkTitle(parent.title)
     const model = options.model ?? parent.runtime?.model
     const inherited = model === parent.runtime?.model ? parent.runtime : undefined
     const effort = options.reasoningEffort ?? (isRuntimeReasoningEffort(inherited?.reasoningEffort) ? inherited.reasoningEffort : undefined)

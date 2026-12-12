@@ -119,6 +119,11 @@ You need:
 Agentic Remote uses those existing sign-ins. It does not copy or store GitHub,
 Copilot, or Claude credentials.
 
+For SSH attachment after dedicated-socket cutover, use
+`tmux -L agentic-remote attach -t agentic-remote`. See
+[Terminal-backed sessions](docs/usage.md#terminal-backed-sessions) for legacy
+panes and custom socket names.
+
 Setup builds the app, publishes an immutable release, installs the dictation
 model, and starts `agentic-remote.service`.
 

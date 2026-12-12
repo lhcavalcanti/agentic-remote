@@ -5,6 +5,7 @@ interface UnixSocket {
   inode: string
   name?: string
   listening: boolean
+  possibleListener: boolean
 }
 
 /** Where a socket lives: its directory, identified alike in every mount namespace, and its name there. */
@@ -19,21 +20,25 @@ interface SocketPlace {
  * its panes alive. Only accept absence when Linux's socket/process evidence
  * agrees. This runs on connection failures, never on successful polling.
  */
-export async function noTmuxServer(error: unknown): Promise<boolean> {
+export async function noTmuxServer(error: unknown, explicitSocket?: string): Promise<boolean> {
   const stderr = (error as { stderr?: unknown } | null)?.stderr
   if (typeof stderr !== 'string' || process.platform !== 'linux') {
     return false
   }
   const diagnostic = stderr.replace(/\r?\n$/, '')
-  const socket = (
+  const reported = (
     /^no server running on ([^\r\n]+)$/i.exec(diagnostic) ||
     /^error connecting to ([^\r\n]+) \(no such file or directory\)$/i.exec(
       diagnostic,
     )
   )?.[1]
-  if (!socket || !path.isAbsolute(socket) || socket.includes('\0')) {
+  if (!reported || reported.includes('\0') ||
+      (!path.isAbsolute(reported) && (reported !== explicitSocket || reported.startsWith('@')))) {
     return false
   }
+  // Only an explicit -S invocation proves which relative path failed.
+  const relative = !path.isAbsolute(reported)
+  const socket = relative ? `${process.cwd()}/${reported}` : reported
 
   try {
     // The kernel retains the bound pathname even after the file is unlinked.
@@ -45,6 +50,7 @@ export async function noTmuxServer(error: unknown): Promise<boolean> {
     }
     let mountNamespace: string | undefined
     let ours: SocketPlace | undefined
+    const unrelatedRelativeListeners = new Set<string>()
     for (const pid of await readdir('/proc')) {
       if (!/^\d+$/.test(pid)) {
         continue
@@ -109,21 +115,33 @@ export async function noTmuxServer(error: unknown): Promise<boolean> {
       }
       const target = await socketIdentity(socket)
       for (const listener of listeners) {
-        if (!listener.name || !path.isAbsolute(listener.name)) {
-          return false
+        let name = listener.name
+        if (!name) return false
+        if (!path.isAbsolute(name)) {
+          // tmux daemonizes without changing directory. Resolve a relative
+          // bind from that server's cwd, not the client requesting the probe.
+          if (foreign || name.startsWith('@')) return false
+          const cwd = await readlink(`/proc/${pid}/cwd`)
+          if (!path.isAbsolute(cwd) || cwd.endsWith(' (deleted)')) return false
+          name = `${cwd}/${name}`
         }
         if (foreign) {
           ours ??= await socketPlace(target)
-          if (samePlace(await foreignSocketPlace(pid, listener.name), ours)) {
+          if (samePlace(await foreignSocketPlace(pid, name), ours)) {
             return false
           }
-        } else if ((await socketIdentity(listener.name)) === target) {
+        } else if ((await socketIdentity(name)) === target) {
           return false
         }
+        // The raw pathname alone is ambiguous: two servers can bind the
+        // same relative name from different directories.
+        if (relative && listener.name === reported) unrelatedRelativeListeners.add(listener.inode)
       }
     }
-    // Do not accept a server which appeared while processes were inspected.
-    return !(await unixSockets('/proc/net/unix')).some(({ name }) => name === socket)
+    // Include new stream endpoints between bind and listen, but not accepted
+    // streams or datagrams with the same relative name in another directory.
+    return !(await unixSockets('/proc/net/unix')).some(({ name, inode, possibleListener }) =>
+      name === socket || (relative && possibleListener && name === reported && !unrelatedRelativeListeners.has(inode)))
   } catch {
     // An unavailable probe is indeterminate, not absence. Let callers retry
     // and surface the original tmux error rather than a /proc implementation
@@ -148,12 +166,14 @@ async function unixSockets(file: string): Promise<UnixSocket[]> {
     if (!fields) {
       throw new Error('Incomplete Linux socket table')
     }
+    const stream = Number.parseInt(fields[2], 16) === 1
+    const listening = stream && (Number.parseInt(fields[1], 16) & 0x10000) !== 0
+    const connected = Number.parseInt(fields[3], 16) === 3
     return {
       inode: fields[4],
       name: fields[5],
-      listening:
-        (Number.parseInt(fields[1], 16) & 0x10000) !== 0 &&
-        Number.parseInt(fields[2], 16) === 1,
+      listening,
+      possibleListener: stream && (listening || !connected),
     }
   })
 }
@@ -180,7 +200,7 @@ async function procVisible(): Promise<boolean> {
   )
 }
 
-async function socketIdentity(socket: string): Promise<string> {
+export async function socketIdentity(socket: string): Promise<string> {
   try {
     return await realpath(socket)
   } catch (error) {

@@ -1563,12 +1563,12 @@ export class SessionStore {
    */
   async syncBackends(
     terminalSessionIds: string[],
-    sdkSessionIds: string[],
+    sdkSessionIds: string[] | undefined,
     isCurrent?: () => boolean,
     liveAdmission?: (sessionId: string) => boolean,
   ): Promise<string[]> {
     const activeTerminal = new Set(terminalSessionIds)
-    const knownSdk = new Set(sdkSessionIds)
+    const knownSdk = sdkSessionIds === undefined ? undefined : new Set(sdkSessionIds)
     return this.change((state) => {
       const released: string[] = []
       if (isCurrent && !isCurrent()) return () => released
@@ -1613,7 +1613,7 @@ export class SessionStore {
             ...(admitted ? { managedOpen: true } : {}),
           }
         } else if (
-          !session.backend &&
+          knownSdk && !session.backend &&
           (knownSdk.has(session.id) || session.managedOpen === true)
         ) {
           state.sessions[session.id] = {

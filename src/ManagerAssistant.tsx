@@ -58,8 +58,6 @@ import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
-import { ListeningStage, ListeningVisual } from './dictation/ListeningVisual'
-import { useListeningVisual } from './dictation/listening-visual-setting'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
@@ -938,7 +936,6 @@ export function ManagerAssistant({
   const dictationSendRef = useRef<DeferredOracleSend | undefined>(undefined)
   const [sendAfterDictation, setSendAfterDictation] = useState<DeferredOracleSend>()
   const dictation = useLiveDictation({
-    measureListeningLevel: preview,
     textarea: () => inputRef.current,
     getDraft: () => draftRef.current,
     setDraft: (next, selection) => {
@@ -970,10 +967,6 @@ export function ManagerAssistant({
   }, [sendAfterDictation, dictating, send])
   // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
-  const listeningChoice = useListeningVisual(preview)
-  const listeningVisual = listeningChoice && dictation.listeningLevel
-    ? { variant: listeningChoice, source: dictation.listeningLevel }
-    : undefined
   const dictationKeyboard = useDictationKeyboard(dictation.status, inputRef, phoneEnterCreatesNewline())
   const { stop: stopVoice } = voice
   const conversationAvailable = conversation.capability?.available === true
@@ -1480,27 +1473,6 @@ export function ManagerAssistant({
   const runtimeLabel = model
     ? `${model}${settings?.model ? settings.reasoningEffort ? ` · ${settings.reasoningEffort}` : '' : settings?.defaultReasoningEffort ? ` · ${settings.defaultReasoningEffort}` : ''}`
     : 'Copilot default model'
-  const listeningStage = listeningVisual?.variant === 'center' ? (
-    <ListeningStage oracle source={listeningVisual.source} seconds={dictation.seconds}
-      onStop={dictation.stop} microphone={microphoneRef} phone={phoneEnterCreatesNewline()} />
-  ) : null
-  const showTranscript = transcript.length > 0 || Boolean(streaming || working)
-  const emptyConversation = showTranscript ? null : (
-    <div className="manager-empty">
-      <h3>Ask about your sessions</h3>
-      <p>
-        Oracle keeps track of every session on your computers and starts a new one for each piece
-        of work you hand it, so you can open it and steer it yourself.
-      </p>
-      <div className="manager-empty__suggestions">
-        {suggestions.map((suggestion) => (
-          <button className="secondary-button" key={suggestion} onClick={() => void send(suggestion, true)} type="button">
-            {suggestion}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
   let faceState: OracleFaceState = snapshot.status
   if (snapshot.status !== 'offline') {
     if (conversation.state === 'reconnecting') faceState = 'recovering'
@@ -1597,9 +1569,9 @@ export function ManagerAssistant({
           <button className="secondary-button" onClick={() => setConfirmReset(false)} type="button">Keep this one</button>
         </div>
       ) : null}
-      {showTranscript || preview ? (
+      {transcript.length || streaming || working ? (
         <div className="manager-transcript-frame">
-          {showTranscript ? <ol
+          <ol
             aria-label="Oracle conversation"
             className="manager-transcript"
             onScroll={transcriptScrolled}
@@ -1651,8 +1623,8 @@ export function ManagerAssistant({
                 {snapshot.status === 'recovering' ? 'Reconnecting…' : 'Thinking…'}
               </li>
             ) : null}
-          </ol> : emptyConversation}
-          {showTranscript && !followingLatest ? (
+          </ol>
+          {followingLatest ? null : (
             <button
               aria-label="Scroll to latest"
               className="timeline-follow__button manager-transcript__follow"
@@ -1662,10 +1634,24 @@ export function ManagerAssistant({
             >
               <ChevronDown size={18} />
             </button>
-          ) : null}
-          {listeningStage}
+          )}
         </div>
-      ) : emptyConversation}
+      ) : (
+        <div className="manager-empty">
+          <h3>Ask about your sessions</h3>
+          <p>
+            Oracle keeps track of every session on your computers and starts a new one for each piece
+            of work you hand it, so you can open it and steer it yourself.
+          </p>
+          <div className="manager-empty__suggestions">
+            {suggestions.map((suggestion) => (
+              <button className="secondary-button" key={suggestion} onClick={() => void send(suggestion, true)} type="button">
+                {suggestion}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {queue.length ? (
         <section aria-label="Queued for Oracle" className="oracle-queue">
           <p className="oracle-queue__title">
@@ -1808,8 +1794,7 @@ export function ManagerAssistant({
         ) : null}
         {dictation.status !== 'idle' ? (
           <p className="manager-composer__dictation">
-            <DictationStatus seconds={dictation.seconds} status={dictation.status}
-              bars={listeningVisual?.variant === 'bars' ? listeningVisual.source : undefined} />
+            <DictationStatus seconds={dictation.seconds} status={dictation.status} />
           </p>
         ) : null}
         {voice.recording ? (
@@ -2025,7 +2010,6 @@ export function ManagerAssistant({
                       : voice.transcribing
                         ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} />
                         : <Mic aria-hidden="true" size={17} />}
-                    {listeningVisual?.variant === 'halo' ? <ListeningVisual source={listeningVisual.source} variant="halo" /> : null}
                   </button>
                   {dictating ? (
                     <button

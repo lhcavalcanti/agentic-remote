@@ -90,8 +90,8 @@ export function registerFakeDictationControls(app: FastifyInstance, engine: Fake
  * 20 ms blocks of 48 kHz samples on a timer. MediaRecorder records a token
  * blob, so the record-and-upload fallback works too.
  */
-export async function installFakeDictationCapture(page: Page, manualLevels = false): Promise<void> {
-  await page.addInitScript(({ clockSeconds, low, span, manualLevels }) => {
+export async function installFakeDictationCapture(page: Page): Promise<void> {
+  await page.addInitScript(({ clockSeconds, low, span }) => {
     class FakeTrack extends EventTarget {
       readyState = 'live'
       stop() {
@@ -121,14 +121,7 @@ export async function installFakeDictationCapture(page: Page, manualLevels = fal
     class FakeWorkletNode {
       readonly port: { onmessage: ((event: { data: Float32Array }) => void) | null } = { onmessage: null }
       private sample = 0
-      private readonly deliver = (event: Event) => {
-        for (const level of (event as CustomEvent<number[]>).detail) {
-          const block = Float32Array.from({ length: 2_400 }, (_, index) =>
-            level * Math.sin(index * Math.PI / 24))
-          this.port.onmessage?.({ data: block })
-        }
-      }
-      private readonly timer = manualLevels ? undefined : setInterval(() => {
+      private readonly timer = setInterval(() => {
         const block = new Float32Array(960)
         for (let index = 0; index < block.length; index += 1) {
           block[index] = low + span * (((this.sample / 48_000) % clockSeconds) / clockSeconds)
@@ -136,12 +129,8 @@ export async function installFakeDictationCapture(page: Page, manualLevels = fal
         }
         this.port.onmessage?.({ data: block })
       }, 20)
-      constructor() {
-        if (manualLevels) window.addEventListener('fixture:dictation-levels', this.deliver)
-      }
       disconnect() {
         clearInterval(this.timer)
-        window.removeEventListener('fixture:dictation-levels', this.deliver)
       }
     }
     class FakeMediaRecorder extends EventTarget {
@@ -170,5 +159,5 @@ export async function installFakeDictationCapture(page: Page, manualLevels = fal
       AudioWorkletNode: FakeWorkletNode,
       MediaRecorder: FakeMediaRecorder,
     })
-  }, { clockSeconds: FAKE_CLOCK_SECONDS, low: FAKE_CLOCK_LOW, span: FAKE_CLOCK_SPAN, manualLevels })
+  }, { clockSeconds: FAKE_CLOCK_SECONDS, low: FAKE_CLOCK_LOW, span: FAKE_CLOCK_SPAN })
 }

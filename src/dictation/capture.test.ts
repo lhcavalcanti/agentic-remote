@@ -88,19 +88,6 @@ describe('PCM capture', () => {
     expect(frames[0].every((sample) => sample === 16_384)).toBe(true)
   })
 
-  it('measures the existing microphone without changing its audio or reporting after stop', async () => {
-    const { capture, node, getUserMedia, frames } = setup(undefined, 16_000)
-    const onLevel = vi.fn()
-    await capture.start((frame) => frames.push(frame), vi.fn(), onLevel)
-    node.deliver(new Float32Array(1_600).fill(0.25))
-    expect(getUserMedia).toHaveBeenCalledOnce()
-    expect(onLevel.mock.calls).toEqual([[0.25], [0.25]])
-    expect(frames[0]).toEqual(new Int16Array(1_600).fill(8_192))
-    await capture.stop()
-    node.deliver(new Float32Array(1_600).fill(0.5))
-    expect(onLevel).toHaveBeenCalledTimes(2)
-  })
-
   it('sends the last partial frame on stop and releases the microphone', async () => {
     const { capture, start, node, frames, track, context } = setup(undefined, 16_000)
     await start()

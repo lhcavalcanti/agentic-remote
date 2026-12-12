@@ -31,7 +31,6 @@ export interface LiveDictationCallbacks {
   onError(error: DictationClientError): void
   /** The microphone was lost; the owner decides whether to stop. */
   onInterrupted?(reason: string): void
-  onLevel?(level: number): void
 }
 
 /** The part of a browser WebSocket the client uses. */
@@ -143,7 +142,6 @@ export class LiveDictationClient {
     if (this.#state !== 'connecting') throw cancelled()
     await this.#connect(ticket)
     const capture = this.#deps.createCapture()
-    const { onLevel } = this.#callbacks
     this.#capture = capture
     try {
       await capture.start(
@@ -151,7 +149,6 @@ export class LiveDictationClient {
         (reason) => {
           if (this.#state === 'live') this.#callbacks.onInterrupted?.(reason)
         },
-        onLevel && ((level) => { if (this.#state === 'live') onLevel(level) }),
       )
     } catch (error) {
       if (this.#current() === 'ended') throw cancelled()

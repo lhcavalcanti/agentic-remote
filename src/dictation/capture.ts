@@ -1,6 +1,5 @@
 import { DICTATION_LIMITS } from '../../shared/dictation'
 import { Pcm16Resampler } from '../oracle-voice/pcm'
-import { createPcmLevelMeter } from './level'
 
 /** 100 ms of 16 kHz audio. */
 export const DICTATION_FRAME_SAMPLES = DICTATION_LIMITS.sampleRate / 10
@@ -27,7 +26,7 @@ export class PcmCaptureError extends Error {
 }
 
 export interface PcmCapture {
-  start(onFrame: (pcm16: Int16Array) => void, onInterrupted: (reason: string) => void, onLevel?: (level: number) => void): Promise<void>
+  start(onFrame: (pcm16: Int16Array) => void, onInterrupted: (reason: string) => void): Promise<void>
   /** Sends the last partial frame, then releases the microphone. */
   stop(): Promise<void>
 }
@@ -72,7 +71,7 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
   let flush: (() => void) | undefined
 
   return {
-    async start(onFrame, onInterrupted, onLevel) {
+    async start(onFrame, onInterrupted) {
       const current = ++run
       if (!deps.audioWorkletSupported()) {
         throw new PcmCaptureError('audio-worklet-unavailable', 'This browser cannot stream microphone audio')
@@ -140,10 +139,8 @@ export function createPcmCapture(overrides: Partial<CaptureDeps> = {}): PcmCaptu
       }
 
       const resampler = new Pcm16Resampler(context.sampleRate, DICTATION_LIMITS.sampleRate)
-      const meter = onLevel && createPcmLevelMeter(context.sampleRate, onLevel)
       let pending = new Int16Array(0)
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
-        if (!interrupted) meter?.(event.data)
         const samples = resampler.push(event.data)
         if (samples.length === 0) return
         const joined = new Int16Array(pending.length + samples.length)

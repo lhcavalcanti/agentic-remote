@@ -472,21 +472,24 @@ describe('tmux absence callers', () => {
     expect(await noTmuxServer(missing('legacy.sock'))).toBe(false)
 
     server('legacy.sock')
-    files.set('/proc/net/unix', header + listener('legacy.sock'))
+    const unrelated = header + listener('legacy.sock') +
+      listener('legacy.sock', '44').replace('00010000 0001 01', '00000000 0001 03')
+    files.set('/proc/net/unix', unrelated)
     links.set('/proc/123/cwd', '/unrelated')
     await expect(activeSessions.findActiveCopilotProcesses()).resolves.toEqual([])
 
     // A listener first appearing in the final snapshot is not the one
     // whose unrelated directory was verified earlier.
     const read = vi.mocked(readFile).getMockImplementation()!
-    let snapshots = 0
-    vi.mocked(readFile).mockImplementation(async (file, ...args) => {
-      if (file === '/proc/net/unix' && ++snapshots === 2) {
-        return header + listener('legacy.sock') + listener('legacy.sock', '43')
-      }
-      return read(file, ...args)
-    })
-    expect(await noTmuxServer(missing('legacy.sock'), 'legacy.sock')).toBe(false)
+    const newSocket = listener('legacy.sock', '43')
+    for (const entry of [newSocket, newSocket.replace('00010000', '00000000')]) {
+      let snapshots = 0
+      vi.mocked(readFile).mockImplementation(async (file, ...args) => {
+        if (file === '/proc/net/unix' && ++snapshots === 2) return unrelated + entry
+        return read(file, ...args)
+      })
+      expect(await noTmuxServer(missing('legacy.sock'), 'legacy.sock')).toBe(false)
+    }
     vi.mocked(readFile).mockImplementation(read)
 
     links.set('/proc/123/cwd', process.cwd())

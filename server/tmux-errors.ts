@@ -5,6 +5,7 @@ interface UnixSocket {
   inode: string
   name?: string
   listening: boolean
+  connectedStream: boolean
 }
 
 /** Where a socket lives: its directory, identified alike in every mount namespace, and its name there. */
@@ -137,9 +138,10 @@ export async function noTmuxServer(error: unknown, explicitSocket?: string): Pro
         if (relative && listener.name === reported) unrelatedRelativeListeners.add(listener.inode)
       }
     }
-    // Do not accept a server which appeared while processes were inspected.
-    return !(await unixSockets('/proc/net/unix')).some(({ name, inode, listening }) =>
-      name === socket || (relative && listening && name === reported && !unrelatedRelativeListeners.has(inode)))
+    // A server can appear while processes are inspected and be between bind
+    // and listen. Already connected streams are not new listening endpoints.
+    return !(await unixSockets('/proc/net/unix')).some(({ name, inode, connectedStream }) =>
+      name === socket || (relative && !connectedStream && name === reported && !unrelatedRelativeListeners.has(inode)))
   } catch {
     // An unavailable probe is indeterminate, not absence. Let callers retry
     // and surface the original tmux error rather than a /proc implementation
@@ -170,6 +172,7 @@ async function unixSockets(file: string): Promise<UnixSocket[]> {
       listening:
         (Number.parseInt(fields[1], 16) & 0x10000) !== 0 &&
         Number.parseInt(fields[2], 16) === 1,
+      connectedStream: Number.parseInt(fields[2], 16) === 1 && Number.parseInt(fields[3], 16) === 3,
     }
   })
 }

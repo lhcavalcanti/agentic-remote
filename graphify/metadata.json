@@ -1615,8 +1615,8 @@
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "321d717dda5957ee1b55363144635229050833d51933e4c1e9b34db99d7af598",
     "server/tmux-errors.integration.test.ts": "7e76d25294f06feb2ce5dbdc724cbcfa580a562e49d6b26bba7f50442d39ae1d",
-    "server/tmux-errors.test.ts": "7085e4d482ca9b007b69f5e75bafff75e1562b5bb7b82efdc60c435ccddc6bf7",
-    "server/tmux-errors.ts": "72cd453c121b78090bc090d9ff95d9f97c267e7123ab7c6c76fcbca127348c2f",
+    "server/tmux-errors.test.ts": "60def0c0515470fc674f5444224f1788155221f3f8dec84e42d75ce15774f234",
+    "server/tmux-errors.ts": "9b957f53478358dbc96b2a7377a3115a62c220936681e0ac6729ad05ec459541",
     "server/tmux-fixture-root.test.ts": "3aa9fbcbf4c287e0b001be8e66c1e28414b9cb1ccdda1db186f05c9ac57010dd",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
     "server/tmux-socket-routing.test.ts": "4e191f35a6de0a04f6ab855d4edfbd9b1969a3e5def770e4415ab543fad3f12d",
@@ -2441,14 +2441,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d3c76bef744405ccc45c488308c1d5e0315c00a33801b47f2c11e3e6d8f2b2b1",
+    "GRAPH_REPORT.md": "31680807c31d755b0926a515b9db73cd5a71d3c45132e564debf1b386bb324d6",
     "communities.json": "f2c7664128c9ddffa551bfec0a5fe5f26986f18af602fa53ab948d3f1d21cd8a",
-    "graph.html": "5e75b7d57692d8d9d77d6f85344a559436ab093ac93107497a58c77e8fa7d068",
-    "graph.json": "13d81b08de9401a051c9214d8333b0a580e4eb2358c2376a15500b9cbb1a047a"
+    "graph.html": "20f31d56e60c8071f61a3df163802dce01c645706ad727dab82a6215f14e8d0f",
+    "graph.json": "9ae4604f04ad03127b5d26b45348c5c929039d54a2b02f802ed72cc5a8c31fa2"
   },
   "schema_version": 1,
-  "source_commit": "406b7d96aea5bbdcada1aafd5d88d1d92d969470",
-  "source_fingerprint": "22cc4c96c1c4143cba513dfdb5520a69b7370679a4483ca63375f819f5eeae7b",
+  "source_commit": "f1953cbbb4ddf27f886c488e66f9e5e455dfe8d4",
+  "source_fingerprint": "dae4f02dfa7201a1202984ceb81d9942f2bc2f2bcde787fd878bfa6f1e13c00e",
   "working_tree_changes": [
     "server/tmux-errors.test.ts",
     "server/tmux-errors.ts"

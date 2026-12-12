@@ -697,9 +697,11 @@ function confirmClose(choice: 'Close session' | 'Delete permanently' | 'Cancel' 
 
 async function findSessionAction(name: string) {
   await openSessionActions()
-  return within(
+  const actions = within(
     screen.getByRole('group', { name: 'Session actions' }),
-  ).findByRole('button', { name })
+  )
+  // Avoid another timer turn once the menu is open: composer focus can close it.
+  return actions.queryByRole('button', { name }) ?? actions.findByRole('button', { name })
 }
 
 describe('App', () => {
@@ -17018,9 +17020,15 @@ describe('App', () => {
   it('renames the selected session from the conversation header', async () => {
     let answer!: (lastOpened: LastOpenedSession | null) => void
     vi.mocked(fetchLastOpenedSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
-    render(<App />)
-    await screen.findByRole('button', { name: /^Project chat,/ })
-    expect(screen.queryByRole('button', { name: 'Session actions' })).not.toBeInTheDocument()
+    // Keep the startup fallback from opening the header before the mock answers.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { render(<App />) })
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Session actions' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
     queueMicrotask(() => answer(null))
     fireEvent.click(await findSessionAction('Rename session'))
     fireEvent.change(screen.getByLabelText('Session name'), {

@@ -92,12 +92,13 @@
   margin-right: var(--listening-oracle-cover, 0px);
 }
 
-:root[data-ui="v2"] .timeline-dock:has(> .timeline-follow__button) + .listening-stage {
+:root[data-ui="v2"] .timeline-dock:has(> :is(.timeline-follow__button, .oracle-bubble)) + .listening-stage {
   --listening-dock-space: var(--listening-follow-space);
 }
 
 :root[data-ui="v2"] .timeline-dock:has(> .oracle-bubble) + .listening-stage {
   --listening-dock-width: 64px;
+  container-name: listening-stage listening-stage-launcher;
 }
 
 :root[data-ui="v2"] .listening-stage--oracle {
@@ -168,7 +169,13 @@
 }
 
 @container listening-stage (max-height: 12rem) and (max-width: 13.5rem) {
-  :root[data-ui="v2"] .timeline-dock:has(> .timeline-follow__button) + .listening-stage > .listening-stage__card {
+  :root[data-ui="v2"] .timeline-dock:has(> :is(.timeline-follow__button, .oracle-bubble)) + .listening-stage > .listening-stage__card {
+    display: none;
+  }
+}
+
+@container listening-stage-launcher (max-height: 12rem) and (max-width: 15rem) {
+  :root[data-ui="v2"] .listening-stage__card {
     display: none;
   }
 }

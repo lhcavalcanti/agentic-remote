@@ -95,6 +95,30 @@ test.describe('v2-listening Center on desktop', () => {
       await expect(stop).toBeHidden()
     } finally { fixture.assertHealthy() }
   })
+
+  test('uses the composer Stop when the short timeline cannot fit Center beside the Oracle launcher', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1040, height: 400 })
+    const { fixture } = await prepareCenter(page, baseURL!, { longSessionTranscript: true, sidebarWidth: 420 })
+    try {
+      await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '420')
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      const launcher = page.locator('.oracle-bubble')
+      await launcher.click()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle).toBeVisible()
+      await page.locator('.timeline').evaluate((element) => { element.scrollTop = 0 })
+      const follow = page.getByRole('button', { name: 'Scroll to latest', exact: true })
+      await follow.click()
+      await expect(follow).toBeHidden()
+      await expect(launcher).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden()
+      const mic = page.getByRole('button', { name: 'Stop dictation', exact: true })
+      await expect(mic).toBeInViewport({ ratio: 1 })
+      await mic.click()
+      await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      await expect(oracle).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
 })
 
 test.describe('v2-listening visuals on a phone', () => {

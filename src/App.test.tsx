@@ -26250,6 +26250,10 @@ describe('App', () => {
     it('saves Read later, focuses the unread row, and does not auto-read it on refresh', async () => {
       seedHubSettings({ previewFeatures: { uiV2: true } })
       listed([{ ...session, status: 'running' }, other], [])
+      hubCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [key(session.id)] }],
+      }
       let finishSave!: (order: typeof hubSessionOrder) => void
       vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
         finishSave = resolve
@@ -26261,10 +26265,14 @@ describe('App', () => {
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), {
         target: { value: 'Other work' },
       })
+      readLater.focus()
       fireEvent.click(readLater)
       expect(saveSessionUnread).toHaveBeenCalledWith(computer.id, session.id, true)
-      expect(readLater).toBeDisabled()
+      expect(readLater).toHaveFocus()
+      expect(readLater).toHaveAttribute('aria-disabled', 'true')
       expect(readLater).toHaveAttribute('aria-busy', 'true')
+      fireEvent.click(readLater)
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
 
       emit({ type: 'session.upserted', session: { ...session, status: 'idle' } })
       hubMarksUnread(session.id)
@@ -26280,6 +26288,7 @@ describe('App', () => {
       const listings = vi.mocked(listSessionListing).mock.calls.length
       await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
       expect(listSessionListing).toHaveBeenCalledTimes(listings + 1)
+      expect(row).toBeInTheDocument()
       setVisibility('hidden')
       setVisibility('visible')
       expect(saveSessionUnread).toHaveBeenCalledTimes(1)
@@ -26300,10 +26309,13 @@ describe('App', () => {
       const readLater = await screen.findByRole('button', {
         name: 'Read later: mark Project chat unread and go back to sessions',
       })
+      readLater.focus()
       fireEvent.click(readLater)
       expect(await within(screen.getByRole('main'))
         .findByText('Could not mark Project chat as unread: Hub unavailable')).toBeVisible()
       expect(readLater).toBeEnabled()
+      expect(readLater).toHaveFocus()
+      expect(readLater).not.toHaveAttribute('aria-disabled', 'true')
       expect(screen.getByLabelText('Message')).toBeVisible()
       expect(hubSessionOrder.unread).toEqual([])
     })

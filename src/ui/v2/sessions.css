@@ -442,6 +442,11 @@
   font-size: 12px;
 }
 
+:root[data-ui="v2"] .conversation-header .read-later[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 @container conversation (max-width: 640px) {
   :root[data-ui="v2"] .conversation-header .read-later {
     padding-inline: 0;

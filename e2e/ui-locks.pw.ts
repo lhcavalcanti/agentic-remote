@@ -3929,6 +3929,33 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
+  test('Read later keeps keyboard focus available for retry when the save fails', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() !== 'PUT' || route.request().postDataJSON().unread !== true) return route.fallback()
+        await pending
+        await route.fulfill({ status: 500, json: { error: 'Could not save' } })
+      }, { times: 1 })
+      const action = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await action.focus()
+      await page.keyboard.press('Enter')
+      await expect(action).toHaveAttribute('aria-disabled', 'true')
+      await expect(action).toBeFocused()
+      finishSave()
+      await expect(page.getByRole('alert').getByText(/^Could not mark Plan the knowledge workspace as unread:/)).toBeVisible()
+      await expect(action).toBeEnabled()
+      await expect(action).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
+
   test('Read later opens the phone list if the viewport narrows during the save', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-header')
     let finishSave!: () => void

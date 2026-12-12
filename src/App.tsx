@@ -221,7 +221,6 @@ import {
   newSessionCategoryId,
   sessionCategoryName,
   sessionCategoryOf,
-  type SessionCategory,
   type SessionCategoryChange,
 } from '../shared/session-categories'
 import {
@@ -4074,7 +4073,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [readLaterReveal, setReadLaterReveal] = useState<{
     key: string
     hidden: boolean
-    category?: SessionCategory
+    categoryId?: string
+    categoryCollapsed?: boolean
   }>()
   const readLaterFocusRef = useRef<string>(undefined)
   const readLaterRequestRef = useRef<symbol>(undefined)
@@ -5730,9 +5730,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
+  const revealCategory = readLaterReveal && sessionCategoryOf(sessionCategories.categories, readLaterReveal.key)
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
     listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden &&
-    sessionCategoryOf(sessionCategories.categories, readLaterReveal.key) === readLaterReveal.category
+    revealCategory?.id === readLaterReveal.categoryId && revealCategory?.collapsed === readLaterReveal.categoryCollapsed
     ? readLaterReveal.key : undefined
   const navigationView = useMemo(
     () => sessionNavigationView(
@@ -15001,6 +15002,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     onToggleCategory: (categoryId, collapsed) => {
       const category = sessionCategories.categories.find((entry) => entry.id === categoryId)
       if (!category) return
+      if (collapsed) {
+        setReadLaterReveal((current) => current?.categoryId === categoryId ? undefined : current)
+      }
       changeCategories(
         { type: 'update', categoryId, collapsed },
         `Could not ${collapsed ? 'close' : 'open'} ${category.name}`,
@@ -15147,10 +15151,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // Release the reader before the save settles a turn-end or visibility read.
       historyIntentRef.current = 'push'
       showReadLaterList()
+      const category = sessionCategoryOf(sessionCategoryListRef.current, key)
       setReadLaterReveal({
         key,
         hidden: snapshot.hidden?.includes(key) === true,
-        category: sessionCategoryOf(sessionCategoryListRef.current, key),
+        categoryId: category?.id,
+        categoryCollapsed: category?.collapsed,
       })
       readLaterFocusRef.current = key
     }).then(() => {
@@ -16196,9 +16202,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <div className="conversation-header__session-entry">
               <button
                 aria-busy={unreadSaves.has(sessionKey(selected)) || undefined}
+                aria-disabled={unreadSaves.has(sessionKey(selected)) || undefined}
                 aria-label={`Read later: mark ${selected.title} unread and go back to sessions`}
                 className="icon-button read-later"
-                disabled={unreadSaves.has(sessionKey(selected))}
                 onClick={() => readSessionLater(selected)}
                 title="Read later"
                 type="button"

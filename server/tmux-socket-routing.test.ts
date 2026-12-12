@@ -125,6 +125,16 @@ it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy'])(
     await stopActiveCopilotSession(managed.id)
     await managed.exited
     expect((await findActiveCopilotProcesses()).map(({ sessionId }) => sessionId)).toEqual([legacy.id])
+    if (legacySocket !== 'default') {
+      // Stage 1 must behave like the old runtime: the unrelated default
+      // socket must not prevent discovery or Stop on the inherited socket.
+      vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', undefined)
+      vi.stubEnv('FAKE_UNREADABLE_SOCKET', 'default')
+      expect((await findActiveCopilotProcesses()).map(({ sessionId }) => sessionId)).toEqual([legacy.id])
+      await stopActiveCopilotSession(legacy.id)
+      await legacy.exited
+      await expect(findActiveCopilotProcesses()).resolves.toEqual([])
+    }
   } finally {
     for (const { child } of fixtures) {
       if (child.exitCode === null && child.signalCode === null) child.kill()

@@ -31,7 +31,9 @@ function inheritedTmuxSocket(): string | undefined {
 export function tmuxSockets(): Array<string | undefined> {
   const managed = managedTmuxSocket()
   const inherited = inheritedTmuxSocket()
-  return [undefined, ...(inherited ? [inherited] : []), ...(managed ? [managed] : [])]
+  // Before cutover, keep the same server selection as a legacy tmux client.
+  if (!managed) return [inherited]
+  return [undefined, ...(inherited ? [inherited] : []), managed]
 }
 
 // tmux pane/window IDs are only unique within a server. NUL cannot occur

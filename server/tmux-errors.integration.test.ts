@@ -25,6 +25,7 @@ const execFileAsync = promisify(execFile)
 const computerId = 'owned-tmux-hub'
 const lifecycleGeneration = 'owned-tmux-pairing'
 const headers = { host: 'localhost' }
+const socketDirectory = `tmux-${process.getuid?.()}`
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -33,12 +34,14 @@ it.skipIf(process.platform !== 'linux')(
   async () => {
     const directory = await mkdtemp('.tmux-socket-evidence-')
     // A proc alias keeps sun_path below Linux's length limit in deep worktrees.
-    const socket = `/proc/${process.pid}/cwd/${directory}/socket`
+    const socketRoot = `/proc/${process.pid}/cwd/${directory}`
+    const socket = `${socketRoot}/${socketDirectory}/default`
     const scriptFile = `${directory}/copilot-socket-fixture.cjs`
     const script = path.resolve(scriptFile)
     const sessionId = randomUUID()
     await writeFile(scriptFile, 'setTimeout(() => {}, 180_000)\n')
-    vi.stubEnv('TMUX', `${socket},0,0`)
+    await mkdir(path.dirname(socket), { mode: 0o700 })
+    vi.stubEnv('TMUX_TMPDIR', socketRoot)
     vi.stubEnv('COPILOT_HOME', path.resolve(directory, 'copilot-home'))
     const env = { ...process.env, TMUX: '', HOME: path.resolve(directory) }
     const server = spawn('tmux', ['-D', '-f', '/dev/null', '-S', socket], {
@@ -120,7 +123,7 @@ it.skipIf(process.platform !== 'linux')(
           status: 'idle',
         }),
       ])
-      await unlink(`${directory}/socket`)
+      await unlink(socket)
 
       const failure = await execFileAsync(
         'tmux',
@@ -177,8 +180,7 @@ it.skipIf(process.platform !== 'linux')(
   async () => {
     const directory = await mkdtemp('.tmux-socket-evidence-')
     const sessionId = randomUUID()
-    const socket = `/proc/${process.pid}/cwd/${directory}/socket`
-    vi.stubEnv('TMUX', `${socket},0,0`)
+    vi.stubEnv('TMUX_TMPDIR', `/proc/${process.pid}/cwd/${directory}`)
     vi.stubEnv('COPILOT_HOME', path.resolve(directory, 'copilot-home'))
     let hub: Awaited<ReturnType<typeof createHub>> | undefined
     try {
@@ -349,7 +351,7 @@ async function stopOwnedServer(server: ChildProcess, exited: Promise<void>): Pro
 
 async function removeFixture(directory: string, sessionId: string): Promise<void> {
   for (const file of [
-    `${directory}/socket`,
+    `${directory}/${socketDirectory}/default`,
     `${directory}/copilot-socket-fixture.cjs`,
     `${directory}/state.json`,
     `${directory}/computers.json`,
@@ -362,6 +364,7 @@ async function removeFixture(directory: string, sessionId: string): Promise<void
     path.dirname(sessionLog(directory, sessionId)),
     `${directory}/copilot-home/session-state`,
     `${directory}/copilot-home`,
+    `${directory}/${socketDirectory}`,
     directory,
   ]) {
     await rmdir(folder).catch(ignoreMissing)

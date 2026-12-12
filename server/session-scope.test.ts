@@ -19,6 +19,7 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
 
 // Written out by hand: what tmux has to be asked to run.
 const scope = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'OOMPolicy=continue', '--']
+const cleanEnv = ['/usr/bin/env', '-u', 'TMUX', '-u', 'TMUX_PANE', '--']
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -117,7 +118,7 @@ describe.each([
 
     await expect(controller.create(sessionId, '/work', 'Window', true)).rejects.toThrow('stopped at the launch')
 
-    expect(launched(launch())).toEqual([...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
+    expect(launched(launch())).toEqual([...cleanEnv, ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
   })
 
   it('reopens a session as the first tmux session', async () => {
@@ -129,7 +130,7 @@ describe.each([
     await expect(controller.reopen(sessionId, '/work', 'Session', false, { model: 'fixture' }))
       .rejects.toThrow('stopped at the launch')
 
-    expect(launched(launch())).toEqual([...prefix, '/opt/copilot', '--resume', sessionId, '--model', 'fixture'])
+    expect(launched(launch())).toEqual([...cleanEnv, ...prefix, '/opt/copilot', '--resume', sessionId, '--model', 'fixture'])
   })
 
   it('relaunches a session in its pane once the old Copilot has gone', async () => {
@@ -150,7 +151,7 @@ describe.each([
     // The wait for the old Copilot comes first, and starts the session after.
     expect(respawn[6]).toBe('/bin/sh')
     expect(respawn.slice(respawn.indexOf('agentic-remote-relaunch') + 1)).toEqual([
-      '42', ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId,
+      '42', ...cleanEnv, ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId,
     ])
   })
 
@@ -161,7 +162,7 @@ describe.each([
 
     await expect(controller.probeStartup(sessionId, '/work')).rejects.toThrow('stopped at the launch')
 
-    expect(launched(launch())).toEqual([...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
+    expect(launched(launch())).toEqual([...cleanEnv, ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
   })
 })
 
@@ -205,7 +206,9 @@ describe('owners of sessions started in a scope', () => {
     }
   })
 
-  it('verifies ownership of old and new tmux probes through a symlinked data directory', async () => {
+  it.each([false, true])('reaps only owned probes even if another socket fails (%s)', async (unreadable) => {
+    vi.stubEnv('TMUX', '')
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', unreadable ? 'other-socket' : undefined)
     const directory = await mkdtemp(path.join(tmpdir(), 'cli-canary-scope-'))
     const workspaces = path.join(directory, 'owned', 'cli-canary')
     const alias = path.join(directory, 'alias')
@@ -244,6 +247,7 @@ describe('owners of sessions started in a scope', () => {
     })
     adapter.run.mockImplementation(async (file: string, args: string[]) => {
       expect(file).toBe('tmux')
+      if (args[0] === '-L') throw new Error('Other socket cannot be read')
       if (args[0] === 'list-panes') {
         return {
           stdout: panes.map(([id, pid, start, current]) => [
@@ -269,9 +273,13 @@ describe('owners of sessions started in a scope', () => {
         await writeFile(path.join(workspaces, `probe-${id}`), '')
       }
       const owned = [leftover, legacy, marked, deleted, deletedLegacy]
-      await expect(new TmuxTerminalSessionController().endLeftoverProbes(
-        path.join(alias, 'cli-canary'), (id) => id !== unretired,
-      )).resolves.toEqual(owned)
+      const retired: string[] = []
+      const reaping = new TmuxTerminalSessionController().endLeftoverProbes(
+        path.join(alias, 'cli-canary'), (id) => id !== unretired, async (id) => { retired.push(id) },
+      )
+      if (unreadable) await expect(reaping).rejects.toThrow('Other socket cannot be read')
+      else await expect(reaping).resolves.toEqual(owned)
+      expect(retired).toEqual(owned)
       expect(killed).toEqual(owned.map((id) => `=agentic-remote-canary-${id.slice(0, 8)}`))
     } finally {
       await rm(directory, { recursive: true, force: true })

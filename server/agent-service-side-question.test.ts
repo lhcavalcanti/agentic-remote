@@ -242,6 +242,31 @@ describe('AgentService managed forks', () => {
     })
   })
 
+  it.each(['sdk', 'terminal'] as const)('estimates copied context until the %s fork reports its own usage', async (backend) => {
+    const inherited = [...completed, {
+      id: 'parent-usage', type: 'session.usage_info', data: { currentTokens: 900, tokenLimit: 1000 },
+    }].map((event, index) => ({ ...event, timestamp: `2026-10-12T00:00:0${index}.000Z` }))
+    const copies = new Map<string, FixtureEvent[]>([['fork-1', inherited]])
+    const { service, store, directory } = await fixture(inherited, {}, copies, backend)
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+    const live = [...inherited, {
+      id: 'child-prompt', type: 'user.message', timestamp: '2026-10-12T00:00:04.000Z', data: { content: 'Next step!' },
+    }]
+    copies.set(child.id, live)
+    await service['takeInTranscript'](child.id, store.observeTranscript(child.id), 'fork-log-1', {})
+    expect(store.get(child.id)?.runtime).toMatchObject({ contextTokens: 6, contextEstimated: true })
+    expect(store.get(child.id)?.runtime?.contextTokenLimit).toBeUndefined()
+    expect(child.runtime).toMatchObject({ contextTokens: 4, contextEstimated: true })
+
+    copies.set(child.id, [...live, {
+      id: 'child-usage', type: 'session.usage_info', timestamp: '2026-10-12T00:00:05.000Z',
+      data: { currentTokens: 25, tokenLimit: 200 },
+    }])
+    await service['takeInTranscript'](child.id, store.observeTranscript(child.id), 'fork-log-2', {})
+    expect(store.get(child.id)?.runtime).toMatchObject({ contextTokens: 25, contextTokenLimit: 200, contextEstimated: false })
+  })
+
   it('does not recover a copied ask-user request after a fork refresh', async () => {
     const inherited = [...completed, {
       id: 'parent-question', type: 'tool.execution_start',

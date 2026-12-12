@@ -1149,7 +1149,9 @@ export class SessionEventProjection {
   /** Takes in the events that follow those already taken in. */
   takeIn(events: readonly SessionEvent[]): void {
     if (events.length <= this.count) return
-    this.transcript.apply(events.slice(this.count))
+    const appended = events.slice(this.count)
+    this.transcript.apply(appended)
+    this.runtimeTracker.apply(appended, Math.max(0, this.metadataStart - this.count))
     // Split after each empty-response notice, so the status reads the tasks
     // as of the notice rather than as of the end of what was appended.
     let start = Math.max(this.metadataStart, this.count)
@@ -1168,7 +1170,6 @@ export class SessionEventProjection {
     this.backgroundTasks.apply(events)
     this.question.apply(events)
     this.lifecycle.apply(events)
-    this.runtimeTracker.apply(events)
     for (const event of events) {
       if (eventAgentId(event)) continue
       if (event.type === 'session.start' || event.type === 'session.resume') {
@@ -2323,7 +2324,7 @@ export type RuntimeProjection = (
 /** `runtimeInfoFromEvents` that takes in its log a few events at a time. */
 export interface RuntimeTracker {
   /** Takes in events that follow every event applied so far. */
-  apply(events: readonly SessionEvent[]): void
+  apply(events: readonly SessionEvent[], metadataStart?: number): void
   /**
    * The runtime as of the events applied so far, unaffected by any applied
    * later: a caller that waits before using it still gets what it read.
@@ -2337,9 +2338,13 @@ export function runtimeInfoFromEvents(
   modelLimits: ReadonlyMap<string, ModelPromptLimits> = new Map(),
   estimateContext = true,
 ): SessionRuntimeInfo | undefined {
+  return runtimeProjectionFromEvents(events)(previous, modelLimits, estimateContext)
+}
+
+function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataStart = 0): RuntimeProjection {
   const tracker = createRuntimeTracker()
-  tracker.apply(events)
-  return tracker.runtime()(previous, modelLimits, estimateContext)
+  tracker.apply(events, metadataStart)
+  return tracker.runtime()
 }
 
 export function createRuntimeTracker(): RuntimeTracker {
@@ -2365,10 +2370,13 @@ export function createRuntimeTracker(): RuntimeTracker {
   let exactContext = false
   const context = createContextEstimate()
   return {
-    apply(events) {
-      for (const event of events) {
+    apply(events, metadataStart = 0) {
+      for (let index = 0; index < events.length; index += 1) {
+        const event = events[index]
+        // Copied fork history still occupies context, but its runtime settings
+        // and usage reports describe the parent, not the running child.
         context.add(event)
-        if (eventAgentId(event)) {
+        if (index < metadataStart || eventAgentId(event)) {
           continue
         }
         const data = recordValue(event.data)
@@ -3075,7 +3083,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const now = new Date().toISOString()
         const child = await this.store.create({
           id: forkId, cwd: forkCwd, title, updatedAt: now, isOpen: true, status: 'idle',
-          messages: messagesFromHistory(events), runtime,
+          messages: messagesFromHistory(events),
+          runtime: runtimeProjectionFromEvents(events, events.length)(runtime, this.modelPromptLimits),
           forkedFrom: { sessionId: id, title: parent.title, forkedAt },
         }, {
           managedOpen: true, backend: terminal ? 'terminal' : 'sdk', customTitle: true,
@@ -10539,7 +10548,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const projection = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, events)
       : undefined
-    const metadata = projection ? events : this.liveForkEvents(sessionId, events)
+    const metadataStart = projection?.metadataStart ?? this.forkMetadataStart(sessionId, events)
+    const metadata = !projection && metadataStart ? events.slice(metadataStart) : events
     if (projection) {
       this.replaceBackgroundTasks(
         sessionId,
@@ -10579,7 +10589,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
-    const runtimeFromLog = projection?.runtime()
+    const runtimeFromLog = projection?.runtime() ?? runtimeProjectionFromEvents(events, metadataStart)
     const loggedCwd = projection?.workingDirectory(undefined)
     const contextCwd = projection
       ? projection.contextChanged()
@@ -10630,9 +10640,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       status,
       activity,
-      (session) => runtimeFromLog
-        ? runtimeFromLog(session.runtime, this.modelPromptLimits)
-        : runtimeInfoFromEvents(metadata, session.runtime, this.modelPromptLimits),
+      (session) => runtimeFromLog(session.runtime, this.modelPromptLimits),
       (session) => projection
         ? loggedCwd || session.cwd
         : workingDirectoryFromEvents(metadata, session.cwd),

@@ -5,7 +5,7 @@ interface UnixSocket {
   inode: string
   name?: string
   listening: boolean
-  connectedStream: boolean
+  possibleListener: boolean
 }
 
 /** Where a socket lives: its directory, identified alike in every mount namespace, and its name there. */
@@ -138,10 +138,10 @@ export async function noTmuxServer(error: unknown, explicitSocket?: string): Pro
         if (relative && listener.name === reported) unrelatedRelativeListeners.add(listener.inode)
       }
     }
-    // A server can appear while processes are inspected and be between bind
-    // and listen. Already connected streams are not new listening endpoints.
-    return !(await unixSockets('/proc/net/unix')).some(({ name, inode, connectedStream }) =>
-      name === socket || (relative && !connectedStream && name === reported && !unrelatedRelativeListeners.has(inode)))
+    // Include new stream endpoints between bind and listen, but not accepted
+    // streams or datagrams with the same relative name in another directory.
+    return !(await unixSockets('/proc/net/unix')).some(({ name, inode, possibleListener }) =>
+      name === socket || (relative && possibleListener && name === reported && !unrelatedRelativeListeners.has(inode)))
   } catch {
     // An unavailable probe is indeterminate, not absence. Let callers retry
     // and surface the original tmux error rather than a /proc implementation
@@ -166,13 +166,14 @@ async function unixSockets(file: string): Promise<UnixSocket[]> {
     if (!fields) {
       throw new Error('Incomplete Linux socket table')
     }
+    const stream = Number.parseInt(fields[2], 16) === 1
+    const listening = stream && (Number.parseInt(fields[1], 16) & 0x10000) !== 0
+    const connected = Number.parseInt(fields[3], 16) === 3
     return {
       inode: fields[4],
       name: fields[5],
-      listening:
-        (Number.parseInt(fields[1], 16) & 0x10000) !== 0 &&
-        Number.parseInt(fields[2], 16) === 1,
-      connectedStream: Number.parseInt(fields[2], 16) === 1 && Number.parseInt(fields[3], 16) === 3,
+      listening,
+      possibleListener: stream && (listening || !connected),
     }
   })
 }

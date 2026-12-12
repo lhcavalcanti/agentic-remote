@@ -473,7 +473,8 @@ describe('tmux absence callers', () => {
 
     server('legacy.sock')
     const unrelated = header + listener('legacy.sock') +
-      listener('legacy.sock', '44').replace('00010000 0001 01', '00000000 0001 03')
+      listener('legacy.sock', '44').replace('00010000 0001 01', '00000000 0001 03') +
+      listener('legacy.sock', '45').replace('00010000 0001 01', '00000000 0002 01')
     files.set('/proc/net/unix', unrelated)
     links.set('/proc/123/cwd', '/unrelated')
     await expect(activeSessions.findActiveCopilotProcesses()).resolves.toEqual([])

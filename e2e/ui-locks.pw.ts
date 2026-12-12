@@ -3557,6 +3557,101 @@ function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 
 test.describe('v2-sessions coarse targets', () => {
   test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
 
+  test('Read later focuses the row after Oracle releases the phone drawer', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: phone.viewport.height })
+    const fixture = await openV2Shell(page, baseURL!)
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+        await route.fallback()
+      })
+      const readLater = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await readLater.tap()
+      await expect(readLater).toBeDisabled()
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Oracle', exact: true }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle).toBeVisible()
+      finishSave()
+      const drawer = page.locator('.sidebar')
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await expect(drawer).toHaveAttribute('inert')
+      await oracle.getByRole('button', { name: 'Close Oracle', exact: true }).click()
+      await expect(drawer.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
+
+  test('Read later focuses the row after the New session dialog closes', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+        await route.fallback()
+      })
+      const readLater = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await readLater.tap()
+      await expect(readLater).toBeDisabled()
+      await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+      await expect(dialog).toBeVisible()
+      finishSave()
+      const drawer = page.locator('.sidebar')
+      await expect(drawer).toHaveClass(/sidebar--open/)
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(drawer.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
+
+  for (const exit of ['Close settings', 'Sessions tap', 'Sessions Enter'] as const) {
+    test(`Read later restores row focus after exiting Settings with ${exit}`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: exit === 'Close settings' ? 320 : 390, height: phone.viewport.height })
+      const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+      let finishSave!: () => void
+      const pending = new Promise<void>((resolve) => { finishSave = resolve })
+      try {
+        await page.route('**/api/session-order/**', async (route) => {
+          if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+          await route.fallback()
+        })
+        const readLater = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+        await readLater.tap()
+        await expect(readLater).toBeDisabled()
+        const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+        await bar.getByRole('button', { name: 'Settings', exact: true }).tap()
+        const settings = page.getByRole('main', { name: 'App settings', exact: true })
+        await expect(settings).toBeVisible()
+        finishSave()
+        const drawer = page.locator('.sidebar')
+        await expect(drawer).toHaveClass(/sidebar--open/)
+        if (exit === 'Close settings') {
+          await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
+        } else {
+          const sessions = bar.getByRole('button', { name: 'Sessions', exact: true })
+          if (exit === 'Sessions tap') await sessions.tap()
+          else await sessions.press('Enter')
+        }
+        const row = drawer.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })
+        await expect(row).toBeFocused()
+        // Settings restores its fallback focus after the page has repainted.
+        await page.evaluate(() => new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        await expect(row).toBeFocused()
+      } finally {
+        finishSave()
+        fixture.assertHealthy()
+      }
+    })
+  }
+
   for (const width of [320, 820]) {
     test(`keeps the scheduled run and Hide targets separate at ${width}px`, async ({ page, baseURL }) => {
       await page.setViewportSize({ width, height: phone.viewport.height })
@@ -3761,6 +3856,48 @@ for (const viewport of [uiViewports[0], phone]) {
   test.describe(`v2-sessions fidelity ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
 
+    test('Read later focuses the unread row and reopening reads it', async ({ page, baseURL }) => {
+      if (viewport.hasTouch) await page.setViewportSize({ width: 320, height: phone.viewport.height })
+      const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+      try {
+        const title = 'Plan the knowledge workspace'
+        const header = page.locator('.conversation-header')
+        const button = header.getByRole('button', { name: `Read later: mark ${title} unread and go back to sessions` })
+        const target = viewport.hasTouch ? 44 : 32
+        await expectTouchTargets([button], { width: target, height: target })
+        await expect(header.getByRole('button', { name: 'New session', exact: true })).toHaveCount(viewport.hasTouch ? 0 : 1)
+        if (!viewport.hasTouch) await expect(button.getByText('Read later', { exact: true })).toBeVisible()
+        if (viewport.hasTouch) await button.tap()
+        else await button.click()
+
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const unreadRow = list.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })
+        await expect(unreadRow).toBeFocused()
+        await expect(unreadRow.locator('.session-item__unread-dot')).toBeVisible()
+        await expect(unreadRow).not.toHaveAttribute('aria-current', 'page')
+        await expect(page).toHaveURL((url) => !url.searchParams.has('session'))
+        await page.reload()
+        await expect(unreadRow).toBeVisible()
+        await expect(unreadRow).not.toHaveAttribute('aria-current', 'page')
+        const filter = list.getByRole('button', { name: 'Unread', exact: true })
+        await filter.click()
+        await expect(unreadRow).toBeVisible()
+        await unreadRow.click()
+        await expect(button).toBeVisible()
+        if (viewport.hasTouch) await page.getByRole('button', { name: 'Sessions', exact: true }).click()
+        await expect(filter).toHaveAttribute('aria-pressed', 'true')
+        await expect(unreadRow).toHaveCount(0)
+        await list.getByRole('button', { name: 'All', exact: true }).click()
+        await expect(list.getByRole('button', { name: /^Plan the knowledge workspace,/ }))
+          .not.toHaveAccessibleName(/unread/)
+        await page.goBack()
+        await expect(list.getByRole('button', { name: /^Plan the knowledge workspace,/ })).not.toHaveAttribute('aria-current', 'page')
+        await expect(page).toHaveURL((url) => !url.searchParams.has('session'))
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('aligns title and state above muted metadata and time in a compact row', async ({ page, baseURL }) => {
       const fixture = await openScene(page, baseURL, 'v2-sessions-list')
       try {
@@ -3898,6 +4035,55 @@ for (const viewport of [uiViewports[0], phone]) {
 
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
+
+  test('Read later keeps keyboard focus available for retry when the save fails', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() !== 'PUT' || route.request().postDataJSON().unread !== true) return route.fallback()
+        await pending
+        await route.fulfill({ status: 500, json: { error: 'Could not save' } })
+      }, { times: 1 })
+      const action = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await action.focus()
+      await page.keyboard.press('Enter')
+      await expect(action).toHaveAttribute('aria-disabled', 'true')
+      await expect(action).toBeFocused()
+      finishSave()
+      await expect(page.getByRole('alert').getByText(/^Could not mark Plan the knowledge workspace as unread:/)).toBeVisible()
+      await expect(action).toBeEnabled()
+      await expect(action).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
+
+  test('Read later opens the phone list if the viewport narrows during the save', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+        await route.fallback()
+      })
+      const action = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await action.click()
+      await expect(action).toBeDisabled()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(page.locator('.v2-phone-nav')).toBeVisible()
+      finishSave()
+      await expect(page.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
 
   test('keeps identity and folder visible in narrow rows, including category origins', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')

@@ -6687,6 +6687,7 @@ describe('App', () => {
     const { container } = render(<App />)
     const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
     expect(await header.findByText('Idle', { exact: true })).toBeVisible()
+    expect(await header.findByRole('button', { name: /^Read later: mark Project chat/ })).toBeVisible()
     await act(async () => {
       MockWebSocket.instances.at(-1)?.onmessage?.({
         data: JSON.stringify({
@@ -6697,6 +6698,7 @@ describe('App', () => {
     })
     expect(await header.findByText('Archived', { exact: true })).toBeVisible()
     expect(header.queryByText('Idle', { exact: true })).not.toBeInTheDocument()
+    expect(header.queryByRole('button', { name: /^Read later:/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toBeDisabled()
   })
 
@@ -26245,6 +26247,169 @@ describe('App', () => {
     afterEach(() => {
       if (visibility) Object.defineProperty(document, 'visibilityState', visibility)
       else Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    it('saves Read later, focuses the unread row, and does not auto-read it on refresh', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([{ ...session, status: 'running' }, other], [])
+      hubCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [key(session.id)] }],
+      }
+      let finishSave!: (order: typeof hubSessionOrder) => void
+      vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = resolve
+      }))
+      render(<App />)
+      const readLater = await screen.findByRole('button', {
+        name: 'Read later: mark Project chat unread and go back to sessions',
+      })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      readLater.focus()
+      fireEvent.click(readLater)
+      expect(saveSessionUnread).toHaveBeenCalledWith(computer.id, session.id, true)
+      expect(readLater).toHaveFocus()
+      expect(readLater).toHaveAttribute('aria-disabled', 'true')
+      expect(readLater).toHaveAttribute('aria-busy', 'true')
+      fireEvent.click(readLater)
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+
+      emit({ type: 'session.upserted', session: { ...session, status: 'idle' } })
+      hubMarksUnread(session.id)
+      setVisibility('hidden')
+      setVisibility('visible')
+      await act(async () => finishSave(structuredClone(hubSessionOrder)))
+
+      const row = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      await waitFor(() => expect(row).toHaveFocus())
+      expect(row).not.toHaveAttribute('aria-current')
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(window.location.search).toBe('')
+      const listings = vi.mocked(listSessionListing).mock.calls.length
+      await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
+      expect(listSessionListing).toHaveBeenCalledTimes(listings + 1)
+      expect(row).toBeInTheDocument()
+      setVisibility('hidden')
+      setVisibility('visible')
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+      expect(row).not.toHaveAttribute('aria-current')
+
+      fireEvent.click(row)
+      await waitFor(() =>
+        expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
+      expect(saveSessionUnread).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the session open and reports a refused Read later save', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      vi.mocked(saveSessionUnread).mockRejectedValueOnce(new Error('Hub unavailable'))
+      render(<App />)
+
+      const readLater = await screen.findByRole('button', {
+        name: 'Read later: mark Project chat unread and go back to sessions',
+      })
+      readLater.focus()
+      fireEvent.click(readLater)
+      expect(await within(screen.getByRole('main'))
+        .findByText('Could not mark Project chat as unread: Hub unavailable')).toBeVisible()
+      expect(readLater).toBeEnabled()
+      expect(readLater).toHaveFocus()
+      expect(readLater).not.toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByLabelText('Message')).toBeVisible()
+      expect(hubSessionOrder.unread).toEqual([])
+    })
+
+    it('does not reopen the marked session when the Read later list is reloaded', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      const first = render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: /^Read later: mark Project chat/ }))
+      await waitFor(() => expect(window.location.search).toBe(''))
+      first.unmount()
+
+      render(<App />)
+      const row = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      expect(row).not.toHaveAttribute('aria-current')
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not create a Read later reveal when a newer read beats the save response', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      let finishSave!: (order: typeof hubSessionOrder) => void
+      vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = resolve
+      }))
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      fireEvent.change(nav.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+
+      hubMarksUnread(session.id)
+      const response = structuredClone(hubSessionOrder)
+      hubSessionOrder = { ...hubSessionOrder, revision: hubSessionOrder.revision + 1, unread: [] }
+      emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+      await act(async () => finishSave(response))
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+
+      hubMarksUnread(session.id)
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+      expect(hubSessionOrder.unread).toContain(key(session.id))
+    })
+
+    it.each(['hide', 'read', 'collapse'] as const)('ends the Read later reveal after %s', async (action) => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      if (action === 'collapse') {
+        hubCategories = {
+          revision: 1, collapsedShows: 'none',
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: false, sessions: [key(session.id)] }],
+        }
+      }
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      if (action === 'read') fireEvent.click(nav.getByRole('button', { name: 'Unread' }))
+      fireEvent.click(readLater)
+      await waitFor(() => expect(nav.getByRole('button', { name: /^Project chat, unread,/ })).toHaveFocus())
+
+      const name = action === 'hide' ? 'Hide Project chat from the list'
+        : action === 'read' ? 'Mark Project chat as read' : /^Reviews,/
+      fireEvent.click(nav.getByRole('button', { name }))
+      await waitFor(() => expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument())
+    })
+
+    it('does not reveal the unread row again when another client closes and reopens its category', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      const category = { id: 'reviews', name: 'Reviews', collapsed: false, sessions: [key(session.id)] }
+      hubCategories = { revision: 1, collapsedShows: 'none', categories: [category] }
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      fireEvent.change(nav.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+      await waitFor(() => expect(nav.getByRole('button', { name: /^Project chat, unread,/ })).toHaveFocus())
+
+      act(() => {
+        for (const collapsed of [true, false]) {
+          hubCategories = {
+            ...hubCategories, revision: hubCategories.revision + 1, categories: [{ ...category, collapsed }],
+          }
+          emit({ type: 'session.categories.updated', categories: hubCategories })
+        }
+      })
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+      expect(hubSessionOrder.unread).toContain(key(session.id))
     })
 
     it('marks a session read when you open it, and leaves the others unread', async () => {

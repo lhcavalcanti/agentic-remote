@@ -120,6 +120,7 @@ export interface SessionCategoryLifecycle {
   listed(computerId: string, sessionId: string, replacedSessionIds?: readonly string[]): Promise<void>
   /** A clear or recovery's successor, named only in its response by an older node. */
   replace(computerId: string, previousSessionId: string, nextSessionId: string): Promise<void>
+  inheritFork(computerId: string, parentId: string, childId: string): Promise<void>
   /** Waits for every lifecycle change queued so far. */
   drain(): Promise<void>
 }
@@ -227,6 +228,9 @@ export function registerSessionCategoryRoutes(
     replace: (computerId, previousSessionId, nextSessionId) => store.unavailableReason()
       ? Promise.resolve()
       : queue((categories) => categories.replaceSession(computerId, previousSessionId, nextSessionId)),
+    inheritFork: (computerId, parentId, childId) => store.unavailableReason()
+      ? Promise.resolve()
+      : queue((categories) => categories.inheritForkCategory(computerId, parentId, childId, listed)),
     drain: async () => {
       await work
     },

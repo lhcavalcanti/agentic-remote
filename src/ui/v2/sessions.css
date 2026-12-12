@@ -542,18 +542,35 @@
     min-inline-size: 24px;
   }
 
-  :root[data-ui="v2"] .session-item__body:not(:has(> .session-origin-run-link)) {
+  :root[data-ui="v2"] .session-list__scroll {
+    container: compact-session-list / inline-size;
+  }
+
+  @container compact-session-list (inline-size < 13rem) {
+    :root[data-ui="v2"] :where(.session-fork-children) {
+      margin-inline-start: 0;
+      padding-inline-start: var(--space-2);
+    }
+
+    :root[data-ui="v2"] .session-fork-children > .session-item::after {
+      width: var(--space-2);
+    }
+  }
+
+  :root[data-ui="v2"] .session-item__body {
     container: compact-session-row / inline-size;
   }
 
   @container compact-session-row (inline-size < 15.5rem) {
     /* Move the time and its overlay down together rather than clipping the
        labels or taking the row's center out of the opener. */
-    :root[data-ui="v2"] .session-item:is(:hover, :focus-within) .session-item__where {
+    :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
+      .session-item__body:not(:has(> .session-origin-run-link)) .session-item__where {
       grid-template-columns: minmax(0, 1fr);
     }
 
-    :root[data-ui="v2"] .session-item:is(:hover, :focus-within) .session-item__time {
+    :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
+      .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
       display: grid;
       min-block-size: var(--target-min);
       align-items: center;
@@ -563,7 +580,8 @@
   @container compact-session-row (inline-size < 12rem) {
     :root[data-ui="v2"] .session-item__where:has(.session-item__computer),
     :root[data-ui="v2"] .session-item__details:has(> .session-item__computer) {
-      gap: 2px;
+      column-gap: 1px;
+      row-gap: 2px;
     }
 
     :root[data-ui="v2"] .session-item__where:has(.session-item__computer),
@@ -578,6 +596,30 @@
 
     :root[data-ui="v2"] .session-item__details > .session-item__computer {
       min-inline-size: 24px;
+    }
+
+    :root[data-ui="v2"] .session-item__text--compact:has(.session-fork-row-icon) {
+      grid-template-columns: var(--v2-row-indicator-width) minmax(24px, 1fr) auto minmax(0, max-content);
+    }
+
+    :root[data-ui="v2"] .session-item__text--compact:has(.session-fork-row-icon) > .session-state {
+      justify-self: end;
+      min-inline-size: 0;
+      font-size: 0.625rem;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: end;
+    }
+  }
+
+  @container compact-session-row (inline-size < 9.5rem) {
+    /* Time gets its own line when an indented row cannot fit all the labels. */
+    :root[data-ui="v2"] .session-item__text--compact:has(.session-item__computer) {
+      row-gap: 1px;
+    }
+
+    :root[data-ui="v2"] .session-item__where:has(.session-item__computer) {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 

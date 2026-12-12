@@ -4036,6 +4036,149 @@ for (const viewport of [uiViewports[0], phone]) {
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
 
+  for (const scheduled of [false, true]) {
+    for (const failed of [false, true]) {
+      test(`keeps narrow category forks readable ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true, schedulerView: true }
+        const seed = state.sessions.find(({ id }) => id === IDLE_SESSION_ID)!
+        const rows = Array.from({ length: 3 }, (_, level): typeof seed => {
+          const name = (depth: number) => `Field guide recovery notes at level ${depth}`
+          return {
+            ...seed,
+            id: `fixture-category-fork-${level}`,
+            title: name(level),
+            provider: 'copilot',
+            executionMode: 'tmux',
+            updatedAt: '2026-09-04T11:58:00.000Z',
+            status: failed ? 'error' : 'idle',
+            restartRecovery: failed ? { state: 'failed', detectedAt: FIXTURE_NOW } : undefined,
+            forkedFrom: level > 0 ? {
+              sessionId: `fixture-category-fork-${level - 1}`, title: name(level - 1), forkedAt: FIXTURE_NOW,
+            } : undefined,
+            provenance: scheduled ? {
+              origin: 'schedule', scheduleId: 'fixture-field-guide', scheduleRunId: `fixture-run-${level}`,
+            } : undefined,
+          }
+        })
+        state.sessions.push(...rows)
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{
+            id: 'fixture-fork-category', name: 'Field guide', collapsed: false,
+            sessions: rows.map(({ computerId, id }) => `${computerId}:${id}`),
+          }],
+        }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, sessionForks: true, scheduler: { schedules: [], runs: [] },
+        })
+        try {
+          await page.goto(fixture.url)
+          const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+          const category = list.getByRole('region', { name: 'Category Field guide' })
+          const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+          for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+          await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+          await page.addStyleTag({
+            content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+          })
+          const scroll = list.locator('.session-list__scroll')
+          expect(await scroll.evaluate((el) => el.getBoundingClientRect().width - el.clientWidth)).toBe(17)
+          for (const direction of ['ltr', 'rtl'] as const) {
+            await list.evaluate((el, dir) => el.setAttribute('dir', dir), direction)
+            for (const [level, session] of rows.entries()) {
+              const open = page.getByRole('button', { name: new RegExp(`^${session.title},`) })
+              const row = category.locator('.session-item').filter({ has: open })
+              const run = row.locator('.session-origin-run-link')
+              const actions = row.locator('.session-item__controls')
+              await expect(row.locator('.session-state')).toHaveText(failed ? 'Recovery failed' : 'Idle')
+              await expect(row.locator('time')).toHaveText('11:58 AM')
+              await expect(run).toHaveCount(scheduled ? 1 : 0)
+              for (const interaction of ['rest', 'hover', 'focus'] as const) {
+                const scene = `${direction}, level ${level}, ${interaction}`
+                await page.mouse.move(0, 0)
+                await resizer.focus()
+                await row.scrollIntoViewIfNeeded()
+                if (interaction === 'hover') await row.locator('.session-state').hover()
+                if (interaction === 'focus') {
+                  await open.focus()
+                  await page.keyboard.press('Tab')
+                  if (scheduled) {
+                    await expect(run).toBeFocused()
+                    await page.keyboard.press('Tab')
+                  }
+                  await expect(actions.locator('.session-item__close')).toBeFocused()
+                }
+                await expect(actions).toHaveCSS('opacity', interaction === 'rest' ? '0' : '1')
+                const geometry = await row.evaluate((element) => {
+                  const find = (selector: string) => element.querySelector(selector)!
+                  const box = (node: Element) => node.getBoundingClientRect()
+                  const measure = (selector: string) => {
+                    const label = find(selector)
+                    const range = new Range()
+                    range.selectNodeContents(label)
+                    const text = range.getBoundingClientRect()
+                    let { left, right } = box(label)
+                    for (let ancestor = label.parentElement; ancestor && ancestor !== element; ancestor = ancestor.parentElement) {
+                      if (!['hidden', 'clip'].includes(getComputedStyle(ancestor).overflowX)) continue
+                      left = Math.max(left, box(ancestor).left)
+                      right = Math.min(right, box(ancestor).right)
+                    }
+                    return { painted: Math.max(0, Math.min(text.right, right) - Math.max(text.left, left)), width: text.width }
+                  }
+                  const bounds = box(element)
+                  const controls = box(find('.session-item__controls'))
+                  const run = element.querySelector('.session-origin-run-link')
+                  const time = box(find('time'))
+                  const midpoint = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+                  const overlaps = (a: DOMRect, b: DOMRect) =>
+                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                  const content = [...element.querySelectorAll(
+                    '.session-item__text > strong, .session-item__provenance, .session-state, .session-item__identity, .session-item__computer, .session-item__cwd',
+                  )].map(box)
+                  return {
+                    width: box(find('.session-item__text')).width,
+                    title: measure('.session-item__text > strong').painted,
+                    identity: measure('.session-item__identity'),
+                    computer: measure('.session-item__computer').painted,
+                    folder: measure('.session-item__cwd').painted,
+                    time: measure('time'),
+                    state: measure('.session-state').painted,
+                    labelsOverlap: content.some((first, index) => content.slice(index + 1).some((second) => overlaps(first, second))),
+                    covered: content.some((label) => overlaps(controls, label)),
+                    overlapsTime: overlaps(controls, time),
+                    controlsInside: controls.left >= bounds.left && controls.right <= bounds.right,
+                    runClear: !run || (!overlaps(controls, box(run)) && time.bottom <= box(run).top),
+                    forkWidth: element.querySelector('.session-fork-row-icon')?.getBoundingClientRect().width ?? 0,
+                    midpointOpens: find('.session-item__open').contains(midpoint),
+                    midpointTarget: midpoint?.outerHTML.slice(0, 160),
+                  }
+                })
+                expect.soft(geometry.title, `${scene}: title in ${geometry.width}px`).toBeGreaterThanOrEqual(24)
+                expect.soft(geometry.state, `${scene}: status`).toBeGreaterThanOrEqual(16)
+                expect.soft(geometry.identity.painted, `${scene}: provider and mode`).toBeGreaterThanOrEqual(geometry.identity.width - 1)
+                expect.soft(geometry.computer, `${scene}: computer`).toBeGreaterThanOrEqual(24)
+                expect.soft(geometry.folder, `${scene}: folder`).toBeGreaterThanOrEqual(24)
+                expect.soft(geometry.time.painted, `${scene}: time`).toBeGreaterThanOrEqual(geometry.time.width - 1)
+                expect.soft(geometry.forkWidth, `${scene}: fork indicator`).toBe(level > 0 ? 14 : 0)
+                expect.soft(geometry.labelsOverlap, `${scene}: labels overlap`).toBe(false)
+                expect.soft(geometry.midpointOpens, `${scene}: midpoint hit ${geometry.midpointTarget ?? 'outside the viewport'}`).toBe(true)
+                if (interaction !== 'rest') {
+                  expect.soft(geometry.covered, `${scene}: covered labels`).toBe(false)
+                  expect.soft(geometry.overlapsTime, `${scene}: time placement`).toBe(!scheduled)
+                  expect.soft(geometry.controlsInside, `${scene}: actions inside the row`).toBe(true)
+                }
+                if (scheduled) expect.soft(geometry.runClear, `${scene}: separate Run band`).toBe(true)
+              }
+            }
+          }
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+  }
+
   test('Read later keeps keyboard focus available for retry when the save fails', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-header')
     let finishSave!: () => void

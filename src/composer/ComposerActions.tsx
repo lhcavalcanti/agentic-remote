@@ -3,6 +3,7 @@ import {
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { DictationStatus } from '../dictation/DictationStatus'
+import { ListeningVisual } from '../dictation/ListeningVisual'
 import { useDictationKeyboard } from '../dictation/use-dictation-keyboard'
 import { SessionActions } from '../SessionActions'
 import { ContextRing } from './ContextRing'
@@ -27,6 +28,7 @@ export function ComposerActions({
   recording,
   recordingSeconds,
   dictation,
+  dictationMicRef,
   askingAside,
   sideQuestionDraft,
   sideQuestionPending,
@@ -63,7 +65,7 @@ export function ComposerActions({
   composerRef,
 }: Pick<ComposerProps,
   'selected' | 'selectedComputerOnline' | 'selectedQueueAvailable' | 'foregroundTurnActive' | 'supportsQueuedPromptDispatch' |
-  'recording' | 'recordingSeconds' | 'dictation' | 'askingAside' | 'sideQuestionDraft' | 'sideQuestionPending' |
+  'recording' | 'recordingSeconds' | 'dictation' | 'dictationMicRef' | 'askingAside' | 'sideQuestionDraft' | 'sideQuestionPending' |
   'cancelling' | 'transcribing' | 'uploadingFile' | 'composer' | 'expandedComposer' | 'sending' | 'queueActionId' |
   'queuedEditUnconfirmed' | 'editingQueuedPromptId' | 'readonlyResourceCommand' |
   'recordingDuration' | 'compactTokens' | 'onStopRecording' | 'onStopDictation' | 'onCancelDictation' |
@@ -75,7 +77,9 @@ export function ComposerActions({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyChosen, setHistoryChosen] = useState(false)
   // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
-  const microphoneRef = useRef<HTMLButtonElement>(null)
+  const localMicrophoneRef = useRef<HTMLButtonElement>(null)
+  const microphoneRef = dictationMicRef ?? localMicrophoneRef
+  const listeningVisual = dictation?.status === 'listening' ? dictation.visual : undefined
   const dictationKeyboard = useDictationKeyboard(dictation?.status ?? 'idle', composerRef, phoneEnterCreatesNewline)
   const busyChoices = foregroundTurnActive &&
     !readonlyResourceCommand && !editingQueuedPromptId && !expandedComposer.trim().startsWith('/')
@@ -194,6 +198,7 @@ export function ComposerActions({
         type="button"
       >
         {dictation ? <Square aria-hidden="true" fill="currentColor" size={13} /> : <Mic size={17} />}
+        {listeningVisual?.variant === 'halo' ? <ListeningVisual source={listeningVisual.source} variant="halo" /> : null}
       </button>
       {dictation ? (
         <>
@@ -209,7 +214,8 @@ export function ComposerActions({
           >
             <X aria-hidden="true" size={17} />
           </button>
-          <DictationStatus className="composer-dictation-status" seconds={dictation.seconds} status={dictation.status} />
+          <DictationStatus className="composer-dictation-status" seconds={dictation.seconds} status={dictation.status}
+            bars={listeningVisual?.variant === 'bars' ? listeningVisual.source : undefined} />
         </>
       ) : startingSession ? <span className="composer-actions__spacer" /> : (
         <>

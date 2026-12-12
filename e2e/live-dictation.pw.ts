@@ -102,6 +102,7 @@ test.describe('v2-listening Center on desktop', () => {
     try {
       await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '420')
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect(page.locator('.composer-dictation-status')).toHaveText(/^Listening · \d+:\d{2}$/)
       const launcher = page.locator('.oracle-bubble')
       await launcher.click()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
@@ -127,6 +128,7 @@ test.describe('v2-listening Center on desktop', () => {
       try {
         await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '420')
         await page.getByRole('button', { name: 'Start microphone recording' }).click()
+        await expect(page.locator('.composer-dictation-status')).toHaveText(/^Listening · \d+:\d{2}$/)
         await page.locator('.oracle-bubble').click()
         const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
         await expect(oracle).toBeVisible()

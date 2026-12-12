@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "35202d80f9d7579506b962036c8dc6bbe24aa95b",
+  "built_at_commit": "aa4b1510da2d22c8448723aedfda102ae96de466",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -11429,7 +11429,7 @@
       "relation": "contains",
       "source": "e2e_live_dictation_pw",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L462",
+      "source_location": "L464",
       "target": "e2e_live_dictation_pw_open",
       "weight": 1.0
     },
@@ -11462,7 +11462,7 @@
       "relation": "contains",
       "source": "e2e_live_dictation_pw",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L489",
+      "source_location": "L491",
       "target": "e2e_live_dictation_pw_shot",
       "weight": 1.0
     },
@@ -11583,7 +11583,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_open",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L464",
+      "source_location": "L466",
       "target": "e2e_fixtures_fake_dictation_installfakedictationcapture",
       "weight": 1.0
     },
@@ -11595,7 +11595,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_open",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L465",
+      "source_location": "L467",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -11619,7 +11619,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_shot",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L492",
+      "source_location": "L494",
       "target": "e2e_fixture_frontend_captureoutputdirectory",
       "weight": 1.0
     },
@@ -389687,7 +389687,7 @@
       "label": "open()",
       "norm_label": "open()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L462"
+      "source_location": "L464"
     },
     {
       "_origin": "ast",
@@ -389722,7 +389722,7 @@
       "label": "shot()",
       "norm_label": "shot()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L489"
+      "source_location": "L491"
     },
     {
       "_origin": "ast",

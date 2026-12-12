@@ -46,6 +46,7 @@ import {
   waitForProcessCommand,
 } from './tmux-test-helpers.js'
 import * as tmuxErrors from './tmux-errors.js'
+import * as tmuxRouting from './tmux-socket-routing.js'
 import { sessionScopeAvailable } from './session-scope.js'
 import { clippedFolderTrustPane, fixtureReceiptWriter, readyComposer, scrolledFolderTrustPane } from './terminal-test-fixtures.js'
 
@@ -825,16 +826,32 @@ process.on('SIGHUP', () => setTimeout(() => {
   writeReceipt(state)
   process.exit(0)
 }, 300))
+state.ready = true
+writeReceipt(state)
 `)
     const stopping = new AbortController()
-    const probing = controller.probeStartup(randomUUID(), workspace, stopping.signal)
-    stopping.abort()
-
-    await expect(probing).rejects.toThrow(/^The probe was cancelled as it started/u)
-
-    expect(await probeSessions()).toEqual([])
-    const seen = await readFile(receipt, 'utf8').catch(() => undefined)
-    if (seen) expect(JSON.parse(seen).shutDown).toBe(true)
+    const id = randomUUID()
+    const name = `agentic-remote-canary-${id.slice(0, 8)}`
+    const execute = tmuxRouting.execTmux
+    const launch = vi.spyOn(tmuxRouting, 'execTmux').mockImplementation((args, options) => {
+      const result = execute(args, options)
+      if (args[0] !== 'new-session' || args[args.indexOf('-s') + 1] !== name) return result
+      // Hold the launch acknowledgement until tmux has started the pane
+      // and the fake CLI can observe shutdown.
+      return Object.assign(result.then(async (output) => {
+        await eventually(() => readFile(receipt, 'utf8').catch(() => '{}'), (seen) => JSON.parse(seen).ready === true)
+        stopping.abort()
+        return output
+      }), { child: result.child })
+    })
+    try {
+      await expect(controller.probeStartup(id, workspace, stopping.signal))
+        .rejects.toThrow(/^The probe was cancelled as it started/u)
+      expect(await probeSessions()).toEqual([])
+      expect(JSON.parse(await readFile(receipt, 'utf8'))).toMatchObject({ ready: true, shutDown: true })
+    } finally {
+      launch.mockRestore()
+    }
   }, 30_000)
 
   it('ends probes a stopped service left running, and only those', async () => {

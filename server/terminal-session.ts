@@ -584,16 +584,17 @@ export class TmuxTerminalSessionController
     cwd: string,
     signal?: AbortSignal,
   ): Promise<void> {
+    if (signal?.aborted) throw new Error('The probe was cancelled before it started')
     // A session of its own, so nothing appears among the windows people use,
     // and at the narrowest width Copilot's footer has broken at before.
     const name = `${PROBE_SESSION_PREFIX}${sessionId.slice(0, 8)}`
     const socket = await launchTmuxSocket()
-    if (signal?.aborted) throw new Error('The probe was cancelled before it started')
     const copilot = process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot'
     const command = await sessionLaunchCommand(
       [copilot, '--yolo', '--session-id', sessionId],
       this.sessionScope,
     )
+    if (signal?.aborted) throw new Error('The probe was cancelled before it started')
     const [pane, panePid] = (await execTmux([
       'new-session', '-d', '-P', '-F', '#{pane_id}\t#{pane_pid}', '-s', name,
       '-x', String(PROBE_COLUMNS), '-y', String(PROBE_ROWS), '-c', cwd,

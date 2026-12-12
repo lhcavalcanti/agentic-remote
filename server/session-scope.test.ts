@@ -172,6 +172,47 @@ describe.each([
   })
 })
 
+describe('Copilot startup probe cancellation', () => {
+  it('does not launch if stopping starts during launch preparation', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_SESSION_SCOPE', undefined)
+    const stopping = new AbortController()
+    const controller = new TmuxTerminalSessionController({
+      sessionScope: async () => {
+        stopping.abort()
+        return false
+      },
+    })
+    adapter.run.mockRejectedValue(new Error('Unexpected tmux launch'))
+
+    await expect(controller.probeStartup(randomUUID(), '/work', stopping.signal))
+      .rejects.toThrow('The probe was cancelled before it started')
+    expect(adapter.run).not.toHaveBeenCalled()
+  })
+
+  it('ends the probe if tmux creates the pane while stopping', async () => {
+    const stopping = new AbortController()
+    const id = randomUUID()
+    const session = `=agentic-remote-canary-${id.slice(0, 8)}`
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('No such process'), { code: 'ESRCH' })
+    })
+    adapter.run.mockImplementation(async (_file: string, args: string[]) => {
+      if (args[0] === 'new-session') {
+        stopping.abort()
+        return { stdout: '%7\t42\n', stderr: '' }
+      }
+      if (args[0] === 'has-session') throw new Error('Canary session ended')
+      return { stdout: '', stderr: '' }
+    })
+    const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+
+    await expect(controller.probeStartup(id, '/work', stopping.signal))
+      .rejects.toThrow(/^The probe was cancelled as it started/u)
+    expect(adapter.run).toHaveBeenCalledWith('tmux', ['kill-session', '-t', session], expect.any(Object))
+    expect(adapter.run).toHaveBeenCalledWith('tmux', ['has-session', '-t', session], expect.any(Object))
+  })
+})
+
 describe('owners of sessions started in a scope', () => {
   const sessionId = randomUUID()
   const copilot = `/opt/copilot\0--yolo\0--session-id\0${sessionId}\0`

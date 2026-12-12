@@ -11,7 +11,7 @@ import {
 } from './active-sessions.js'
 import { hasCliCanaryProbeMarker } from './cli-canary.js'
 import { noTmuxServer, tmuxNotInstalled } from './tmux-errors.js'
-import { detachedTmuxCommand, execTmux, launchTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket } from './tmux-socket-routing.js'
+import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
   isSessionScopeLauncher,
@@ -577,7 +577,7 @@ export class TmuxTerminalSessionController
     // A session of its own, so nothing appears among the windows people use,
     // and at the narrowest width Copilot's footer has broken at before.
     const name = `${PROBE_SESSION_PREFIX}${sessionId.slice(0, 8)}`
-    const socket = launchTmuxSocket()
+    const socket = await launchTmuxSocket()
     if (signal?.aborted) throw new Error('The probe was cancelled before it started')
     const copilot = process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot'
     const command = await sessionLaunchCommand(
@@ -658,7 +658,7 @@ export class TmuxTerminalSessionController
     ownsProbe: (id: string) => boolean,
     onRetired?: (id: string) => Promise<void>,
   ): Promise<string[]> {
-    const results = await Promise.allSettled(tmuxSockets().map(
+    const results = await Promise.allSettled((await tmuxSockets()).map(
       (socket) => this.endProbesOnSocket(workspaces, ownsProbe, onRetired, socket),
     ))
     return results.flatMap((result) => {
@@ -2689,9 +2689,9 @@ export class TmuxTerminalSessionController
     runtime?: SessionRuntimeInfo,
     resumeExisting = false,
   ): Promise<{ sessionName: string; windowId: string }> {
-    const socket = launchTmuxSocket()
+    const socket = await launchTmuxSocket()
     const sessions = (await listTmuxSessions(socket)).filter(({ name }) => !name.startsWith(PROBE_SESSION_PREFIX))
-    const managed = socket !== undefined && !path.isAbsolute(socket)
+    const managed = isTmuxSocketLabel(socket)
     const configured = process.env.AGENTIC_REMOTE_TMUX_SESSION?.trim() || (managed ? 'agentic-remote' : '')
     const selected = configured
       ? sessions.find((session) => session.name === configured)
@@ -5556,7 +5556,7 @@ async function tmuxTargetForPid(
   pid: number,
   expectedTarget?: string,
 ): Promise<{ target: string; rootPid: number } | undefined> {
-  const sockets = expectedTarget === undefined ? tmuxSockets() : [tmuxTargetSocket(expectedTarget)]
+  const sockets = expectedTarget === undefined ? await tmuxSockets() : [tmuxTargetSocket(expectedTarget)]
   const panes = await Promise.allSettled(sockets.map(async (socket) => ({
     socket,
     output: await listPaneTargets(socket),

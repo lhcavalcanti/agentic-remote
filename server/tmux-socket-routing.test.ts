@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -9,7 +9,7 @@ import { findActiveCopilotProcesses, stopActiveCopilotSession } from './active-s
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
 import { TmuxTerminalSessionController } from './terminal-session.js'
-import { tmuxTarget } from './tmux-socket-routing.js'
+import { launchTmuxSocket, tmuxSockets, tmuxTarget } from './tmux-socket-routing.js'
 
 const roots: string[] = []
 
@@ -84,6 +84,42 @@ it.each([
     expect(envAt).toBeGreaterThan(0)
     expect(launch.args.slice(envAt, envAt + 5)).toEqual(['/usr/bin/env', '-u', 'TMUX', '-u', 'TMUX_PANE'])
   }
+})
+
+it.each(['/fixture/legacy', 'relative/legacy'])('honors native TMUX path syntax: %s', async (socket) => {
+  const calls = await fakeTmux()
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', undefined)
+  vi.stubEnv('TMUX', socket)
+  const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+  await expect(controller.create(randomUUID(), '/work', 'Sample')).rejects.toThrow('end of fake launch')
+  expect((await calls())[0].args.slice(0, 3)).toEqual(['-S', socket, 'list-sessions'])
+})
+
+it.skipIf(process.platform !== 'linux')('deduplicates only verified socket aliases and gives paused launches the discovery key', async () => {
+  await fakeTmux()
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', '1')
+  const root = roots.at(-1)!
+  const directory = `tmux-${process.getuid!()}`
+  const legacy = path.join(root, directory, 'default')
+  const physical = path.join(root, 'physical')
+  const effectiveDefault = path.join(physical, directory, 'default')
+  await mkdir(path.join(physical, 'child'), { recursive: true })
+  await symlink(path.join(physical, 'child'), path.join(root, 'link'))
+  for (const socket of [legacy, effectiveDefault]) {
+    await mkdir(path.dirname(socket), { recursive: true })
+    await writeFile(socket, '')
+  }
+  vi.stubEnv('TMUX_TMPDIR', `${root}/link/..`)
+  vi.stubEnv('TMUX', `${legacy},123,0`)
+  const inheritedLaunch = await launchTmuxSocket()
+  expect(inheritedLaunch).toBeDefined()
+  expect(await tmuxSockets()).toContain(inheritedLaunch)
+
+  vi.stubEnv('TMUX', `${root}/link/../${directory}/default,123,0`)
+  const defaultLaunch = await launchTmuxSocket()
+  expect(defaultLaunch).toBeUndefined()
+  expect(await tmuxSockets()).toHaveLength(2)
 })
 
 it('never joins a disposable probe when opening the first managed user window', async () => {

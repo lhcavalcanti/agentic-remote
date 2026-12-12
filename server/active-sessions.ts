@@ -228,7 +228,7 @@ async function isCopilotProcess(pid: number): Promise<boolean> {
 }
 
 async function listTmuxPanePids(onSocketFailure?: (error: unknown) => void): Promise<number[]> {
-  const results = await Promise.allSettled(tmuxSockets().map(listSocketPanePids))
+  const results = await Promise.allSettled((await tmuxSockets()).map(listSocketPanePids))
   return results.flatMap((result) => {
     if (result.status === 'fulfilled') return result.value
     if (!onSocketFailure) throw result.reason

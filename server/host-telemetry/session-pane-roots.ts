@@ -21,7 +21,7 @@ async function listSocketPanes(socket?: string): Promise<string> {
 }
 
 async function listReachablePanes() {
-  const sockets = tmuxSockets()
+  const sockets = await tmuxSockets()
   const results = await Promise.allSettled(sockets.map(listSocketPanes))
   return {
     output: results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []).join('\n'),

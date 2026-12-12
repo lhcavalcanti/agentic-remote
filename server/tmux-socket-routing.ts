@@ -1,8 +1,11 @@
 import { execFile, type ExecFileOptions } from 'node:child_process'
+import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { socketIdentity } from './tmux-errors.js'
 
 const execute = promisify(execFile)
+const PATH_SOCKET = 'path:'
 
 function managedTmuxSocket(): string | undefined {
   const label = process.env.AGENTIC_REMOTE_TMUX_SOCKET?.trim()
@@ -13,28 +16,43 @@ function managedTmuxSocket(): string | undefined {
   return label
 }
 
-export function launchTmuxSocket(): string | undefined {
+export async function launchTmuxSocket(): Promise<string | undefined> {
   const managed = managedTmuxSocket()
   return process.env.AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH === '1' || !managed
-    ? inheritedTmuxSocket() : managed
+    ? legacyTmuxSocket(managed) : managed
 }
 
-function inheritedTmuxSocket(): string | undefined {
-  const inherited = /^(.+),\d+,\d+$/u.exec(process.env.TMUX ?? '')?.[1]
-  // The kernel resolves a symlink before a following '..'. Lexical
-  // normalization would change the server the legacy runtime reached.
-  return inherited && path.isAbsolute(inherited) ? inherited : undefined
+async function legacyTmuxSocket(managed?: string): Promise<string | undefined> {
+  // With no -S or -L, tmux takes everything before the first comma, also
+  // accepting a bare pathname. Do not normalize the path passed to -S.
+  const [inherited] = (process.env.TMUX ?? '').split(',', 1)
+  if (!inherited) return undefined
+  const socket = `${PATH_SOCKET}${inherited}`
+  if (!managed) return socket
+  const uid = process.getuid?.()
+  if (uid === undefined) return socket
+  const root = await realpath(process.env.TMUX_TMPDIR || '/tmp').catch(() => undefined)
+  if (!root) return socket
+  const directory = path.join(root, `tmux-${uid}`)
+  const [identity, ...labelled] = await Promise.all(
+    [inherited, path.join(directory, 'default'), path.join(directory, managed)]
+      .map((candidate) => socketIdentity(candidate).catch(() => undefined)),
+  )
+  // Give paused launches and discovery the same key for the default socket.
+  // When the inherited socket is already managed, pause launches on default.
+  return identity !== undefined && labelled.includes(identity) ? undefined : socket
 }
 
-export function tmuxSockets(): Array<string | undefined> {
+export async function tmuxSockets(): Promise<Array<string | undefined>> {
   const managed = managedTmuxSocket()
-  const inherited = inheritedTmuxSocket()
+  const legacy = await legacyTmuxSocket(managed)
   // Before cutover, keep the same server selection as a legacy tmux client.
-  if (!managed) return [inherited]
-  const directory = path.resolve(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid?.()}`)
-  const distinct = inherited && inherited !== path.join(directory, 'default') &&
-    inherited !== path.join(directory, managed)
-  return [undefined, ...(distinct ? [inherited] : []), managed]
+  if (!managed) return [legacy]
+  return [undefined, ...(legacy === undefined ? [] : [legacy]), managed]
+}
+
+export function isTmuxSocketLabel(socket: string | undefined): boolean {
+  return socket !== undefined && !socket.startsWith(PATH_SOCKET)
 }
 
 // tmux pane/window IDs are only unique within a server. NUL cannot occur
@@ -65,7 +83,8 @@ export function execTmux(args: string[], options?: ExecFileOptions & { socket?: 
   const env = { ...process.env, ...execOptions.env }
   delete env.TMUX
   delete env.TMUX_PANE
-  const selector = socket ? [path.isAbsolute(socket) ? '-S' : '-L', socket] : []
+  const selector = socket === undefined ? [] : isTmuxSocketLabel(socket)
+    ? ['-L', socket] : ['-S', socket.slice(PATH_SOCKET.length)]
   return execute('tmux', [...selector, ...command], { ...execOptions, env, encoding: 'utf8' })
 }
 

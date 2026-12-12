@@ -31,8 +31,10 @@ import { TranscriptionSettings } from './TranscriptionSettings'
 import { PushDeviceInventory } from './PushDeviceInventory'
 import { providerName } from '../session-presentation'
 import { AudioOwnerSettings } from './AudioOwnerSettings'
+import { ListeningVisualSetting } from './ListeningVisualSetting'
 
 export type SettingsSectionProps = AppSettingsDialogProps & {
+  uiV2?: boolean
   oracle: ReturnType<typeof useOracleSettings>
   runtimeErrors: Partial<Record<AgentProvider, string>>
   runtimeLoading: boolean
@@ -479,9 +481,10 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     title: 'Interface',
     icon: SlidersHorizontal,
     scope: 'hub',
-    searchLabels: ({ shortcuts }) => [
+    searchLabels: ({ shortcuts, uiV2 }) => [
       'Appearance', 'Reading surfaces', 'Accent color', 'Status line', 'Show status line', 'Keyboard shortcuts',
       'Recall previous message', 'Preview features', 'Collapsed categories show',
+      ...(uiV2 ? ['Listening visual'] : []),
       ...collapsedCategoryOptions.map((option) => option.name),
       ...appearanceOptions.flatMap((option) => [option.name, `${option.name} appearance`]),
       ...accentThemes.flatMap((theme) => [theme.name, `${theme.name} accent`]),
@@ -502,6 +505,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       onShortcutsChange,
       shortcutOverrides,
       shortcuts,
+      uiV2,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -561,6 +565,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               ))}
             </div>
           </section>
+          {uiV2 ? <ListeningVisualSetting /> : null}
           <section className="app-settings-section">
             <div className="app-settings-section__title">
               <h4>Status line</h4>

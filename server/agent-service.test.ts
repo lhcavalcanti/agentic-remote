@@ -9291,13 +9291,9 @@ describe('AgentService deletion', () => {
       const leftover = randomUUID()
       const unrelated = randomUUID()
       const { service, terminal, directory } = await probeService(async () => undefined)
-      const endLeftoverProbes = vi.fn(async (
-        _workspaces: string, ownsProbe: (id: string) => boolean, onRetired?: (id: string) => Promise<void>,
-      ) => {
+      const endLeftoverProbes = vi.fn(async (_workspaces: string, ownsProbe: (id: string) => boolean) => {
         expect(ownsProbe(leftover)).toBe(true)
         expect(ownsProbe(unrelated)).toBe(false)
-        await onRetired?.(leftover)
-        await onRetired?.(unrelated)
         return [leftover, unrelated]
       })
       Object.assign(terminal, { endLeftoverProbes })

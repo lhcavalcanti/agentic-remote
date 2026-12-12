@@ -823,9 +823,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 295,
+  "communities": 302,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32898,
+  "edges": 32896,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1732,7 +1732,7 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "911bbab15d570fa5452bdb437b1a4cedc5062777b6b5d3e38acebd41f162f705",
+    "src/App.test.tsx": "3814d828262547ed3ffae3bf6a2ea934c2f22eae7c3370e571f21f3501e3c25d",
     "src/App.tsx": "9d6cb5ece0968ea837503abbaf02715c5c9b0c52a641ff217f256dbf05103381",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2055,7 +2055,7 @@
     "vite.config.ts": "2042a5ed74086724da86fabc8194a606b1efa581230b09693e8a9ccf2214ac02"
   },
   "mode": "local-ast-only",
-  "nodes": 11276,
+  "nodes": 11275,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2461,18 +2461,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "cc0941fd555470994bf50b9b0441dcee099324b2307615b70137cab9c210c522",
-    "communities.json": "16619100d9232afa94d399617b68c06844acd78782f646d3f8439bc51244a5c0",
-    "graph.html": "f85acc5eff13e8e1cb40824132acdb44f9f50069a9ab7092b11f42d75a1e1969",
-    "graph.json": "7fde5b7b86f18afa665fa162011e8a0405d803f5a7c5acb32e6e88439fdc06a6"
+    "GRAPH_REPORT.md": "f81ff3ccf849f0f5b8b85ac2ae1f7312a76d3de9ad2227279de9e2736241b4a4",
+    "communities.json": "381e61f00c3eef29aa8c83f6131407728013cc9305f6ed3936217aacff9bfa9f",
+    "graph.html": "39674318bc5fe6ac8a96ffa058b673b9ebb727a91abbf2e9fa2e157407910d5b",
+    "graph.json": "ad0d03db908730c1e7b096a0eac5707b5d9ec27c064e5313cd358c6832f4d197"
   },
   "schema_version": 1,
-  "source_commit": "b6b513654a4bea2e9c698c516fab8598da222c9a",
-  "source_fingerprint": "640724f555bdfbc7ca21abe4b63e6c9afa82ae3f4cab76478e3131bb7f8851fb",
+  "source_commit": "ca3813d46e80f4780630c5f653e09e7d6e1720bb",
+  "source_fingerprint": "590e74bd5a15f12bcf009ea6089505939993e756125eae0b150d31b6f4483c17",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "src/App.test.tsx"
   ]
 }

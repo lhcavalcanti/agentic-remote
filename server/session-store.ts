@@ -1237,6 +1237,7 @@ export class SessionStore {
     options: {
       managedOpen?: boolean
       backend?: 'sdk' | 'terminal'
+      customTitle?: boolean
     } = {},
   ): Promise<SessionDetail> {
     const incoming = cloneSession(session)
@@ -1265,6 +1266,7 @@ export class SessionStore {
           (state.sessions[incoming.id]?.revision ?? 0) + 1,
         ),
         managedOpen: options.managedOpen,
+        ...(options.customTitle ? { customTitle: true } : {}),
         executionMode: undefined,
         backend: options.backend,
       }
@@ -1289,7 +1291,7 @@ export class SessionStore {
         // A closed record keeps what it was when it closed.
         if (previous?.closedAt) continue
         if (previous) {
-          const cwd = previous.contextCwd ? previous.cwd : discovered.cwd
+          const cwd = previous.contextCwd || previous.forkedFrom ? previous.cwd : discovered.cwd
           const title =
             previous.customTitle || previous.workspaceTitle || !discovered.title
               ? previous.title
@@ -1389,9 +1391,10 @@ export class SessionStore {
         session.pendingUserInput?.question ||
         (newerTerminalDispatch ? session.activity : activity)
       if (nextRuntime) {
-        session.runtime = nextRuntime
+        // A copied transcript can still contain the parent's permission events.
+        session.runtime = session.forkedFrom ? { ...nextRuntime, allowAllPermissions: false } : nextRuntime
       }
-      if (nextCwd && (!session.contextCwd || contextCwd)) {
+      if (nextCwd && !session.forkedFrom && (!session.contextCwd || contextCwd)) {
         session.cwd = nextCwd
         session.contextCwd ||= contextCwd
       }
@@ -2067,7 +2070,7 @@ export class SessionStore {
     metadata: { cwd?: string; title?: string; updatedAt?: string },
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
-      if (metadata.cwd) {
+      if (metadata.cwd && !session.forkedFrom) {
         session.cwd = metadata.cwd
         session.contextCwd = true
       }
@@ -2079,7 +2082,7 @@ export class SessionStore {
         session.updatedAt = metadata.updatedAt
       }
     }, (session) =>
-      Boolean(metadata.cwd && (metadata.cwd !== session.cwd || !session.contextCwd)) ||
+      Boolean(metadata.cwd && !session.forkedFrom && (metadata.cwd !== session.cwd || !session.contextCwd)) ||
       Boolean(metadata.title && !session.customTitle &&
         (metadata.title !== session.title || !session.workspaceTitle)) ||
       Boolean(metadata.updatedAt && metadata.updatedAt > session.updatedAt),

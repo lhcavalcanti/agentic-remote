@@ -1448,6 +1448,26 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return this.requireClient(computerId).askSession(sessionId, question, earlier)
   }
 
+  async forkSession(
+    computerId: string, sessionId: string, input: ForkSessionInput, assertActive?: () => void,
+  ): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    if (!computer.providers?.some(({ id, available, supportsSessionFork }) =>
+      id === 'copilot' && available && supportsSessionFork)) {
+      throw Object.assign(new Error('Update the owning computer before forking a session.'), { statusCode: 501 })
+    }
+    const assertPairing = captureSessionCreationPairing(this, computerId)
+    const guard = () => { assertPairing(); assertActive?.() }
+    guard()
+    const client = computerId === this.identity.info.id ? undefined : this.requireClient(computerId)
+    const session = client
+      ? await client.forkSession(sessionId, input, guard)
+      : await this.localService.forkManagedSession?.(sessionId, input)
+    assertPairing()
+    if (!session) throw Object.assign(new Error('Session forks are not available on this computer.'), { statusCode: 501 })
+    return managedSession(session, computer)
+  }
+
   async readActivityDetail(
     computerId: string,
     sessionId: string,
@@ -1982,3 +2002,4 @@ export async function mapWithConcurrency<T>(
     }
   }))
 }
+import type { ForkSessionInput } from '../shared/session-fork.js'

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import { NODE_EVENT_IDENTITY_HEADER } from '../shared/event-socket.js'
+import type { ForkSessionInput } from '../shared/session-fork.js'
 import type {
   ActivityDetail,
   AgentMode,
@@ -109,6 +110,7 @@ class FakeSessionService extends EventEmitter implements SessionService {
         supportsRecoverableClose: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
+        supportsSessionFork: true,
       },
     ]
   }
@@ -570,6 +572,20 @@ class FakeSessionService extends EventEmitter implements SessionService {
   ): Promise<string> {
     this.lastSideQuestion = { sessionId, question, ...(earlier ? { earlier } : {}) }
     return `Remote answer: ${question}`
+  }
+
+  async forkManagedSession(parentId: string, input: ForkSessionInput): Promise<SessionDetail> {
+    const parent = this.sessions.get(parentId)
+    if (!parent) throw new Error('Parent not found')
+    const now = new Date().toISOString()
+    const child: SessionDetail = {
+      id: 'fixture-fork', title: input.title ?? `${parent.title} (fork)`, cwd: parent.cwd,
+      status: 'idle', updatedAt: now, isOpen: true, messages: [],
+      forkedFrom: { sessionId: parentId, title: parent.title, forkedAt: now },
+      runtime: { allowAllPermissions: false },
+    }
+    this.sessions.set(child.id, child)
+    return child
   }
 
   async listBackgroundTasks(
@@ -2481,6 +2497,42 @@ describe('multi-node hub', () => {
       })
     } finally {
       await hub.app.close()
+    }
+  })
+
+  it.each(['hub', 'node'] as const)('creates a managed child through the %s fork route', async (role) => {
+    const service = new FakeSessionService(session('parent', 'Original'))
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-fork-route'),
+      logger: false, role, service,
+    })
+    const url = role === 'hub'
+      ? `/api/computers/${identity.info.id}/sessions/parent/fork`
+      : '/node-api/sessions/parent/fork'
+    const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    try {
+      if (role === 'node') {
+        const anonymous = await app.inject({ method: 'POST', url, payload: { workspace: 'same-folder' } })
+        expect(anonymous.statusCode).toBe(401)
+      }
+      const refused = await app.inject({
+        method: 'POST', url, headers, payload: { workspace: 'same-folder', allowAllPermissions: true },
+      })
+      expect(refused.statusCode).toBe(400)
+      const fork = await app.inject({
+        method: 'POST', url, headers, payload: { workspace: 'same-folder', title: 'Copied plan' },
+      })
+      expect(fork.statusCode, fork.body).toBe(201)
+      expect(fork.json()).toMatchObject({
+        session: {
+          id: 'fixture-fork', title: 'Copied plan',
+          ...(role === 'hub' ? { computerId: identity.info.id } : {}),
+          forkedFrom: { sessionId: 'parent' }, runtime: { allowAllPermissions: false },
+        },
+      })
+      expect(service.getSession('parent')?.isOpen).toBe(true)
+    } finally {
+      await app.close()
     }
   })
 

@@ -78,6 +78,7 @@ export class SideQuestionError extends Error {
 export async function withSideQuestionTimeout<T>(
   answer: Promise<T>,
   timeoutMs = SIDE_QUESTION_TIMEOUT_MS,
+  message = `The side question was not answered within ${Math.round(timeoutMs / 1000)} seconds.`,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -86,7 +87,7 @@ export async function withSideQuestionTimeout<T>(
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(
           () => reject(new SideQuestionError(
-            `The side question was not answered within ${Math.round(timeoutMs / 1000)} seconds.`,
+            message,
             504,
           )),
           timeoutMs,

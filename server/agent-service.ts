@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
+import { forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
+import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
   SubmissionError,
@@ -2975,10 +2977,135 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsSessionRetention: true,
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
+        supportsSessionFork: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
       },
     ]
+  }
+
+  async forkManagedSession(id: string, input: ForkSessionInput): Promise<SessionDetail> {
+    const options = forkSessionSchema.parse(input)
+    const child = await this.runSessionCreation(() => this.serializeLifecycle(id, () =>
+      this.forkManagedSerialized(id, options)))
+    return this.publicSession(child)
+  }
+
+  private async forkManagedSerialized(id: string, options: ForkSessionInput): Promise<SessionDetail> {
+    const parent = this.store.get(id, { window: 1 })
+    if (!parent) throw new SideQuestionError('Session not found', 404)
+    if (parent.provider !== 'copilot' || !parent.isOpen || parent.archivedAt || parent.interruption) {
+      throw new SideQuestionError('Open a Copilot session before forking it.', 409)
+    }
+    const terminal = this.store.backend(id) === 'terminal'
+    const reopen = this.terminalController.reopen?.bind(this.terminalController)
+    if (terminal && !reopen) {
+      throw new SideQuestionError('Resuming forks in tmux is unavailable on this computer.', 501)
+    }
+    const title = options.title ?? `${Array.from(parent.title).slice(0, 153).join('')} (fork)`
+    const model = options.model ?? parent.runtime?.model
+    const inherited = model === parent.runtime?.model ? parent.runtime : undefined
+    const effort = options.reasoningEffort ?? (isRuntimeReasoningEffort(inherited?.reasoningEffort) ? inherited.reasoningEffort : undefined)
+    const tier = inherited?.contextTier
+    const contextTier = tier === 'default' || tier === 'long_context' ? tier : undefined
+    const selection: Partial<CreationRuntime> = options.model !== undefined || options.reasoningEffort !== undefined
+      ? await this.creationRuntime(model, effort, contextTier) ?? {}
+      : { model, reasoningEffort: effort, contextTier }
+    const runtime: SessionRuntimeInfo = { ...selection, allowAllPermissions: false, mode: 'interactive' }
+    const cwd = await this.validateSessionDirectory(parent.cwd)
+    const deadline = Date.now() + this.sideQuestionTimeoutMs
+    const inTime = <T>(work: Promise<T>) => withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()),
+      'Copilot did not finish preparing the fork in time.')
+    const sourceEvents = await inTime(this.sessionEventReader(id))
+    if (!sourceEvents.length) throw new SideQuestionError('Copilot history could not be read. Open the parent and try again.', 409)
+    return this.withSideQuestionClient(inTime, async (client) => {
+      if (!client.rpc.sessions?.fork) {
+        throw new SideQuestionError('Session forks need a newer GitHub Copilot on this computer.', 501)
+      }
+      const provisional: string[] = []
+      const copy = (sessionId: string, toEventId?: string) =>
+        this.copyCopilotFork(client, sessionId, toEventId, inTime, provisional, title)
+      let worktree: Awaited<ReturnType<typeof createSessionForkWorktree>> | undefined
+      let committed: string | undefined
+      let launching: string | undefined
+      let preserved: string | undefined
+      let sdk: CopilotSessionLike | undefined
+      try {
+        let forkId = await copy(id, sideQuestionBoundary(sourceEvents))
+        let events = await inTime(this.sessionEventReader(forkId))
+        const lateBoundary = sideQuestionBoundary(events)
+        if (lateBoundary) {
+          forkId = await copy(forkId, lateBoundary)
+          events = await inTime(this.sessionEventReader(forkId))
+        }
+        if (!events.length || sideQuestionBoundary(events)) {
+          throw new SideQuestionError('Copilot could not isolate the completed conversation. No fork was opened.', 409)
+        }
+        if (options.workspace === 'worktree') {
+          worktree = await createSessionForkWorktree(cwd, (folder) => this.validateSessionDirectory(folder))
+        }
+        const forkCwd = worktree?.cwd ?? cwd
+        if (this.stopped) throw new SideQuestionError('The session service is stopping', 503)
+        launching = forkId
+        if (terminal) {
+          await reopen?.(forkId, forkCwd, title, false, runtime)
+        } else {
+          const resumed = await this.client.resumeSession(forkId, {
+            ...COPILOT_SDK_SESSION_DISCOVERY,
+            ...COPILOT_SDK_SESSION_INTERACTION,
+            workingDirectory: forkCwd,
+            ...selection,
+            streaming: true,
+            continuePendingWork: false,
+            suppressResumeEvent: true,
+            onPermissionRequest: (request, invocation) => this.requestPermission(invocation.sessionId, request),
+            onUserInputRequest: (request, invocation) => this.requestUserInput(invocation.sessionId, request),
+            onElicitationRequest: (context) => this.requestElicitation(context),
+          })
+          if (resumed.sessionId !== forkId) throw new SideQuestionError('Copilot returned the wrong session while resuming the fork.', 502)
+          sdk = resumed
+          this.pendingSessionMetadata.set(forkId, [])
+          this.installSdkOwner(sdk)
+          await sdk.rpc.mode.set({ mode: 'interactive' })
+        }
+        if (this.stopped) throw new SideQuestionError('The session service is stopping', 503)
+        const now = new Date().toISOString()
+        const child = await this.store.create({
+          id: forkId, cwd: forkCwd, title, updatedAt: now, isOpen: true, status: 'idle',
+          messages: messagesFromHistory(events), runtime,
+          forkedFrom: { sessionId: id, title: parent.title, forkedAt: now },
+        }, { managedOpen: true, backend: terminal ? 'terminal' : 'sdk', customTitle: true })
+        committed = forkId
+        this.deletedSessionIds.delete(forkId)
+        if (terminal) this.externalSessionIds.add(forkId)
+        else this.hydratedSessions.add(forkId)
+        this.publish(child)
+        this.flushSessionMetadata(forkId)
+        return child
+      } catch (error) {
+        if (!committed && launching) {
+          try {
+            if (terminal) await this.activeSessionStopper(launching)
+            if (sdk) {
+              await sdk.disconnect()
+              this.removeSdkOwner(launching, sdk)
+            }
+          } catch (cleanupError) {
+            preserved = launching
+            await this.store.retireSessionIds([launching])
+            throw new AggregateError([error, cleanupError], 'Could not stop the failed fork safely. Its workspace was left in place.')
+          } finally {
+            this.pendingSessionMetadata.delete(launching)
+          }
+        }
+        if (!committed && worktree) await worktree.remove()
+        throw error
+      } finally {
+        for (const forkId of provisional) {
+          if (forkId !== committed && forkId !== preserved) await this.discardSideQuestionFork(client, forkId)
+        }
+      }
+    })
   }
 
   /**
@@ -3019,26 +3146,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }
       const forks: string[] = []
-      const forkFrom = async (sessionId: string, toEventId?: string) => {
-        const forking = fork({ sessionId, ...(toEventId ? { toEventId } : {}) })
-        let forkId: string
-        try {
-          forkId = (await inTime(forking)).sessionId
-        } catch (error) {
-          // Registered before this question's own hold on discovery ends, so
-          // a fork that lands late is never listed before it is discarded.
-          // Shutdown has no discovery left to hold, but still waits for it.
-          const settle = () => this.settleLateSideQuestionFork(client, forking)
-          const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle))
-            .catch(() => undefined)
-          this.sideQuestionCleanups.add(cleanup)
-          void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
-          throw error
-        }
-        this.deletedSessionIds.add(forkId)
-        forks.push(forkId)
-        return forkId
-      }
+      const forkFrom = (sessionId: string, toEventId?: string) =>
+        this.copyCopilotFork(client, sessionId, toEventId, inTime, forks)
       let forked: CopilotSessionLike | undefined
       try {
         let forkId = await forkFrom(id, boundary)
@@ -3073,6 +3182,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }))
   }
 
+  private isProvisionalFork(id: string, sourceId: string): boolean {
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id) && id !== sourceId &&
+      !this.store.inspect(id, () => true) && !this.sessions.has(id) && !this.deletedSessionIds.has(id)
+  }
+
+  private async copyCopilotFork(
+    client: CopilotClientLike,
+    sessionId: string,
+    toEventId: string | undefined,
+    inTime: <T>(work: Promise<T>) => Promise<T>,
+    provisional: string[],
+    name?: string,
+  ): Promise<string> {
+    const forking = client.rpc.sessions!.fork({
+      sessionId, ...(toEventId ? { toEventId } : {}), ...(name ? { name } : {}),
+    })
+    const result = await inTime(forking).catch((error: unknown) => {
+      // A fork that lands late stays behind the discovery hold until retired.
+      const settle = () => this.settleLateSideQuestionFork(client, forking, sessionId)
+      const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
+      this.sideQuestionCleanups.add(cleanup)
+      void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
+      throw error
+    })
+    if (!this.isProvisionalFork(result.sessionId, sessionId)) {
+      throw new SideQuestionError('Copilot returned an invalid or existing fork identity.', 502)
+    }
+    this.deletedSessionIds.add(result.sessionId)
+    provisional.push(result.sessionId)
+    return result.sessionId
+  }
+
   /**
    * Discards a fork that landed after its question gave up. A runtime that
    * still owes one after the cleanup bound is stopped, so it cannot land later.
@@ -3080,10 +3221,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async settleLateSideQuestionFork(
     client: CopilotClientLike,
     forking: Promise<{ sessionId: string }>,
+    sourceId: string,
   ): Promise<void> {
     const landed = await withSideQuestionTimeout(forking, this.sideQuestionCleanupMs)
       .catch(() => undefined)
     if (landed) {
+      if (!this.isProvisionalFork(landed.sessionId, sourceId)) return
       this.deletedSessionIds.add(landed.sessionId)
       await this.discardSideQuestionFork(client, landed.sessionId)
       return

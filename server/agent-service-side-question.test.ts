@@ -19,6 +19,7 @@ function forkSession(id: string, ask: (question: string) => Promise<{ answer: st
     abort: async () => undefined,
     rpc: {
       ui: { ephemeralQuery: vi.fn(({ question }: { question: string }) => ask(question)) },
+      mode: { set: vi.fn(async () => undefined) },
     },
   } as unknown as CopilotSessionLike & {
     disconnect: ReturnType<typeof vi.fn>
@@ -95,6 +96,7 @@ async function fixture(
   events: { id?: string; type: string }[] = [],
   clientOptions: { fork?: boolean } = {},
   forkEvents = new Map<string, { id?: string; type: string }[]>(),
+  backend: 'sdk' | 'terminal' = 'sdk',
 ) {
   const directory = await mkdtemp(path.join(tmpdir(), 'side-question-'))
   directories.push(directory)
@@ -109,6 +111,7 @@ async function fixture(
       status: 'idle',
       isOpen: true,
       messages: [],
+      runtime: { allowAllPermissions: false },
     },
     { managedOpen: true },
   )
@@ -116,6 +119,7 @@ async function fixture(
   const main = fakeClient({ fork: false })
   const client = fakeClient(clientOptions)
   const factory = vi.fn(() => client as unknown as CopilotClientLike)
+  const terminal = { has: async () => false, reopen: vi.fn(async () => undefined) }
   const service = new AgentService(
     store,
     main as unknown as CopilotClientLike,
@@ -124,15 +128,97 @@ async function fixture(
     async (sessionId: string) =>
       (sessionId === 'source' ? events : forkEvents.get(sessionId) || []) as never,
     undefined,
-    undefined,
+    terminal as never,
     undefined,
     undefined,
     factory,
   )
   services.push(service)
   await service.start()
-  return { client, main, factory, service, store, directory }
+  if (backend === 'terminal') await store.setBackend('source', 'terminal')
+  return { client, main, factory, service, store, directory, terminal }
 }
+
+describe('AgentService managed forks', () => {
+  const completed = [
+    { id: 'start', type: 'session.start', data: {} },
+    { id: 'u1', type: 'user.message', data: { content: 'First question' } },
+    { id: 'e1', type: 'assistant.turn_end', data: {} },
+  ]
+  const unfinished = { id: 'u2', type: 'user.message', data: { content: 'Still running' } }
+
+  it.each(['sdk', 'terminal'] as const)('resumes the retained fork on the %s backend without changing its parent', async (backend) => {
+    const { client, main, service, store, directory, terminal } = await fixture(
+      [...completed, unfinished], {}, new Map([['fork-1', completed]]), backend,
+    )
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    await store.update('source', (session) => {
+      session.status = 'running'
+      session.runtime = { model: 'gpt-5.4', reasoningEffort: 'high', allowAllPermissions: false }
+    })
+    const before = store.get('source')
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2', name: 'Source session (fork)' }])
+    expect(child).toMatchObject({
+      id: 'fork-1', title: 'Source session (fork)', status: 'idle', isOpen: true, cwd: directory,
+      forkedFrom: { sessionId: 'source', title: 'Source session', forkedAt: expect.any(String) },
+      runtime: { allowAllPermissions: false, model: 'gpt-5.4', reasoningEffort: 'high' },
+    })
+    expect(store.get('source')).toEqual(before)
+    expect(store.get('fork-1')?.forkedFrom).toEqual(child.forkedFrom)
+    expect(store.backend('fork-1')).toBe(backend)
+    expect(client.deleted).toEqual([])
+    expect(client.asked).toEqual([])
+    expect(child.messages.filter(({ role }) => role === 'user').map(({ content }) => content)).toEqual(['First question'])
+    if (backend === 'sdk') {
+      expect(main.resumeSession).toHaveBeenCalledWith('fork-1', expect.objectContaining({
+        continuePendingWork: false, workingDirectory: directory, model: 'gpt-5.4', reasoningEffort: 'high',
+      }))
+      expect(terminal.reopen).not.toHaveBeenCalled()
+    } else {
+      expect(terminal.reopen).toHaveBeenCalledWith(
+        'fork-1', directory, 'Source session (fork)', false, expect.objectContaining({ model: 'gpt-5.4' }),
+      )
+      expect(main.resumeSession).not.toHaveBeenCalled()
+    }
+  })
+
+  it('trims a new unfinished turn from the copy and retires only the provisional identity', async () => {
+    const { client, service, store, directory } = await fixture(completed, {}, new Map([
+      ['fork-1', [...completed, unfinished]], ['fork-2', completed],
+    ]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder', title: 'Fresh direction' })
+    expect(client.forkRequests).toEqual([
+      { sessionId: 'source', name: 'Fresh direction' },
+      { sessionId: 'fork-1', toEventId: 'u2', name: 'Fresh direction' },
+    ])
+    expect(child.id).toBe('fork-2')
+    expect(client.deleted).toEqual(['fork-1'])
+    expect(store.get('fork-1')).toBeUndefined()
+  })
+
+  it('never deletes or resumes the parent if Copilot returns its identity as the fork', async () => {
+    const { client, main, service, store, directory } = await fixture(completed)
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    client.forkWith = async () => ({ sessionId: 'source' })
+    await expect(service.forkManagedSession('source', { workspace: 'same-folder' })).rejects.toThrow()
+    expect(client.deleted).toEqual([])
+    expect(main.resumeSession).not.toHaveBeenCalled()
+    expect(store.get('source')).toMatchObject({ title: 'Source session', isOpen: true })
+  })
+
+  it('does not adopt the parent folder or allow-all setting from copied metadata', async () => {
+    const { service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+    await store.replaceTranscript(child.id, child.messages, 'idle', undefined, { allowAllPermissions: true }, '/old-parent-folder')
+    await store.syncWorkspaceMetadata(child.id, { cwd: '/old-parent-folder' })
+    expect(store.get(child.id)).toMatchObject({ cwd: directory, runtime: { allowAllPermissions: false } })
+  })
+})
 
 describe('AgentService side questions', () => {
   it('advertises side questions for Copilot', async () => {

@@ -215,6 +215,8 @@ import {
 } from './SessionCategoryDialogs'
 import { useSessionCategories } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { ListeningStage } from './dictation/ListeningVisual'
+import { useListeningVisual } from './dictation/listening-visual-setting'
 import { sessionListCollisions } from './session-list-collisions'
 import {
   applySessionCategoryChange,
@@ -4004,6 +4006,7 @@ const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
   const uiV2 = usePreviewFeature('uiV2')
+  const listeningVisual = useListeningVisual(uiV2)
   const notificationPanel = usePreviewFeature('notificationPanel')
   const schedulerView = usePreviewFeature('schedulerView')
   const hostMonitorView = usePreviewFeature('hostMonitorView')
@@ -5055,6 +5058,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setFollowingLatest(false)
   }, [])
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const dictationMicRef = useRef<HTMLButtonElement>(null)
   const audioInputRef = useRef<HTMLInputElement>(null)
   const attachmentQueueRef = useRef<Promise<void> | undefined>(undefined)
   // Attachment work with no composer row yet: a file being fingerprinted or
@@ -5095,6 +5099,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const dictationSendRef = useRef<DeferredDictationSend | undefined>(undefined)
   const [dictationSend, setDictationSend] = useState<DeferredDictationSend>()
   const liveDictation = useLiveDictation({
+    measureListeningLevel: uiV2,
     textarea: () => composerRef.current,
     getDraft: () => {
       const key = dictationTargetRef.current
@@ -6215,6 +6220,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedKey === dictationTarget
   // What the text box shows: while dictating here, the draft with the words in it.
   const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
+  const sessionListeningVisual = listeningVisual && liveDictation.listeningLevel
+    ? { variant: listeningVisual, source: liveDictation.listeningLevel }
+    : undefined
 
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
@@ -16616,6 +16624,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           />}
         </div>
 
+        {sessionListeningVisual?.variant === 'center' && dictationHere &&
+          !settingsOpen && !phoneOracleOpen && !(v2Phone && sidebarOpen) ? (
+            <ListeningStage source={sessionListeningVisual.source} seconds={liveDictation.seconds}
+              onStop={liveDictation.stop} microphone={dictationMicRef} phone={phoneEnterCreatesNewline()}
+              oracleOverlay={oraclePanelWidth !== undefined && effectiveOraclePlacement === 'overlay'} />
+          ) : null}
         {selected && statusline.enabled ? (
           <SessionStatusline
             session={selected}
@@ -16689,8 +16703,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             selectedAttachments={selectedAttachments}
             recording={recording}
             recordingSeconds={recordingSeconds}
+            dictationMicRef={dictationMicRef}
             dictation={dictationHere && liveDictation.status !== 'idle'
-              ? { status: liveDictation.status, seconds: liveDictation.seconds }
+              ? { status: liveDictation.status, seconds: liveDictation.seconds,
+                visual: sessionListeningVisual }
               : undefined}
             cancelling={cancelling}
             readonlyResourceCommand={selected ? readonlyResourceCommand : undefined}

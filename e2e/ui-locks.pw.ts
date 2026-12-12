@@ -3554,8 +3554,106 @@ function paintedContrast(element: Element, property: 'color' | 'outlineColor' | 
   return (lighter + 0.05) / (darker + 0.05)
 }
 
+function narrowCategoryForks(scheduled: boolean, failed = false) {
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true, schedulerView: true }
+  const seed = state.sessions.find(({ id }) => id === IDLE_SESSION_ID)!
+  const name = (level: number) => `Field guide recovery notes at level ${level}`
+  const rows = Array.from({ length: 3 }, (_, level): typeof seed => ({
+    ...seed,
+    id: `fixture-category-fork-${level}`,
+    title: name(level),
+    provider: 'copilot',
+    executionMode: 'tmux',
+    updatedAt: '2026-09-04T11:58:00.000Z',
+    status: failed ? 'error' : 'idle',
+    restartRecovery: failed ? { state: 'failed', detectedAt: FIXTURE_NOW } : undefined,
+    forkedFrom: level > 0 ? {
+      sessionId: `fixture-category-fork-${level - 1}`, title: name(level - 1), forkedAt: FIXTURE_NOW,
+    } : undefined,
+    provenance: scheduled ? {
+      origin: 'schedule', scheduleId: 'fixture-field-guide', scheduleRunId: `fixture-run-${level}`,
+    } : undefined,
+  }))
+  state.sessions.push(...rows)
+  state.sessionCategories = {
+    revision: 1,
+    categories: [{
+      id: 'fixture-fork-category', name: 'Field guide', collapsed: false,
+      sessions: rows.map(({ computerId, id }) => `${computerId}:${id}`),
+    }],
+  }
+  return { state, rows }
+}
+
 test.describe('v2-sessions coarse targets', () => {
   test.use({ viewport: phone.viewport, isMobile: phone.isMobile, hasTouch: phone.hasTouch })
+
+  for (const scheduled of [false, true]) {
+    test(`keeps category fork metadata readable at 320px ${scheduled ? 'with' : 'without'} Run`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 320, height: phone.viewport.height })
+      const { state, rows } = narrowCategoryForks(scheduled)
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, sessionForks: true, scheduler: { schedules: [], runs: [] },
+      })
+      try {
+        await page.goto(fixture.url)
+        await page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Sessions', exact: true }).tap()
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const category = list.getByRole('region', { name: 'Category Field guide' })
+        for (const direction of ['ltr', 'rtl'] as const) {
+          await list.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
+          for (const level of [0, 2]) {
+            const { title } = rows[level]!
+            const row = category.locator('.session-item').filter({
+              has: page.getByRole('button', { name: new RegExp(`^${title},`) }),
+            })
+            const open = row.locator('.session-item__open')
+            const toggle = row.getByRole('button', { name: `Session actions for ${title}` })
+            const run = row.locator('.session-origin-run-link')
+            await expect(run).toHaveCount(scheduled ? 1 : 0)
+            await expectTouchTargets(scheduled ? [open, toggle, run] : [open, toggle], { width: 44, height: 44 })
+            for (const expanded of [false, true]) {
+              if (expanded) await toggle.tap()
+              const scene = `${direction}, level ${level}, ${expanded ? 'expanded' : 'collapsed'}`
+              const geometry = await row.evaluate((element) => {
+                const box = (selector: string) => element.querySelector(selector)?.getBoundingClientRect()
+                const details = box('.session-item__details')!
+                const visibleText = (selector: string) => {
+                  const label = element.querySelector(selector)!
+                  const bounds = label.getBoundingClientRect()
+                  const range = new Range()
+                  range.selectNodeContents(label)
+                  const text = range.getBoundingClientRect()
+                  return Math.max(0, Math.min(text.right, bounds.right, details.right) -
+                    Math.max(text.left, bounds.left, details.left))
+                }
+                const intersects = (a: DOMRect, b: DOMRect) =>
+                  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                const run = box('.session-origin-run-link')
+                const actions = box('.session-item__controls')!
+                return {
+                  computer: visibleText('.session-item__computer'),
+                  folder: visibleText('.session-item__cwd'),
+                  timeClear: !intersects(details, box('time')!),
+                  runClear: !run || (!intersects(box('.session-item__where')!, run) && !intersects(actions, run)),
+                }
+              })
+              expect.soft(geometry.computer, `${scene}: computer`).toBeGreaterThanOrEqual(30)
+              expect.soft(geometry.folder, `${scene}: folder`).toBeGreaterThanOrEqual(44)
+              expect.soft(geometry.timeClear, `${scene}: time`).toBe(true)
+              expect.soft(geometry.runClear, `${scene}: Run`).toBe(true)
+            }
+            await expectTouchTargets([row.getByRole('button', { name: `Hide ${title} from the list` })], { width: 44, height: 44 })
+            await toggle.tap()
+          }
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
 
   test('Read later focuses the row after Oracle releases the phone drawer', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: phone.viewport.height })
@@ -4039,36 +4137,7 @@ test.describe('v2-sessions narrow desktop', () => {
   for (const scheduled of [false, true]) {
     for (const failed of [false, true]) {
       test(`keeps narrow category forks readable ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
-        const state = createWorkspaceFixtureState()
-        state.settings.values.previewFeatures = { uiV2: true, schedulerView: true }
-        const seed = state.sessions.find(({ id }) => id === IDLE_SESSION_ID)!
-        const rows = Array.from({ length: 3 }, (_, level): typeof seed => {
-          const name = (depth: number) => `Field guide recovery notes at level ${depth}`
-          return {
-            ...seed,
-            id: `fixture-category-fork-${level}`,
-            title: name(level),
-            provider: 'copilot',
-            executionMode: 'tmux',
-            updatedAt: '2026-09-04T11:58:00.000Z',
-            status: failed ? 'error' : 'idle',
-            restartRecovery: failed ? { state: 'failed', detectedAt: FIXTURE_NOW } : undefined,
-            forkedFrom: level > 0 ? {
-              sessionId: `fixture-category-fork-${level - 1}`, title: name(level - 1), forkedAt: FIXTURE_NOW,
-            } : undefined,
-            provenance: scheduled ? {
-              origin: 'schedule', scheduleId: 'fixture-field-guide', scheduleRunId: `fixture-run-${level}`,
-            } : undefined,
-          }
-        })
-        state.sessions.push(...rows)
-        state.sessionCategories = {
-          revision: 1,
-          categories: [{
-            id: 'fixture-fork-category', name: 'Field guide', collapsed: false,
-            sessions: rows.map(({ computerId, id }) => `${computerId}:${id}`),
-          }],
-        }
+        const { state, rows } = narrowCategoryForks(scheduled, failed)
         const fixture = await setupWorkspaceFixture(page, {
           baseUrl: baseURL!, state, sessionForks: true, scheduler: { schedules: [], runs: [] },
         })

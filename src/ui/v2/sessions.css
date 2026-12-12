@@ -264,6 +264,7 @@
   grid-template: auto / minmax(0, 1fr);
   gap: 0;
   min-height: 0;
+  container: compact-session-row / inline-size;
 }
 
 :root[data-ui="v2"] .session-list .session-item__open {
@@ -557,10 +558,6 @@
     }
   }
 
-  :root[data-ui="v2"] .session-item__body {
-    container: compact-session-row / inline-size;
-  }
-
   @container compact-session-row (inline-size < 15.5rem) {
     /* Move the time and its overlay down together rather than clipping the
        labels or taking the row's center out of the opener. */
@@ -666,6 +663,38 @@
 
   :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link) .session-item__text--compact {
     padding-inline-end: calc(var(--target-min) + var(--space-1));
+  }
+
+  @container compact-session-row (inline-size < 18rem) {
+    /* Don't spend a second touch target's width on a narrow category row. */
+    :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link):has(.session-item__computer)
+      > .session-item__open {
+      padding-block-end: var(--target-min);
+    }
+
+    :root[data-ui="v2"] .session-list .session-item__body:has(> .session-origin-run-link):has(.session-item__computer)
+      .session-item__text--compact {
+      padding-inline-end: 0;
+    }
+  }
+
+  @container compact-session-row (inline-size < 15rem) {
+    :root[data-ui="v2"] .session-item__where:has(.session-item__computer) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :root[data-ui="v2"] .session-item__details:has(> .session-item__computer) {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+
+    :root[data-ui="v2"] .session-item__details > .session-item__computer {
+      max-inline-size: 40%;
+    }
+
+    :root[data-ui="v2"] .session-item__details:has(> .session-item__computer) > .session-item__cwd {
+      flex: 1 0 44px;
+    }
   }
 
   :root[data-ui="v2"] .session-list .session-item:has(> .session-item__action-toggle) {

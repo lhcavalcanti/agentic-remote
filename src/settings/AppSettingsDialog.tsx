@@ -507,6 +507,7 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
   }
 
   const sectionProps: SettingsSectionProps = {
+    uiV2,
     ...props,
     oracle,
     runtimeErrors,

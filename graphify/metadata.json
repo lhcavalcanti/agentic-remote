@@ -1599,7 +1599,7 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
-    "server/terminal-session.test.ts": "04cd505b352cc1b8f41c3b29aaa5f82e5ff1d6c8393ca21228c5d46cbd50e4b2",
+    "server/terminal-session.test.ts": "982cab57106344347376b822745d62c23daf0bc63fa49771141e47e72b109b39",
     "server/terminal-session.ts": "eb34e66ca49af9679a6cd08c2814760e464fcc4677b8a6929c35338bc09ddd6a",
     "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
@@ -2423,24 +2423,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0698243eb1cdd7b9d6870d5eae5e4b74ef1bf1996fd7ab277aa653f78cf6f394",
+    "GRAPH_REPORT.md": "c3b9f118950554d2eb0f682b368bebf671a7c90747f47d99b1adc41c8c505399",
     "communities.json": "e487fb4f4382e2774ed313dc533d3fe881fc6d05d7d51a82010f6da0a6e4d819",
-    "graph.html": "a6673db03dd1319b828672e9a2ad332978d8292bf2b82dd4a36f8071418c2d6c",
-    "graph.json": "9d63c1fae8bbfbae63dba185cf185d8fc717bec54ada4aabd30808be84599285"
+    "graph.html": "740c27eee9319d80e549e600135028cb6d56c1860f1a9e83f297ec3a850d9a96",
+    "graph.json": "8c88446cf257b7f5f6bc0cbf3c5ab007d750da12c2d1f16c05ca1822cb9ed51b"
   },
   "schema_version": 1,
-  "source_commit": "4324cf0455fa23c9c99456c2004f2dbad099b4c4",
-  "source_fingerprint": "7f1b7fe0f0debbaedc6f5cbded2c98806768a64b2084f42579926eb06f2d6bca",
+  "source_commit": "9300c018af4b8db79d97585809430474b402d6e4",
+  "source_fingerprint": "3151a911e7f60a6adbc43387b12e8c66e79da287e19bbcb4407a6770b2f28c9a",
   "working_tree_changes": [
-    "docs/deployment-promotion.md",
-    "docs/usage.md",
-    "server/active-sessions.ts",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
-    "server/session-scope.test.ts",
-    "server/terminal-session.test.ts",
-    "server/terminal-session.ts",
-    "server/tmux-socket-routing.test.ts",
-    "server/tmux-socket-routing.ts"
+    "server/terminal-session.test.ts"
   ]
 }

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -288,16 +288,25 @@ draw(composer(${JSON.stringify(initialText)}, ${working}))
   return { controller, sessionId, output, directory, tmuxSession, panePid }
 }
 
-async function ownedStartupFixture(initialPane?: string, footer = '') {
+async function ownedStartupFixture(
+  initialPane?: string,
+  footer = '',
+  options: { copilotHome?: string; reuseSession?: string } = {},
+) {
   const directory = await mkdtemp(path.join(tmpdir(), 'terminal-startup-consent-'))
   directories.push(directory)
   const executable = path.join(directory, 'copilot-startup.mjs')
   const output = path.join(directory, 'received.json')
   const replacementPath = path.join(directory, 'replacement-pane.txt')
+  const environment = path.join(directory, 'environment.json')
   await writeFile(output, JSON.stringify({ keys: '', pastes: [], submits: 0 }))
   await writeFile(executable, `#!/usr/bin/env node
 ${fixtureReceiptWriter(output)}
 import { readFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(environment)}, JSON.stringify({
+  tmux: process.env.TMUX ?? null,
+  pane: process.env.TMUX_PANE ?? null,
+}))
 const state = { keys: '', pastes: [], submits: 0 }
 const save = () => writeReceipt(state)
 const makeComposer = ${readyComposer.toString()}
@@ -361,20 +370,22 @@ process.stdin.on('data', (data) => {
 draw(${JSON.stringify(initialPane)} ?? composer())
 `)
   await chmod(executable, 0o755)
-  vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', '')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', options.reuseSession ?? '')
   vi.stubEnv('COPILOT_BIN', executable)
-  vi.stubEnv('COPILOT_HOME', path.join(directory, 'copilot-home'))
+  vi.stubEnv('COPILOT_HOME', options.copilotHome ?? path.join(directory, 'copilot-home'))
   // Consent/owner tests need a live isolated server, not a host-wide cold
   // absence verdict that can be indeterminate while unrelated processes exit.
-  const tmuxSession = `agentic-startup-${process.pid}`
-  tmuxSessions.push(tmuxSession)
-  await execFileAsync('tmux', [
-    'new-session', '-d', '-s', tmuxSession, 'sleep', '60',
-  ], { env: isolatedTmuxEnv(tmuxRoot) })
+  if (!options.reuseSession) {
+    const tmuxSession = `agentic-startup-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    await execFileAsync('tmux', [
+      'new-session', '-d', '-s', tmuxSession, 'sleep', '60',
+    ], { env: isolatedTmuxEnv(tmuxRoot) })
+  }
   const controller = new TmuxTerminalSessionController()
   const sessionId = randomUUID()
-  await controller.create(sessionId, directory, 'Owned startup', false)
-  return { controller, sessionId, output, replacementPath }
+  const { windowId } = await controller.create(sessionId, directory, 'Owned startup', false)
+  return { controller, sessionId, output, replacementPath, environment, windowId }
 }
 
 beforeEach(async () => {
@@ -427,6 +438,44 @@ describe('tmux test isolation', () => {
 })
 
 describe('TmuxTerminalSessionController', () => {
+  it('starts a clean managed pane and sends to it beside a legacy pane with the same ID', async () => {
+    const legacy = await ownedStartupFixture()
+    const label = 'managed'
+    const sessionName = 'socket-routing-fixture'
+    const directory = path.join(tmuxRoot, `tmux-${process.getuid!()}`)
+    const socket = path.join(directory, label)
+    if (await realpath(directory) !== directory || path.relative(tmuxRoot, socket).startsWith('..')) {
+      throw new Error('Named tmux fixture must use its own scratch socket')
+    }
+    const env = isolatedTmuxEnv(tmuxRoot)
+    const run = (args: string[]) => execFileAsync('tmux', ['-S', socket, ...args], { env })
+    await run(['-f', '/dev/null', 'new-session', '-d', '-s', sessionName, 'sleep', '60'])
+    try {
+      vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', label)
+      vi.stubEnv('TMUX', `${path.join(directory, 'default')},123,0`)
+      vi.stubEnv('TMUX_PANE', '%0')
+      const managed = await ownedStartupFixture(undefined, '', {
+        copilotHome: process.env.COPILOT_HOME,
+        reuseSession: sessionName,
+      })
+      expect(JSON.parse(await readFile(managed.environment, 'utf8'))).toEqual({ tmux: null, pane: null })
+      const namedPane = (await run(['display-message', '-p', '-t', managed.windowId, '#{pane_id}'])).stdout.trim()
+      const defaultPane = (await execFileAsync('tmux', [
+        '-S', path.join(directory, 'default'), 'display-message', '-p', '-t', legacy.windowId, '#{pane_id}',
+      ], { env })).stdout.trim()
+      expect(namedPane).toMatch(/^%\d+$/u)
+      expect(namedPane).toBe(defaultPane)
+      const restarted = new TmuxTerminalSessionController()
+      expect(await restarted.has(legacy.sessionId)).toBe(true)
+      expect(await restarted.send(managed.sessionId, 'Only the managed socket', false)).toBe(true)
+      await eventually(() => readFile(managed.output, 'utf8'), (receipt) => JSON.parse(receipt).submits === 1)
+      expect(JSON.parse(await readFile(managed.output, 'utf8')).pastes).toEqual(['Only the managed socket'])
+      expect(JSON.parse(await readFile(legacy.output, 'utf8')).pastes).toEqual([])
+    } finally {
+      await run(['kill-server'])
+    }
+  }, 30_000)
+
   it("runs a session's Copilot as its pane's own process, in a scope an out-of-memory kill does not stop", async ({ skip }) => {
     skip(!(await sessionScopeAvailable()), 'This host cannot start a user systemd scope')
     const { controller, sessionId } = await ownedStartupFixture()

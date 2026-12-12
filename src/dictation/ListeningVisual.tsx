@@ -91,6 +91,27 @@ export function ListeningStage({ source, seconds, onStop, microphone, phone, ora
   const stage = useRef<HTMLDivElement>(null)
   const stop = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
+    const button = stop.current
+    if (!button || typeof ResizeObserver === 'undefined') return
+    let ownedFocus = document.activeElement === button
+    const trackFocus = (event: FocusEvent) => { ownedFocus = event.target === button }
+    // Observe the button itself: a container query can hide it without resizing the window.
+    const observer = new ResizeObserver(() => {
+      if (!ownedFocus || button.getClientRects().length) return
+      ownedFocus = false
+      if (document.activeElement === button || document.activeElement === document.body) {
+        microphone.current?.focus({ preventScroll: true })
+      }
+    })
+    document.addEventListener('focusin', trackFocus)
+    observer.observe(button)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('focusin', trackFocus)
+    }
+  }, [microphone])
+
+  useLayoutEffect(() => {
     // Hand focus back before hiding the extra Stop when a decision arrives.
     if (yieldToRequest && document.activeElement === stop.current) {
       microphone.current?.focus({ preventScroll: true })

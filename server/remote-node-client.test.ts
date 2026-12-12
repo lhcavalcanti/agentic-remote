@@ -40,6 +40,24 @@ afterEach(async () => {
   }))
 })
 
+it('forks on the paired node and rejects a child with a different parent', async () => {
+  const fork = { ...session, id: 'fixture-child', forkedFrom: { sessionId: 'parent id' } }
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ session: fork }))
+    .mockResolvedValueOnce(Response.json({ session }))
+  const node = client('http://127.0.0.1:4317')
+  try {
+    await expect(node.forkSession('parent id', { workspace: 'same-folder' })).resolves.toEqual(fork)
+    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:4317/node-api/sessions/parent%20id/fork', expect.objectContaining({
+      method: 'POST', body: '{"workspace":"same-folder"}',
+    }))
+    await expect(node.forkSession('parent id', { workspace: 'same-folder' }))
+      .rejects.toMatchObject({ statusCode: 502, uncertainDelivery: true })
+  } finally {
+    node.stop()
+  }
+})
+
 it.each(['succeeds', 'fails'] as const)('holds one-shot alerts until a proven socket’s metadata read %s', async (outcome) => {
   const url = await listen((_request, response) => response.writeHead(500).end())
   const sockets = new WebSocketServer({ server: servers.at(-1)! })

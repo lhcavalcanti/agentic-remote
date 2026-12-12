@@ -57,6 +57,17 @@ describe('side question boundary', () => {
       { type: 'user.message' },
     ])).toBeUndefined()
   })
+
+  it.each([{ agentId: 'background' }, { data: { agentId: 'background' } }])(
+    'does not let a background completion hide the foreground fork boundary',
+    (background) => {
+      expect(sideQuestionBoundary([
+        { id: 'done', type: 'assistant.turn_end' },
+        { id: 'running', type: 'user.message' },
+        { id: 'background-done', type: 'assistant.turn_end', ...background },
+      ])).toBe('running')
+    },
+  )
 })
 
 describe('side question timeout', () => {

@@ -57,6 +57,39 @@ test.describe('v2-listening Center on desktop', () => {
       await expect(stop).toHaveCount(0)
     } finally { fixture.assertHealthy() }
   })
+
+  test('keeps Center visible beside a wide sidebar and floating Oracle while paused', async ({ page, baseURL }) => {
+    const { fixture, state } = await prepareCenter(page, baseURL!)
+    try {
+      await page.evaluate(() => localStorage.setItem('agentic-remote:sidebar-width', '420'))
+      await page.reload()
+      await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '420')
+      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+      fixture.emit({ type: 'session.upserted', session: {
+        ...session, revision: (session.revision ?? 0) + 1,
+        messages: [{
+          id: 'fixture-wide-sidebar-transcript', role: 'assistant', createdAt: FIXTURE_NOW,
+          content: 'Review the next item in the fictional checklist.\n\n'.repeat(28),
+        }],
+      } })
+      await expect(page.getByText('Review the next item in the fictional checklist.').first()).toBeVisible()
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await page.locator('.oracle-bubble').click()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const stop = page.getByRole('button', { name: 'Stop', exact: true })
+      await expect(oracle).toBeVisible()
+      await expect(stop).toBeVisible()
+      await page.locator('.timeline').evaluate((element) => { element.scrollTop = 0 })
+      const follow = page.getByRole('button', { name: 'Scroll to latest', exact: true })
+      await expect(follow).toBeVisible()
+      await expect(stop).toBeVisible()
+      const a = (await stop.boundingBox())!
+      expect(a.x + a.width).toBeLessThanOrEqual((await oracle.boundingBox())!.x)
+      expect(a.y + a.height).toBeLessThanOrEqual((await follow.boundingBox())!.y)
+      await stop.click()
+      await expect(stop).toBeHidden()
+    } finally { fixture.assertHealthy() }
+  })
 })
 
 test.describe('v2-listening visuals on a phone', () => {

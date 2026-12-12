@@ -26308,6 +26308,43 @@ describe('App', () => {
       expect(hubSessionOrder.unread).toEqual([])
     })
 
+    it('does not reopen the marked session when the Read later list is reloaded', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      const first = render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: /^Read later: mark Project chat/ }))
+      await waitFor(() => expect(window.location.search).toBe(''))
+      first.unmount()
+
+      render(<App />)
+      const row = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      expect(row).not.toHaveAttribute('aria-current')
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['hide', 'read', 'collapse'] as const)('ends the Read later reveal after %s', async (action) => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      if (action === 'collapse') {
+        hubCategories = {
+          revision: 1, collapsedShows: 'none',
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: false, sessions: [key(session.id)] }],
+        }
+      }
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      if (action === 'read') fireEvent.click(nav.getByRole('button', { name: 'Unread' }))
+      fireEvent.click(readLater)
+      await waitFor(() => expect(nav.getByRole('button', { name: /^Project chat, unread,/ })).toHaveFocus())
+
+      const name = action === 'hide' ? 'Hide Project chat from the list'
+        : action === 'read' ? 'Mark Project chat as read' : /^Reviews,/
+      fireEvent.click(nav.getByRole('button', { name }))
+      await waitFor(() => expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument())
+    })
+
     it('marks a session read when you open it, and leaves the others unread', async () => {
       const third = { ...session, id: 'third-work', title: 'Third work', messages: [] }
       listed([session, other, third], [other.id, third.id])

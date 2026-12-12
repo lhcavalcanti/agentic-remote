@@ -3781,6 +3781,9 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(unreadRow.locator('.session-item__unread-dot')).toBeVisible()
         await expect(unreadRow).not.toHaveAttribute('aria-current', 'page')
         await expect(page).toHaveURL((url) => !url.searchParams.has('session'))
+        await page.reload()
+        await expect(unreadRow).toBeVisible()
+        await expect(unreadRow).not.toHaveAttribute('aria-current', 'page')
         const filter = list.getByRole('button', { name: 'Unread', exact: true })
         await filter.click()
         await expect(unreadRow).toBeVisible()
@@ -3792,6 +3795,9 @@ for (const viewport of [uiViewports[0], phone]) {
         await list.getByRole('button', { name: 'All', exact: true }).click()
         await expect(list.getByRole('button', { name: /^Plan the knowledge workspace,/ }))
           .not.toHaveAccessibleName(/unread/)
+        await page.goBack()
+        await expect(list.getByRole('button', { name: /^Plan the knowledge workspace,/ })).not.toHaveAttribute('aria-current', 'page')
+        await expect(page).toHaveURL((url) => !url.searchParams.has('session'))
       } finally {
         fixture.assertHealthy()
       }
@@ -3922,6 +3928,28 @@ for (const viewport of [uiViewports[0], phone]) {
 
 test.describe('v2-sessions narrow desktop', () => {
   test.use({ hasTouch: false })
+
+  test('Read later opens the phone list if the viewport narrows during the save', async ({ page, baseURL }) => {
+    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+    let finishSave!: () => void
+    const pending = new Promise<void>((resolve) => { finishSave = resolve })
+    try {
+      await page.route('**/api/session-order/**', async (route) => {
+        if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+        await route.fallback()
+      })
+      const action = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+      await action.click()
+      await expect(action).toBeDisabled()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(page.locator('.v2-phone-nav')).toBeVisible()
+      finishSave()
+      await expect(page.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })).toBeFocused()
+    } finally {
+      finishSave()
+      fixture.assertHealthy()
+    }
+  })
 
   test('keeps both computer and folder labels visible in narrow category rows', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-sessions-list')

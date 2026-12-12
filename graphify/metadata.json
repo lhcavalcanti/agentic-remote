@@ -810,9 +810,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 312,
+  "communities": 300,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32455,
+  "edges": 32456,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -964,7 +964,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "00ec23af4d0fdcc1a4b81f0dda9a4c140c39da39169ded28822732ac8a1833e4",
+    "e2e/ui-locks.pw.ts": "82e9b974f25a73f4872483a29133b8c4abfe74e4373efba286c11715b694b593",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1708,8 +1708,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "43e7f77285e1172c83004962b27a945d0c328a19a3f885ab8a9fc3e01d1d1b5a",
-    "src/App.tsx": "3927e6e18f62bbe1d930ce3b7108329bfa84e252745c3b84426e26f7c5548a38",
+    "src/App.test.tsx": "f1c612fa481bbfe2df4c823d1b8fa2d94ef7a76336b1be5369cf1fba3b1de112",
+    "src/App.tsx": "10790dbdf032a61518059c7b8c7e490946445e5467d40ca6e460b287ba2ac59e",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2419,27 +2419,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8e7586706b5b14f16dc31cefff43c407e4a4ab685e4420678fd336643142a337",
-    "communities.json": "ea1b34750aec768c5e903deea76c3ee49f6e41693b7d4d0d01afd5408572afea",
-    "graph.html": "75644f32e584026f8f2e5385e3796fd5d9eb45d80adbb20c91fdaf32c671c9b5",
-    "graph.json": "dcbffc849a6e8fc07e00f87fb53ccce489217984b0cb662312f99569918c443e"
+    "GRAPH_REPORT.md": "5a2cf624587e796d8ef9d5df8b76e38e4080fd882077d73f1e9d6da7fdeb2b31",
+    "communities.json": "2d261f87edbece6a8934f8836e9b4415164d103a00f3349457902dfd668fa72a",
+    "graph.html": "dfd0bf41c51972b27f5d189bad678a327daf84eb1b46258a0f6a42ea26ec2d09",
+    "graph.json": "e54c2450fb56db817fd1d24759708c7761782af38a104d9206d5d713779457a8"
   },
   "schema_version": 1,
-  "source_commit": "9ae6294dcea2e0ecf1fe2b400cc52ccc0d994d89",
-  "source_fingerprint": "5ac48ecbcdb4322027f1c03836bd008aca2873401e908c63cbcd1e94d39eca83",
+  "source_commit": "2615a5602df184849a3de8ee9dd846e5c33717e1",
+  "source_fingerprint": "6a4673b40c88bb24df5ffa02da0fb08434b27bdd37fedf35a02a50b7773d2921",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-header-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-sessions-header-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-dialogs-new-session-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-sessions-header-chromium-linux.png",
-    "e2e/ui-scenes.ts",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/SessionNavigation.tsx",
-    "src/session-navigation-view.ts",
-    "src/ui/v2/sessions.css"
+    "src/App.tsx"
   ]
 }

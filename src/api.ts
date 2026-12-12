@@ -1,4 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
+import type { ForkSessionInput } from '../shared/session-fork'
 import { PINNED_TRANSCRIPTION_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
@@ -957,6 +958,16 @@ export async function getProviderRuntimeOptions(
     `/api/computers/${encodeURIComponent(computerId)}/providers/${encodeURIComponent(provider)}/runtime`,
     { cache: 'no-store' },
   )
+}
+
+export async function forkSession(
+  computerId: string, parentId: string, input: ForkSessionInput, expectedLifecycleGeneration?: string,
+): Promise<ManagedSession> {
+  const response = await request<{ session: ManagedSession }>(
+    `${sessionPath(computerId, parentId)}/fork`,
+    { method: 'POST', body: JSON.stringify(input), headers: pairingGenerationHeader(expectedLifecycleGeneration) },
+  )
+  return response.session
 }
 
 export async function activateSession(

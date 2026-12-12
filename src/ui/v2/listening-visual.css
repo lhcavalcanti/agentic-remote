@@ -94,11 +94,16 @@
 
 :root[data-ui="v2"] .timeline-dock:has(> :is(.timeline-follow__button, .oracle-bubble)) + .listening-stage {
   --listening-dock-space: var(--listening-follow-space);
+  container-name: listening-stage listening-stage-dock;
 }
 
 :root[data-ui="v2"] .timeline-dock:has(> .oracle-bubble) + .listening-stage {
   --listening-dock-width: 64px;
-  container-name: listening-stage listening-stage-launcher;
+  --listening-dock-height: 64px;
+}
+
+:root[data-ui="v2"] .timeline-dock:has(> .oracle-bubble):has(> .timeline-follow__button) + .listening-stage {
+  --listening-dock-height: calc(64px + 10px + max(40px, var(--target-min)));
 }
 
 :root[data-ui="v2"] .listening-stage--oracle {
@@ -124,6 +129,12 @@
   border-radius: var(--radius-lg);
   background: var(--panel-raised);
   box-shadow: var(--elevation-1);
+}
+
+:root[data-ui="v2"] .listening-stage:not(.listening-stage--oracle) > .listening-stage__card {
+  min-inline-size: 0;
+  inline-size: min(calc(100% - 2 * var(--space-4) - var(--listening-dock-space, 0px)), 18rem);
+  margin-right: var(--listening-dock-space, 0px);
 }
 
 @media not (prefers-reduced-transparency: reduce) {
@@ -156,25 +167,33 @@
 
 @container listening-stage (max-height: 12rem) {
   :root[data-ui="v2"] .listening-stage__card {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(var(--space-7), 1fr) auto;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-1);
   }
+}
 
-  :root[data-ui="v2"] .listening-stage:not(.listening-stage--oracle) > .listening-stage__card {
-    inline-size: min(calc(100% - 2 * var(--space-4) - var(--listening-dock-space, 0px)), 18rem);
-    margin-right: var(--listening-dock-space, 0px);
+@container listening-stage-dock (min-height: 24rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    --listening-dock-space: 0px;
+    margin-block-end: calc(var(--listening-dock-height, max(40px, var(--target-min))) + var(--space-6));
   }
 }
 
-@container listening-stage (max-height: 12rem) and (max-width: 13.5rem) {
-  :root[data-ui="v2"] .timeline-dock:has(> :is(.timeline-follow__button, .oracle-bubble)) + .listening-stage > .listening-stage__card {
+@container listening-stage-dock (max-height: 12rem) and (max-width: 19rem) {
+  :root[data-ui="v2"] .listening-stage__card {
     display: none;
   }
 }
 
-@container listening-stage-launcher (max-height: 12rem) and (max-width: 15rem) {
+@container listening-stage-dock (12rem < height < 24rem) and (max-width: 16rem) {
+  :root[data-ui="v2"] .listening-stage__card {
+    display: none;
+  }
+}
+
+@container listening-stage (max-height: 12rem) and (max-width: 13.5rem) {
   :root[data-ui="v2"] .listening-stage__card {
     display: none;
   }

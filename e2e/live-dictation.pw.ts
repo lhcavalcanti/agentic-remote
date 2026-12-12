@@ -119,6 +119,25 @@ test.describe('v2-listening Center on desktop', () => {
       await expect(oracle).toBeVisible()
     } finally { fixture.assertHealthy() }
   })
+
+  for (const [width, height] of [[966, 444], [1057, 400]]) {
+    test(`reserves a usable meter lane or falls back beside Oracle at ${width}×${height}`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height })
+      const { fixture } = await prepareCenter(page, baseURL!, { longSessionTranscript: true, sidebarWidth: 420 })
+      try {
+        await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '420')
+        await page.getByRole('button', { name: 'Start microphone recording' }).click()
+        await page.locator('.oracle-bubble').click()
+        const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        await expect(oracle).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeHidden()
+        const mic = page.getByRole('button', { name: 'Stop dictation', exact: true })
+        await mic.click()
+        await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+        await expect(oracle).toBeVisible()
+      } finally { fixture.assertHealthy() }
+    })
+  }
 })
 
 test.describe('v2-listening visuals on a phone', () => {

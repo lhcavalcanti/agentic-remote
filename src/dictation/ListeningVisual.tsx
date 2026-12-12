@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { recordingDuration } from '../voice-recorder'
 import type { ListeningVisualChoice } from './listening-visual-setting'
 import type { ListeningLevelSource } from './level'
@@ -78,7 +78,7 @@ export function ListeningVisual({ variant, source }: { variant: ListeningVisualC
   )
 }
 
-export function ListeningStage({ source, seconds, onStop, microphone, phone, oracle = false, oracleOverlay = false }: {
+export function ListeningStage({ source, seconds, onStop, microphone, phone, oracle = false, oracleOverlay = false, yieldToRequest = false }: {
   source: ListeningLevelSource
   seconds: number
   onStop: () => void
@@ -86,14 +86,25 @@ export function ListeningStage({ source, seconds, onStop, microphone, phone, ora
   phone: boolean
   oracle?: boolean
   oracleOverlay?: boolean
+  yieldToRequest?: boolean
 }) {
+  const stage = useRef<HTMLDivElement>(null)
+  const stop = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    // Hand focus back before hiding the extra Stop when a decision arrives.
+    if (yieldToRequest && document.activeElement === stop.current) {
+      microphone.current?.focus({ preventScroll: true })
+    }
+    if (stage.current) stage.current.hidden = yieldToRequest
+  }, [microphone, yieldToRequest])
+
   return (
     <div className={`listening-stage${oracle ? ' listening-stage--oracle' : ''}`}
-      data-oracle-open={oracleOverlay ? '' : undefined}>
+      data-oracle-open={oracleOverlay ? '' : undefined} ref={stage}>
       <div className="listening-stage__card">
         <span aria-hidden="true" className="listening-stage__status">Listening · {recordingDuration(seconds)}</span>
-        <ListeningVisual source={source} variant="center" />
-        <button className="secondary-button listening-stage__stop" type="button"
+        {yieldToRequest ? null : <ListeningVisual source={source} variant="center" />}
+        <button className="secondary-button listening-stage__stop" ref={stop} type="button"
           onMouseDown={(event) => { if (!phone) event.preventDefault() }}
           onClick={(event) => {
             if (document.activeElement === event.currentTarget) microphone.current?.focus({ preventScroll: true })

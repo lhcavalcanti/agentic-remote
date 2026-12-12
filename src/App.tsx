@@ -16490,6 +16490,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           !settingsOpen && !phoneOracleOpen && !(v2Phone && sidebarOpen) ? (
             <ListeningStage source={sessionListeningVisual.source} seconds={liveDictation.seconds}
               onStop={liveDictation.stop} microphone={dictationMicRef} phone={phoneEnterCreatesNewline()}
+              yieldToRequest={pendingActionId !== undefined}
               oracleOverlay={oraclePanelWidth !== undefined && effectiveOraclePlacement === 'overlay'} />
           ) : null}
         {selected && statusline.enabled ? (

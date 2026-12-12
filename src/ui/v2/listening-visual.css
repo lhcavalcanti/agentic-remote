@@ -74,6 +74,10 @@
   pointer-events: none;
 }
 
+:root[data-ui="v2"] .listening-stage[hidden] {
+  display: none;
+}
+
 :root[data-ui="v2"] .listening-stage[data-oracle-open] {
   margin-inline-end: max(0px, calc(var(--oracle-panel-width) - var(--listening-stage-beyond, 0px)));
 }
@@ -85,6 +89,10 @@
 :root[data-ui="v2"] .listening-stage--oracle {
   position: absolute;
   inset: 0;
+}
+
+:root[data-ui="v2"] .manager-transcript__follow + .listening-stage--oracle {
+  right: calc(max(40px, var(--target-min)) + max(var(--space-4), var(--app-safe-area-right)) + var(--space-2));
 }
 
 :root[data-ui="v2"] :is(.timeline, .manager-transcript, .manager-empty):focus-within ~ .listening-stage {

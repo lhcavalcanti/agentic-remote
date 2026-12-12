@@ -2,7 +2,9 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { captureOutputDirectory } from './fixture-frontend'
 import { installFakeDictationCapture } from './fixtures/fake-dictation'
-import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
+import {
+  createWorkspaceFixtureState, FIXTURE_NOW, PENDING_SESSION_ID, PERMISSION_SESSION_ID, SELECTED_SESSION_ID, setupWorkspaceFixture,
+} from './workspace-fixtures'
 
 const desktop = { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false }
 const phone = { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true }
@@ -17,7 +19,7 @@ async function prepareCenter(page: Page, baseURL: string, reply?: string) {
     messages: reply ? [{ id: 'listening-preview', role: 'assistant', content: reply, createdAt: FIXTURE_NOW }] : [],
   } }))
   await page.reload()
-  return harness
+  return { ...harness, state }
 }
 
 test.describe('v2-listening Center on desktop', () => {
@@ -58,6 +60,57 @@ test.describe('v2-listening Center on desktop', () => {
 
 test.describe('v2-listening visuals on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: phone.viewport, timezoneId: 'UTC' })
+
+  for (const [request, fixtureId, controlName] of [
+    ['pendingPermission', PERMISSION_SESSION_ID, 'Allow once'],
+    ['pendingUserInput', PENDING_SESSION_ID, 'The last conversation'],
+  ] as const) {
+    test(`v2-listening Center yields when ${request} arrives`, async ({ page, baseURL }) => {
+      const { fixture, state } = await prepareCenter(page, baseURL!)
+      try {
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        const pending = state.sessions.find(({ id }) => id === fixtureId)![request]
+        await page.getByRole('button', { name: 'Start microphone recording' }).tap()
+        const centerStop = page.getByRole('button', { name: 'Stop', exact: true })
+        await expect(centerStop).toBeVisible()
+        await centerStop.focus()
+        const revision = (session.revision ?? 0) + 1
+        fixture.emit({ type: 'session.upserted', session: { ...session, status: 'waiting', revision, [request]: pending } })
+        await expect(page.locator('.timeline').getByText(controlName, { exact: true })).toBeVisible()
+        await expect(centerStop).toBeHidden()
+        const micStop = page.getByRole('button', { name: 'Stop dictation', exact: true })
+        await expect(micStop).toBeEnabled()
+        await expect(micStop).toBeFocused()
+        fixture.emit({ type: 'session.upserted', session: { ...session, revision: revision + 1 } })
+        await expect(centerStop).toBeVisible()
+        await micStop.tap()
+        await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      } finally { fixture.assertHealthy() }
+    })
+  }
+
+  test('v2-listening Oracle separates Center Stop and Scroll to latest on a short narrow phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 510 })
+    const reply = 'The example checklist records what to review next.\n\n'.repeat(28)
+    const { fixture } = await prepareCenter(page, baseURL!, reply)
+    try {
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await oracle.getByRole('button', { name: 'Dictate to Oracle' }).tap()
+      const stop = oracle.getByRole('button', { name: 'Stop', exact: true })
+      await expect(stop).toBeInViewport({ ratio: 1 })
+      await oracle.getByRole('list', { name: 'Oracle conversation' }).evaluate((element) => { element.scrollTop = 0 })
+      const follow = oracle.getByRole('button', { name: 'Scroll to latest', exact: true })
+      await expect(follow).toBeInViewport({ ratio: 1 })
+      const a = (await stop.boundingBox())!
+      const b = (await follow.boundingBox())!
+      expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true)
+      await follow.tap()
+      await expect(follow).toBeHidden()
+      await stop.tap()
+      await expect(stop).toBeHidden()
+    } finally { fixture.assertHealthy() }
+  })
 
   for (const [variant, appearance, reducedMotion] of [
     ['bars', 'graphite', 'no-preference'],

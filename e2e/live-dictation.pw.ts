@@ -9,12 +9,27 @@ import {
 
 const desktop = { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false }
 const phone = { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true }
+const checklistLine = 'Review the next item in the fictional checklist.'
 
-async function prepareCenter(page: Page, baseURL: string, reply?: string) {
+async function prepareCenter(page: Page, baseURL: string, { reply, longSessionTranscript = false, sidebarWidth }: {
+  reply?: string
+  longSessionTranscript?: boolean
+  sidebarWidth?: number
+} = {}) {
   const state = createWorkspaceFixtureState()
   state.settings.values.previewFeatures = { uiV2: true }
+  if (longSessionTranscript) {
+    const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+    session.messages = [{
+      id: 'fixture-listening-transcript', role: 'assistant', createdAt: FIXTURE_NOW,
+      content: `${checklistLine}\n\n`.repeat(28),
+    }]
+  }
   const harness = await open(page, baseURL, 'ready', state, undefined, true)
-  await page.evaluate(() => localStorage.setItem('agentic-remote:listening-visual', 'center'))
+  await page.evaluate((width) => {
+    localStorage.setItem('agentic-remote:listening-visual', 'center')
+    if (width) localStorage.setItem('agentic-remote:sidebar-width', String(width))
+  }, sidebarWidth)
   await page.route('**/api/manager', (route) => route.fulfill({ json: {
     available: true, status: 'idle', queued: 0, managedSessions: [],
     messages: reply ? [{ id: 'listening-preview', role: 'assistant', content: reply, createdAt: FIXTURE_NOW }] : [],
@@ -59,20 +74,10 @@ test.describe('v2-listening Center on desktop', () => {
   })
 
   test('keeps Center visible beside a wide sidebar and floating Oracle while paused', async ({ page, baseURL }) => {
-    const { fixture, state } = await prepareCenter(page, baseURL!)
+    const { fixture } = await prepareCenter(page, baseURL!, { longSessionTranscript: true, sidebarWidth: 420 })
     try {
-      await page.evaluate(() => localStorage.setItem('agentic-remote:sidebar-width', '420'))
-      await page.reload()
       await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '420')
-      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
-      fixture.emit({ type: 'session.upserted', session: {
-        ...session, revision: (session.revision ?? 0) + 1,
-        messages: [{
-          id: 'fixture-wide-sidebar-transcript', role: 'assistant', createdAt: FIXTURE_NOW,
-          content: 'Review the next item in the fictional checklist.\n\n'.repeat(28),
-        }],
-      } })
-      await expect(page.getByText('Review the next item in the fictional checklist.').first()).toBeVisible()
+      await expect(page.getByText(checklistLine).first()).toBeVisible()
       await page.getByRole('button', { name: 'Start microphone recording' }).click()
       await page.locator('.oracle-bubble').click()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
@@ -126,7 +131,7 @@ test.describe('v2-listening visuals on a phone', () => {
   test('v2-listening Oracle separates Center Stop and Scroll to latest on a short narrow phone', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: 510 })
     const reply = 'The example checklist records what to review next.\n\n'.repeat(28)
-    const { fixture } = await prepareCenter(page, baseURL!, reply)
+    const { fixture } = await prepareCenter(page, baseURL!, { reply })
     try {
       await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
@@ -148,7 +153,7 @@ test.describe('v2-listening visuals on a phone', () => {
 
   test('v2-listening Oracle yields to an arriving close confirmation', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: 510 })
-    const { fixture } = await prepareCenter(page, baseURL!, 'I found the draft notes.')
+    const { fixture } = await prepareCenter(page, baseURL!, { reply: 'I found the draft notes.' })
     try {
       await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
@@ -177,17 +182,9 @@ test.describe('v2-listening visuals on a phone', () => {
 
   test('v2-listening session separates Center Stop and Scroll to latest on a short narrow phone', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: 470 })
-    const { fixture, state } = await prepareCenter(page, baseURL!)
+    const { fixture } = await prepareCenter(page, baseURL!, { longSessionTranscript: true })
     try {
-      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
-      fixture.emit({ type: 'session.upserted', session: {
-        ...session, revision: (session.revision ?? 0) + 1,
-        messages: [{
-          id: 'fixture-listening-transcript', role: 'assistant', createdAt: FIXTURE_NOW,
-          content: 'Review the next item in the fictional checklist.\n\n'.repeat(28),
-        }],
-      } })
-      await expect(page.getByText('Review the next item in the fictional checklist.').first()).toBeVisible()
+      await expect(page.getByText(checklistLine).first()).toBeVisible()
       await page.getByRole('button', { name: 'Start microphone recording' }).tap()
       const stop = page.getByRole('button', { name: 'Stop', exact: true })
       await expect(stop).toBeInViewport({ ratio: 1 })
@@ -346,7 +343,7 @@ test.describe('v2-listening visuals on a phone', () => {
   test('v2-listening Center yields to a focused transcript link', async ({ page, baseURL }) => {
     const paragraph = 'The synthetic notes record the work completed and what to check next.\n\n'
     const reply = `${paragraph.repeat(12)}[Previous note](#previous) · [Review checklist](#checklist)\n\n${paragraph.repeat(12)}`
-    const { fixture } = await prepareCenter(page, baseURL!, reply)
+    const { fixture } = await prepareCenter(page, baseURL!, { reply })
     try {
       await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })

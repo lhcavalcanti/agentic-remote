@@ -341,7 +341,6 @@ function SortableSessionItem({
             shortPath(session.cwd),
           ].filter(Boolean).join(', ')}
           className="session-item__open"
-          data-session-key={uiV2 ? sessionKey(session) : undefined}
           onClick={() => {
             if (actionsOpen) setActionsOpen(false)
             onSelectSession(session)

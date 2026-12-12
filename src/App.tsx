@@ -126,7 +126,6 @@ import {
   ArrowUp,
   Bell,
   BellOff,
-  Bookmark,
   BookOpen,
   Bot,
   ChevronDown,
@@ -223,7 +222,6 @@ import {
   newSessionCategoryId,
   sessionCategoryName,
   sessionCategoryOf,
-  type SessionCategory,
   type SessionCategoryChange,
 } from '../shared/session-categories'
 import {
@@ -1404,7 +1402,6 @@ type VisibleKnowledgePanelMode = Exclude<KnowledgePanelMode, 'hidden'>
 type LocationSelection = {
   selection?: string
   file?: string
-  readLaterList?: boolean
 }
 
 /** Panel state when no session is selected, so roots stay browsable. */
@@ -1423,7 +1420,6 @@ function readSelectionFromLocation(): LocationSelection {
   return {
     selection,
     file: selection ? parameters.get('file') || undefined : undefined,
-    readLaterList: !selection && window.history.state?.readLaterList === true,
   }
 }
 
@@ -4074,15 +4070,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, BackgroundTaskSnapshot>
   >({})
   const [selectedKey, setSelectedKey] = useState<string>()
-  const [readLaterReveal, setReadLaterReveal] = useState<{
-    key: string
-    hidden: boolean
-    categoryId?: string
-    categoryCollapsed?: boolean
-  }>()
-  const readLaterFocusRef = useRef<string>(undefined)
-  const readLaterRequestRef = useRef<symbol>(undefined)
-  const stayInSessionListRef = useRef(Boolean(initialLocationSelection.current.readLaterList))
   const queuedDispatchInFlight = useRef(new Map<string, string>())
   const composerInitialReadFailure = useRef<string | undefined>(undefined)
   const initialComposerStorage = useRef<ComposerStorageSnapshot | undefined>(
@@ -4572,7 +4559,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // with whole transcripts, and reading ahead there would bring long ones whole.
   const [windowedHub, setWindowedHub] = useState(false)
   const [eventSocketOpen, setEventSocketOpen] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(() => stayInSessionListRef.current && window.innerWidth <= 960)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarView, setSidebarView] = useState<'sessions' | 'knowledge'>('sessions')
   const sidebarRef = useRef<HTMLElement>(null)
   const sidebarScrimRef = useRef<HTMLButtonElement>(null)
@@ -4977,35 +4964,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setSessionOrderRevision(snapshot.revision)
       setSessionOrder(snapshot.order)
       // A hub that predates hiding sends neither field.
-      const hidden = new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : [])
-      setHiddenSessionKeys(hidden)
+      setHiddenSessionKeys(new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : []))
       setShowHiddenSessions(snapshot.showHidden === true)
       // Nor unread: nothing is.
-      const unread = new Set(Array.isArray(snapshot.unread) ? snapshot.unread : [])
-      unreadSessionKeysRef.current = unread
-      setUnreadSessionKeys(unread)
-      setReadLaterReveal((current) => current && unread.has(current.key) &&
-        hidden.has(current.key) === current.hidden ? current : undefined)
+      unreadSessionKeysRef.current = new Set(Array.isArray(snapshot.unread) ? snapshot.unread : [])
+      setUnreadSessionKeys(unreadSessionKeysRef.current)
       // In the same update, so the session on screen never shows as unread.
       settleReadIntentRef.current()
     },
     [],
   )
   // Categories are hub-owned as well, in a revisioned snapshot of their own.
-  const sessionCategoryListRef = useRef<readonly SessionCategory[]>([])
-  const applyCategoryProjection = useCallback((categories: readonly SessionCategory[]) => {
-    sessionCategoryListRef.current = categories
-    // Retire the reveal on the first change, even if a later snapshot in
-    // the same render batch puts the category back into its original state.
-    setReadLaterReveal((current) => {
-      if (!current) return current
-      const category = sessionCategoryOf(categories, current.key)
-      return category?.id === current.categoryId && category?.collapsed === current.categoryCollapsed
-        ? current : undefined
-    })
-  }, [])
   const sessionCategories = useSessionCategories({
-    onCategoriesChange: applyCategoryProjection,
     onError: (message) => {
       // The report is in the conversation, which a phone's drawer covers.
       setSidebarOpen(false)
@@ -5294,7 +5264,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   const applyInitialSelection = useCallback(
     (loaded: ManagedSession[], answeredFor?: Set<string>) => {
-      if (stayInSessionListRef.current) return
       const requestedKey = initialUrlSelection.current
         ? followReplacementsRef.current(initialUrlSelection.current)
         : undefined
@@ -5747,9 +5716,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
-  const revealedReadLaterKey = !selectedKey && readLaterReveal &&
-    listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
-    ? readLaterReveal.key : undefined
   const navigationView = useMemo(
     () => sessionNavigationView(
       orderedComputers,
@@ -5759,12 +5725,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       sessionFilter,
       { keys: listedHiddenKeys, shown: showHiddenSessions },
       listedUnreadKeys,
-      {
-        categories: categorizedSessions,
-        selectedKey,
-        revealedKey: revealedReadLaterKey,
-        collapsedShows: sessionCategories.collapsedShows,
-      },
+      { categories: categorizedSessions, selectedKey, collapsedShows: sessionCategories.collapsedShows },
     ),
     [
       orderedComputers,
@@ -5777,7 +5738,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       listedUnreadKeys,
       categorizedSessions,
       selectedKey,
-      revealedReadLaterKey,
       sessionCategories.collapsedShows,
     ],
   )
@@ -6755,23 +6715,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }, [knowledgeMode])
 
-  const showReadLaterList = useCallback(() => {
-    stayInSessionListRef.current = true
-    readIntentRef.current = undefined
-    unreadHoldRef.current = undefined
-    selectedKeyStateRef.current = undefined
-    selectedRef.current = undefined
-    pendingOpen.current = undefined
-    readLaterRequestRef.current = undefined
-    setSelectedKey(undefined)
-    setLocationKnowledgeTarget(undefined)
-    setError(undefined)
-    setSidebarView('sessions')
-    setSidebarOpen(window.innerWidth <= 960)
-  }, [])
-
-  // The URL names a session and its Knowledge file. History state distinguishes
-  // a deliberate return to the list from a fresh page that should open a session.
+  // The session and open Knowledge file live in the URL, so reloads, links,
+  // and browser history return to the same reading context.
   useEffect(() => {
     syncSelectionAddressRef.current = () => {
       // Rewriting while sessions are still loading would drop the deep link
@@ -6837,18 +6782,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const intent = historyIntentRef.current
       historyIntentRef.current = 'replace'
-      const readLaterList = !named && stayInSessionListRef.current
-      if (next === `${window.location.pathname}${window.location.search}` &&
-        readLaterList === (window.history.state?.readLaterList === true)) {
+      if (next === `${window.location.pathname}${window.location.search}`) {
         return
       }
-      const state = readLaterList ? { readLaterList: true } : {}
       if (intent === 'push') {
-        window.history.pushState(state, '', next)
+        window.history.pushState({}, '', next)
       } else {
         // Auto-selection and stale links correct the address without leaving
         // a history entry the user never navigated to.
-        window.history.replaceState(state, '', next)
+        window.history.replaceState({}, '', next)
       }
     }
   })
@@ -6870,22 +6812,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const target = readSelectionFromLocation()
       readerHistory.current.steps.length = 0
       historyIntentRef.current = 'replace'
-      if (target.readLaterList) {
-        setReadLaterReveal(undefined)
-        showReadLaterList()
-        return
-      }
       if (!target.selection) {
         setLocationKnowledgeTarget(undefined)
         // An entry that names no session cannot select one, so the address is
         // brought back in step with what is actually open.
         syncSelectionAddressRef.current()
         return
-      }
-      if (stayInSessionListRef.current) {
-        stayInSessionListRef.current = false
-        setReadLaterReveal(undefined)
-        setSidebarOpen(false)
       }
       // Going back to a session that has since been cleared should open what
       // it became rather than nothing.
@@ -6957,7 +6889,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     window.addEventListener('popstate', followHistory)
     return () => window.removeEventListener('popstate', followHistory)
-  }, [rememberOpenedSession, showReadLaterList])
+  }, [rememberOpenedSession])
 
   // Refreshed after every render so the shortcut always sees current state.
   useEffect(() => {
@@ -7688,11 +7620,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Opening another session ends the hold on the last one.
     unreadHoldRef.current = undefined
     readIntentRef.current = undefined
-    if (selectedKey) {
-      stayInSessionListRef.current = false
-      readLaterRequestRef.current = undefined
-      requestReadRef.current(selectedKey)
-    }
+    if (selectedKey) requestReadRef.current(selectedKey)
   }, [selectedKey])
   const selectedTurnRef = useRef<{ key?: string; status?: SessionStatus }>({})
   useEffect(() => {
@@ -8033,8 +7961,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // An upsert can settle the pending ref before this render's fallback runs.
     // Its session membership must come from the same latest snapshot.
     setSelectedKey((current) =>
-      // Respect an intentional return to the list as well as a pending startup choice.
-      !current && (stayInSessionListRef.current || initialChoiceWaiting.current)
+      // The first choice is waiting for the hub to say what was last opened.
+      !current && initialChoiceWaiting.current
         ? current
       // A session still starting is open until it exists or is discarded.
       : isPendingSessionKey(current)
@@ -11630,9 +11558,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
-    readLaterRequestRef.current = undefined
-    stayInSessionListRef.current = false
-    setReadLaterReveal(undefined)
     const key = sessionKey(session)
     const alreadyChosen = key === selectedKeyStateRef.current
     historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
@@ -15108,18 +15033,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // change you asked for reports one: a read that fails on its own just
   // leaves the session unread.
   /** Answers whether the hub took the change; one already on its way is not sent again. */
-  function changeSessionUnread(
-    session: ManagedSession, unread: boolean, requested: boolean, onSaved?: (snapshot: SessionOrderSnapshot) => void,
-  ): Promise<boolean> {
+  function changeSessionUnread(session: ManagedSession, unread: boolean, requested: boolean): Promise<boolean> {
     const key = sessionKey(session)
     if (unreadSavesRef.current.has(key)) return Promise.resolve(false)
     unreadSavesRef.current.set(key, unread)
     setUnreadSaves(new Map(unreadSavesRef.current))
     return (async () => {
       try {
-        const snapshot = await saveSessionUnread(session.computerId, session.id, unread)
-        applySessionOrderSnapshot(snapshot)
-        onSaved?.(snapshot)
+        applySessionOrderSnapshot(await saveSessionUnread(session.computerId, session.id, unread))
         return true
       } catch (caught) {
         void syncSessionOrderRef.current()
@@ -15154,42 +15075,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     else if (unreadHoldRef.current === key) unreadHoldRef.current = undefined
     changeSessionUnread(session, unread, true)
   }
-
-  function readSessionLater(session: ManagedSession) {
-    const key = sessionKey(session)
-    if (unreadSavesRef.current.has(key)) return
-    const request = Symbol()
-    readLaterRequestRef.current = request
-    if (readIntentRef.current?.key === key) readIntentRef.current = undefined
-    void changeSessionUnread(session, true, true, (snapshot) => {
-      if (readLaterRequestRef.current !== request || selectedKeyStateRef.current !== key) return
-      // Release the reader before the save settles a turn-end or visibility read.
-      historyIntentRef.current = 'push'
-      showReadLaterList()
-      const category = sessionCategoryOf(sessionCategoryListRef.current, key)
-      setReadLaterReveal({
-        key,
-        hidden: snapshot.hidden?.includes(key) === true,
-        categoryId: category?.id,
-        categoryCollapsed: category?.collapsed,
-      })
-      readLaterFocusRef.current = key
-    }).then(() => {
-      if (readLaterRequestRef.current === request) readLaterRequestRef.current = undefined
-    })
-  }
-
-  useEffect(() => {
-    const key = readLaterReveal?.key
-    if (!key || readLaterFocusRef.current !== key || selectedKey ||
-      sidebarView !== 'sessions' || (v2Phone && !sidebarOpen)) return
-    readLaterFocusRef.current = undefined
-    const sidebar = sidebarRef.current
-    const row = Array.from(sidebar?.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]') ?? [])
-      .find((button) => button.dataset.sessionKey === key)
-    const target = row ?? sidebar?.querySelector<HTMLElement>('.session-list__heading h2')
-    target?.focus()
-  }, [readLaterReveal, selectedKey, sidebarOpen, sidebarView, v2Phone])
 
   function closeShellView() {
     setShellView(undefined)
@@ -15760,14 +15645,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 filter={sessionFilter}
                 showHidden={showHiddenSessions}
                 showHiddenSaving={savingHiddenVisibility}
-                onQueryChange={(query) => {
-                  setReadLaterReveal(undefined)
-                  setSessionQuery(query)
-                }}
-                onFilterChange={(filter) => {
-                  setReadLaterReveal(undefined)
-                  setSessionFilter(filter)
-                }}
+                onQueryChange={setSessionQuery}
+                onFilterChange={setSessionFilter}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
                 refreshMessage={refreshMessage}
@@ -16213,31 +16092,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span className="header-action-label">Ask</span>
             </button>
           ) : null}
-          {uiV2 && selected ? (
-            <div className="conversation-header__session-entry">
-              <button
-                aria-busy={unreadSaves.has(sessionKey(selected)) || undefined}
-                aria-disabled={unreadSaves.has(sessionKey(selected)) || undefined}
-                aria-label={`Read later: mark ${selected.title} unread and go back to sessions`}
-                className="icon-button read-later"
-                onClick={() => readSessionLater(selected)}
-                title="Read later"
-                type="button"
-              >
-                <Bookmark aria-hidden="true" size={18} />
-                <span className="header-action-label">Read later</span>
-              </button>
-              {v2Phone ? null : (
-                <button aria-label="New session" className="icon-button" onClick={openNewSession} type="button">
-                  <Plus size={21} />
-                </button>
-              )}
-            </div>
-          ) : (
-            <button aria-label="New session" className="icon-button" onClick={openNewSession} type="button">
-              <Plus size={21} />
-            </button>
-          )}
+          <button
+            aria-label="New session"
+            className="icon-button"
+            onClick={openNewSession}
+            type="button"
+          >
+            <Plus size={21} />
+          </button>
           {selected ? (
             <SessionActions key={selectedKey}>
               {uiV2 && selectedSupportsBackgroundTasks ? (

@@ -48,9 +48,8 @@ function message(error: unknown): string {
  * every newer snapshot until the hub answers for them, which is safe because
  * each one sets a value rather than toggling it.
  */
-export function useSessionCategories({ onError, onCategoriesChange }: {
+export function useSessionCategories({ onError }: {
   onError: (message: string) => void
-  onCategoriesChange?: (categories: readonly SessionCategory[]) => void
 }): SessionCategoriesState {
   const [categories, setCategories] = useState<readonly SessionCategory[]>([])
   const [collapsedShows, setCollapsedShows] = useState(DEFAULT_COLLAPSED_CATEGORY_SHOWS)
@@ -81,10 +80,9 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
       }
     }
     shown.current = next
-    onCategoriesChange?.(next)
     setCategories(next)
     setCollapsedShows(shows)
-  }, [onCategoriesChange])
+  }, [])
 
   const apply = useCallback((snapshot: SessionCategoriesSnapshot) => {
     if (snapshot.revision < acknowledged.current.revision) return

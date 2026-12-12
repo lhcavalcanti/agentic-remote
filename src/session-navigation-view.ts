@@ -84,8 +84,6 @@ export interface CategorizedSessions {
   }[]
   /** The open session, which a collapsed category keeps in sight unless it shows counts only. */
   selectedKey?: string
-  /** The row a return to the list is focusing, even if it would otherwise be tucked away. */
-  revealedKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
 }
@@ -141,20 +139,19 @@ export function sessionNavigationView(
     session,
     hidden: hiddenSessions.keys.has(sessionKey(session)),
     unread: unreadSessions.has(sessionKey(session)),
-    revealed: sessionKey(session) === categorized.revealedKey,
     state: sessionPresentation(session, taskSnapshot(backgroundTasks, session), computer.online),
   })
   // Hiding is curation rather than a filter: a hidden session leaves the
   // list, and its counts, unless shown -- or while it needs you, so a
   // question or permission is never out of sight.
   const listed = (entry: ReturnType<typeof classify>) =>
-    entry.revealed || !entry.hidden || hiddenSessions.shown || entry.state.needsAttention
-  const matches = ({ session, state, unread, revealed }: ReturnType<typeof classify>, computer: ComputerSummary) =>
-    revealed || (matchesSessionSearch(session, query, computer.name) &&
+    !entry.hidden || hiddenSessions.shown || entry.state.needsAttention
+  const matches = ({ session, state, unread }: ReturnType<typeof classify>, computer: ComputerSummary) =>
+    matchesSessionSearch(session, query, computer.name) &&
       (filter === 'all' ||
         (filter === 'attention' && state.needsAttention) ||
         (filter === 'working' && state.working) ||
-        (filter === 'unread' && unread)))
+        (filter === 'unread' && unread))
   const inCategory = new Set<string>()
   const shows = categorized.collapsedShows ?? DEFAULT_COLLAPSED_CATEGORY_SHOWS
   const categories = categorized.categories.flatMap(({ category, sessions }) => {
@@ -186,9 +183,6 @@ export function sessionNavigationView(
     ].slice(0, COLLAPSED_CATEGORY_ROWS).map(({ session }) => sessionKey(session)))
     if (shows !== 'none' && included.some(({ session }) => sessionKey(session) === categorized.selectedKey)) {
       kept.add(categorized.selectedKey!)
-    }
-    if (categorized.revealedKey && included.some(({ revealed }) => revealed)) {
-      kept.add(categorized.revealedKey)
     }
     const shown = included.filter(({ session }) => kept.has(sessionKey(session))).map(({ session }) => session)
     return [{

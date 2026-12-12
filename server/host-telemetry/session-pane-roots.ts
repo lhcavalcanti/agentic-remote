@@ -1,24 +1,13 @@
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { parseProcessStat } from './process-proc.js'
-import { execTmux, tmuxSockets, tmuxTarget } from '../tmux-socket-routing.js'
-import { noTmuxServer, tmuxNotInstalled } from '../tmux-errors.js'
 
+const execFileAsync = promisify(execFile)
 const MAX_ANCESTRY_READS = 4096
 const ANCESTRY_YIELD_INTERVAL = 32
 const MAX_RETAINED_ROOTS = 4096
-
-async function listSocketPanes(socket?: string): Promise<string> {
-  try {
-    const { stdout } = await execTmux([
-      'list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}',
-    ], { timeout: 2_000, maxBuffer: 1024 * 1024, socket })
-    return stdout.split('\n').filter(Boolean).map((line) => tmuxTarget(line, socket)).join('\n')
-  } catch (error) {
-    if (tmuxNotInstalled(error) || await noTmuxServer(error)) return ''
-    throw error
-  }
-}
 
 export interface SessionPaneRoot {
   sessionId: string
@@ -38,7 +27,9 @@ export class SessionPaneRoots {
 
   constructor(
     private readonly readStat = async (pid: number) => readFileSync(`/proc/${pid}/stat`, 'utf8'),
-    private readonly listPanes = async () => (await Promise.all(tmuxSockets().map(listSocketPanes))).join('\n'),
+    private readonly listPanes = async () => (await execFileAsync('tmux', [
+      'list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}',
+    ], { timeout: 2_000, maxBuffer: 1024 * 1024 })).stdout,
     private readonly yieldTraversal: () => Promise<void> = () => yieldToEventLoop(),
   ) {}
 

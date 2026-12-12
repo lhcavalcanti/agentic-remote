@@ -84,7 +84,7 @@ export interface CategorizedSessions {
   }[]
   /** The open session, which a collapsed category keeps in sight unless it shows counts only. */
   selectedKey?: string
-  /** The row a return to the list is focusing, even if it would otherwise be tucked away. */
+  /** A listed row a return to Sessions can reveal through a filter or collapsed category. */
   revealedKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
@@ -148,7 +148,7 @@ export function sessionNavigationView(
   // list, and its counts, unless shown -- or while it needs you, so a
   // question or permission is never out of sight.
   const listed = (entry: ReturnType<typeof classify>) =>
-    entry.revealed || !entry.hidden || hiddenSessions.shown || entry.state.needsAttention
+    !entry.hidden || hiddenSessions.shown || entry.state.needsAttention
   const matches = ({ session, state, unread, revealed }: ReturnType<typeof classify>, computer: ComputerSummary) =>
     revealed || (matchesSessionSearch(session, query, computer.name) &&
       (filter === 'all' ||

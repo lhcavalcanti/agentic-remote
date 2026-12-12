@@ -6687,6 +6687,7 @@ describe('App', () => {
     const { container } = render(<App />)
     const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
     expect(await header.findByText('Idle', { exact: true })).toBeVisible()
+    expect(await header.findByRole('button', { name: /^Read later: mark Project chat/ })).toBeVisible()
     await act(async () => {
       MockWebSocket.instances.at(-1)?.onmessage?.({
         data: JSON.stringify({
@@ -6697,6 +6698,7 @@ describe('App', () => {
     })
     expect(await header.findByText('Archived', { exact: true })).toBeVisible()
     expect(header.queryByText('Idle', { exact: true })).not.toBeInTheDocument()
+    expect(header.queryByRole('button', { name: /^Read later:/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toBeDisabled()
   })
 

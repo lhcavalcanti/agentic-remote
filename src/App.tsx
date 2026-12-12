@@ -3958,6 +3958,10 @@ function fallbackSessionKey(
   return fallback ? sessionKey(fallback) : undefined
 }
 
+function canReadLater(session: ManagedSession | undefined): session is ManagedSession {
+  return Boolean(session && session.isOpen !== false && !session.archivedAt && !session.closedAt)
+}
+
 /** The session this browser last opened, as it remembered it. */
 function readStoredLastOpened(): string | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
@@ -6755,6 +6759,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedRef.current = undefined
     pendingOpen.current = undefined
     readLaterRequestRef.current = undefined
+    readLaterFocusRef.current = undefined
     setSelectedKey(undefined)
     setLocationKnowledgeTarget(undefined)
     setError(undefined)
@@ -7683,6 +7688,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (selectedKey) {
       stayInSessionListRef.current = false
       readLaterRequestRef.current = undefined
+      readLaterFocusRef.current = undefined
       requestReadRef.current(selectedKey)
     }
   }, [selectedKey])
@@ -15149,12 +15155,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function readSessionLater(session: ManagedSession) {
     const key = sessionKey(session)
-    if (unreadSavesRef.current.has(key)) return
+    if (!canReadLater(session) || unreadSavesRef.current.has(key)) return
     const request = Symbol()
     readLaterRequestRef.current = request
     if (readIntentRef.current?.key === key) readIntentRef.current = undefined
     void changeSessionUnread(session, true, true, (snapshot) => {
-      if (readLaterRequestRef.current !== request || selectedKeyStateRef.current !== key) return
+      if (readLaterRequestRef.current !== request || selectedKeyStateRef.current !== key ||
+        !canReadLater(selectedRef.current)) return
       // Release the reader before the save settles a turn-end or visibility read.
       historyIntentRef.current = 'push'
       showReadLaterList()
@@ -15172,16 +15179,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   useEffect(() => {
-    const key = readLaterReveal?.key
-    if (!key || readLaterFocusRef.current !== key || selectedKey ||
-      sidebarView !== 'sessions' || (v2Phone && !sidebarOpen)) return
-    readLaterFocusRef.current = undefined
+    const key = readLaterFocusRef.current
     const sidebar = sidebarRef.current
-    const row = Array.from(sidebar?.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]') ?? [])
+    if (!key || selectedKey || sidebarView !== 'sessions' || !sidebar || sidebar.inert ||
+      (v2Phone && (!sidebarOpen || phoneOracleOpen))) return
+    const row = Array.from(sidebar.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]'))
       .find((button) => button.dataset.sessionKey === key)
-    const target = row ?? sidebar?.querySelector<HTMLElement>('.session-list__heading h2')
+    const target = row ?? sidebar.querySelector<HTMLElement>('.session-list__heading h2')
     target?.focus()
-  }, [readLaterReveal, selectedKey, sidebarOpen, sidebarView, v2Phone])
+    if (target === document.activeElement) readLaterFocusRef.current = undefined
+  }, [phoneOracleOpen, readLaterReveal, selectedKey, sidebarOpen, sidebarView, v2Phone])
 
   function closeShellView() {
     setShellView(undefined)
@@ -16205,7 +16212,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span className="header-action-label">Ask</span>
             </button>
           ) : null}
-          {uiV2 && selected ? (
+          {uiV2 && canReadLater(selected) ? (
             <div className="conversation-header__session-entry">
               <button
                 aria-busy={unreadSaves.has(sessionKey(selected)) || undefined}

@@ -421,6 +421,24 @@ describe('categories in the session navigation view', () => {
       .categories[0].sessions).toEqual([first, tucked, waiting])
   })
 
+  it('does not count or reveal a hidden unread session with Include hidden off', () => {
+    const tucked = session('tucked')
+    const grouped = new Map([['one', [first, tucked]]])
+    const keys = new Set(['one:tucked'])
+    const sampleCategories = [lab([tucked])]
+    const view = (shown: boolean, categories: typeof sampleCategories) =>
+      sessionNavigationView(computers, grouped, {}, '', 'unread', { keys, shown }, keys, {
+        categories, revealedKey: 'one:tucked',
+      })
+
+    for (const categories of [[], sampleCategories]) {
+      expect(view(false, categories).visible).toEqual([])
+      expect(view(false, categories).counts).toMatchObject({ all: 1, hidden: 1, unread: 0 })
+      expect(view(true, categories).visible).toEqual([tucked])
+      expect(view(true, categories).counts).toMatchObject({ all: 2, hidden: 1, unread: 1 })
+    }
+  })
+
   it('counts a computer\'s hidden sessions in categories among those it has in categories', () => {
     const tucked = session('tucked')
     const view = sessionNavigationView(computers, new Map([['one', [tucked]]]), {}, '', 'all',

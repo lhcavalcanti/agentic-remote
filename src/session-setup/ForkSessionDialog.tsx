@@ -57,7 +57,7 @@ export function ForkSessionDialog({ parent, pending, onSubmit, onClose }: {
       <form aria-busy={pending} onSubmit={(event) => { event.preventDefault(); void submit() }}>
         <label className="field">
           <span>Name</span>
-          <input className="dialog-input" disabled={pending} maxLength={160} required value={title} onChange={(event) => setTitle(event.target.value)} />
+          <input className="dialog-input" readOnly={pending} maxLength={160} required value={title} onChange={(event) => setTitle(event.target.value)} />
         </label>
         <fieldset className="session-fork-workspace" disabled={pending}>
           <legend>Workspace</legend>

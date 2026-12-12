@@ -26357,6 +26357,32 @@ describe('App', () => {
       await waitFor(() => expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument())
     })
 
+    it('does not reveal the unread row again when another client closes and reopens its category', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      const category = { id: 'reviews', name: 'Reviews', collapsed: false, sessions: [key(session.id)] }
+      hubCategories = { revision: 1, collapsedShows: 'none', categories: [category] }
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      fireEvent.change(nav.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+      await waitFor(() => expect(nav.getByRole('button', { name: /^Project chat, unread,/ })).toHaveFocus())
+
+      act(() => {
+        for (const collapsed of [true, false]) {
+          hubCategories = {
+            ...hubCategories, revision: hubCategories.revision + 1, categories: [{ ...category, collapsed }],
+          }
+          emit({ type: 'session.categories.updated', categories: hubCategories })
+        }
+      })
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+      expect(hubSessionOrder.unread).toContain(key(session.id))
+    })
+
     it('marks a session read when you open it, and leaves the others unread', async () => {
       const third = { ...session, id: 'third-work', title: 'Third work', messages: [] }
       listed([session, other, third], [other.id, third.id])

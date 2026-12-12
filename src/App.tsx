@@ -221,6 +221,7 @@ import {
   newSessionCategoryId,
   sessionCategoryName,
   sessionCategoryOf,
+  type SessionCategory,
   type SessionCategoryChange,
 } from '../shared/session-categories'
 import {
@@ -4988,15 +4989,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     [],
   )
   // Categories are hub-owned as well, in a revisioned snapshot of their own.
+  const sessionCategoryListRef = useRef<readonly SessionCategory[]>([])
+  const applyCategoryProjection = useCallback((categories: readonly SessionCategory[]) => {
+    sessionCategoryListRef.current = categories
+    // Retire the reveal on the first change, even if a later snapshot in
+    // the same render batch puts the category back into its original state.
+    setReadLaterReveal((current) => {
+      if (!current) return current
+      const category = sessionCategoryOf(categories, current.key)
+      return category?.id === current.categoryId && category?.collapsed === current.categoryCollapsed
+        ? current : undefined
+    })
+  }, [])
   const sessionCategories = useSessionCategories({
+    onCategoriesChange: applyCategoryProjection,
     onError: (message) => {
       // The report is in the conversation, which a phone's drawer covers.
       setSidebarOpen(false)
       setError(message)
     },
   })
-  const sessionCategoryListRef = useRef(sessionCategories.categories)
-  sessionCategoryListRef.current = sessionCategories.categories
   // Both are stable; the refs let the event socket's effect reach them.
   const syncSessionCategoriesRef = useRef(sessionCategories.sync)
   const applySessionCategoriesRef = useRef(sessionCategories.apply)
@@ -5730,10 +5742,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
-  const revealCategory = readLaterReveal && sessionCategoryOf(sessionCategories.categories, readLaterReveal.key)
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
-    listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden &&
-    revealCategory?.id === readLaterReveal.categoryId && revealCategory?.collapsed === readLaterReveal.categoryCollapsed
+    listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
     ? readLaterReveal.key : undefined
   const navigationView = useMemo(
     () => sessionNavigationView(
@@ -15002,9 +15012,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     onToggleCategory: (categoryId, collapsed) => {
       const category = sessionCategories.categories.find((entry) => entry.id === categoryId)
       if (!category) return
-      if (collapsed) {
-        setReadLaterReveal((current) => current?.categoryId === categoryId ? undefined : current)
-      }
       changeCategories(
         { type: 'update', categoryId, collapsed },
         `Could not ${collapsed ? 'close' : 'open'} ${category.name}`,

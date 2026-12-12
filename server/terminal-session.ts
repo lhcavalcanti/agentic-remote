@@ -11,7 +11,7 @@ import {
 } from './active-sessions.js'
 import { hasCliCanaryProbeMarker } from './cli-canary.js'
 import { tmuxNotInstalled } from './tmux-errors.js'
-import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket } from './tmux-socket-routing.js'
+import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket, type TmuxLaunchScope } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
   isSessionScopeLauncher,
@@ -116,6 +116,7 @@ export interface TerminalSessionController {
     title: string,
     allowAllPermissions?: boolean,
     runtime?: SessionRuntimeInfo,
+    scope?: TmuxLaunchScope,
   ): Promise<{ sessionName: string; windowId: string }>
   reopen?(
     sessionId: string,
@@ -475,6 +476,7 @@ export class TmuxTerminalSessionController
     title: string,
     allowAllPermissions = true,
     runtime?: SessionRuntimeInfo,
+    scope?: TmuxLaunchScope,
   ): Promise<{ sessionName: string; windowId: string }> {
     return this.launchWindow(
       sessionId,
@@ -483,6 +485,7 @@ export class TmuxTerminalSessionController
       allowAllPermissions,
       runtime,
       false,
+      scope,
     )
   }
 
@@ -510,6 +513,7 @@ export class TmuxTerminalSessionController
     allowAllPermissions: boolean,
     runtime: SessionRuntimeInfo | undefined,
     resumeExisting: boolean,
+    scope?: TmuxLaunchScope,
   ): Promise<{ sessionName: string; windowId: string }> {
     const creation = this.creationQueue.then(() =>
       this.createWindow(
@@ -519,6 +523,7 @@ export class TmuxTerminalSessionController
         allowAllPermissions,
         runtime,
         resumeExisting,
+        scope,
       ),
     )
     this.creationQueue = creation.then(
@@ -2686,8 +2691,9 @@ export class TmuxTerminalSessionController
     allowAllPermissions: boolean,
     runtime?: SessionRuntimeInfo,
     resumeExisting = false,
+    scope?: TmuxLaunchScope,
   ): Promise<{ sessionName: string; windowId: string }> {
-    const socket = await launchTmuxSocket()
+    const socket = scope ? scope.socket : await launchTmuxSocket()
     const sessions = (await listTmuxSessions(socket)).filter(({ name }) => !name.startsWith(PROBE_SESSION_PREFIX))
     const managed = isTmuxSocketLabel(socket)
     const configured = process.env.AGENTIC_REMOTE_TMUX_SESSION?.trim() || (managed ? 'agentic-remote' : '')

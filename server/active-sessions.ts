@@ -4,7 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { DiscoveredSession } from './session-store.js'
 import { tmuxNotInstalled } from './tmux-errors.js'
-import { execTmux, noServerOnTmuxSocket, tmuxSockets } from './tmux-socket-routing.js'
+import { execTmux, noServerOnTmuxSocket, tmuxSockets, type TmuxLaunchScope } from './tmux-socket-routing.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 
 const execFileAsync = promisify(execFile)
@@ -453,8 +453,8 @@ export async function findActiveCopilotSessions(): Promise<ActiveCopilotSessions
   return sessions
 }
 
-export async function stopActiveCopilotSession(sessionId: string): Promise<void> {
-  const processes = (await findActiveProcesses()).filter(
+export async function stopActiveCopilotSession(sessionId: string, scope?: TmuxLaunchScope): Promise<void> {
+  const processes = (await findActiveProcesses(undefined, scope && [scope.socket])).filter(
     (processInfo) => processInfo.sessionId === sessionId,
   )
   for (const processInfo of processes) {

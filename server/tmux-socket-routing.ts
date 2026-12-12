@@ -7,6 +7,11 @@ import { noTmuxServer, socketIdentity } from './tmux-errors.js'
 const execute = promisify(execFile)
 const PATH_SOCKET = 'path:'
 
+/** A captured launch destination, including an explicit default socket. */
+export interface TmuxLaunchScope {
+  socket: string | undefined
+}
+
 function managedTmuxSocket(): string | undefined {
   const label = process.env.AGENTIC_REMOTE_TMUX_SOCKET?.trim()
   if (!label) return undefined

@@ -151,6 +151,17 @@ it('never joins a disposable probe when opening the first managed user window', 
   expect(launches[0]).toEqual(expect.arrayContaining(['new-session', '-s', 'agentic-remote']))
 })
 
+it('honors the captured move destination instead of selecting the socket again', async () => {
+  const calls = await fakeTmux()
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
+  const scope = { socket: await launchTmuxSocket() }
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', undefined)
+  const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+  await expect(controller.create(randomUUID(), '/work', 'Sample', false, undefined, scope))
+    .rejects.toThrow('end of fake launch')
+  expect((await calls())[0].args.slice(0, 3)).toEqual(['-L', 'managed-test', 'list-sessions'])
+})
+
 it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy', '/fixture/link/../legacy'])(
   'discovers both cohorts with legacy socket %s and stops only the requested session', async (legacySocket) => {
   await fakeTmux()
@@ -184,9 +195,10 @@ it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy', '/fi
     const restarted = new TmuxTerminalSessionController()
     await expect(restarted.capture(managed.id)).resolves.toContain('managed-test')
     await expect(restarted.has(legacy.id)).rejects.toThrow('fixture socket is unreadable')
-    vi.stubEnv('FAKE_UNREADABLE_SOCKET', undefined)
-    await stopActiveCopilotSession(managed.id)
+    await expect(stopActiveCopilotSession(managed.id)).rejects.toThrow('fixture socket is unreadable')
+    await stopActiveCopilotSession(managed.id, { socket: 'managed-test' })
     await managed.exited
+    vi.stubEnv('FAKE_UNREADABLE_SOCKET', undefined)
     expect((await findActiveCopilotProcesses()).map(({ sessionId }) => sessionId)).toEqual([legacy.id])
     if (legacySocket !== 'default') {
       // Stage 1 must behave like the old runtime: the unrelated default
@@ -240,9 +252,11 @@ it('addresses the dedicated pane when the default server also has pane %0', asyn
   }
 })
 
-it.skipIf(process.platform !== 'linux')('retains verified attribution on a readable socket when another is unreadable', async () => {
+it.skipIf(process.platform !== 'linux').each([undefined, '/fixture/tab\tsocket', '/fixture/line\nsocket'])(
+  'retains verified attribution when another socket is unreadable (inherited %j)', async (inherited) => {
   await fakeTmux()
-  vi.stubEnv('TMUX', '')
+  vi.stubEnv('TMUX', inherited ?? '')
+  vi.stubEnv('FAKE_LEGACY_SOCKET', inherited)
   vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
   const legacy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
   const exited = once(legacy, 'exit')
@@ -250,15 +264,17 @@ it.skipIf(process.platform !== 'linux')('retains verified attribution on a reada
     await once(legacy, 'spawn')
     const legacyPid = legacy.pid!
     vi.stubEnv('FAKE_LEGACY_PID', String(legacyPid))
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', '1')
+    const legacySocket = await launchTmuxSocket()
     const observed = new SessionPaneRoots()
     for (const [sessionId, socket, pid] of [
-      ['legacy', undefined, legacyPid],
+      ['legacy', legacySocket, legacyPid],
       ['managed', 'managed-test', process.pid],
     ] as const) {
       const start = parseProcessStat(await readFile(`/proc/${pid}/stat`, 'utf8'))!.startTime
       await observed.observe(sessionId, { rootPid: pid, target: tmuxTarget('%0', socket) }, pid, start)
     }
-    vi.stubEnv('FAKE_UNREADABLE_SOCKET', 'default')
+    vi.stubEnv('FAKE_UNREADABLE_SOCKET', inherited ?? 'default')
     expect(await observed.listSessionPaneRoots()).toEqual([
       { sessionId: 'managed', panePid: process.pid, paneStartTime: expect.any(Number) },
     ])

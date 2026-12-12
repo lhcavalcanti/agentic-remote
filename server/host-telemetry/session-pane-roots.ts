@@ -8,14 +8,21 @@ const MAX_ANCESTRY_READS = 4096
 const ANCESTRY_YIELD_INTERVAL = 32
 const MAX_RETAINED_ROOTS = 4096
 
-async function listSocketPanes(socket?: string): Promise<string> {
+function paneEntries(output: string, socket?: string): Array<[string, number]> {
+  return output.split('\n').flatMap((line): Array<[string, number]> => {
+    const [target, pid] = line.split('\t')
+    return target && pid ? [[tmuxTarget(target, socket), Number(pid)]] : []
+  })
+}
+
+async function listSocketPanes(socket?: string): Promise<Array<[string, number]>> {
   try {
     const { stdout } = await execTmux([
       'list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}',
     ], { timeout: 2_000, maxBuffer: 1024 * 1024, socket })
-    return stdout.split('\n').filter(Boolean).map((line) => tmuxTarget(line, socket)).join('\n')
+    return paneEntries(stdout, socket)
   } catch (error) {
-    if (tmuxNotInstalled(error) || await noServerOnTmuxSocket(error, socket)) return ''
+    if (tmuxNotInstalled(error) || await noServerOnTmuxSocket(error, socket)) return []
     throw error
   }
 }
@@ -24,7 +31,7 @@ async function listReachablePanes() {
   const sockets = await tmuxSockets()
   const results = await Promise.allSettled(sockets.map(listSocketPanes))
   return {
-    output: results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []).join('\n'),
+    entries: results.flatMap((result) => result.status === 'fulfilled' ? result.value : []),
     unreadable: new Set(sockets.filter((_, index) => results[index].status === 'rejected')),
   }
 }
@@ -83,13 +90,10 @@ export class SessionPaneRoots {
     if (!this.roots.size) return []
     const observedRoots = [...this.roots.values()]
     try {
-      const { output, unreadable } = this.listPanes
-        ? { output: await this.listPanes(), unreadable: undefined }
+      const { entries, unreadable } = this.listPanes
+        ? { entries: paneEntries(await this.listPanes()), unreadable: undefined }
         : await listReachablePanes()
-      const panes = new Map(output.trim().split('\n').map((line) => {
-        const [target, pid] = line.split('\t')
-        return [target, Number(pid)]
-      }))
+      const panes = new Map(entries)
       const candidates = observedRoots.filter((root) => {
         if (this.roots.get(root.sessionId) !== root) return false
         // An unreadable socket cannot confirm a root, but it cannot prove

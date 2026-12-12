@@ -183,6 +183,7 @@ import {
   type TerminalSendOptions,
   type TerminalSessionController,
 } from './terminal-session.js'
+import { launchTmuxSocket } from './tmux-socket-routing.js'
 import { buildRecoveryBrief } from './recovery-context.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
 import {
@@ -4881,6 +4882,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (loading) {
       await loading
     }
+    // Use the same socket for launch and rollback, even when default is
+    // the selected socket or another server cannot be inventoried.
+    const scope = { socket: await launchTmuxSocket() }
     const active = this.sessions.get(id)
     if (active) {
       // Disconnection would abandon live SDK work. Only a fresh full roster
@@ -4909,6 +4913,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.backgroundTaskSyncs.delete(id)
     this.launchingTerminalSessionIds.add(id)
     this.discoveryGeneration += 1
+    let launchAttempted = false
     try {
       // The retiring SDK can still record permission changes during disconnect.
       let launch = await this.store.readAfterWrites(id)
@@ -4921,20 +4926,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           }
         })
       }
+      launchAttempted = true
       await create.call(this.terminalController,
         id,
         launch.cwd,
         launch.title,
         launch.runtime?.allowAllPermissions === true,
         launch.runtime,
+        scope,
       )
       const migrated = await this.store.setBackend(id, 'terminal')
       this.externalSessionIds.add(id)
       this.publish(migrated)
       return migrated
     } catch (error) {
-      await this.activeSessionStopper(id)
       try {
+        if (launchAttempted) await this.activeSessionStopper(id, scope)
         await this.ensureLoaded(id)
       } catch (rollbackError) {
         throw new AggregateError(

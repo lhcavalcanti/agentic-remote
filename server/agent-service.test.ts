@@ -6201,6 +6201,7 @@ describe('AgentService deletion', () => {
         path.basename(directory),
         effectivePermission,
         expect.objectContaining({ allowAllPermissions: effectivePermission }),
+        expect.any(Object),
       )
       expect(client.session.disconnectCount).toBe(1)
       expect(migrated).toMatchObject({
@@ -6272,6 +6273,7 @@ describe('AgentService deletion', () => {
       expect(terminal.create).toHaveBeenCalledWith(
         created.id, directory, path.basename(directory), true,
         expect.objectContaining({ allowAllPermissions: true }),
+        expect.any(Object),
       )
       expect(moved.runtime?.allowAllPermissions).toBe(true)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
@@ -6311,6 +6313,7 @@ describe('AgentService deletion', () => {
       expect(terminal.create).toHaveBeenCalledWith(
         created.id, directory, path.basename(directory), false,
         expect.objectContaining({ allowAllPermissions: false }),
+        expect.any(Object),
       )
       expect(moved.runtime?.allowAllPermissions).toBe(false)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
@@ -6471,10 +6474,14 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('restores the SDK owner with the same effective policy when a tmux move fails', async () => {
+  it.each([undefined, 'managed'])('restores the SDK owner after a failed move to launch socket %s', async (socket) => {
+    vi.stubEnv('TMUX', undefined)
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', socket)
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', undefined)
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
     const store = new SessionStore(path.join(directory, 'state'))
     const terminal = {
       create: vi.fn(async () => {
@@ -6484,11 +6491,14 @@ describe('AgentService deletion', () => {
       send: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
     }
+    const stopLaunch = vi.fn(async (_id: string, scope?: { socket?: string }) => {
+      if (!scope || scope.socket !== socket) throw new Error('Unrelated socket unreadable')
+    })
     const service = new AgentService(
       store,
       client,
       async () => [],
-      async () => undefined,
+      stopLaunch,
       async () => [],
       async () => undefined,
       terminal,
@@ -6501,6 +6511,11 @@ describe('AgentService deletion', () => {
 
     await expect(service.moveToTerminal(created.id)).rejects.toThrow('tmux creation failed')
 
+    expect(terminal.create).toHaveBeenCalledExactlyOnceWith(
+      created.id, directory, path.basename(directory), false,
+      expect.objectContaining({ allowAllPermissions: false }), { socket },
+    )
+    expect(stopLaunch).toHaveBeenCalledExactlyOnceWith(created.id, { socket })
     expect(client.resumedSessionIds).toEqual([created.id])
     expect(store.backend(created.id)).toBe('sdk')
     expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { DiscoveredSession } from './session-store.js'
 import { noTmuxServer, tmuxNotInstalled } from './tmux-errors.js'
+import { execTmux, tmuxSockets } from './tmux-socket-routing.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 
 const execFileAsync = promisify(execFile)
@@ -227,15 +228,19 @@ async function isCopilotProcess(pid: number): Promise<boolean> {
 }
 
 async function listTmuxPanePids(): Promise<number[]> {
+  return (await Promise.all(tmuxSockets().map(listSocketPanePids))).flat()
+}
+
+async function listSocketPanePids(socket?: string): Promise<number[]> {
   let lastError: unknown
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const { stdout } = await execFileAsync('tmux', [
+      const { stdout } = await execTmux([
         'list-panes',
         '-a',
         '-F',
         '#{pane_pid}',
-      ])
+      ], { socket })
       return stdout
         .split('\n')
         .map((value) => Number.parseInt(value, 10))

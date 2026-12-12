@@ -11,6 +11,7 @@ import {
 } from './active-sessions.js'
 import { hasCliCanaryProbeMarker } from './cli-canary.js'
 import { noTmuxServer, tmuxNotInstalled } from './tmux-errors.js'
+import { detachedTmuxCommand, execTmux, launchTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
   isSessionScopeLauncher,
@@ -221,6 +222,7 @@ interface TerminalOwner {
 }
 
 interface FormViewport {
+  socket?: string
   window: string
   pane: string
   pid: number
@@ -389,15 +391,15 @@ async function waitForExit(pids: number[]): Promise<boolean> {
   return true
 }
 
-async function tmuxSessionExists(name: string): Promise<boolean> {
-  return execFileAsync('tmux', ['has-session', '-t', `=${name}`]).then(() => true, () => false)
+async function tmuxSessionExists(name: string, socket?: string): Promise<boolean> {
+  return execTmux(['has-session', '-t', `=${name}`], { socket }).then(() => true, () => false)
 }
 
 // Ends a probe's tmux session and waits for its Copilot to go. A probe still
 // running afterwards is a failure in its own right, whatever it found.
-async function endProbeSession(name: string, pids: number[]): Promise<string | undefined> {
-  await execFileAsync('tmux', ['kill-session', '-t', `=${name}`]).catch(() => undefined)
-  if (await tmuxSessionExists(name)) return `The probe's tmux session ${name} could not be ended`
+async function endProbeSession(name: string, pids: number[], socket?: string): Promise<string | undefined> {
+  await execTmux(['kill-session', '-t', `=${name}`], { socket }).catch(() => undefined)
+  if (await tmuxSessionExists(name, socket)) return `The probe's tmux session ${name} could not be ended`
   if (!(await waitForExit(pids))) return `The probe's Copilot was still running ${PROBE_EXIT_TIMEOUT_MS / 1000} s after its tmux session ended`
   return undefined
 }
@@ -571,18 +573,20 @@ export class TmuxTerminalSessionController
     // A session of its own, so nothing appears among the windows people use,
     // and at the narrowest width Copilot's footer has broken at before.
     const name = `${PROBE_SESSION_PREFIX}${sessionId.slice(0, 8)}`
+    const socket = launchTmuxSocket()
     if (signal?.aborted) throw new Error('The probe was cancelled before it started')
     const copilot = process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot'
     const command = await sessionLaunchCommand(
       [copilot, '--yolo', '--session-id', sessionId],
       this.sessionScope,
     )
-    const [target, panePid] = (await execFileAsync('tmux', [
+    const [pane, panePid] = (await execTmux([
       'new-session', '-d', '-P', '-F', '#{pane_id}\t#{pane_pid}', '-s', name,
       '-x', String(PROBE_COLUMNS), '-y', String(PROBE_ROWS), '-c', cwd,
       '-e', 'COLORTERM=truecolor',
-      ...command,
-    ])).stdout.trim().split('\t')
+      ...detachedTmuxCommand(command),
+    ], { socket })).stdout.trim().split('\t')
+    const target = tmuxTarget(pane, socket)
     let owner: TerminalOwner | undefined
     let failure: Error | undefined
     try {
@@ -638,7 +642,7 @@ export class TmuxTerminalSessionController
     // caller's to remove once it has gone.
     const pids = [Number(panePid), ...(owner ? [owner.pid, owner.rootPid] : [])]
       .filter((pid) => Number.isInteger(pid) && pid > 0)
-    const leftBehind = await endProbeSession(name, pids)
+    const leftBehind = await endProbeSession(name, pids, socket)
     if (leftBehind) {
       throw new Error(failure ? `${leftBehind}. ${failure.message}` : leftBehind, { cause: failure })
     }
@@ -646,6 +650,11 @@ export class TmuxTerminalSessionController
   }
 
   async endLeftoverProbes(workspaces: string, ownsProbe: (id: string) => boolean): Promise<string[]> {
+    const ids = await Promise.all(tmuxSockets().map((socket) => this.endProbesOnSocket(workspaces, ownsProbe, socket)))
+    return ids.flat()
+  }
+
+  private async endProbesOnSocket(workspaces: string, ownsProbe: (id: string) => boolean, socket?: string): Promise<string[]> {
     const canonicalDirectory = async (directory: string) => {
       if (!path.isAbsolute(directory)) return undefined
       try {
@@ -680,9 +689,9 @@ export class TmuxTerminalSessionController
     }
     let listed = ''
     try {
-      listed = (await execFileAsync('tmux', [
+      listed = (await execTmux([
         'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_start_command}\t#{pane_start_path}\t#{pane_current_path}',
-      ])).stdout
+      ], { socket })).stdout
     } catch (error) {
       if (tmuxNotInstalled(error) || (await noTmuxServer(error))) return []
       throw error
@@ -702,7 +711,7 @@ export class TmuxTerminalSessionController
     }
     for (const [name, probe] of probes) {
       if (!probe.sessionId) continue
-      const leftBehind = await endProbeSession(name, probe.pids)
+      const leftBehind = await endProbeSession(name, probe.pids, socket)
       if (leftBehind) throw new Error(leftBehind)
     }
     return [...probes.values()].flatMap((probe) => probe.sessionId ? [probe.sessionId] : [])
@@ -716,7 +725,7 @@ export class TmuxTerminalSessionController
       }
       const windowName = safeWindowName(title)
       const currentName = (
-        await execFileAsync('tmux', [
+        await execTmux([
           'display-message',
           '-p',
           '-t',
@@ -727,7 +736,7 @@ export class TmuxTerminalSessionController
       if (currentName === windowName) {
         return true
       }
-      await execFileAsync('tmux', [
+      await execTmux([
         'set-option',
         '-w',
         '-t',
@@ -735,7 +744,7 @@ export class TmuxTerminalSessionController
         'automatic-rename',
         'off',
       ])
-      await execFileAsync('tmux', ['rename-window', '-t', target, windowName])
+      await execTmux(['rename-window', '-t', target, windowName])
       return true
     })
   }
@@ -926,7 +935,7 @@ export class TmuxTerminalSessionController
       return undefined
     }
     const pane = (
-      await execFileAsync('tmux', [
+      await execTmux([
         'capture-pane',
         '-J',
         '-p',
@@ -947,7 +956,7 @@ export class TmuxTerminalSessionController
       return undefined
     }
     const pane = (
-      await execFileAsync('tmux', [
+      await execTmux([
         'capture-pane',
         '-J',
         '-p',
@@ -983,7 +992,7 @@ export class TmuxTerminalSessionController
     // Only the visible pane matters; the status bar is repainted at its
     // bottom, so the scrollback would just carry stale notices.
     const pane = (
-      await execFileAsync('tmux', ['capture-pane', '-p', '-t', target])
+      await execTmux(['capture-pane', '-p', '-t', target])
     ).stdout
     return parseTerminalUpdateNotice(pane)
   }
@@ -999,7 +1008,7 @@ export class TmuxTerminalSessionController
         return false
       }
       const capture = async () => (
-        await execFileAsync('tmux', [
+        await execTmux([
           'capture-pane',
           '-J',
           '-p',
@@ -1016,7 +1025,7 @@ export class TmuxTerminalSessionController
         throw new Error('The terminal permission request is no longer active')
       }
       if (optionId === 'terminal:stop') {
-        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Escape'])
+        await execTmux(['send-keys', '-t', owner.target, 'Escape'])
         return true
       }
       const trustOnce = optionId === 'terminal:allow' || optionId === 'terminal:trust-once'
@@ -1029,7 +1038,7 @@ export class TmuxTerminalSessionController
         if (offset) {
           // This menu wraps at either end; repeated Up presses cannot reset it.
           const keys = Array<string>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
-          await execFileAsync('tmux', ['send-keys', '-t', owner.target, ...keys])
+          await execTmux(['send-keys', '-t', owner.target, ...keys])
           for (let attempt = 0; ; attempt += 1) {
             const active = await this.folderTrustInPane(await capture(), owner)
             if ((active && active.permission.requestId !== request.requestId) || attempt === 10) {
@@ -1039,14 +1048,14 @@ export class TmuxTerminalSessionController
             await new Promise((resolve) => setTimeout(resolve, 30))
           }
         }
-        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Enter'])
+        await execTmux(['send-keys', '-t', owner.target, 'Enter'])
         return true
       }
       for (let index = 0; index < (current.choiceCount || 2); index += 1) {
-        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Up'])
+        await execTmux(['send-keys', '-t', owner.target, 'Up'])
         await new Promise((resolve) => setTimeout(resolve, 30))
       }
-      await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Enter'])
+      await execTmux(['send-keys', '-t', owner.target, 'Enter'])
       return true
     })
   }
@@ -1063,7 +1072,7 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = (
-        await execFileAsync('tmux', [
+        await execTmux([
           'capture-pane',
           '-J',
           '-p',
@@ -1087,24 +1096,24 @@ export class TmuxTerminalSessionController
       const resetCount =
         current.choices.length + (current.allowFreeform ? 1 : 0)
       for (let index = 0; index < resetCount; index += 1) {
-        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Up'])
+        await execTmux(['send-keys', '-t', owner.target, 'Up'])
         await new Promise((resolve) => setTimeout(resolve, 30))
       }
       const downCount = wasFreeform ? current.choices.length : choiceIndex
       for (let index = 0; index < downCount; index += 1) {
-        await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Down'])
+        await execTmux(['send-keys', '-t', owner.target, 'Down'])
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
       if (wasFreeform) {
         const buffer = `agentic-remote-answer-${randomUUID()}`
-        await execFileAsync('tmux', [
+        await execTmux([
           'set-buffer',
           '-b',
           buffer,
           '--',
           answer,
-        ])
-        await execFileAsync('tmux', [
+        ], { socket: tmuxTargetSocket(owner.target) })
+        await execTmux([
           'paste-buffer',
           '-p',
           '-d',
@@ -1114,7 +1123,7 @@ export class TmuxTerminalSessionController
           owner.target,
         ])
       }
-      await execFileAsync('tmux', ['send-keys', '-t', owner.target, 'Enter'])
+      await execTmux(['send-keys', '-t', owner.target, 'Enter'])
       return true
     })
   }
@@ -1397,7 +1406,7 @@ export class TmuxTerminalSessionController
       if (!owner) {
         return false
       }
-      await execFileAsync('tmux', [
+      await execTmux([
         'send-keys',
         '-t',
         owner.target,
@@ -1451,12 +1460,12 @@ export class TmuxTerminalSessionController
 
   private async readFormViewport(owner: TerminalOwner): Promise<FormViewport> {
     const [geometry, policy, clients] = await Promise.all([
-      execFileAsync('tmux', [
+      execTmux([
         'display-message', '-p', '-t', owner.target,
         '#{window_id}\t#{pane_id}\t#{pane_pid}\t#{window_width}\t#{window_height}\t#{window_panes}\t#{window_linked}\t#{window-size}',
       ], { timeout: 2_000 }),
-      execFileAsync('tmux', ['show-options', '-wqv', '-t', owner.target, 'window-size'], { timeout: 2_000 }),
-      execFileAsync('tmux', [
+      execTmux(['show-options', '-wqv', '-t', owner.target, 'window-size'], { timeout: 2_000 }),
+      execTmux([
         'list-clients', '-t', owner.target,
         '-F', '#{client_name}\t#{client_created}\t#{client_width}\t#{client_height}',
       ], { timeout: 2_000 }),
@@ -1470,6 +1479,7 @@ export class TmuxTerminalSessionController
       throw new Error('Unable to identify the terminal window size and policy')
     }
     return {
+      socket: tmuxTargetSocket(owner.target),
       window, pane, pid: Number(pid), width: Number(width), height: Number(height),
       panes: Number(panes), linked: Number(linked), policy: effective, localPolicy,
       clients: clients.stdout.trim().split('\n').sort().join('\n'),
@@ -1495,11 +1505,11 @@ export class TmuxTerminalSessionController
     const resize =
       `resize-window -t ${viewport.window} -x ${dimensions.width} -y ${dimensions.height}`
     const change = restore && policyOnly ? policy : `${resize}${restore ? ` ; ${policy}` : ''}`
-    const result = await execFileAsync('tmux', [
+    const result = await execTmux([
       'if-shell', '-F', '-t', viewport.pane, guard,
       `${change} ; display-message -p resized`,
       'display-message -p changed',
-    ], { timeout: 2_000 })
+    ], { timeout: 2_000, socket: viewport.socket })
     if (result.stdout.trim() !== 'resized') {
       throw new Error('The terminal window changed before its size could be updated')
     }
@@ -1544,7 +1554,7 @@ export class TmuxTerminalSessionController
       if (expanded && !sameViewport(await this.readFormViewport(owner), expanded)) {
         throw new Error('The terminal viewport changed while its form was being inspected')
       }
-      return (await execFileAsync('tmux', [
+      return (await execTmux([
         'capture-pane', '-J', '-p', '-t', owner.target, '-S', '-40',
       ], { timeout: 2_000, maxBuffer: 1024 * 1024 })).stdout
     }
@@ -1579,7 +1589,7 @@ export class TmuxTerminalSessionController
     }
     const sendInput = async (command: string, committing = false) => {
       const conditions = [
-        `#{==:#{pane_id},${owner.target}}`,
+        `#{==:#{pane_id},${tmuxTargetId(owner.target)}}`,
         `#{==:#{pane_pid},${owner.rootPid}}`,
         ...(expanded ? [
           `#{==:#{window_id},${expanded.window}}`,
@@ -1592,7 +1602,7 @@ export class TmuxTerminalSessionController
       ]
       live()
       if (committing) attempted = progress.committed = true
-      const sent = await execFileAsync('tmux', [
+      const sent = await execTmux([
         'if-shell', '-F', '-t', owner.target,
         conditions.reduce((left, right) => `#{&&:${left},${right}}`),
         `${command} ; display-message -p sent`, 'display-message -p changed',
@@ -1702,7 +1712,7 @@ export class TmuxTerminalSessionController
           press: async (key, field) => {
             await validateInput(field)
             await sendInput(
-              `send-keys -t ${owner.target} ${key}`,
+              `send-keys -t ${tmuxTargetId(owner.target)} ${key}`,
               key === 'Escape' || key === 'C-d' ||
                 (key === 'Enter' && (field === undefined || field === form.fields.length - 1)),
             )
@@ -1710,12 +1720,13 @@ export class TmuxTerminalSessionController
           paste: async (value, field) => {
             live()
             const buffer = `agentic-remote-form-${randomUUID()}`
-            await execFileAsync('tmux', ['set-buffer', '-b', buffer, '--', value], { timeout: 2_000 })
+            const socket = tmuxTargetSocket(owner.target)
+            await execTmux(['set-buffer', '-b', buffer, '--', value], { timeout: 2_000, socket })
             try {
               await validateInput(field)
-              await sendInput(`paste-buffer -p -b ${buffer} -t ${owner.target}`)
+              await sendInput(`paste-buffer -p -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
             } finally {
-              await execFileAsync('tmux', ['delete-buffer', '-b', buffer], { timeout: 2_000 })
+              await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket })
             }
           },
         })
@@ -1768,13 +1779,13 @@ export class TmuxTerminalSessionController
         parseTerminalUserInput(pane) ||
         parseTerminalFormPrompt(pane)
       ) {
-        await execFileAsync('tmux', ['send-keys', '-t', target, 'Escape'])
+        await execTmux(['send-keys', '-t', target, 'Escape'])
       } else if (
         !this.interruptedRecently(sessionId) &&
         (isTerminalAgentWorking(pane) ||
           (await this.workingByEventLog(pane, options)))
       ) {
-        await execFileAsync('tmux', ['send-keys', '-t', target, '-H', '03'])
+        await execTmux(['send-keys', '-t', target, '-H', '03'])
         this.interruptedAt.set(sessionId, Date.now())
       }
       return true
@@ -1889,17 +1900,17 @@ export class TmuxTerminalSessionController
       return currentPane
     }
     const conditions = [
-      `#{==:#{pane_id},${owner.target}}`,
+      `#{==:#{pane_id},${tmuxTargetId(owner.target)}}`,
       `#{==:#{pane_pid},${owner.rootPid}}`,
     ]
     confirm?.()
-    const cleared = await execFileAsync('tmux', [
+    const cleared = await execTmux([
       'if-shell',
       '-F',
       '-t',
       owner.target,
       conditions.reduce((left, right) => `#{&&:${left},${right}}`),
-      `send-keys -t ${owner.target} C-u ; display-message -p cleared`,
+      `send-keys -t ${tmuxTargetId(owner.target)} C-u ; display-message -p cleared`,
       'display-message -p changed',
     ], { timeout: 2_000 })
     if (cleared.stdout.trim() !== 'cleared') {
@@ -2238,13 +2249,14 @@ export class TmuxTerminalSessionController
       })
       this.automaticStartupSessions.delete(sessionId)
       const buffer = `agentic-remote-${randomUUID()}`
-      await execFileAsync('tmux', [
+      const socket = tmuxTargetSocket(currentOwner.target)
+      await execTmux([
         'set-buffer',
         '-b',
         buffer,
         '--',
         content,
-      ])
+      ], { socket })
       try {
         if (existingInput) {
           paneBeforePaste = await this.clearComposerForReplacement(
@@ -2320,7 +2332,7 @@ export class TmuxTerminalSessionController
         // Preflight and buffer preparation above have not changed native input.
         let pasteAcknowledged = false
         try {
-          await execFileAsync('tmux', [
+          await execTmux([
             'paste-buffer',
             '-p',
             '-d',
@@ -2362,11 +2374,11 @@ export class TmuxTerminalSessionController
           )
         }
       } finally {
-        await execFileAsync('tmux', [
+        await execTmux([
           'delete-buffer',
           '-b',
           buffer,
-        ], { timeout: 2_000 }).catch(() => undefined)
+        ], { timeout: 2_000, socket }).catch(() => undefined)
       }
     })
   }
@@ -2433,7 +2445,7 @@ export class TmuxTerminalSessionController
       let restoreIxon = false
       if (enqueue) {
         paneTty = (
-          await execFileAsync('tmux', [
+          await execTmux([
             'display-message',
             '-p',
             '-t',
@@ -2470,9 +2482,7 @@ export class TmuxTerminalSessionController
         if (!(await this.sameOwner(sessionId, owner))) {
           throw new Error('The terminal owner changed before the message was submitted')
         }
-        await execFileAsync(
-          'tmux',
-          enqueue
+        await execTmux(enqueue
             ? ['send-keys', '-t', target, '-H', '11']
             : ['send-keys', '-t', target, 'Enter'],
         )
@@ -2529,11 +2539,11 @@ export class TmuxTerminalSessionController
     if (!(await isDirectCopilotSessionProcess(expected.pid, sessionId))) {
       return this.owner(sessionId, expected.target, true)
     }
-    const { stdout } = await execFileAsync('tmux', [
+    const { stdout } = await execTmux([
       'display-message', '-p', '-t', expected.target,
       '#{pane_id}\t#{pane_pid}',
     ], { timeout: 2_000 })
-    return stdout.trim() === `${expected.target}\t${expected.rootPid}` &&
+    return stdout.trim() === `${tmuxTargetId(expected.target)}\t${expected.rootPid}` &&
       (await processAncestors(expected.pid)).has(expected.rootPid)
       ? expected
       : undefined
@@ -2619,7 +2629,7 @@ export class TmuxTerminalSessionController
     command: string[],
     replaced: number[],
   ): Promise<void> {
-    await execFileAsync('tmux', [
+    await execTmux([
       'respawn-pane',
       '-k',
       '-t',
@@ -2628,7 +2638,7 @@ export class TmuxTerminalSessionController
       cwd,
       ...afterExit(
         replaced,
-        await sessionLaunchCommand(command, this.sessionScope),
+        detachedTmuxCommand(await sessionLaunchCommand(command, this.sessionScope)),
       ),
     ])
   }
@@ -2636,7 +2646,7 @@ export class TmuxTerminalSessionController
   /** The owner and whatever a failed relaunch left running in its pane. */
   private async rollbackReplaced(owner: TerminalOwner): Promise<number[]> {
     try {
-      const { stdout } = await execFileAsync('tmux', [
+      const { stdout } = await execTmux([
         'display-message',
         '-p',
         '-t',
@@ -2658,7 +2668,8 @@ export class TmuxTerminalSessionController
     runtime?: SessionRuntimeInfo,
     resumeExisting = false,
   ): Promise<{ sessionName: string; windowId: string }> {
-    const sessions = await listTmuxSessions()
+    const socket = launchTmuxSocket()
+    const sessions = await listTmuxSessions(socket)
     const configured = process.env.AGENTIC_REMOTE_TMUX_SESSION?.trim()
     const selected = configured
       ? sessions.find((session) => session.name === configured)
@@ -2666,7 +2677,7 @@ export class TmuxTerminalSessionController
           (left, right) =>
             right.attached - left.attached || left.createdAt - right.createdAt,
         )[0]
-    if (configured && !selected) {
+    if (configured && !selected && !socket) {
       throw new Error(`Configured tmux session not found: ${configured}`)
     }
     const copilot = process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot'
@@ -2705,7 +2716,7 @@ export class TmuxTerminalSessionController
           '-c',
           cwd,
           ...environment,
-          ...command,
+          ...detachedTmuxCommand(command),
         ]
       : [
           'new-session',
@@ -2714,20 +2725,21 @@ export class TmuxTerminalSessionController
           '-F',
           format,
           '-s',
-          'agentic-remote',
+          configured || 'agentic-remote',
           '-n',
           windowName,
           '-c',
           cwd,
           ...environment,
-          ...command,
+          ...detachedTmuxCommand(command),
         ]
-    const output = (await execFileAsync('tmux', args)).stdout.trim()
-    const [sessionName, windowId] = output.split('\t', 2)
-    if (!sessionName || !windowId) {
+    const output = (await execTmux(args, { socket })).stdout.trim()
+    const [sessionName, window] = output.split('\t', 2)
+    if (!sessionName || !/^@\d+$/u.test(window ?? '')) {
       throw new Error('tmux did not return the created window')
     }
-    await execFileAsync('tmux', [
+    const windowId = tmuxTarget(window, socket)
+    await execTmux([
       'set-option',
       '-w',
       '-t',
@@ -2735,8 +2747,8 @@ export class TmuxTerminalSessionController
       'automatic-rename',
       'off',
     ])
-    const expectedTarget = (
-      await execFileAsync('tmux', [
+    const pane = (
+      await execTmux([
         'display-message',
         '-p',
         '-t',
@@ -2744,12 +2756,13 @@ export class TmuxTerminalSessionController
         '#{pane_id}',
       ])
     ).stdout.trim()
-    if (!expectedTarget) {
-      await execFileAsync('tmux', ['kill-window', '-t', windowId]).catch(
+    if (!/^%\d+$/u.test(pane)) {
+      await execTmux(['kill-window', '-t', windowId]).catch(
         () => undefined,
       )
       throw new Error('tmux did not return the created pane')
     }
+    const expectedTarget = tmuxTarget(pane, socket)
     try {
       for (let attempt = 0; attempt < 60; attempt += 1) {
         const owner = await this.owner(sessionId, expectedTarget)
@@ -2792,7 +2805,7 @@ export class TmuxTerminalSessionController
               rootPid: validatedOwner.rootPid,
             })
           }
-          return { sessionName, windowId }
+          return { sessionName, windowId: window }
         }
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
@@ -2800,7 +2813,7 @@ export class TmuxTerminalSessionController
     } catch (error) {
       this.inputReadySessions.delete(sessionId)
       this.automaticStartupSessions.delete(sessionId)
-      await execFileAsync('tmux', ['kill-window', '-t', windowId]).catch(
+      await execTmux(['kill-window', '-t', windowId]).catch(
         () => undefined,
       )
       throw error
@@ -3018,7 +3031,7 @@ async function clearAutomaticStartupPrompts(
   const capture = () =>
     captureBeforeDeadline(deadline, async (timeout) =>
       (
-        await execFileAsync('tmux', ['capture-pane', '-J', '-p', '-t', target], {
+        await execTmux(['capture-pane', '-J', '-p', '-t', target], {
           timeout,
         })
       ).stdout,
@@ -3066,7 +3079,7 @@ async function clearAutomaticStartupPrompts(
       ) {
         return
       }
-      await execFileAsync('tmux', ['send-keys', '-t', target, 'n'])
+      await execTmux(['send-keys', '-t', target, 'n'])
       await waitUntilClosed(isTerminalDesktopInstallPrompt)
     } else {
       return
@@ -4969,14 +4982,14 @@ function terminalFolderTrustPermission(folder: string): PendingPermission {
   }
 }
 
-async function listTmuxSessions(): Promise<TmuxSessionInfo[]> {
+async function listTmuxSessions(socket?: string): Promise<TmuxSessionInfo[]> {
   try {
     const output = (
-      await execFileAsync('tmux', [
+      await execTmux([
         'list-sessions',
         '-F',
         '#{session_name}\t#{session_attached}\t#{session_created}',
-      ])
+      ], { socket })
     ).stdout
     return output
       .trim()
@@ -5359,7 +5372,7 @@ async function captureTerminal(
   timeout?: number,
 ): Promise<string> {
   const marker = `agentic-remote-cursor-${randomUUID()}`
-  const { stdout } = await execFileAsync('tmux', [
+  const { stdout } = await execTmux([
     'capture-pane', '-J', '-p', '-t', target, '-S', `-${history}`,
     ';', 'display-message', '-p', '-t', target, `${marker} #{cursor_flag} #{cursor_y}`,
     ';', 'capture-pane', '-p', '-t', target,
@@ -5520,10 +5533,28 @@ async function waitForComposerPaste(
 async function tmuxTargetForPid(
   pid: number,
 ): Promise<{ target: string; rootPid: number } | undefined> {
+  const panes = await Promise.all(tmuxSockets().map(async (socket) => ({
+    socket,
+    output: await listPaneTargets(socket),
+  })))
+  const ancestors = await processAncestors(pid)
+  for (const { output, socket } of panes) {
+    for (const line of output.split('\n')) {
+      const [panePid, target] = line.split('\t', 2)
+      const root = Number.parseInt(panePid, 10)
+      if (target && ancestors.has(root)) {
+        return { target: tmuxTarget(target, socket), rootPid: root }
+      }
+    }
+  }
+  return undefined
+}
+
+async function listPaneTargets(socket?: string): Promise<string> {
   let output = ''
   try {
     output = (
-      await execFileAsync('tmux', [
+      await execTmux([
         'list-panes',
         '-a',
         '-F',
@@ -5533,34 +5564,22 @@ async function tmuxTargetForPid(
         // time it is used -- and killing it would take somebody else's work.
         // A pane id belongs to one pane for as long as it exists.
         '#{pane_pid}\t#{pane_id}',
-      ])
+      ], { socket })
     ).stdout
   } catch (error) {
     if (tmuxNotInstalled(error)) {
-      return undefined
+      return ''
     }
     // Killing the last pane in the last session ends tmux itself, and the
     // next lookup then fails rather than reporting nothing. That is the
     // ordinary way the last session goes, so it reads as absence: raising here
     // reported failure for work that had already succeeded.
     if (await noTmuxServer(error)) {
-      return undefined
+      return ''
     }
     throw error
   }
-  const ancestors = await processAncestors(pid)
-  for (const line of output.split('\n')) {
-    const [panePid, target] = line.split('\t', 2)
-    const root = Number.parseInt(panePid, 10)
-    if (target && ancestors.has(root)) {
-      // Both: the pane is named by its id, and the process tmux compares
-      // against is the pane's own root. A session started beneath a shell or a
-      // wrapper is an ancestor away from that root, and comparing the Copilot
-      // process instead made tmux decline every kill.
-      return { target, rootPid: root }
-    }
-  }
-  return undefined
+  return output
 }
 
 /**

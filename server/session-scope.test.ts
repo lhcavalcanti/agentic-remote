@@ -19,6 +19,7 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
 
 // Written out by hand: what tmux has to be asked to run.
 const scope = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'OOMPolicy=continue', '--']
+const cleanEnv = ['/usr/bin/env', '-u', 'TMUX', '-u', 'TMUX_PANE', '--']
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -117,7 +118,7 @@ describe.each([
 
     await expect(controller.create(sessionId, '/work', 'Window', true)).rejects.toThrow('stopped at the launch')
 
-    expect(launched(launch())).toEqual([...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
+    expect(launched(launch())).toEqual([...cleanEnv, ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
   })
 
   it('reopens a session as the first tmux session', async () => {
@@ -129,7 +130,7 @@ describe.each([
     await expect(controller.reopen(sessionId, '/work', 'Session', false, { model: 'fixture' }))
       .rejects.toThrow('stopped at the launch')
 
-    expect(launched(launch())).toEqual([...prefix, '/opt/copilot', '--resume', sessionId, '--model', 'fixture'])
+    expect(launched(launch())).toEqual([...cleanEnv, ...prefix, '/opt/copilot', '--resume', sessionId, '--model', 'fixture'])
   })
 
   it('relaunches a session in its pane once the old Copilot has gone', async () => {
@@ -150,7 +151,7 @@ describe.each([
     // The wait for the old Copilot comes first, and starts the session after.
     expect(respawn[6]).toBe('/bin/sh')
     expect(respawn.slice(respawn.indexOf('agentic-remote-relaunch') + 1)).toEqual([
-      '42', ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId,
+      '42', ...cleanEnv, ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId,
     ])
   })
 
@@ -161,7 +162,7 @@ describe.each([
 
     await expect(controller.probeStartup(sessionId, '/work')).rejects.toThrow('stopped at the launch')
 
-    expect(launched(launch())).toEqual([...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
+    expect(launched(launch())).toEqual([...cleanEnv, ...prefix, '/opt/copilot', '--yolo', '--session-id', sessionId])
   })
 })
 

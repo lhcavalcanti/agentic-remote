@@ -3962,6 +3962,13 @@ function canReadLater(session: ManagedSession | undefined): session is ManagedSe
   return Boolean(session && session.isOpen !== false && !session.archivedAt && !session.closedAt)
 }
 
+function findReadLaterFocusTarget(sidebar: HTMLElement | null, key: string | undefined) {
+  if (!sidebar || !key) return
+  const rows = sidebar.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]')
+  return Array.from(rows).find((button) => button.dataset.sessionKey === key) ??
+    sidebar.querySelector<HTMLElement>('.session-list__heading h2')
+}
+
 /** The session this browser last opened, as it remembered it. */
 function readStoredLastOpened(): string | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
@@ -4649,7 +4656,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             legacyKnowledgeFallback,
           ].filter(Boolean).join(', '),
         ) ?? []).filter((button) => !button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings')]
-        : [shell?.querySelector<HTMLElement>(target)]
+        : target === 'read-later'
+          ? [findReadLaterFocusTarget(sidebarRef.current, readLaterFocusRef.current)]
+          : [shell?.querySelector<HTMLElement>(target)]
       for (const element of candidates) {
         if (!element?.isConnected || !element.getClientRects().length || element.closest('[inert]') ||
           (drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)'))) continue
@@ -4657,8 +4666,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           frame = requestAnimationFrame(restoreFocus)
           return
         }
-        element.focus({ preventScroll: true })
-        if (document.activeElement === element) break
+        element.focus({ preventScroll: target !== 'read-later' })
+        if (document.activeElement === element) {
+          if (target === 'read-later') readLaterFocusRef.current = undefined
+          break
+        }
       }
       cancel()
     }
@@ -4671,7 +4683,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     settingsExitFocus.current = { target, from: document.activeElement }
   }
   function closeAppSettings() {
-    if (settingsUsedV2.current) requestSettingsExitFocus('opener')
+    const returningToReadLater = uiV2 && readLaterFocusRef.current !== undefined && sidebarView === 'sessions' &&
+      (!v2Phone || sidebarOpen)
+    if (settingsUsedV2.current) requestSettingsExitFocus(returningToReadLater ? 'read-later' : 'opener')
     setSettingsOpen(false)
   }
   const navigationWidth = sidebarWidth + railWidth
@@ -15182,14 +15196,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const key = readLaterFocusRef.current
     const sidebar = sidebarRef.current
-    if (!key || selectedKey || modalOpen || sidebarView !== 'sessions' || !sidebar || sidebar.inert ||
+    if (!uiV2 || !key || selectedKey || modalOpen || settingsOpen || sidebarView !== 'sessions' || !sidebar || sidebar.inert ||
       (v2Phone && (!sidebarOpen || phoneOracleOpen))) return
-    const row = Array.from(sidebar.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]'))
-      .find((button) => button.dataset.sessionKey === key)
-    const target = row ?? sidebar.querySelector<HTMLElement>('.session-list__heading h2')
+    const target = findReadLaterFocusTarget(sidebar, key)
     target?.focus()
     if (target === document.activeElement) readLaterFocusRef.current = undefined
-  }, [modalOpen, phoneOracleOpen, readLaterReveal, selectedKey, sidebarOpen, sidebarView, v2Phone])
+  }, [modalOpen, phoneOracleOpen, readLaterReveal, selectedKey, settingsOpen, sidebarOpen, sidebarView, uiV2, v2Phone])
 
   function closeShellView() {
     setShellView(undefined)

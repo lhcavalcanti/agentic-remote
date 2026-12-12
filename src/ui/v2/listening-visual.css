@@ -64,6 +64,8 @@
 }
 
 :root[data-ui="v2"] .listening-stage {
+  --listening-follow-space: calc(max(40px, var(--target-min), var(--listening-dock-width, 0px))
+    + max(var(--space-4), var(--app-safe-area-right)) + var(--space-2));
   container: listening-stage / size;
   grid-area: timeline;
   z-index: 2;
@@ -79,11 +81,23 @@
 }
 
 :root[data-ui="v2"] .listening-stage[data-oracle-open] {
-  margin-inline-end: max(0px, calc(var(--oracle-panel-width) - var(--listening-stage-beyond, 0px)));
+  --listening-oracle-cover: max(0px, calc(var(--oracle-panel-width) - var(--listening-stage-beyond, 0px)));
 }
 
 :root[data-ui="v2"] .workspace--docked .listening-stage[data-oracle-open] {
   --listening-stage-beyond: var(--knowledge-width);
+}
+
+:root[data-ui="v2"] .listening-stage:not(.listening-stage--oracle) {
+  margin-right: calc(var(--listening-oracle-cover, 0px) + var(--listening-dock-space, 0px));
+}
+
+:root[data-ui="v2"] .timeline-dock:has(> .timeline-follow__button) + .listening-stage {
+  --listening-dock-space: var(--listening-follow-space);
+}
+
+:root[data-ui="v2"] .timeline-dock:has(> .oracle-bubble) + .listening-stage {
+  --listening-dock-width: 64px;
 }
 
 :root[data-ui="v2"] .listening-stage--oracle {
@@ -92,7 +106,7 @@
 }
 
 :root[data-ui="v2"] .manager-transcript__follow + .listening-stage--oracle {
-  right: calc(max(40px, var(--target-min)) + max(var(--space-4), var(--app-safe-area-right)) + var(--space-2));
+  right: var(--listening-follow-space);
 }
 
 :root[data-ui="v2"] :is(.timeline, .manager-transcript, .manager-empty):focus-within ~ .listening-stage {

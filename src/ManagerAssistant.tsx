@@ -1482,7 +1482,8 @@ export function ManagerAssistant({
     : 'Copilot default model'
   const listeningStage = listeningVisual?.variant === 'center' ? (
     <ListeningStage oracle source={listeningVisual.source} seconds={dictation.seconds}
-      onStop={dictation.stop} microphone={microphoneRef} phone={phoneEnterCreatesNewline()} />
+      onStop={dictation.stop} microphone={microphoneRef} phone={phoneEnterCreatesNewline()}
+      yieldToRequest={Boolean(pendingConfirmations)} />
   ) : null
   const showTranscript = transcript.length > 0 || Boolean(streaming || working)
   const emptyConversation = showTranscript ? null : (

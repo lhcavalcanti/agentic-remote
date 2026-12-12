@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import type { ManagerMessage } from '../shared/manager'
 import { captureOutputDirectory } from './fixture-frontend'
 import { installFakeDictationCapture } from './fixtures/fake-dictation'
 import {
@@ -109,6 +110,64 @@ test.describe('v2-listening visuals on a phone', () => {
       await expect(follow).toBeHidden()
       await stop.tap()
       await expect(stop).toBeHidden()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('v2-listening Oracle yields to an arriving close confirmation', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 510 })
+    const { fixture } = await prepareCenter(page, baseURL!, 'I found the draft notes.')
+    try {
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await oracle.getByRole('button', { name: 'Dictate to Oracle' }).tap()
+      const stop = oracle.getByRole('button', { name: 'Stop', exact: true })
+      await expect(stop).toBeVisible()
+      await stop.focus()
+      const request = {
+        id: 'fixture-close', role: 'activity', content: 'Close the draft notes session?', createdAt: FIXTURE_NOW,
+        confirmation: { kind: 'close-session', computerId: 'fixture-studio', sessionId: SELECTED_SESSION_ID,
+          title: 'Draft notes', state: 'pending' },
+      } satisfies ManagerMessage
+      fixture.emit({ type: 'manager.message', message: request })
+      await expect(oracle.getByRole('button', { name: 'Keep it', exact: true })).toBeInViewport()
+      await expect(stop).toBeHidden()
+      const mic = oracle.getByRole('button', { name: 'Stop dictation', exact: true })
+      await expect(mic).toBeFocused()
+      fixture.emit({ type: 'manager.message', message: {
+        ...request, confirmation: { ...request.confirmation, state: 'declined' },
+      } })
+      await expect(stop).toBeVisible()
+      await mic.tap()
+      await expect(oracle.getByRole('button', { name: 'Dictate to Oracle' })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('v2-listening session separates Center Stop and Scroll to latest on a short narrow phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 470 })
+    const { fixture, state } = await prepareCenter(page, baseURL!)
+    try {
+      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+      fixture.emit({ type: 'session.upserted', session: {
+        ...session, revision: (session.revision ?? 0) + 1,
+        messages: [{
+          id: 'fixture-listening-transcript', role: 'assistant', createdAt: FIXTURE_NOW,
+          content: 'Review the next item in the fictional checklist.\n\n'.repeat(28),
+        }],
+      } })
+      await expect(page.getByText('Review the next item in the fictional checklist.').first()).toBeVisible()
+      await page.getByRole('button', { name: 'Start microphone recording' }).tap()
+      const stop = page.getByRole('button', { name: 'Stop', exact: true })
+      await expect(stop).toBeInViewport({ ratio: 1 })
+      await page.locator('.timeline').evaluate((element) => { element.scrollTop = 0 })
+      const follow = page.getByRole('button', { name: 'Scroll to latest', exact: true })
+      await expect(follow).toBeInViewport({ ratio: 1 })
+      const a = (await stop.boundingBox())!
+      const b = (await follow.boundingBox())!
+      expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true)
+      await stop.tap()
+      await expect(stop).toBeHidden()
+      await follow.tap()
+      await expect(follow).toBeHidden()
     } finally { fixture.assertHealthy() }
   })
 

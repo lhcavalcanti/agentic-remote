@@ -95,6 +95,9 @@ export function ListeningStage({ source, seconds, onStop, microphone, phone, ora
     if (!button || typeof ResizeObserver === 'undefined') return
     let ownedFocus = document.activeElement === button
     const trackFocus = (event: FocusEvent) => { ownedFocus = event.target === button }
+    const releaseFocus = () => {
+      if (button.getClientRects().length) ownedFocus = false
+    }
     // Observe the button itself: a container query can hide it without resizing the window.
     const observer = new ResizeObserver(() => {
       if (!ownedFocus || button.getClientRects().length) return
@@ -104,10 +107,12 @@ export function ListeningStage({ source, seconds, onStop, microphone, phone, ora
       }
     })
     document.addEventListener('focusin', trackFocus)
+    button.addEventListener('blur', releaseFocus)
     observer.observe(button)
     return () => {
       observer.disconnect()
       document.removeEventListener('focusin', trackFocus)
+      button.removeEventListener('blur', releaseFocus)
     }
   }, [microphone])
 

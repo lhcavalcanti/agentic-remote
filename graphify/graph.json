@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "fbadfb469d6cdbc75f116f651de7550fa3b8e6fb",
+  "built_at_commit": "29e6ec86cd02bd82c00b3b608edf8484bc9611d3",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -11429,7 +11429,7 @@
       "relation": "contains",
       "source": "e2e_live_dictation_pw",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L470",
+      "source_location": "L478",
       "target": "e2e_live_dictation_pw_open",
       "weight": 1.0
     },
@@ -11462,7 +11462,7 @@
       "relation": "contains",
       "source": "e2e_live_dictation_pw",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L497",
+      "source_location": "L505",
       "target": "e2e_live_dictation_pw_shot",
       "weight": 1.0
     },
@@ -11583,7 +11583,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_open",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L472",
+      "source_location": "L480",
       "target": "e2e_fixtures_fake_dictation_installfakedictationcapture",
       "weight": 1.0
     },
@@ -11595,7 +11595,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_open",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L473",
+      "source_location": "L481",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -11619,7 +11619,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_shot",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L500",
+      "source_location": "L508",
       "target": "e2e_fixture_frontend_captureoutputdirectory",
       "weight": 1.0
     },
@@ -327335,7 +327335,7 @@
       "relation": "calls",
       "source": "src_dictation_listeningvisual_listeningstage",
       "source_file": "src/dictation/ListeningVisual.tsx",
-      "source_location": "L126",
+      "source_location": "L131",
       "target": "src_voice_recorder_recordingduration",
       "weight": 1.0
     },
@@ -389853,7 +389853,7 @@
       "label": "open()",
       "norm_label": "open()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L470"
+      "source_location": "L478"
     },
     {
       "_origin": "ast",
@@ -389888,7 +389888,7 @@
       "label": "shot()",
       "norm_label": "shot()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L497"
+      "source_location": "L505"
     },
     {
       "_origin": "ast",

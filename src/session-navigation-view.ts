@@ -115,6 +115,50 @@ export interface HiddenSessions {
   shown: boolean
 }
 
+export interface SessionForkRow {
+  session: ManagedSession
+  children: SessionForkRow[]
+}
+
+/** Group only the rows this section already shows; do not change filtering or counts. */
+export function groupSessionForks(sessions: readonly ManagedSession[]): SessionForkRow[] {
+  const rows = new Map<string, SessionForkRow>(sessions.map((session) =>
+    [sessionKey(session), { session, children: [] }]))
+  const parents = new Map<string, string>()
+  for (const [key, { session }] of rows) {
+    if (!session.forkedFrom) continue
+    const parent = `${session.computerId}:${session.forkedFrom.sessionId}`
+    if (parent !== key && rows.has(parent)) parents.set(key, parent)
+  }
+  const checked = new Set<string>()
+  for (const key of parents.keys()) {
+    const path = new Set<string>()
+    let current: string | undefined = key
+    while (current !== undefined && !checked.has(current)) {
+      if (path.has(current)) {
+        // Broken ancestry must never hide a row or create a render loop.
+        const cycleStart = current
+        do {
+          const next: string = parents.get(current)!
+          parents.delete(current)
+          current = next
+        } while (current !== cycleStart)
+        break
+      }
+      path.add(current)
+      current = parents.get(current)
+    }
+    for (const visited of path) checked.add(visited)
+  }
+  const roots: SessionForkRow[] = []
+  for (const [key, row] of rows) {
+    const parent = parents.get(key)
+    if (parent !== undefined) rows.get(parent)!.children.push(row)
+    else roots.push(row)
+  }
+  return roots
+}
+
 const noHiddenSessions: HiddenSessions = { keys: new Set(), shown: false }
 const noUnreadSessions: ReadonlySet<string> = new Set()
 const noCategories: CategorizedSessions = { categories: [] }

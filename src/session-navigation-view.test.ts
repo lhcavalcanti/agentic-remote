@@ -3,6 +3,7 @@ import type { ComputerSummary, ManagedSession } from '../shared/contracts'
 import type { CollapsedCategoryShows } from '../shared/session-categories'
 import {
   categoryNewSession,
+  groupSessionForks,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -24,6 +25,37 @@ const last: ManagedSession = {
   pendingUserInput: { requestId: 'question', question: 'Which file?', choices: ['One'], allowFreeform: true },
 }
 const grouped = new Map([['one', [first, hidden]], ['two', [last]]])
+
+describe('fork groups for visible Sessions rows', () => {
+  const child = (id: string, parent: ManagedSession): ManagedSession => ({
+    ...first, id, title: id,
+    forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: '2026-09-02T00:00:00Z' },
+  })
+
+  it('groups visible children by same-computer parent, preserving peer and child order', () => {
+    const secondFork = child('second fork', first)
+    const firstFork = child('first fork', first)
+    const grandchild = child('grandchild', firstFork)
+    const lookalike = { ...first, computerId: 'two' }
+    expect(groupSessionForks([secondFork, lookalike, first, firstFork, grandchild])).toEqual([
+      { session: lookalike, children: [] },
+      { session: first, children: [
+        { session: secondFork, children: [] },
+        { session: firstFork, children: [{ session: grandchild, children: [] }] },
+      ] },
+    ])
+    // Searching or closing can remove the parent from this view.
+    expect(groupSessionForks([lookalike, firstFork])).toEqual([
+      { session: lookalike, children: [] }, { session: firstFork, children: [] },
+    ])
+  })
+
+  it('keeps rows visible when malformed ancestry forms a cycle', () => {
+    const a = child('a', { ...first, id: 'b' })
+    const b = child('b', a)
+    expect(groupSessionForks([a, b])).toEqual([{ session: a, children: [] }, { session: b, children: [] }])
+  })
+})
 
 describe('shared session navigation view', () => {
   it('hides archived records from every roster count without treating them as deleted', () => {

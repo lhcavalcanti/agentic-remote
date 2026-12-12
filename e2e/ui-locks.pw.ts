@@ -3611,37 +3611,46 @@ test.describe('v2-sessions coarse targets', () => {
     }
   })
 
-  test('Read later restores row focus instead of Settings after the page closes', async ({ page, baseURL }) => {
-    await page.setViewportSize({ width: 320, height: phone.viewport.height })
-    const fixture = await openScene(page, baseURL, 'v2-sessions-header')
-    let finishSave!: () => void
-    const pending = new Promise<void>((resolve) => { finishSave = resolve })
-    try {
-      await page.route('**/api/session-order/**', async (route) => {
-        if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
-        await route.fallback()
-      })
-      const readLater = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
-      await readLater.tap()
-      await expect(readLater).toBeDisabled()
-      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Settings', exact: true }).tap()
-      const settings = page.getByRole('main', { name: 'App settings', exact: true })
-      await expect(settings).toBeVisible()
-      finishSave()
-      const drawer = page.locator('.sidebar')
-      await expect(drawer).toHaveClass(/sidebar--open/)
-      await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
-      const row = drawer.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })
-      await expect(row).toBeFocused()
-      // Settings restores its opener after the page has repainted.
-      await page.evaluate(() => new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
-      await expect(row).toBeFocused()
-    } finally {
-      finishSave()
-      fixture.assertHealthy()
-    }
-  })
+  for (const exit of ['Close settings', 'Sessions tap', 'Sessions Enter'] as const) {
+    test(`Read later restores row focus after exiting Settings with ${exit}`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: exit === 'Close settings' ? 320 : 390, height: phone.viewport.height })
+      const fixture = await openScene(page, baseURL, 'v2-sessions-header')
+      let finishSave!: () => void
+      const pending = new Promise<void>((resolve) => { finishSave = resolve })
+      try {
+        await page.route('**/api/session-order/**', async (route) => {
+          if (route.request().method() === 'PUT' && route.request().postDataJSON().unread === true) await pending
+          await route.fallback()
+        })
+        const readLater = page.getByRole('button', { name: /^Read later: mark Plan the knowledge workspace/ })
+        await readLater.tap()
+        await expect(readLater).toBeDisabled()
+        const bar = page.getByRole('navigation', { name: 'Phone navigation' })
+        await bar.getByRole('button', { name: 'Settings', exact: true }).tap()
+        const settings = page.getByRole('main', { name: 'App settings', exact: true })
+        await expect(settings).toBeVisible()
+        finishSave()
+        const drawer = page.locator('.sidebar')
+        await expect(drawer).toHaveClass(/sidebar--open/)
+        if (exit === 'Close settings') {
+          await settings.getByRole('button', { name: 'Close settings', exact: true }).click()
+        } else {
+          const sessions = bar.getByRole('button', { name: 'Sessions', exact: true })
+          if (exit === 'Sessions tap') await sessions.tap()
+          else await sessions.press('Enter')
+        }
+        const row = drawer.getByRole('button', { name: /^Plan the knowledge workspace, unread,/ })
+        await expect(row).toBeFocused()
+        // Settings restores its fallback focus after the page has repainted.
+        await page.evaluate(() => new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        await expect(row).toBeFocused()
+      } finally {
+        finishSave()
+        fixture.assertHealthy()
+      }
+    })
+  }
 
   for (const width of [320, 820]) {
     test(`keeps the scheduled run and Hide targets separate at ${width}px`, async ({ page, baseURL }) => {

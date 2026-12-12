@@ -810,9 +810,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 312,
+  "communities": 291,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32461,
+  "edges": 32465,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -964,7 +964,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "ca3ebe145c25bc7ca3c260f90f1172100bf0b1b906ceff18779e31d7f34ccfda",
+    "e2e/ui-locks.pw.ts": "eb98c653630cf4761ff4815086c711aa6fbdaaffc0d6bbf6d3309c16a104b88d",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1709,7 +1709,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "911bbab15d570fa5452bdb437b1a4cedc5062777b6b5d3e38acebd41f162f705",
-    "src/App.tsx": "8fec58f1e0b8af57e52fa2dc3c200637b4ca35e8e1f2edf9f37fa63ade77d093",
+    "src/App.tsx": "094d99c693c42d9f79ddf67a88a97fe6a0b882f9d9623599f4441c176049bbdc",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2021,7 +2021,7 @@
     "vite.config.ts": "72bf5f8a4e94dec54e33e059a46b31b4c206947254c17e727a9e1bb5516c6ac9"
   },
   "mode": "local-ast-only",
-  "nodes": 11173,
+  "nodes": 11174,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2419,14 +2419,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "bacbc4855e10c7475c345a2e65dd1a06d74ac178ab9bc9dba90339e61f5efb1c",
-    "communities.json": "7980354043e1688bfd2fbd1d438fcca8c08b6e7787494c9813c80395056fb02d",
-    "graph.html": "4dec13043521cefca2e816a45b1bf902bc689e395a2beb3ec87137d57d4a83be",
-    "graph.json": "7c51915839e04b653b2ba700f4b12abe87d9d98cd15cca0224703ce8beaa59aa"
+    "GRAPH_REPORT.md": "e0994251b42ee5b7df80ee4a624605012bf05d9b65242dfc55d53b5a34cc743d",
+    "communities.json": "8898cb06066be8bfe074ccba7137bfa5798e3e2a74737d51ba2e0d7adad2ad32",
+    "graph.html": "d60c88f508df79904205bd38618753390999433539cc527dda9e64de4cf4c564",
+    "graph.json": "bca5298703c21f87c79a24710d64d3a548e6a57d8ca28bcf38bff4a36d1d19fe"
   },
   "schema_version": 1,
-  "source_commit": "aa7b9c5775bd51dcf519206af6d75d6e0aa0d5da",
-  "source_fingerprint": "93466dc3fd1924c9cd6b2bcd43fb7050a4efaae835deb9037fb57af2e6ea43e7",
+  "source_commit": "893facebbc7650ac7b634b586e8c81ff1b9072ab",
+  "source_fingerprint": "b9b568bb01828e40dd35b8cb848ecb1eba617a1bbc772092a83ee74e23c38359",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
     "src/App.tsx"

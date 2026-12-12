@@ -4682,10 +4682,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function requestSettingsExitFocus(target: string) {
     settingsExitFocus.current = { target, from: document.activeElement }
   }
+  function requestSettingsSessionsFocus(fallback?: string) {
+    const target = uiV2 && readLaterFocusRef.current !== undefined ? 'read-later' : fallback
+    if (target) requestSettingsExitFocus(target)
+  }
   function closeAppSettings() {
-    const returningToReadLater = uiV2 && readLaterFocusRef.current !== undefined && sidebarView === 'sessions' &&
-      (!v2Phone || sidebarOpen)
-    if (settingsUsedV2.current) requestSettingsExitFocus(returningToReadLater ? 'read-later' : 'opener')
+    if (settingsUsedV2.current) {
+      if (sidebarView === 'sessions' && (!v2Phone || sidebarOpen)) requestSettingsSessionsFocus('opener')
+      else requestSettingsExitFocus('opener')
+    }
     setSettingsOpen(false)
   }
   const navigationWidth = sidebarWidth + railWidth
@@ -15211,7 +15216,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setSettingsOpen(false)
     if (destination === 'sessions') {
       setSidebarView('sessions')
-      requestSettingsExitFocus('.session-search input')
+      requestSettingsSessionsFocus('.session-search input')
     } else if (destination === 'knowledge') {
       if (knowledgeMode === 'hidden') setKnowledgeMode(knowledgeOpenModeRef.current)
       requestSettingsExitFocus('#knowledge-panel [aria-label="New knowledge root"]')
@@ -16112,7 +16117,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             setSettingsOpen(false)
             setOracleOpen(false)
             openSidebar('sessions')
-            if (keyboard) requestSettingsExitFocus('.session-list__heading h2')
+            requestSettingsSessionsFocus(keyboard ? '.session-list__heading h2' : undefined)
           }}
           onSettings={openShellSettings}
         />

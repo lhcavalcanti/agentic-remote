@@ -139,6 +139,7 @@ export interface SessionService {
     question: string,
     earlier?: readonly SideQuestionExchange[],
   ): Promise<string>
+  forkManagedSession?(sessionId: string, input: ForkSessionInput): Promise<SessionDetail>
   /** A tool call's complete arguments and output, from the session's event log. */
   readActivityDetail?(sessionId: string, toolCallId: string): Promise<ActivityDetail>
   listBackgroundTasks(sessionId: string): Promise<BackgroundTaskSnapshot>
@@ -201,3 +202,4 @@ export interface SessionService {
     path?: string,
   ): Promise<WorkspaceSearchResponse>
 }
+import type { ForkSessionInput } from '../shared/session-fork.js'

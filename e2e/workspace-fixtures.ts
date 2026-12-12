@@ -10,6 +10,7 @@ import {
 } from '../shared/schedules'
 import { validateRecurrence } from '../shared/schedule-recurrence'
 import type { DreamerSnapshot } from '../shared/dreamer'
+import { forkSessionSchema } from '../shared/session-fork'
 import type { ManagerSnapshot } from '../shared/manager'
 import {
   ORACLE_VOICE_PROTOCOL,
@@ -899,6 +900,7 @@ export interface WorkspaceFixtureOptions {
   /** The manager agent's snapshot; absent keeps the manager hidden. */
   manager?: ManagerSnapshot
   dreamer?: DreamerSnapshot
+  sessionForks?: boolean
   /** Keeps a speech model download or switch where it is, for a still picture of it. */
   holdSpeechModelProgress?: boolean
   /** Omitted keeps the hub notification center disabled, as in production. */
@@ -1498,7 +1500,13 @@ export async function setupWorkspaceFixture(
       return
     }
     if (method === 'GET' && path === '/api/computers') {
-      await respond({ computers: fixtureComputers })
+      await respond({
+        computers: options.sessionForks ? fixtureComputers.map((computer) => ({
+          ...computer,
+          providers: computer.providers?.map((provider) =>
+            provider.id === 'copilot' ? { ...provider, supportsSessionFork: true } : provider),
+        })) : fixtureComputers,
+      })
       return
     }
     const hostRoute = /^\/api\/computers\/([^/]+)\/host(?:\/(history|processes|live))?$/.exec(path)
@@ -2101,6 +2109,23 @@ export async function setupWorkspaceFixture(
     const session = match
       ? sessions.find((entry) => entry.computerId === match[1] && entry.id === match[2])
       : undefined
+    if (options.sessionForks && session && method === 'POST' && match?.[3] === '/fork') {
+      const input = forkSessionSchema.parse(request.postDataJSON())
+      const child: ManagedSession = {
+        id: `fixture-fork-${++startedSessions}`,
+        computerId: session.computerId, computerName: session.computerName,
+        title: input.title ?? `${session.title} (fork)`,
+        cwd: input.workspace === 'worktree' ? '/home/demo/field-notes-search' : session.cwd,
+        provider: 'copilot', executionMode: session.executionMode,
+        revision: 1, updatedAt: FIXTURE_NOW, status: 'idle', isOpen: true, messages: session.messages,
+        runtime: { ...session.runtime, allowAllPermissions: false },
+        forkedFrom: { sessionId: session.id, title: session.title, forkedAt: FIXTURE_NOW },
+      }
+      sessions.push(child)
+      emit({ type: 'session.upserted', session: child })
+      await respond({ session: child }, 201)
+      return
+    }
     // A closed session answers only to reopening and to deleting, as on a hub.
     const closedIndex = match
       ? state.closedSessions.findIndex((entry) => entry.computerId === match[1] && entry.id === match[2])

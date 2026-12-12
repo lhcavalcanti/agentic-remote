@@ -21,11 +21,9 @@ export function launchTmuxSocket(): string | undefined {
 
 function inheritedTmuxSocket(): string | undefined {
   const inherited = /^(.+),\d+,\d+$/u.exec(process.env.TMUX ?? '')?.[1]
-  if (!inherited || !path.isAbsolute(inherited)) return undefined
-  const directory = path.resolve(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid?.()}`)
-  const socket = path.normalize(inherited)
-  return socket === path.join(directory, 'default') ||
-    socket === path.join(directory, managedTmuxSocket() ?? 'default') ? undefined : socket
+  // The kernel resolves a symlink before a following '..'. Lexical
+  // normalization would change the server the legacy runtime reached.
+  return inherited && path.isAbsolute(inherited) ? inherited : undefined
 }
 
 export function tmuxSockets(): Array<string | undefined> {
@@ -33,7 +31,10 @@ export function tmuxSockets(): Array<string | undefined> {
   const inherited = inheritedTmuxSocket()
   // Before cutover, keep the same server selection as a legacy tmux client.
   if (!managed) return [inherited]
-  return [undefined, ...(inherited ? [inherited] : []), managed]
+  const directory = path.resolve(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid?.()}`)
+  const distinct = inherited && inherited !== path.join(directory, 'default') &&
+    inherited !== path.join(directory, managed)
+  return [undefined, ...(distinct ? [inherited] : []), managed]
 }
 
 // tmux pane/window IDs are only unique within a server. NUL cannot occur

@@ -60,11 +60,12 @@ else { process.stderr.write('end of fake launch\\n'); process.exitCode = 1 }
 }
 
 it.each([
-  [undefined, undefined, ['-S', '/unrelated/tmux']],
+  [undefined, undefined, ['-S', '/unrelated/link/../tmux']],
   ['managed-test', undefined, ['-L', 'managed-test']],
-  ['managed-test', '1', ['-S', '/unrelated/tmux']],
+  ['managed-test', '1', ['-S', '/unrelated/link/../tmux']],
 ] as const)('routes new windows and startup probes with socket %s and pause %s', async (configured, pause, prefix) => {
   const calls = await fakeTmux()
+  vi.stubEnv('TMUX', '/unrelated/link/../tmux,123,0')
   vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', configured)
   vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', pause)
   const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
@@ -96,7 +97,7 @@ it('never joins a disposable probe when opening the first managed user window', 
   expect(launches[0]).toEqual(expect.arrayContaining(['new-session', '-s', 'agentic-remote']))
 })
 
-it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy'])(
+it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy', '/fixture/link/../legacy'])(
   'discovers both cohorts with legacy socket %s and stops only the requested session', async (legacySocket) => {
   await fakeTmux()
   vi.stubEnv('TMUX', legacySocket === 'default' ? '' : `${legacySocket},123,0`)

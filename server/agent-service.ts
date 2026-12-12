@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
+import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
+import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
   SubmissionError,
@@ -1129,6 +1131,8 @@ export class SessionEventProjection {
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
 
+  constructor(readonly metadataStart = 0) {}
+
   /**
    * Whether `events` continue the log taken in so far: the same first event,
    * no fewer events, and the last one taken in still in its place. A log
@@ -1145,9 +1149,12 @@ export class SessionEventProjection {
   /** Takes in the events that follow those already taken in. */
   takeIn(events: readonly SessionEvent[]): void {
     if (events.length <= this.count) return
+    const appended = events.slice(this.count)
+    this.transcript.apply(appended)
+    this.runtimeTracker.apply(appended, Math.max(0, this.metadataStart - this.count))
     // Split after each empty-response notice, so the status reads the tasks
     // as of the notice rather than as of the end of what was appended.
-    let start = this.count
+    let start = Math.max(this.metadataStart, this.count)
     for (let index = start; index < events.length; index += 1) {
       if (!isEmptyResponseNotice(events[index])) continue
       this.apply(events.slice(start, index + 1))
@@ -1161,10 +1168,8 @@ export class SessionEventProjection {
 
   private apply(events: readonly SessionEvent[]): void {
     this.backgroundTasks.apply(events)
-    this.transcript.apply(events)
     this.question.apply(events)
     this.lifecycle.apply(events)
-    this.runtimeTracker.apply(events)
     for (const event of events) {
       if (eventAgentId(event)) continue
       if (event.type === 'session.start' || event.type === 'session.resume') {
@@ -2130,8 +2135,8 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
  * the person while they run. A process that started or resumed since closes
  * whatever the previous one left open.
  */
-export function foregroundTurnOpen(events: SessionEvent[]): boolean {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
+export function foregroundTurnOpen(events: readonly SessionEvent[], start = 0): boolean {
+  for (let index = events.length - 1; index >= start; index -= 1) {
     const event = events[index]
     if (event.type === 'session.start' || event.type === 'session.resume') {
       return false
@@ -2319,7 +2324,7 @@ export type RuntimeProjection = (
 /** `runtimeInfoFromEvents` that takes in its log a few events at a time. */
 export interface RuntimeTracker {
   /** Takes in events that follow every event applied so far. */
-  apply(events: readonly SessionEvent[]): void
+  apply(events: readonly SessionEvent[], metadataStart?: number): void
   /**
    * The runtime as of the events applied so far, unaffected by any applied
    * later: a caller that waits before using it still gets what it read.
@@ -2333,9 +2338,13 @@ export function runtimeInfoFromEvents(
   modelLimits: ReadonlyMap<string, ModelPromptLimits> = new Map(),
   estimateContext = true,
 ): SessionRuntimeInfo | undefined {
+  return runtimeProjectionFromEvents(events)(previous, modelLimits, estimateContext)
+}
+
+function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataStart = 0): RuntimeProjection {
   const tracker = createRuntimeTracker()
-  tracker.apply(events)
-  return tracker.runtime()(previous, modelLimits, estimateContext)
+  tracker.apply(events, metadataStart)
+  return tracker.runtime()
 }
 
 export function createRuntimeTracker(): RuntimeTracker {
@@ -2361,10 +2370,13 @@ export function createRuntimeTracker(): RuntimeTracker {
   let exactContext = false
   const context = createContextEstimate()
   return {
-    apply(events) {
-      for (const event of events) {
+    apply(events, metadataStart = 0) {
+      for (let index = 0; index < events.length; index += 1) {
+        const event = events[index]
+        // Copied fork history still occupies context, but its runtime settings
+        // and usage reports describe the parent, not the running child.
         context.add(event)
-        if (eventAgentId(event)) {
+        if (index < metadataStart || eventAgentId(event)) {
           continue
         }
         const data = recordValue(event.data)
@@ -2975,10 +2987,140 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsSessionRetention: true,
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
+        supportsSessionFork: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
       },
     ]
+  }
+
+  async forkManagedSession(id: string, input: ForkSessionInput): Promise<SessionDetail> {
+    const options = forkSessionSchema.parse(input)
+    const child = await this.runSessionCreation(() => this.serializeLifecycle(id, () =>
+      this.forkManagedSerialized(id, options)))
+    return this.publicSession(child)
+  }
+
+  private async forkManagedSerialized(id: string, options: ForkSessionInput): Promise<SessionDetail> {
+    const parent = this.store.get(id, { window: 1 })
+    if (!parent) throw new SideQuestionError('Session not found', 404)
+    if (parent.provider !== 'copilot' || !parent.isOpen || parent.archivedAt || parent.interruption) {
+      throw new SideQuestionError('Open a Copilot session before forking it.', 409)
+    }
+    const terminal = this.store.backend(id) === 'terminal'
+    const reopen = this.terminalController.reopen?.bind(this.terminalController)
+    if (terminal && !reopen) {
+      throw new SideQuestionError('Resuming forks in tmux is unavailable on this computer.', 501)
+    }
+    const title = options.title ?? defaultForkTitle(parent.title)
+    const model = options.model ?? parent.runtime?.model
+    const inherited = model === parent.runtime?.model ? parent.runtime : undefined
+    const effort = options.reasoningEffort ?? (isRuntimeReasoningEffort(inherited?.reasoningEffort) ? inherited.reasoningEffort : undefined)
+    const tier = inherited?.contextTier
+    const contextTier = tier === 'default' || tier === 'long_context' ? tier : undefined
+    const selection: Partial<CreationRuntime> = options.model !== undefined || options.reasoningEffort !== undefined
+      ? await this.creationRuntime(model, effort, contextTier) ?? {}
+      : { model, reasoningEffort: effort, contextTier }
+    const runtime: SessionRuntimeInfo = { ...selection, allowAllPermissions: false, mode: 'interactive' }
+    const cwd = await this.validateSessionDirectory(parent.cwd)
+    const deadline = Date.now() + this.sideQuestionTimeoutMs
+    const inTime = <T>(work: Promise<T>) => withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()),
+      'Copilot did not finish preparing the fork in time.')
+    const sourceEvents = await inTime(this.sessionEventReader(id))
+    if (!sourceEvents.length) throw new SideQuestionError('Copilot history could not be read. Open the parent and try again.', 409)
+    return this.withSideQuestionClient(inTime, async (client) => {
+      if (!client.rpc.sessions?.fork) {
+        throw new SideQuestionError('Session forks need a newer GitHub Copilot on this computer.', 501)
+      }
+      const provisional: string[] = []
+      const copy = (sessionId: string, toEventId?: string) =>
+        this.copyCopilotFork(client, sessionId, toEventId, inTime, provisional, title)
+      let worktree: Awaited<ReturnType<typeof createSessionForkWorktree>> | undefined
+      let committed: string | undefined
+      let launching: string | undefined
+      let preserved: string | undefined
+      let sdk: CopilotSessionLike | undefined
+      try {
+        let forkId = await copy(id, sideQuestionBoundary(sourceEvents))
+        let events = await inTime(this.sessionEventReader(forkId))
+        const lateBoundary = sideQuestionBoundary(events)
+        if (lateBoundary) {
+          forkId = await copy(forkId, lateBoundary)
+          events = await inTime(this.sessionEventReader(forkId))
+        }
+        if (!events.length || sideQuestionBoundary(events)) {
+          throw new SideQuestionError('Copilot could not isolate the completed conversation. No fork was opened.', 409)
+        }
+        if (options.workspace === 'worktree') {
+          worktree = await createSessionForkWorktree(cwd, (folder) => this.validateSessionDirectory(folder))
+        }
+        const forkCwd = worktree?.cwd ?? cwd
+        if (this.stopped) throw new SideQuestionError('The session service is stopping', 503)
+        launching = forkId
+        const forkedAt = new Date().toISOString()
+        if (terminal) {
+          await reopen?.(forkId, forkCwd, title, false, runtime)
+        } else {
+          const resumed = await this.client.resumeSession(forkId, {
+            ...COPILOT_SDK_SESSION_DISCOVERY,
+            ...COPILOT_SDK_SESSION_INTERACTION,
+            workingDirectory: forkCwd,
+            ...selection,
+            streaming: true,
+            continuePendingWork: false,
+            suppressResumeEvent: true,
+            onPermissionRequest: (request, invocation) => this.requestPermission(invocation.sessionId, request),
+            onUserInputRequest: (request, invocation) => this.requestUserInput(invocation.sessionId, request),
+            onElicitationRequest: (context) => this.requestElicitation(context),
+          })
+          if (resumed.sessionId !== forkId) throw new SideQuestionError('Copilot returned the wrong session while resuming the fork.', 502)
+          sdk = resumed
+          this.pendingSessionMetadata.set(forkId, [])
+          this.installSdkOwner(sdk)
+          await sdk.rpc.mode.set({ mode: 'interactive' })
+        }
+        if (this.stopped) throw new SideQuestionError('The session service is stopping', 503)
+        const now = new Date().toISOString()
+        const child = await this.store.create({
+          id: forkId, cwd: forkCwd, title, updatedAt: now, isOpen: true, status: 'idle',
+          messages: messagesFromHistory(events),
+          runtime: runtimeProjectionFromEvents(events, events.length)(runtime, this.modelPromptLimits),
+          forkedFrom: { sessionId: id, title: parent.title, forkedAt },
+        }, {
+          managedOpen: true, backend: terminal ? 'terminal' : 'sdk', customTitle: true,
+          forkCopiedThrough: events.at(-1)?.id,
+        })
+        committed = forkId
+        this.deletedSessionIds.delete(forkId)
+        if (terminal) this.externalSessionIds.add(forkId)
+        else this.hydratedSessions.add(forkId)
+        this.publish(child)
+        this.flushSessionMetadata(forkId)
+        return child
+      } catch (error) {
+        if (!committed && launching) {
+          try {
+            if (terminal) await this.activeSessionStopper(launching)
+            if (sdk) {
+              await sdk.disconnect()
+              this.removeSdkOwner(launching, sdk)
+            }
+          } catch (cleanupError) {
+            preserved = launching
+            await this.store.retireSessionIds([launching])
+            throw new AggregateError([error, cleanupError], 'Could not stop the failed fork safely. Its workspace was left in place.')
+          } finally {
+            this.pendingSessionMetadata.delete(launching)
+          }
+        }
+        if (!committed && worktree) await worktree.remove()
+        throw error
+      } finally {
+        for (const forkId of provisional) {
+          if (forkId !== committed && forkId !== preserved) await this.discardSideQuestionFork(client, forkId)
+        }
+      }
+    })
   }
 
   /**
@@ -3019,26 +3161,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }
       const forks: string[] = []
-      const forkFrom = async (sessionId: string, toEventId?: string) => {
-        const forking = fork({ sessionId, ...(toEventId ? { toEventId } : {}) })
-        let forkId: string
-        try {
-          forkId = (await inTime(forking)).sessionId
-        } catch (error) {
-          // Registered before this question's own hold on discovery ends, so
-          // a fork that lands late is never listed before it is discarded.
-          // Shutdown has no discovery left to hold, but still waits for it.
-          const settle = () => this.settleLateSideQuestionFork(client, forking)
-          const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle))
-            .catch(() => undefined)
-          this.sideQuestionCleanups.add(cleanup)
-          void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
-          throw error
-        }
-        this.deletedSessionIds.add(forkId)
-        forks.push(forkId)
-        return forkId
-      }
+      const forkFrom = (sessionId: string, toEventId?: string) =>
+        this.copyCopilotFork(client, sessionId, toEventId, inTime, forks)
       let forked: CopilotSessionLike | undefined
       try {
         let forkId = await forkFrom(id, boundary)
@@ -3073,6 +3197,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }))
   }
 
+  private isProvisionalFork(id: string, sourceId: string): boolean {
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id) && id !== sourceId &&
+      !this.store.inspect(id, () => true) && !this.sessions.has(id) && !this.deletedSessionIds.has(id)
+  }
+
+  private async copyCopilotFork(
+    client: CopilotClientLike,
+    sessionId: string,
+    toEventId: string | undefined,
+    inTime: <T>(work: Promise<T>) => Promise<T>,
+    provisional: string[],
+    name?: string,
+  ): Promise<string> {
+    const forking = client.rpc.sessions!.fork({
+      sessionId, ...(toEventId ? { toEventId } : {}), ...(name ? { name } : {}),
+    })
+    const result = await inTime(forking).catch((error: unknown) => {
+      // A fork that lands late stays behind the discovery hold until retired.
+      const settle = () => this.settleLateSideQuestionFork(client, forking, sessionId)
+      const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
+      this.sideQuestionCleanups.add(cleanup)
+      void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
+      throw error
+    })
+    if (!this.isProvisionalFork(result.sessionId, sessionId)) {
+      throw new SideQuestionError('Copilot returned an invalid or existing fork identity.', 502)
+    }
+    this.deletedSessionIds.add(result.sessionId)
+    provisional.push(result.sessionId)
+    return result.sessionId
+  }
+
   /**
    * Discards a fork that landed after its question gave up. A runtime that
    * still owes one after the cleanup bound is stopped, so it cannot land later.
@@ -3080,10 +3236,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async settleLateSideQuestionFork(
     client: CopilotClientLike,
     forking: Promise<{ sessionId: string }>,
+    sourceId: string,
   ): Promise<void> {
     const landed = await withSideQuestionTimeout(forking, this.sideQuestionCleanupMs)
       .catch(() => undefined)
     if (landed) {
+      if (!this.isProvisionalFork(landed.sessionId, sourceId)) return
       this.deletedSessionIds.add(landed.sessionId)
       await this.discardSideQuestionFork(client, landed.sessionId)
       return
@@ -4488,7 +4646,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         observation,
       )
     }
-    const lastLifecycle = events.findLast(isForegroundLifecycleEvent)
+    const lastLifecycle = this.liveForkEvents(sessionId, events).findLast(isForegroundLifecycleEvent)
     const completed =
       lastLifecycle?.type === 'assistant.turn_end' ||
       lastLifecycle?.type === 'session.idle'
@@ -4529,7 +4687,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return stored
     }
-    const events = await this.sessionEventReader(stored.id)
+    const events = this.liveForkEvents(stored.id, await this.sessionEventReader(stored.id))
     const latestLifecycle = events.findLast(
       (event) =>
         isForegroundLifecycleEvent(event) &&
@@ -6746,7 +6904,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // footer would look.
   private async terminalTurnOpen(sessionId: string): Promise<boolean> {
     try {
-      return foregroundTurnOpen(await this.sessionEventReader(sessionId))
+      return foregroundTurnOpen(this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId)))
     } catch {
       return false
     }
@@ -8041,7 +8199,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           current.pendingPermission || current.pendingUserInput) return false
       const tasks = await this.listBackgroundTasks(sessionId)
       if (!tasks.supported || tasks.tasks.some((task) => task.status === 'running' || task.status === 'queued')) return false
-      const events = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const lifecycle = events.findLast(isForegroundLifecycleEvent)
       const providerStatus = statusFromEvents(events)
       const admittedAt = Math.max(0,
@@ -8092,7 +8250,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return
     }
-    const events = await this.sessionEventReader(sessionId)
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const latestLifecycle = events.findLast(isForegroundLifecycleEvent)
     if (
       !latestLifecycle ||
@@ -9632,7 +9790,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       this.hydratedSessions.add(sessionId)
-      const lastLifecycle = events.findLast(isForegroundLifecycleEvent)
+      const liveEvents = this.liveForkEvents(sessionId, events)
+      const lastLifecycle = liveEvents.findLast(isForegroundLifecycleEvent)
       const acceptedReply = this.store.sdkAcceptedReply(sessionId)
       if (acceptedReply &&
           (acceptedReply.kind !== 'permission' || !acceptedReply.providerRequestId)) {
@@ -9743,7 +9902,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         acceptedReply?.kind === 'permission' ||
         lastLifecycle?.type === 'permission.requested' ||
         this.store.get(sessionId)?.pendingPermission ||
-        hasUnresolvedPermissionEvent(events)
+        hasUnresolvedPermissionEvent(liveEvents)
       ) {
         const interrupted = await this.store.settleSdkRecovery(
           sessionId,
@@ -10389,6 +10548,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const projection = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, events)
       : undefined
+    const metadataStart = projection?.metadataStart ?? this.forkMetadataStart(sessionId, events)
+    const metadata = !projection && metadataStart ? events.slice(metadataStart) : events
     if (projection) {
       this.replaceBackgroundTasks(
         sessionId,
@@ -10407,7 +10568,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const historyMessages = projection ? projection.messages() : messagesFromHistory(events)
     const eventUserInput = projection
       ? projection.pendingUserInput()
-      : pendingUserInputFromEvents(events)
+      : pendingUserInputFromEvents(metadata)
     const external = this.externalSessionIds.has(sessionId)
     const watermark = this.liveTranscriptWatermarks.get(sessionId)
     const lastEventTimestamp = events.at(-1)?.timestamp
@@ -10424,19 +10585,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
-    const loggedStatus = projection ? projection.status() : statusFromEvents(events)
-    const loggedForeground = foregroundTurnOpen(events)
+    const loggedStatus = projection ? projection.status() : statusFromEvents(metadata)
+    const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
-    const runtimeFromLog = projection?.runtime()
+    const runtimeFromLog = projection?.runtime() ?? runtimeProjectionFromEvents(events, metadataStart)
     const loggedCwd = projection?.workingDirectory(undefined)
     const contextCwd = projection
       ? projection.contextChanged()
-      : contextChangedInEvents(events)
+      : contextChangedInEvents(metadata)
     const dispatchTime = queueDispatchAt ? Date.parse(queueDispatchAt) : NaN
     const completion = queueDispatchAt && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
-      : foregroundCompletedSince(events, dispatchTime))
+      : foregroundCompletedSince(metadata, dispatchTime))
     const recordedTurn = projection?.foregroundTurnRecordedSince(dispatchTime)
     const expired = projection && handoff
       ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
@@ -10479,12 +10640,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       status,
       activity,
-      (session) => runtimeFromLog
-        ? runtimeFromLog(session.runtime, this.modelPromptLimits)
-        : runtimeInfoFromEvents(events, session.runtime, this.modelPromptLimits),
+      (session) => runtimeFromLog(session.runtime, this.modelPromptLimits),
       (session) => projection
         ? loggedCwd || session.cwd
-        : workingDirectoryFromEvents(events, session.cwd),
+        : workingDirectoryFromEvents(metadata, session.cwd),
       contextCwd,
       (session) => {
         const storedUserInput =
@@ -10507,27 +10666,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // What follows can wait on a terminal, which says nothing about how
     // costly taking this session's changes in is.
     takeIn.endedAt = performance.now()
-    const latestCompletionAt = events.findLast(
-      (event) =>
-        // A turn that handed its work to background agents ends before
-        // they do, so the last agent finishing is the completion a prompt
-        // queued behind them is waiting on.
-        isForegroundCompletionEvent(event) ||
-        event.type === 'subagent.completed' ||
-        event.type === 'subagent.failed',
-    )?.timestamp
     const firstQueuedAt = updated.queuedPrompts?.[0]?.createdAt
-    if (
-      status === 'idle' &&
-      this.externalSessionIds.has(sessionId) &&
-      firstQueuedAt &&
-      latestCompletionAt &&
-      Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt)
-    ) {
-      // The turn holding the queue just ended: its head goes in now, not
-      // when its wait for Copilot's prompt was next due to look.
-      if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
-      await this.drainTerminalQueue(sessionId)
+    if (status === 'idle' && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
+      // A turn that handed its work to background agents ends before
+      // they do, so the last agent finishing is the completion a prompt
+      // queued behind them is waiting on.
+      const latestCompletionAt = events.findLast((event, index) =>
+        index >= (projection?.metadataStart ?? 0) && (isForegroundCompletionEvent(event) ||
+          event.type === 'subagent.completed' || event.type === 'subagent.failed'))?.timestamp
+      if (latestCompletionAt && Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt)) {
+        // The turn holding the queue just ended: its head goes in now, not
+        // when its wait for Copilot's prompt was next due to look.
+        if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
+        await this.drainTerminalQueue(sessionId)
+      }
     }
   }
 
@@ -10653,7 +10805,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const log = events || (await this.sessionEventReader(sessionId))
     const pending = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, log).pendingUserInput()
-      : pendingUserInputFromEvents(log)
+      : pendingUserInputFromEvents(this.liveForkEvents(sessionId, log))
     if (
       !pending ||
       this.answeredPersistedInputs.get(sessionId)?.requestId ===
@@ -10844,7 +10996,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     since?: string,
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
-      const events = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const relevant = since
         ? events.filter(
             (event) =>
@@ -11177,7 +11329,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): SessionEventProjection {
     const cached = this.eventProjections.get(sessionId)
     this.eventProjections.delete(sessionId)
-    const projection = cached?.continues(events) ? cached : new SessionEventProjection()
+    const projection = cached?.continues(events) ? cached : new SessionEventProjection(this.forkMetadataStart(sessionId, events))
     projection.takeIn(events)
     // Not kept for a session on its way out, which nothing would forget again.
     if (this.deletedSessionIds.has(sessionId)) return projection
@@ -11187,6 +11339,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.eventProjections.delete(oldest)
     }
     return projection
+  }
+
+  private forkMetadataStart(sessionId: string, events: readonly SessionEvent[]): number {
+    const fork = this.store.forkHistory(sessionId)
+    if (!fork) return 0
+    // Keep the whole conversation, but copied events are not evidence of
+    // the child's selected model, working folder, or pending work.
+    if (fork.copiedThrough) {
+      const boundary = events.findIndex(({ id }) => id === fork.copiedThrough)
+      if (boundary >= 0) return boundary + 1
+    }
+    const forkedAt = Date.parse(fork.forkedAt)
+    const start = events.findIndex(({ timestamp }) => Date.parse(timestamp) >= forkedAt)
+    return start >= 0 ? start : events.length
+  }
+
+  private liveForkEvents(sessionId: string, events: SessionEvent[]): SessionEvent[] {
+    const start = this.forkMetadataStart(sessionId, events)
+    return start ? events.slice(start) : events
   }
 
   /** Drops what is cached about a session's event log: its events and projection. */
@@ -11342,7 +11513,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!terminalObserved) {
       const events = await session.getEvents()
       if (!this.isCurrentSdkOwner(sessionId, session, generation)) return
-      const lastLifecycle = events.findLast(isForegroundLifecycleEvent)
+      const lastLifecycle = this.liveForkEvents(sessionId, events).findLast(isForegroundLifecycleEvent)
       if (
         lastLifecycle?.type !== 'assistant.turn_end' &&
         lastLifecycle?.type !== 'session.idle'
@@ -12451,9 +12622,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const projection = this.eventProjection(sessionId, events)
         return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())
       }
+      const liveEvents = this.liveForkEvents(sessionId, events)
       return backgroundShellsEvidence(
-        backgroundTasksFromEvents(events, { assumeBackground: true, limit: Infinity }),
-        statusFromEvents(events),
+        backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
+        statusFromEvents(liveEvents),
       )
     } catch {
       return { turnOver: false, shellsRunning: false }

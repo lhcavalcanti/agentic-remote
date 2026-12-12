@@ -994,6 +994,18 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return response.answer
   }
 
+  async forkSession(sessionId: string, input: ForkSessionInput, assertActive?: () => void): Promise<SessionDetail> {
+    const response = await this.request<{ session: SessionDetail }>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/fork`,
+      { method: 'POST', body: JSON.stringify(input) },
+      undefined, true, assertActive,
+    )
+    if (response?.session?.forkedFrom?.sessionId !== sessionId || response.session.id === sessionId) {
+      throw new RemoteNodeRequestError('The owning computer did not confirm the new fork. Reload sessions before retrying.', 502, undefined, true)
+    }
+    return response.session
+  }
+
   /**
    * `summary` asks for summaries. A node from before them ignores it and
    * answers whole.
@@ -1408,3 +1420,4 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     this.emit('status', online)
   }
 }
+import type { ForkSessionInput } from '../shared/session-fork.js'

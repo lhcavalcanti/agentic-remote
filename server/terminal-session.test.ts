@@ -1652,6 +1652,8 @@ process.stdin.on('data', () => undefined)
     })
   })
 
+  const workingFooterStartupTimeoutMs = 7_000
+
   // Copilot 1.0.96 at 80 columns, captured from live sessions mid-turn.
   it.each([
     ' ◉ Working · 52.1 KiB esc interrupt      ctrl+t show reasoning · GPT-5.6 Sol Fa',
@@ -1664,6 +1666,7 @@ process.stdin.on('data', () => undefined)
       false, undefined, undefined, footer, '', 'flat',
       undefined, undefined, undefined, undefined, 'bare',
     )
+    Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued mid-turn', true)).toBe(true)
     const received = await eventually(
@@ -1682,9 +1685,11 @@ process.stdin.on('data', () => undefined)
       false, undefined, undefined, footer, '', 'flat',
       undefined, undefined, undefined, undefined, 'bare',
     )
-    await expect(controller.send(sessionId, 'Not queued', true)).rejects.toThrow()
+    Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
+    await expect(controller.send(sessionId, 'Not queued', true))
+      .rejects.toThrow('Copilot did not become ready for terminal input')
     expect(await readFile(output, 'utf8')).toBe('')
-  }, 120_000)
+  })
 
   // Copilot shows the cursor on its prompt row while the prompt has the
   // keyboard, so a footer from a newer CLI does not stop input there.

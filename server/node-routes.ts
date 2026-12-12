@@ -1046,6 +1046,18 @@ export async function registerNodeRoutes(
         },
       )
 
+      node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/fork',
+        async (request, reply) => {
+          const input = forkSessionSchema.parse(request.body)
+          if (!service.forkManagedSession) {
+            throw Object.assign(new Error('Session forks are not available on this computer.'), { statusCode: 501 })
+          }
+          const session = await service.forkManagedSession(request.params.sessionId, input)
+          return reply.code(201).send({ session })
+        },
+      )
+
       node.get<{ Params: { sessionId: string }; Querystring: { summary?: string } }>(
         '/sessions/:sessionId/tasks',
         async (request) => {
@@ -1157,3 +1169,4 @@ export async function registerNodeRoutes(
     { prefix: '/node-api' },
   )
 }
+import { forkSessionSchema } from '../shared/session-fork.js'

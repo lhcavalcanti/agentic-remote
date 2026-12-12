@@ -109,15 +109,22 @@ export async function noTmuxServer(error: unknown): Promise<boolean> {
       }
       const target = await socketIdentity(socket)
       for (const listener of listeners) {
-        if (!listener.name || !path.isAbsolute(listener.name)) {
-          return false
+        let name = listener.name
+        if (!name) return false
+        if (!path.isAbsolute(name)) {
+          // tmux daemonizes without changing directory. Resolve a relative
+          // bind from that server's cwd, not the client requesting the probe.
+          if (foreign || name.startsWith('@')) return false
+          const cwd = await readlink(`/proc/${pid}/cwd`)
+          if (!path.isAbsolute(cwd) || cwd.endsWith(' (deleted)')) return false
+          name = `${cwd}/${name}`
         }
         if (foreign) {
           ours ??= await socketPlace(target)
-          if (samePlace(await foreignSocketPlace(pid, listener.name), ours)) {
+          if (samePlace(await foreignSocketPlace(pid, name), ours)) {
             return false
           }
-        } else if ((await socketIdentity(listener.name)) === target) {
+        } else if ((await socketIdentity(name)) === target) {
           return false
         }
       }
@@ -180,7 +187,7 @@ async function procVisible(): Promise<boolean> {
   )
 }
 
-async function socketIdentity(socket: string): Promise<string> {
+export async function socketIdentity(socket: string): Promise<string> {
   try {
     return await realpath(socket)
   } catch (error) {

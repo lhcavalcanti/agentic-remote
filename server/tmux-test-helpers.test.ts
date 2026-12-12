@@ -14,13 +14,14 @@ const { execute, watchdog, readProc, marker, token, ownership } = vi.hoisted(() 
   execute: vi.fn(), watchdog: vi.fn(), readProc: vi.fn(), marker: '.tmux-fixture-owner', token: 'fixture-owner-token',
   ownership: new Map<string, string>(),
 }))
+let socketLabel = 'default'
 
 vi.mock('node:child_process', () => ({
   execFile: Object.assign(vi.fn(), {
     [Symbol.for('nodejs.util.promisify.custom')]: async (file: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
       const [flag, socket, ...command] = args
       expect(flag).toBe('-S')
-      expect(socket).toBe(path.join(options.env.TMUX_TMPDIR!, `tmux-${process.getuid!()}`, 'default'))
+      expect(socket).toBe(path.join(options.env.TMUX_TMPDIR!, `tmux-${process.getuid!()}`, socketLabel))
       expect(options.env).toMatchObject({ TMUX: '', TMUX_PANE: '' })
       if (command[0] === 'if-shell') {
         expect(command).toEqual([
@@ -44,7 +45,8 @@ vi.mock('node:fs/promises', () => ({
   mkdir: vi.fn(),
   mkdtemp: vi.fn(),
   readFile: (file: string, ...args: unknown[]) =>
-    file.endsWith(`/${marker}`) ? Promise.resolve(ownership.get(file) ?? token) : readProc(file, ...args),
+    ownership.has(file) || file.endsWith(`/${marker}`)
+      ? Promise.resolve(ownership.get(file) ?? token) : readProc(file, ...args),
   realpath: vi.fn(),
   rm: vi.fn(),
   writeFile: vi.fn(),
@@ -100,6 +102,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.useFakeTimers()
   ownership.clear()
+  socketLabel = 'default'
   killed = false
   state = 'S'
   start = '100'
@@ -121,7 +124,7 @@ beforeEach(() => {
   vi.mocked(mkdir).mockResolvedValue(undefined)
   vi.mocked(realpath).mockImplementation(async (file) => String(file))
   vi.mocked(writeFile).mockImplementation(async (file, value) => {
-    if (typeof file === 'string' && file.endsWith(`/${marker}`)) ownership.set(file, String(value))
+    if (typeof file === 'string' && path.basename(file).startsWith(marker)) ownership.set(file, String(value))
   })
   vi.mocked(mkdtemp).mockImplementation(async () => `/owned/initialized-${++fixtures}`)
   vi.mocked(noTmuxServer).mockResolvedValue(false)
@@ -448,6 +451,25 @@ describe('initialized tmux fixture', () => {
 })
 
 describe('abandonment watchdog', () => {
+  it('registers a named server before startup and retires only that socket', async () => {
+    socketLabel = 'managed'
+    const created = await createIsolatedTmuxRoot(socketLabel)
+    const [[, args]] = watchdog.mock.calls
+    const namedToken = String(args.at(-2))
+    expect(args.slice(-4)).toEqual([
+      expect.stringMatching(/tmux-fixture-watchdog\.ts$/), created, namedToken, socketLabel,
+    ])
+    expect(ownership.get(`${created}/${marker}-${socketLabel}`)).toBe(namedToken)
+    expect(watchdog.mock.invocationCallOrder[0]).toBeLessThan(execute.mock.invocationCallOrder[0])
+
+    readProc.mockImplementation(async () => processStat(pid, killed ? 'Z' : 'S'))
+    const report = lifelines[0].written[0]
+    await expect(retireAbandonedTmuxRoot(created, namedToken, report)).rejects.toThrow('Unknown tmux fixture root')
+    expect(commands('kill-server')).toHaveLength(0)
+    await retireAbandonedTmuxRoot(created, namedToken, report, socketLabel)
+    expect(commands('kill-server')).toHaveLength(1)
+  })
+
   it('is armed before the server starts and told which server it started', async () => {
     const created = await createIsolatedTmuxRoot()
 

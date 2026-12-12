@@ -13408,14 +13408,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw new Error('This computer cannot start terminal sessions')
     }
     // Remove provider files only for sessions previously retired as probes.
-    await this.terminalController.endLeftoverProbes(
+    for (const leftover of await this.terminalController.endLeftoverProbes(
       workspaces, (id) => this.store.isRetiredSession(id),
-      async (leftover) => {
-        if (!this.store.isRetiredSession(leftover)) return
-        this.forgetEventLog(leftover)
-        await removeCopilotSessionFiles(leftover)
-      },
-    )
+    )) {
+      if (!this.store.isRetiredSession(leftover)) continue
+      this.forgetEventLog(leftover)
+      await removeCopilotSessionFiles(leftover)
+    }
   }
 
   /**

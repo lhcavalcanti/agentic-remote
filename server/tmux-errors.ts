@@ -180,7 +180,7 @@ async function procVisible(): Promise<boolean> {
   )
 }
 
-export async function socketIdentity(socket: string): Promise<string> {
+async function socketIdentity(socket: string): Promise<string> {
   try {
     return await realpath(socket)
   } catch (error) {

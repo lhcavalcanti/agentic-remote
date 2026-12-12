@@ -769,27 +769,3 @@ application repository:
 
 The profile and monitor are optional. Enabling them on one machine must not
 change the behavior or access policy of another machine.
-
-## Dedicated tmux socket cutover
-
-Leave `AGENTIC_REMOTE_TMUX_SOCKET` unset for the first promotion. This keeps
-launches on the legacy socket (default, or the service's inherited `TMUX`
-socket) and makes rollback to an older release safe.
-Do not activate the setting until both the current release and every release
-eligible for automatic or manual rollback contain dual-socket discovery.
-
-After rollout approval, set `AGENTIC_REMOTE_TMUX_SOCKET=agentic-remote` in the
-service environment on the computer that owns the panes. New panes and probes
-use that socket; existing legacy panes remain discoverable on the default or
-inherited socket. Retain any existing inherited `TMUX` configuration during
-the transition. Restarts and in-place relaunches do not move surviving
-panes. Verify both cohorts through the hub and with the documented SSH attach
-commands. Keep the socket label and `TMUX_TMPDIR` unchanged while either
-cohort is live.
-
-Rollback to a dual-socket release keeps both cohorts visible with the same
-environment. To pause dedicated launches without losing access to dedicated
-panes, set `AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH=1` but keep the socket label.
-Before rolling back to a default-only release, drain all dedicated panes and
-verify none remain. A default-only release cannot discover live dedicated
-panes; rolling back to it after activation without draining is unsupported.

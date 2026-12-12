@@ -2,7 +2,7 @@ import { execFile, type ExecFileOptions } from 'node:child_process'
 import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { socketIdentity } from './tmux-errors.js'
+import { noTmuxServer, socketIdentity } from './tmux-errors.js'
 
 const execute = promisify(execFile)
 const PATH_SOCKET = 'path:'
@@ -59,6 +59,12 @@ export async function tmuxSockets(): Promise<Array<string | undefined>> {
 
 export function isTmuxSocketLabel(socket: string | undefined): boolean {
   return socket !== undefined && !socket.startsWith(PATH_SOCKET)
+}
+
+export function noServerOnTmuxSocket(error: unknown, socket?: string): Promise<boolean> {
+  return socket?.startsWith(PATH_SOCKET)
+    ? noTmuxServer(error, socket.slice(PATH_SOCKET.length))
+    : noTmuxServer(error)
 }
 
 // tmux pane/window IDs are only unique within a server. NUL cannot occur

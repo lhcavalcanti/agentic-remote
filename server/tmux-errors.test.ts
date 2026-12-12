@@ -451,12 +451,53 @@ describe('tmux absence callers', () => {
       if (args[2] === 'new-session') throw new Error('Reached dedicated launch')
       throw missing('/owned/tmux-1000/managed')
     })
+
     const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
     await expect(controller.create('new-session', '/owned', 'test')).rejects.toThrow('Reached dedicated launch')
     expect(execute.mock.calls.map(([, args]) => args.slice(0, 3))).toEqual([
       ['-L', 'managed', 'list-sessions'],
       ['-L', 'managed', 'new-session'],
     ])
+  })
+
+  it('accepts a drained relative socket only when it was explicitly requested', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed')
+    vi.stubEnv('TMUX', 'legacy.sock,123,0')
+    vi.mocked(lstat).mockRejectedValue(errno('ENOENT'))
+    execute.mockImplementation(async (command, args: string[]) => {
+      if (command === 'tmux' && args[0] === '-S') throw missing('legacy.sock')
+      return { stdout: '', stderr: '' }
+    })
+    await expect(activeSessions.findActiveCopilotProcesses()).resolves.toEqual([])
+    expect(await noTmuxServer(missing('legacy.sock'))).toBe(false)
+
+    server('legacy.sock')
+    links.set('/proc/123/cwd', process.cwd())
+    await expect(activeSessions.findActiveCopilotProcesses()).rejects.toThrow('legacy.sock')
+  })
+
+  it('retries owner discovery on the known launch socket despite a failing legacy socket', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed')
+    vi.stubEnv('TMUX', undefined)
+    const scan = vi.spyOn(activeSessions, 'findActiveCopilotProcesses').mockImplementation(async (_partial, sockets) => {
+      if (sockets?.[0] !== 'managed') {
+        return Object.assign([], { socketFailure: { cause: new Error('Legacy socket unreadable') } })
+      }
+      return scan.mock.calls.length === 1 ? [] : [{ pid: 456, sessionId: 'new-session', source: 'argument' }]
+    })
+    execute.mockImplementation(async (_command, args: string[]) => {
+      switch (args[2]) {
+        case 'list-sessions': return { stdout: 'agentic-remote\t0\t1\n', stderr: '' }
+        case 'new-window': return { stdout: 'agentic-remote\t@7\n', stderr: '' }
+        case 'display-message': return { stdout: '%7\n', stderr: '' }
+        case 'list-panes': return { stdout: '456\t%7\n', stderr: '' }
+        case 'capture-pane': throw new Error('Reached the launched pane after retrying')
+        default: return { stdout: '', stderr: '' }
+      }
+    })
+    const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+    await expect(controller.create('new-session', '/owned', 'test')).rejects.toThrow('Reached the launched pane after retrying')
+    expect(scan.mock.calls.length).toBeGreaterThan(1)
   })
 
   it('propagates lost socket failures when looking up a known pane owner', async () => {

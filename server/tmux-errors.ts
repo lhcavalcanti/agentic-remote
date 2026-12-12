@@ -19,25 +19,29 @@ interface SocketPlace {
  * its panes alive. Only accept absence when Linux's socket/process evidence
  * agrees. This runs on connection failures, never on successful polling.
  */
-export async function noTmuxServer(error: unknown): Promise<boolean> {
+export async function noTmuxServer(error: unknown, explicitSocket?: string): Promise<boolean> {
   const stderr = (error as { stderr?: unknown } | null)?.stderr
   if (typeof stderr !== 'string' || process.platform !== 'linux') {
     return false
   }
   const diagnostic = stderr.replace(/\r?\n$/, '')
-  const socket = (
+  const reported = (
     /^no server running on ([^\r\n]+)$/i.exec(diagnostic) ||
     /^error connecting to ([^\r\n]+) \(no such file or directory\)$/i.exec(
       diagnostic,
     )
   )?.[1]
-  if (!socket || !path.isAbsolute(socket) || socket.includes('\0')) {
+  if (!reported || reported.includes('\0') ||
+      (!path.isAbsolute(reported) && (reported !== explicitSocket || reported.startsWith('@')))) {
     return false
   }
+  // Only an explicit -S invocation proves which relative path failed.
+  const socket = path.isAbsolute(reported) ? reported : `${process.cwd()}/${reported}`
+  const matchesListener = ({ name }: UnixSocket) => name === socket || name === reported
 
   try {
     // The kernel retains the bound pathname even after the file is unlinked.
-    if ((await unixSockets('/proc/net/unix')).some(({ name }) => name === socket)) {
+    if ((await unixSockets('/proc/net/unix')).some(matchesListener)) {
       return false
     }
     if (!(await procVisible())) {
@@ -130,7 +134,7 @@ export async function noTmuxServer(error: unknown): Promise<boolean> {
       }
     }
     // Do not accept a server which appeared while processes were inspected.
-    return !(await unixSockets('/proc/net/unix')).some(({ name }) => name === socket)
+    return !(await unixSockets('/proc/net/unix')).some(matchesListener)
   } catch {
     // An unavailable probe is indeterminate, not absence. Let callers retry
     // and surface the original tmux error rather than a /proc implementation

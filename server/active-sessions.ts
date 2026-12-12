@@ -3,8 +3,8 @@ import { readdir, readFile, readlink, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { DiscoveredSession } from './session-store.js'
-import { noTmuxServer, tmuxNotInstalled } from './tmux-errors.js'
-import { execTmux, tmuxSockets } from './tmux-socket-routing.js'
+import { tmuxNotInstalled } from './tmux-errors.js'
+import { execTmux, noServerOnTmuxSocket, tmuxSockets } from './tmux-socket-routing.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 
 const execFileAsync = promisify(execFile)
@@ -32,7 +32,10 @@ function sessionStateDirectory(): string {
   )
 }
 
-async function findActiveProcesses(onSocketFailure?: (error: unknown) => void): Promise<ActiveProcess[]> {
+async function findActiveProcesses(
+  onSocketFailure?: (error: unknown) => void,
+  sockets?: readonly (string | undefined)[],
+): Promise<ActiveProcess[]> {
   if (process.platform === 'win32') {
     return []
   }
@@ -51,7 +54,7 @@ async function findActiveProcesses(onSocketFailure?: (error: unknown) => void): 
     )
   }
 
-  const tmuxPanePids = await listTmuxPanePids(onSocketFailure)
+  const tmuxPanePids = await listTmuxPanePids(onSocketFailure, sockets)
   // Parents come from the same listing, so placing a candidate in a pane is a
   // lookup rather than a /proc read for every pane, ancestor and candidate --
   // hundreds of sequential reads on a host with a few stray processes.
@@ -227,8 +230,11 @@ async function isCopilotProcess(pid: number): Promise<boolean> {
   }
 }
 
-async function listTmuxPanePids(onSocketFailure?: (error: unknown) => void): Promise<number[]> {
-  const results = await Promise.allSettled((await tmuxSockets()).map(listSocketPanePids))
+async function listTmuxPanePids(
+  onSocketFailure?: (error: unknown) => void,
+  sockets?: readonly (string | undefined)[],
+): Promise<number[]> {
+  const results = await Promise.allSettled((sockets ?? await tmuxSockets()).map(listSocketPanePids))
   return results.flatMap((result) => {
     if (result.status === 'fulfilled') return result.value
     if (!onSocketFailure) throw result.reason
@@ -257,7 +263,7 @@ async function listSocketPanePids(socket?: string): Promise<number[]> {
       // read, and answering "no panes" for it says every terminal-backed
       // session has exited: discovery would drop them all, and stopping one
       // would report success without having killed anything.
-      if (tmuxNotInstalled(error) || (await noTmuxServer(error))) {
+      if (tmuxNotInstalled(error) || (await noServerOnTmuxSocket(error, socket))) {
         return []
       }
       lastError = error
@@ -385,13 +391,19 @@ async function openSessionIds(pid: number): Promise<Set<string>> {
   return sessions
 }
 
-type ActiveCopilotProcesses = Array<ActiveProcess & { startTime?: number }> & { socketFailure?: { cause: unknown } }
+interface PartialSocketScan {
+  socketFailure?: { cause: unknown }
+}
+type ActiveCopilotProcesses = Array<ActiveProcess & { startTime?: number }> & PartialSocketScan
+export type ActiveCopilotSessions = DiscoveredSession[] & PartialSocketScan
 
-export async function findActiveCopilotProcesses(allowPartial = false): Promise<ActiveCopilotProcesses> {
+export async function findActiveCopilotProcesses(
+  allowPartial = false, sockets?: readonly (string | undefined)[],
+): Promise<ActiveCopilotProcesses> {
   let socketFailure: ActiveCopilotProcesses['socketFailure']
   const confirmed = await Promise.all((await findActiveProcesses(allowPartial
     ? (cause) => { socketFailure ??= { cause } }
-    : undefined)).map(async (processInfo) => {
+    : undefined, sockets)).map(async (processInfo) => {
     try {
       // Capture before the fresh session check so telemetry can reject a PID
       // reused while this identity proof waits in the terminal owner's cache.
@@ -422,9 +434,9 @@ export async function isDirectCopilotSessionProcess(
   return !(await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim()
 }
 
-export async function findActiveCopilotSessions(): Promise<DiscoveredSession[]> {
-  const sessions: DiscoveredSession[] = []
-  for (const processInfo of await findActiveProcesses()) {
+export async function findActiveCopilotSessions(): Promise<ActiveCopilotSessions> {
+  const sessions: ActiveCopilotSessions = []
+  for (const processInfo of await findActiveProcesses((cause) => { sessions.socketFailure ??= { cause } })) {
     let cwd = ''
     try {
       cwd = await readlink(`/proc/${processInfo.pid}/cwd`)

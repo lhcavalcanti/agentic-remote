@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { findActiveCopilotProcesses, stopActiveCopilotSession } from './active-sessions.js'
+import { findActiveCopilotProcesses, findActiveCopilotSessions, stopActiveCopilotSession } from './active-sessions.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
 import { TmuxTerminalSessionController } from './terminal-session.js'
@@ -178,6 +178,9 @@ it.skipIf(process.platform !== 'linux').each(['default', '/fixture/legacy', '/fi
     await expect(new TmuxTerminalSessionController().capture(legacy.id)).resolves.toContain(legacySocket)
     vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed-test')
     vi.stubEnv('FAKE_UNREADABLE_SOCKET', legacySocket)
+    const partial = await findActiveCopilotSessions()
+    expect(partial.map(({ id }) => id)).toEqual([managed.id])
+    expect(partial.socketFailure?.cause).toBeInstanceOf(Error)
     const restarted = new TmuxTerminalSessionController()
     await expect(restarted.capture(managed.id)).resolves.toContain('managed-test')
     await expect(restarted.has(legacy.id)).rejects.toThrow('fixture socket is unreadable')

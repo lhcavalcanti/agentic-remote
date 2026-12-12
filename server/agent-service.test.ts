@@ -4549,7 +4549,7 @@ describe('AgentService deletion', () => {
     },
   )
 
-  it('keeps a backend-less legacy owner closed while terminal discovery is indeterminate', async () => {
+  it.each([false, true])('preserves unknown legacy owners and admits confirmed owners (partial=%s)', async (partial) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-legacy-owner-'))
     directories.push(directory)
     const store = new SessionStore(path.join(directory, 'state'))
@@ -4571,11 +4571,19 @@ describe('AgentService deletion', () => {
       has: vi.fn(async () => true),
       send: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
+      create: vi.fn(),
     }
     const service = new AgentService(
       store, client,
       async () => {
-        if (unavailable) throw new Error('Indeterminate tmux discovery')
+        if (unavailable) {
+          const cause = new Error('Indeterminate tmux discovery')
+          if (!partial) throw cause
+          return Object.assign([{
+            id: 'confirmed-owner', cwd: directory, title: 'Confirmed live owner',
+            updatedAt: '2026-09-05T00:00:00.000Z',
+          }], { socketFailure: { cause } })
+        }
         return [{
           id: 'legacy-owner', cwd: directory, title: 'Legacy live owner',
           updatedAt: '2026-09-05T00:00:00.000Z',
@@ -4585,7 +4593,10 @@ describe('AgentService deletion', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       await service.start()
+      if (partial) expect(service.getSession('confirmed-owner')).toMatchObject({ isOpen: true, executionMode: 'tmux' })
       expect(store.backend('legacy-owner')).toBeUndefined()
+      expect(store.get('legacy-owner')?.interruption).toBeUndefined()
+      expect(terminal.create).not.toHaveBeenCalled()
       await expect(service.activateSession('legacy-owner')).rejects.toThrow(/discovery/)
       expect(client.resumedSessionIds).toEqual([])
       unavailable = false

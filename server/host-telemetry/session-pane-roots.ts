@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 import { parseProcessStat } from './process-proc.js'
-import { execTmux, tmuxSockets, tmuxTarget, tmuxTargetSocket } from '../tmux-socket-routing.js'
-import { noTmuxServer, tmuxNotInstalled } from '../tmux-errors.js'
+import { execTmux, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetSocket } from '../tmux-socket-routing.js'
+import { tmuxNotInstalled } from '../tmux-errors.js'
 
 const MAX_ANCESTRY_READS = 4096
 const ANCESTRY_YIELD_INTERVAL = 32
@@ -15,7 +15,7 @@ async function listSocketPanes(socket?: string): Promise<string> {
     ], { timeout: 2_000, maxBuffer: 1024 * 1024, socket })
     return stdout.split('\n').filter(Boolean).map((line) => tmuxTarget(line, socket)).join('\n')
   } catch (error) {
-    if (tmuxNotInstalled(error) || await noTmuxServer(error)) return ''
+    if (tmuxNotInstalled(error) || await noServerOnTmuxSocket(error, socket)) return ''
     throw error
   }
 }

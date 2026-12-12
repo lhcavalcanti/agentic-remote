@@ -10,8 +10,8 @@ import {
   processStartTimeMs,
 } from './active-sessions.js'
 import { hasCliCanaryProbeMarker } from './cli-canary.js'
-import { noTmuxServer, tmuxNotInstalled } from './tmux-errors.js'
-import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket } from './tmux-socket-routing.js'
+import { tmuxNotInstalled } from './tmux-errors.js'
+import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
   isSessionScopeLauncher,
@@ -445,10 +445,10 @@ export class TmuxTerminalSessionController
   /** Owner identity observed without claiming that its composer is ready. */
   private readonly knownOwners = new Map<string, TerminalOwner>()
   private creationQueue: Promise<void> = Promise.resolve()
-  private activeProcessCache?: {
+  private readonly activeProcessCache = new Map<string | null | undefined, {
     expiresAt: number
     processes: ReturnType<typeof findActiveCopilotProcesses>
-  }
+  }>()
   private readonly replacementComposerTimeoutMs =
     REPLACEMENT_COMPOSER_TIMEOUT_MS
   private readonly pasteConfirmationTimeoutMs = PASTE_CONFIRMATION_TIMEOUT_MS
@@ -711,7 +711,7 @@ export class TmuxTerminalSessionController
         'list-panes', '-a', '-F', '#{session_name}\t#{pane_pid}\t#{pane_start_command}\t#{pane_start_path}\t#{pane_current_path}',
       ], { socket })).stdout
     } catch (error) {
-      if (tmuxNotInstalled(error) || (await noTmuxServer(error))) return []
+      if (tmuxNotInstalled(error) || (await noServerOnTmuxSocket(error, socket))) return []
       throw error
     }
     const probes = new Map<string, { pids: number[]; sessionId?: string }>()
@@ -2534,7 +2534,7 @@ export class TmuxTerminalSessionController
     expectedTarget?: string,
     fresh = false,
   ): Promise<TerminalOwner | undefined> {
-    const active = await this.activeProcesses(fresh)
+    const active = await this.activeProcesses(fresh, expectedTarget)
     const candidates = active.filter(
       (candidate) => candidate.sessionId === sessionId,
     )
@@ -2604,20 +2604,18 @@ export class TmuxTerminalSessionController
 
   private activeProcesses(
     fresh = false,
+    expectedTarget?: string,
   ): ReturnType<typeof findActiveCopilotProcesses> {
     const now = Date.now()
-    if (
-      !fresh &&
-      this.activeProcessCache &&
-      this.activeProcessCache.expiresAt > now
-    ) {
-      return this.activeProcessCache.processes
-    }
-    const processes = findActiveCopilotProcesses(true)
-    this.activeProcessCache = {
-      expiresAt: now + 500,
-      processes,
-    }
+    // A bound pane (including one just launched) needs only its own server.
+    // Keep that result separate from the cross-socket discovery cache.
+    const scope = expectedTarget === undefined ? undefined : tmuxTargetSocket(expectedTarget) ?? null
+    const cached = this.activeProcessCache.get(scope)
+    if (!fresh && cached && cached.expiresAt > now) return cached.processes
+    const processes = scope === undefined
+      ? findActiveCopilotProcesses(true)
+      : findActiveCopilotProcesses(false, [scope ?? undefined])
+    this.activeProcessCache.set(scope, { expiresAt: now + 500, processes })
     return processes
   }
 
@@ -5029,7 +5027,7 @@ async function listTmuxSessions(socket?: string): Promise<TmuxSessionInfo[]> {
           : []
       })
   } catch (error) {
-    if (tmuxNotInstalled(error) || (await noTmuxServer(error))) {
+    if (tmuxNotInstalled(error) || (await noServerOnTmuxSocket(error, socket))) {
       return []
     }
     throw error
@@ -5602,7 +5600,7 @@ async function listPaneTargets(socket?: string): Promise<string> {
     // next lookup then fails rather than reporting nothing. That is the
     // ordinary way the last session goes, so it reads as absence: raising here
     // reported failure for work that had already succeeded.
-    if (await noTmuxServer(error)) {
+    if (await noServerOnTmuxSocket(error, socket)) {
       return ''
     }
     throw error

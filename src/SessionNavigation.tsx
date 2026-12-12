@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useDndContext, useDroppable } from '@dnd-kit/core'
 import {
   SortableContext,
@@ -110,6 +110,32 @@ export function SessionState({ presentation, activityTitle }: {
   )
 }
 
+function CompactSessionText({ title, unread, state, session, details }: {
+  title: string
+  unread?: boolean
+  state: ReactNode
+  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance'>
+  details: ReactNode
+}) {
+  const mode = executionModeName(session.executionMode)
+  return (
+    <span className="session-item__text session-item__text--compact">
+      {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
+      <strong>{title}</strong>
+      {state}
+      <small className="session-item__where">
+        {session.provenance?.origin !== 'user'
+          ? <SessionOriginBadge compact provenance={session.provenance} /> : null}
+        <span className="session-item__identity">
+          <span className="session-item__provider">{session.provider === 'claude' ? 'Claude' : 'Copilot'}</span>
+          {mode ? ` · ${mode}` : null}{' · '}
+        </span>
+        {details}
+      </small>
+    </span>
+  )
+}
+
 function PendingSessionItem({
   creation,
   computerName,
@@ -123,8 +149,26 @@ function PendingSessionItem({
   selected: boolean
   onSelect?: (id: string) => void
 }) {
+  const uiV2 = usePreviewFeature('uiV2')
   const what = `${providerName(creation.provider)} session on ${computerName} in ${creation.cwd}`
   const description = creation.failure ? `Could not create ${what}` : `Creating ${what}`
+  const title = creation.failure ? 'Couldn’t start' : 'Creating session'
+  const folder = <span className="session-item__cwd">{shortPath(creation.cwd)}</span>
+  const state = creation.failure ? (
+    <span className="session-state session-state--error">
+      <span aria-hidden="true" className="status-dot status-dot--error" />
+      Failed
+    </span>
+  ) : (
+    <span className="session-state session-state--running">
+      <span aria-hidden="true" className="session-creation-dots">
+        <i className="session-creation-dot" />
+        <i className="session-creation-dot" />
+        <i className="session-creation-dot" />
+      </span>
+      Creating
+    </span>
+  )
   const rowRef = useRef<HTMLDivElement>(null)
   // Its place can be below the visible part of a long list, and a new sort or
   // another session arriving can move it there.
@@ -151,35 +195,23 @@ function PendingSessionItem({
         onClick={() => onSelect?.(creation.id)}
         type="button"
       >
-        <span className="session-item__text">
-          <span className="session-item__badges">
-            <em className="provider-badge">
-              {creation.provider === 'claude' ? 'Claude' : 'Copilot'}
-            </em>
-            <em className="provider-badge session-mode-badge">
-              {executionModeName(creation.executionMode)}
-            </em>
-            {creation.failure ? (
-              <span className="session-state session-state--error">
-                <span aria-hidden="true" className="status-dot status-dot--error" />
-                Failed
-              </span>
-            ) : (
-              <span className="session-state session-state--running">
-                <span aria-hidden="true" className="session-creation-dots">
-                  <i className="session-creation-dot" />
-                  <i className="session-creation-dot" />
-                  <i className="session-creation-dot" />
-                </span>
-                Creating
-              </span>
-            )}
+        {uiV2 ? (
+          <CompactSessionText title={title} state={state} session={creation} details={folder} />
+        ) : (
+          <span className="session-item__text">
+            <span className="session-item__badges">
+              <em className="provider-badge">
+                {creation.provider === 'claude' ? 'Claude' : 'Copilot'}
+              </em>
+              <em className="provider-badge session-mode-badge">
+                {executionModeName(creation.executionMode)}
+              </em>
+              {state}
+            </span>
+            <strong>{title}</strong>
+            <small className="session-item__where">{folder}</small>
           </span>
-          <strong>{creation.failure ? 'Couldn’t start' : 'Creating session'}</strong>
-          <small className="session-item__where">
-            <span className="session-item__cwd">{shortPath(creation.cwd)}</span>
-          </small>
-        </span>
+        )}
       </button>
     </div>
   )
@@ -254,7 +286,7 @@ function SortableSessionItem({
   const state = !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
     ? null
     : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />
-  const badges = (
+  const badges = !uiV2 && (
     <span className="session-item__badges">
       <em className="provider-badge">
         {session.provider === 'claude' ? 'Claude' : 'Copilot'}
@@ -264,12 +296,11 @@ function SortableSessionItem({
           {executionModeName(session.executionMode)}
         </em>
       ) : null}
-      {!uiV2 || session.provenance?.origin !== 'user'
-        ? <SessionOriginBadge compact={uiV2} provenance={session.provenance} /> : null}
-      {!uiV2 && session.retention?.pinned ? (
+      <SessionOriginBadge provenance={session.provenance} />
+      {session.retention?.pinned ? (
         <em className="provider-badge" title="Protected from automatic archival">For review</em>
       ) : null}
-      {!uiV2 && hidden ? (
+      {hidden ? (
         <em
           className="provider-badge session-hidden-badge"
           title="Hidden from the list; the session keeps running"
@@ -278,8 +309,17 @@ function SortableSessionItem({
           Hidden
         </em>
       ) : null}
-      {!uiV2 ? state : null}
+      {state}
     </span>
+  )
+  const details = (
+    <>
+      {showComputer ? <span className="session-item__computer">{computerName}</span> : null}
+      <span className="session-item__cwd">{shortPath(session.cwd)}</span>
+      <time className="session-item__time" dateTime={activity.dateTime} title={activity.title}>
+        {activity.label}
+      </time>
+    </>
   )
   const tasks = !uiV2 && runningBackgroundTasks > 0 ? (
     <button
@@ -349,22 +389,16 @@ function SortableSessionItem({
           type="button"
           {...dragsRow}
         >
-          <span className="session-item__text">
-            {uiV2 ? <span className="session-item__top">{badges}{state}</span> : badges}
-            {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
-            <strong>{session.title}</strong>
-            <small className="session-item__where">
-              {showComputer ? <span className="session-item__computer">{computerName}</span> : null}
-              <span className="session-item__cwd">{shortPath(session.cwd)}</span>
-              <time
-                className="session-item__time"
-                dateTime={activity.dateTime}
-                title={activity.title}
-              >
-                {activity.label}
-              </time>
-            </small>
-          </span>
+          {uiV2 ? (
+            <CompactSessionText title={session.title} unread={unread} state={state} session={session} details={details} />
+          ) : (
+            <span className="session-item__text">
+              {badges}
+              {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
+              <strong>{session.title}</strong>
+              <small className="session-item__where">{details}</small>
+            </span>
+          )}
         </button>
         {tasks}
         <SessionOriginRunLink provenance={session.provenance} onOpenRun={onOpenScheduleRun} />

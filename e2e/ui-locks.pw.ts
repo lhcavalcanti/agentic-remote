@@ -3761,7 +3761,7 @@ for (const viewport of [uiViewports[0], phone]) {
   test.describe(`v2-sessions fidelity ${viewport.name}`, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
 
-    test('aligns one primary state on the badge line and time at the same edge', async ({ page, baseURL }) => {
+    test('aligns title and state above muted metadata and time in a compact row', async ({ page, baseURL }) => {
       const fixture = await openScene(page, baseURL, 'v2-sessions-list')
       try {
         const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
@@ -3771,15 +3771,27 @@ for (const viewport of [uiViewports[0], phone]) {
         const provider = row.getByText('Copilot', { exact: true })
         const time = row.locator('time')
         await expect(open).toBeVisible()
+        const bounds = (await row.boundingBox())!
+        expect(bounds.height).toBeGreaterThanOrEqual(50)
+        expect(bounds.height).toBeLessThanOrEqual(56)
+        if (viewport.hasTouch) await expectTouchTargets([open], { width: 44, height: 44 })
         await expect(row.locator('.session-state')).toHaveCount(1)
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
+        await expect(row.locator('.session-item__where')).toContainText('Copilot · tmux · ~/workspace-checks')
         const stateBox = (await state.boundingBox())!
+        const dot = state.locator('.status-dot')
+        await expect(dot).toBeVisible()
+        const dotBox = (await dot.boundingBox())!
         const providerBox = (await provider.boundingBox())!
         const timeBox = (await time.boundingBox())!
         const titleBox = (await row.getByText('Check handbook links', { exact: true }).boundingBox())!
-        expect(stateBox.y + stateBox.height / 2).toBeCloseTo(providerBox.y + providerBox.height / 2, 0)
+        expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(titleBox.x)
+        expect(Math.abs(dotBox.y + dotBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
+        expect(Math.abs(stateBox.y + stateBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
+        expect(Math.abs(providerBox.y + providerBox.height / 2 - timeBox.y - timeBox.height / 2)).toBeLessThanOrEqual(2)
+        expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(providerBox.y)
         expect(stateBox.x + stateBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
-        expect(titleBox.x + titleBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
+        expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(stateBox.x)
       } finally {
         fixture.assertHealthy()
       }
@@ -3837,13 +3849,13 @@ for (const viewport of [uiViewports[0], phone]) {
         fixture.emit({ type: 'session.upserted', session: failed })
         await expect(row.locator('.session-state')).toHaveText('Recovery failed')
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
-        const badge = row.locator('.session-item__badges')
+        const details = row.locator('.session-item__where')
         const origin = row.getByRole('img', { name: /^Started by schedule/ })
-        await expect(badge.getByText('Copilot', { exact: true })).toBeVisible()
+        await expect(details.getByText('Copilot', { exact: true })).toBeVisible()
         await expect(origin).toBeVisible()
-        const badgeBox = (await badge.boundingBox())!
+        const detailsBox = (await details.boundingBox())!
         const originBox = (await origin.boundingBox())!
-        expect(originBox.x + originBox.width).toBeLessThanOrEqual(badgeBox.x + badgeBox.width)
+        expect(originBox.x + originBox.width).toBeLessThanOrEqual(detailsBox.x + detailsBox.width)
         const run = row.getByRole('link', { name: 'View run from schedule Morning field guide review' })
         const title = (await row.locator('.session-item__text > strong').boundingBox())!
         const runBox = (await run.boundingBox())!
@@ -3908,6 +3920,36 @@ test.describe('v2-sessions narrow desktop', () => {
         has: page.getByText('Draft the weekly summary', { exact: true }),
       })
       await expect(row.locator('.session-item__computer')).toHaveText(computerName)
+      await expect(row.locator('.session-state > .status-dot')).toBeHidden()
+      const expectTwoLines = async (scene: string) => {
+        const { height, title, state, dot, details, folder, computer, time } = await row.evaluate((element) => {
+          const rtl = getComputedStyle(element).direction === 'rtl'
+          const box = (selector: string) => {
+            const { left, right, top, bottom, height } = element.querySelector(selector)!.getBoundingClientRect()
+            return { start: rtl ? -right : left, end: rtl ? -left : right, top, bottom, center: top + height / 2 }
+          }
+          return {
+            height: element.getBoundingClientRect().height,
+            title: box('.session-item__text > strong'),
+            state: box('.session-state'),
+            dot: box('.session-item__unread-dot'),
+            details: box('.session-item__where'),
+            folder: box('.session-item__cwd'),
+            computer: box('.session-item__computer'),
+            time: box('time'),
+          }
+        })
+        expect(height, scene).toBeGreaterThanOrEqual(50)
+        expect(height, scene).toBeLessThanOrEqual(56)
+        expect(dot.end, scene).toBeLessThanOrEqual(title.start)
+        expect(title.end, scene).toBeLessThanOrEqual(state.start)
+        expect(Math.abs(state.center - title.center), scene).toBeLessThanOrEqual(2)
+        expect(Math.abs(dot.center - title.center), scene).toBeLessThanOrEqual(2)
+        expect(title.bottom, scene).toBeLessThanOrEqual(details.top)
+        expect(Math.abs(folder.center - time.center), scene).toBeLessThanOrEqual(2)
+        expect(Math.abs(computer.center - time.center), scene).toBeLessThanOrEqual(2)
+        expect(Math.abs(state.end - time.end), scene).toBeLessThanOrEqual(1)
+      }
       const expectVisibleDetails = async (scene: string) => {
         const { visibleText, overlap } = await row.evaluate((element) => {
           const [computer, folder, time] = ['.session-item__computer', '.session-item__cwd', 'time']
@@ -3942,9 +3984,11 @@ test.describe('v2-sessions narrow desktop', () => {
           await list.evaluate((element, dir) => element.setAttribute('dir', dir), direction)
           await page.mouse.move(0, 0)
           await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
+          await expectTwoLines(`${width}px ${direction} at rest`)
           await expectVisibleDetails(`${width}px ${direction} at rest`)
           await row.getByText('Draft the weekly summary', { exact: true }).hover()
           await expectRowActionPlacement(row)
+          await expectTwoLines(`${width}px ${direction} on hover`)
           await expectVisibleDetails(`${width}px ${direction} on hover`)
         }
       }
@@ -4048,7 +4092,7 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
         fixture.state.sessions[taskIndex] = failed
         fixture.emit({ type: 'session.upserted', session: failed })
         const labels = [
-          activeRow.locator('.provider-badge').first(), activeRow.locator('time'),
+          activeRow.locator('.session-item__provider'), activeRow.locator('time'),
           list.locator('.computer-session-group__state--offline'),
           list.getByText('Permission', { exact: true }),
           list.getByText('Error', { exact: true }),

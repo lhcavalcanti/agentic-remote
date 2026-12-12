@@ -115,6 +115,88 @@ export interface HiddenSessions {
   shown: boolean
 }
 
+export interface SessionForkRow {
+  session: ManagedSession
+  children: SessionForkRow[]
+}
+
+function forkParentKey(session: ManagedSession): string | undefined {
+  return session.forkedFrom ? `${session.computerId}:${session.forkedFrom.sessionId}` : undefined
+}
+
+export function forkAncestorOf(sessions: readonly ManagedSession[], ancestor: string, child: string): boolean {
+  const byKey = new Map(sessions.map((session) => [sessionKey(session), session]))
+  const seen = new Set([child])
+  let session = byKey.get(child)
+  while (session) {
+    const parent = forkParentKey(session)
+    if (!parent || seen.has(parent) || !byKey.has(parent)) return false
+    if (parent === ancestor) return true
+    seen.add(parent)
+    session = byKey.get(parent)
+  }
+  return false
+}
+
+export function pendingForkAnchor(rows: readonly SessionForkRow[], before?: string): string | undefined {
+  if (!before) return undefined
+  const family = rows.find((row) => sessionForkDisplayOrder([row]).some((session) => sessionKey(session) === before))
+  return family ? sessionKey(family.session) : undefined
+}
+
+/** Group only the rows this section already shows; do not change filtering or counts. */
+export function groupSessionForks(sessions: readonly ManagedSession[]): SessionForkRow[] {
+  const rows = new Map<string, SessionForkRow>(sessions.map((session) =>
+    [sessionKey(session), { session, children: [] }]))
+  const parents = new Map<string, string>()
+  for (const [key, { session }] of rows) {
+    const parent = forkParentKey(session)
+    if (parent && parent !== key && rows.has(parent)) parents.set(key, parent)
+  }
+  const checked = new Set<string>()
+  for (const key of parents.keys()) {
+    const path = new Set<string>()
+    let current: string | undefined = key
+    while (current !== undefined && !checked.has(current)) {
+      if (path.has(current)) {
+        // Broken ancestry must never hide a row or create a render loop.
+        const cycleStart = current
+        do {
+          const next: string = parents.get(current)!
+          parents.delete(current)
+          current = next
+        } while (current !== cycleStart)
+        break
+      }
+      path.add(current)
+      current = parents.get(current)
+    }
+    for (const visited of path) checked.add(visited)
+  }
+  const roots: SessionForkRow[] = []
+  for (const [key, row] of rows) {
+    const parent = parents.get(key)
+    if (parent !== undefined) rows.get(parent)!.children.push(row)
+    else roots.push(row)
+  }
+  return roots
+}
+
+export function sessionForkDisplayOrder(rows: readonly SessionForkRow[]): ManagedSession[] {
+  const ordered: ManagedSession[] = []
+  const pending = [...rows].reverse()
+  while (pending.length) {
+    const { session, children } = pending.pop()!
+    ordered.push(session)
+    for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index])
+  }
+  return ordered
+}
+
+function visibleOrder(sessions: ManagedSession[]): ManagedSession[] {
+  return sessions.some(({ forkedFrom }) => forkedFrom) ? sessionForkDisplayOrder(groupSessionForks(sessions)) : sessions
+}
+
 const noHiddenSessions: HiddenSessions = { keys: new Set(), shown: false }
 const noUnreadSessions: ReadonlySet<string> = new Set()
 const noCategories: CategorizedSessions = { categories: [] }
@@ -214,8 +296,8 @@ export function sessionNavigationView(
     }
   })
   const visible = [
-    ...categories.flatMap((section) => section.sessions),
-    ...groups.flatMap((group) => group.sessions),
+    ...categories.flatMap(({ sessions }) => visibleOrder(sessions)),
+    ...groups.flatMap(({ sessions }) => visibleOrder(sessions)),
   ]
   return {
     categories,

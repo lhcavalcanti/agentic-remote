@@ -28,6 +28,7 @@ export interface AgentProviderCapability {
   supportsRecoverableClose?: boolean
   /** Answers side questions about a session without prompting it. */
   supportsSideQuestions?: boolean
+  supportsSessionFork?: boolean
   /** Reads a tool call's complete arguments and output from the session's event log. */
   supportsActivityDetails?: boolean
   /** Reads one background task whole (`…/tasks/:taskId`), and lists summaries on request. */
@@ -439,6 +440,8 @@ export interface SessionInterruption {
 }
 
 export interface SessionSummary {
+  /** Same-computer parent, retained even when the original is no longer listed. */
+  forkedFrom?: { sessionId: string; title: string; forkedAt: string }
   id: string
   launchId?: string
   promptReceipts?: PromptAcceptanceReceipt[]

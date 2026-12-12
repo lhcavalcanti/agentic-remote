@@ -1,0 +1,34 @@
+.session-fork-children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  margin-block: 2px var(--space-1, 4px);
+  margin-inline-start: var(--space-3, 12px);
+  padding-inline-start: var(--space-3, 12px);
+  border-inline-start: 1px solid var(--border-strong);
+}
+
+.session-fork-children .session-fork-children .session-fork-children {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.session-fork-children > .session-item::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 100%;
+  inset-block-start: 50%;
+  width: var(--space-3, 12px);
+  border-block-start: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+
+.session-fork-children .session-fork-children .session-fork-children > .session-item::after {
+  display: none;
+}
+
+.session-fork-row-icon {
+  flex: none;
+  color: var(--muted-strong);
+}

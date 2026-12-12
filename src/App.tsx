@@ -138,6 +138,7 @@ import {
   FolderInput,
   FolderOpen,
   FileText,
+  GitFork,
   History,
   Layers,
   ListTodo,
@@ -224,6 +225,7 @@ import {
 } from '../shared/session-categories'
 import {
   categoryNewSession,
+  forkAncestorOf,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -325,6 +327,7 @@ import {
   deleteSession,
   closeSession,
   executeCommand,
+  forkSession,
   getProviderRuntimeOptions,
   getPushSettings,
   getSession,
@@ -476,6 +479,8 @@ import {
   UserInputCard,
 } from './features/prompts/PromptCards'
 import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewSessionDialog'
+import { ForkOrigin, ForkSessionDialog } from './session-setup/ForkSessionDialog'
+import type { ForkSessionInput } from '../shared/session-fork'
 import { RuntimeDialog } from './session-setup/RuntimeDialog'
 import {
   compactTokens,
@@ -4567,6 +4572,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sidebarWidth = savedSidebarWidth ?? sidebarWidthDefault
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
+  const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
+  const [forkPending, setForkPending] = useState(false)
+  const forkPendingRef = useRef(false)
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -5776,6 +5784,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     () => sessions.find((session) => sessionKey(session) === selectedKey),
     [selectedKey, sessions],
   )
+  const forkedFrom = selected?.forkedFrom
+  const forkComputerId = selected?.computerId
+  const forkParent = useMemo(() => forkedFrom && sessions.find((session) =>
+    session.id === forkedFrom.sessionId && session.computerId === forkComputerId && session.isOpen && !session.closedAt
+  ), [forkComputerId, forkedFrom, sessions])
   // A session still being started, open in its place until it exists.
   const selectedStart = isPendingSessionKey(selectedKey)
     ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
@@ -6258,6 +6271,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const hasBlockingUi =
     Boolean(shellView) ||
     newSessionOpen ||
+    Boolean(forkRequest) ||
     Boolean(closeRequestSession) ||
     recentlyClosedOpen ||
     statuslineOpen ||
@@ -10631,6 +10645,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       [Boolean(closeRequestSession), () => setCloseRequest(undefined)],
       [recentlyClosedOpen, () => setRecentlyClosedOpen(false)],
       [newSessionOpen, closeNewSession],
+      [Boolean(forkRequest), closeForkSession],
       [settingsOpen, closeAppSettings],
       [statuslineOpen, () => setStatuslineOpen(false)],
       [runtimeOpen, () => setRuntimeOpen(false)],
@@ -11571,6 +11586,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     setSidebarOpen(false)
     setError(undefined)
+  }
+
+  function closeForkSession() {
+    if (!forkPendingRef.current) setForkRequest(undefined)
+  }
+
+  async function submitSessionFork(input: ForkSessionInput) {
+    if (!forkRequest || forkPendingRef.current) return
+    const { parent, computer } = forkRequest
+    const isCurrentComputer = () => computersRef.current.some((current) =>
+      current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
+      current.registrationId === computer.registrationId)
+    if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
+    forkPendingRef.current = true
+    setForkPending(true)
+    try {
+      const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
+      if (!isCurrentComputer()) throw new Error('The computer changed during the fork. Reload sessions before retrying.')
+      sessionsRef.current = upsertSession(sessionsRef.current, child)
+      setSessions((current) => upsertSession(current, child))
+      setForkRequest(undefined)
+      selectSession(child)
+    } finally {
+      forkPendingRef.current = false
+      setForkPending(false)
+    }
   }
 
   function updateSideThread(key: string, change: (thread: SideThread) => SideThread) {
@@ -14703,13 +14744,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const activeSession = sessions.find(
       (session) => sessionKey(session) === activeKey,
     )
-    if (!activeSession || dropSessionInCategory(event, activeSession)) {
+    if (!activeSession) return
+    const overKey = overId.startsWith('session:') ? overId.slice('session:'.length) : undefined
+    if (overKey) {
+      const section = navigationView.categories.find(({ sessions }) =>
+        sessions.some((session) => sessionKey(session) === activeKey)) ??
+        navigationView.groups.find(({ computer }) => computer.id === activeSession.computerId)
+      if (section && (
+        forkAncestorOf(section.sessions, activeKey, overKey) ||
+        forkAncestorOf(section.sessions, overKey, activeKey)
+      )) return
+    }
+    if (dropSessionInCategory(event, activeSession)) {
       return
     }
-    if (!overId.startsWith('session:')) {
+    if (!overKey) {
       return
     }
-    const overKey = overId.slice('session:'.length)
     const overSession = sessions.find(
       (session) => sessionKey(session) === overKey,
     )
@@ -16094,6 +16145,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
           {selected ? (
             <SessionActions key={selectedKey}>
+              {(selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork ? (
+                <button className="session-action"
+                  disabled={!selectedComputerOnline || selectedClosing || !selected.isOpen || Boolean(selected.archivedAt || selected.interruption)}
+                  onClick={() => {
+                    const computer = computers.find(({ id }) => id === selected.computerId)
+                    if (computer) setForkRequest({ parent: selected, computer })
+                  }}
+                  type="button">
+                  <GitFork aria-hidden="true" size={17} />
+                  <span>Fork session…</span>
+                </button>
+              ) : null}
               {uiV2 && selectedSupportsBackgroundTasks ? (
                 <button
                   className="session-action"
@@ -16253,6 +16316,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </SessionActions>
           ) : null}
         </header>
+        {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
         {sessionLoadError && !signInExpired ? (
           <div className="error-banner" role="alert">
@@ -16940,6 +17004,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {closeRequestSession ? (
         <CloseSessionDialog
+          openForks={sessions.filter((session) => session.isOpen && !session.closedAt &&
+            session.computerId === closeRequestSession.computerId && session.forkedFrom?.sessionId === closeRequestSession.id).length}
           onCancel={() => setCloseRequest(undefined)}
           onCloseSession={() => {
             setCloseRequest(undefined)
@@ -16985,6 +17051,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         } : sessionReopened}
         open={newSessionOpen}
       />
+      {forkRequest ? (
+        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
+      ) : null}
       <StatuslineDialog
         onChange={setStatusline}
         onClose={() => setStatuslineOpen(false)}

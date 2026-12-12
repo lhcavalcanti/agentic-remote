@@ -1378,6 +1378,33 @@ export async function registerHubRoutes(
     },
   )
 
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/fork',
+    async (request, reply) => {
+      const input = forkSessionSchema.parse(request.body)
+      const { computerId, sessionId } = request.params
+      const requestPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
+      const assertPairing = captureSessionCreationPairing(manager, computerId)
+      const session = await manager.forkSession(computerId, sessionId, input, requestPairing)
+      assertPairing()
+      try { await provenance?.recordUserSession?.(session, assertPairing) }
+      catch (error) {
+        assertPairing()
+        app.log.error({ err: error }, 'Fork was created but its launch origin could not be saved')
+      }
+      assertPairing()
+      manager.emit('event', { type: 'session.upserted', session })
+      await orderWork
+      assertPairing()
+      try { await categoryLifecycle?.inheritFork(computerId, sessionId, session.id) }
+      catch (error) {
+        app.log.error({ err: error }, 'Fork was created but its parent category could not be copied')
+      }
+      assertPairing()
+      return reply.code(201).send({ session })
+    },
+  )
+
   // `?summary=1` asks for summaries, as the browser does; without it every
   // task is whole, as browsers from before summaries expect.
   app.get<{ Params: SessionParams; Querystring: { summary?: string } }>(
@@ -1728,3 +1755,4 @@ export async function registerHubRoutes(
     await Promise.all([...broadcasts.values()].map((entry) => entry.promise))
   })
 }
+import { forkSessionSchema } from '../shared/session-fork.js'

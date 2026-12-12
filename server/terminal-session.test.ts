@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -39,6 +39,7 @@ import {
 import {
   createIsolatedTmuxRoot,
   isolatedTmuxEnv,
+  isolatedTmuxSocket,
   eventually,
   readAfterPaneInput,
   stopIsolatedTmuxServer,
@@ -442,17 +443,20 @@ describe('TmuxTerminalSessionController', () => {
     const legacy = await ownedStartupFixture()
     const label = 'managed'
     const sessionName = 'socket-routing-fixture'
-    const directory = path.join(tmuxRoot, `tmux-${process.getuid!()}`)
-    const socket = path.join(directory, label)
-    if (await realpath(directory) !== directory || path.relative(tmuxRoot, socket).startsWith('..')) {
-      throw new Error('Named tmux fixture must use its own scratch socket')
-    }
-    const env = isolatedTmuxEnv(tmuxRoot)
-    const run = (args: string[]) => execFileAsync('tmux', ['-S', socket, ...args], { env })
-    await run(['-f', '/dev/null', 'new-session', '-d', '-s', sessionName, 'sleep', '60'])
+    const managedRoot = await createIsolatedTmuxRoot(label)
     try {
+      const socket = isolatedTmuxSocket(managedRoot)
+      const legacySocket = isolatedTmuxSocket(tmuxRoot)
+      const run = (args: string[]) => execFileAsync('tmux', ['-S', socket, ...args], {
+        env: isolatedTmuxEnv(managedRoot),
+      })
+      await run(['new-session', '-d', '-s', sessionName, 'sleep', '60'])
+      // Share a client namespace without sharing teardown: each server has
+      // its own registered root and watchdog.
+      await symlink(legacySocket, path.join(path.dirname(socket), 'default'))
+      vi.stubEnv('TMUX_TMPDIR', managedRoot)
       vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', label)
-      vi.stubEnv('TMUX', `${path.join(directory, 'default')},123,0`)
+      vi.stubEnv('TMUX', `${legacySocket},123,0`)
       vi.stubEnv('TMUX_PANE', '%0')
       const managed = await ownedStartupFixture(undefined, '', {
         copilotHome: process.env.COPILOT_HOME,
@@ -461,8 +465,8 @@ describe('TmuxTerminalSessionController', () => {
       expect(JSON.parse(await readFile(managed.environment, 'utf8'))).toEqual({ tmux: null, pane: null })
       const namedPane = (await run(['display-message', '-p', '-t', managed.windowId, '#{pane_id}'])).stdout.trim()
       const defaultPane = (await execFileAsync('tmux', [
-        '-S', path.join(directory, 'default'), 'display-message', '-p', '-t', legacy.windowId, '#{pane_id}',
-      ], { env })).stdout.trim()
+        '-S', legacySocket, 'display-message', '-p', '-t', legacy.windowId, '#{pane_id}',
+      ], { env: isolatedTmuxEnv(tmuxRoot) })).stdout.trim()
       expect(namedPane).toMatch(/^%\d+$/u)
       expect(namedPane).toBe(defaultPane)
       const restarted = new TmuxTerminalSessionController()
@@ -472,7 +476,7 @@ describe('TmuxTerminalSessionController', () => {
       expect(JSON.parse(await readFile(managed.output, 'utf8')).pastes).toEqual(['Only the managed socket'])
       expect(JSON.parse(await readFile(legacy.output, 'utf8')).pastes).toEqual([])
     } finally {
-      await run(['kill-server'])
+      await stopIsolatedTmuxServer(managedRoot)
     }
   }, 30_000)
 

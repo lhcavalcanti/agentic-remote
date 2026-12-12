@@ -150,6 +150,19 @@ describe('tmux absence evidence', () => {
     expect(await noTmuxServer(missing())).toBe(true)
   })
 
+  it('distinguishes a same-namespace relative listener using the server working directory', async () => {
+    server('legacy.sock')
+    links.set('/proc/123/cwd', '/owned/tmux-1000')
+    expect(await noTmuxServer(missing())).toBe(true)
+
+    server('work project')
+    expect(await noTmuxServer(missing())).toBe(false)
+
+    server('legacy.sock')
+    links.delete('/proc/123/cwd')
+    expect(await noTmuxServer(missing())).toBe(false)
+  })
+
   it('checks a live server in another network namespace', async () => {
     server()
     expect(await noTmuxServer(missing())).toBe(false)
@@ -427,6 +440,23 @@ describe('tmux absence callers', () => {
     )
     expect(execute).toHaveBeenCalledTimes(1)
     expect(execute.mock.calls[0][1][0]).toBe('list-sessions')
+  })
+
+  it('starts the first dedicated socket beside an unrelated relative legacy listener', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed')
+    vi.stubEnv('TMUX', 'legacy.sock,123,0')
+    server('legacy.sock')
+    links.set('/proc/123/cwd', '/owned')
+    execute.mockImplementation(async (_command, args: string[]) => {
+      if (args[2] === 'new-session') throw new Error('Reached dedicated launch')
+      throw missing('/owned/tmux-1000/managed')
+    })
+    const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+    await expect(controller.create('new-session', '/owned', 'test')).rejects.toThrow('Reached dedicated launch')
+    expect(execute.mock.calls.map(([, args]) => args.slice(0, 3))).toEqual([
+      ['-L', 'managed', 'list-sessions'],
+      ['-L', 'managed', 'new-session'],
+    ])
   })
 
   it('propagates lost socket failures when looking up a known pane owner', async () => {

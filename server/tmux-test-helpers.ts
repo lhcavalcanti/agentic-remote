@@ -27,18 +27,24 @@ interface ProcessStat extends ServerIdentity {
   pgrp: number
 }
 
+interface FixtureRegistration {
+  label: string
+  token: string
+}
+
 const ownedServers = new Map<string, ServerIdentity>()
 const lifelines = new Map<string, Writable>()
-const fixtureRoots = new Map<string, string>()
+const fixtureRoots = new Map<string, FixtureRegistration>()
 
-function fixtureSocket(root: string): string {
+function fixtureSocket(root: string, label: string): string {
   if (!root || root === path.parse(root).root || !path.isAbsolute(root) ||
       path.resolve(root) !== root || /[\0\r\n\t]/.test(root)) {
     throw new Error('Invalid tmux fixture root: expected an absolute, canonical directory')
   }
   const uid = process.getuid?.()
   if (uid === undefined) throw new Error('Tmux fixtures require a Unix user ID')
-  const socket = path.join(root, `tmux-${uid}`, 'default')
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/u.test(label)) throw new Error('Invalid tmux fixture socket label')
+  const socket = path.join(root, `tmux-${uid}`, label)
   const bytes = Buffer.byteLength(socket)
   // sun_path includes a terminating NUL.
   const limit = process.platform === 'linux' ? 107 : 103
@@ -48,14 +54,18 @@ function fixtureSocket(root: string): string {
   return socket
 }
 
-function registeredSocket(root: string): string {
-  const socket = fixtureSocket(root)
-  if (!fixtureRoots.has(root)) throw new Error(`Unknown tmux fixture root: ${root}`)
-  return socket
+export function isolatedTmuxSocket(root: string): string {
+  const fixture = fixtureRoots.get(root)
+  if (!fixture) throw new Error(`Unknown tmux fixture root: ${root}`)
+  return fixtureSocket(root, fixture.label)
+}
+
+function fixtureOwnerFile(root: string, label: string): string {
+  return path.join(root, label === 'default' ? tmuxFixtureOwnerFile : `${tmuxFixtureOwnerFile}-${label}`)
 }
 
 async function runFixtureTmux(root: string, args: string[]) {
-  const socket = registeredSocket(root)
+  const socket = isolatedTmuxSocket(root)
   const directory = path.dirname(socket)
   if (!await fixtureStillOwned(root, fixtureRoots.get(root))) {
     throw new Error(`Missing tmux fixture root: ${root}`)
@@ -96,18 +106,18 @@ async function assertFixturePath(expected: string, mayBeAbsent = false): Promise
  * and such a server answers `list-panes -a` with "no current target". A test
  * whose code under test lists panes keeps a session of its own open.
  */
-export async function createIsolatedTmuxRoot(): Promise<string> {
+export async function createIsolatedTmuxRoot(label = 'default'): Promise<string> {
   const directory = await mkdtemp(path.join(tmpdir(), 'agentic-remote-tmux-test-'))
   let root = directory
   let lifeline: Writable
   try {
     root = await realpath(directory)
-    const socket = fixtureSocket(root)
+    const socket = fixtureSocket(root, label)
     await mkdir(path.dirname(socket), { mode: 0o700 })
     const token = randomUUID()
-    await writeFile(path.join(root, tmuxFixtureOwnerFile), token, { flag: 'wx', mode: 0o600 })
-    fixtureRoots.set(root, token)
-    lifeline = await superviseAbandonment(root, token)
+    await writeFile(fixtureOwnerFile(root, label), token, { flag: 'wx', mode: 0o600 })
+    fixtureRoots.set(root, { label, token })
+    lifeline = await superviseAbandonment(root, token, label)
   } catch (error) {
     // Nothing has run in the namespace yet.
     fixtureRoots.delete(root)
@@ -185,11 +195,11 @@ async function startOwnedServer(root: string): Promise<ServerIdentity> {
  * some fake CLIs ignore SIGHUP. Any doubt fails closed: nothing is killed, and
  * the root stays with the reason in `abandoned-retirement-failed`.
  */
-async function superviseAbandonment(root: string, token: string): Promise<Writable> {
+async function superviseAbandonment(root: string, token: string, label: string): Promise<Writable> {
   const watchdog = spawn(process.execPath, [
     '--import', import.meta.resolve('tsx'),
     fileURLToPath(new URL('./tmux-fixture-watchdog.ts', import.meta.url)),
-    root, token,
+    root, token, ...(label === 'default' ? [] : [label]),
   ], { detached: true, env: isolatedTmuxEnv(root), stdio: ['pipe', 'ignore', 'ignore'] })
   // A watchdog that has ended must not take the creating process with it.
   watchdog.stdin.on('error', () => {})
@@ -207,20 +217,23 @@ async function superviseAbandonment(root: string, token: string): Promise<Writab
  * What the watchdog does once the process that created `root` has gone without
  * teardown releasing it; `reported` is the server identity that process sent.
  */
-export async function retireAbandonedTmuxRoot(root: string, token: string, reported: string | undefined): Promise<void> {
-  fixtureSocket(root)
-  if (!await fixtureStillOwned(root, token)) return
+export async function retireAbandonedTmuxRoot(
+  root: string, token: string, reported: string | undefined, label = 'default',
+): Promise<void> {
+  fixtureSocket(root, label)
+  const fixture = { label, token }
+  if (!await fixtureStillOwned(root, fixture)) return
   if (reported === undefined) await new Promise((resolve) => setTimeout(resolve, abandonedStartSettleMs))
   // The root may have been retired or replaced while its start was settling.
-  if (!await fixtureStillOwned(root, token)) return
+  if (!await fixtureStillOwned(root, fixture)) return
   const previous = fixtureRoots.get(root)
-  fixtureRoots.set(root, token)
+  fixtureRoots.set(root, fixture)
   try {
     const owned = reported === undefined ? undefined : reportedIdentity(reported)
     await retireNamespace(root, owned, true)
-    if (await fixtureStillOwned(root, token)) await rm(root, { recursive: true, force: true })
+    if (await fixtureStillOwned(root, fixture)) await rm(root, { recursive: true, force: true })
   } catch (error) {
-    if (await fixtureStillOwned(root, token).catch(() => false)) {
+    if (await fixtureStillOwned(root, fixture).catch(() => false)) {
       const reason = error instanceof Error ? error.stack : String(error)
       await writeFile(path.join(root, abandonedRetirementFailure), `${reason}\n`).catch(() => {})
     }
@@ -231,7 +244,7 @@ export async function retireAbandonedTmuxRoot(root: string, token: string, repor
   }
 }
 
-async function fixtureStillOwned(root: string, token: string | undefined): Promise<boolean> {
+async function fixtureStillOwned(root: string, fixture: FixtureRegistration | undefined): Promise<boolean> {
   let canonical: string
   try {
     canonical = await realpath(root)
@@ -239,8 +252,8 @@ async function fixtureStillOwned(root: string, token: string | undefined): Promi
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
     throw error
   }
-  if (canonical !== root || !token ||
-      await readFile(path.join(root, tmuxFixtureOwnerFile), 'utf8').catch(() => undefined) !== token) {
+  if (canonical !== root || !fixture?.token ||
+      await readFile(fixtureOwnerFile(root, fixture.label), 'utf8').catch(() => undefined) !== fixture.token) {
     throw new Error(`Unknown tmux fixture root: ${root}`)
   }
   return true
@@ -269,15 +282,15 @@ function reportedIdentity(reported: string): ServerIdentity {
  * would take every session they had running with it.
  */
 export function isolatedTmuxEnv(root: string): NodeJS.ProcessEnv {
-  registeredSocket(root)
+  isolatedTmuxSocket(root)
   return { ...process.env, TMUX_TMPDIR: root, TMUX: '', TMUX_PANE: '' }
 }
 
 export async function stopIsolatedTmuxServer(root: string): Promise<void> {
-  registeredSocket(root)
-  const token = fixtureRoots.get(root)
+  isolatedTmuxSocket(root)
+  const fixture = fixtureRoots.get(root)
   await retireNamespace(root, ownedServers.get(root), false)
-  if (await fixtureStillOwned(root, token)) await rm(root, { recursive: true, force: true })
+  if (await fixtureStillOwned(root, fixture)) await rm(root, { recursive: true, force: true })
   ownedServers.delete(root)
   fixtureRoots.delete(root)
   // Only a teardown that succeeded may stop the watchdog watching.
@@ -294,7 +307,7 @@ async function retireNamespace(root: string, owned: ServerIdentity | undefined, 
 }
 
 async function assertFixtureSocket(root: string, reported: string | undefined): Promise<void> {
-  const expected = registeredSocket(root)
+  const expected = isolatedTmuxSocket(root)
   if (reported !== expected || await realpath(expected) !== expected) {
     throw new Error(`Unexpected tmux socket for fixture root ${root}: ${reported || '(missing)'}`)
   }

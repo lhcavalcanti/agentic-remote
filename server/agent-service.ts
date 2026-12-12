@@ -104,7 +104,6 @@ import {
   SessionStore,
   StaleQueuedPromptReservationError,
   type TranscriptObservation,
-  type DiscoveredSession,
   type QueuedPromptReservation,
   type TerminalHandoff,
   type TerminalQueueOutcome,
@@ -114,6 +113,7 @@ import { isCliCanarySessionId } from './cli-canary.js'
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
 import { activityNotInLog } from './activity-details.js'
 import {
+  type ActiveCopilotSessions,
   findActiveCopilotSessions,
   stopActiveCopilotSession,
 } from './active-sessions.js'
@@ -183,6 +183,7 @@ import {
   type TerminalSendOptions,
   type TerminalSessionController,
 } from './terminal-session.js'
+import { launchTmuxSocket } from './tmux-socket-routing.js'
 import { buildRecoveryBrief } from './recovery-context.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
 import {
@@ -4881,6 +4882,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (loading) {
       await loading
     }
+    // Use the same socket for launch and rollback, even when default is
+    // the selected socket or another server cannot be inventoried.
+    const scope = { socket: await launchTmuxSocket() }
     const active = this.sessions.get(id)
     if (active) {
       // Disconnection would abandon live SDK work. Only a fresh full roster
@@ -4909,6 +4913,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.backgroundTaskSyncs.delete(id)
     this.launchingTerminalSessionIds.add(id)
     this.discoveryGeneration += 1
+    let launchAttempted = false
     try {
       // The retiring SDK can still record permission changes during disconnect.
       let launch = await this.store.readAfterWrites(id)
@@ -4927,14 +4932,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         launch.title,
         launch.runtime?.allowAllPermissions === true,
         launch.runtime,
+        { ...scope, onLaunchAttempt: () => { launchAttempted = true } },
       )
       const migrated = await this.store.setBackend(id, 'terminal')
       this.externalSessionIds.add(id)
       this.publish(migrated)
       return migrated
     } catch (error) {
-      await this.activeSessionStopper(id)
       try {
+        if (launchAttempted) await this.activeSessionStopper(id, scope)
         await this.ensureLoaded(id)
       } catch (rollbackError) {
         throw new AggregateError(
@@ -10090,7 +10096,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return hydrated
   }
 
-  private async discoverTerminalSessions(): Promise<DiscoveredSession[]> {
+  private async discoverTerminalSessions(): Promise<ActiveCopilotSessions> {
     try {
       return await this.activeSessionFinder()
     } catch (error) {
@@ -10103,7 +10109,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const hadCompletedDiscovery = this.nativeDiscoveryCompleted
     this.nativeStartupDiscoveryReady = false
     let sessions: SessionMetadata[]
-    let activeSessions: DiscoveredSession[]
+    let activeSessions: ActiveCopilotSessions
     let generation: number
     let admissionsBeforeSnapshot: number
     while (true) {
@@ -10146,7 +10152,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const excluded = (id: string) =>
       this.deletedSessionIds.has(id) || this.hiddenSessionIds.has(id) ||
       this.store.isRetiredSession(id) || this.store.isClosed(id)
+    const socketFailure = activeSessions.socketFailure
     activeSessions = activeSessions.filter((session) => !excluded(session.id))
+    if (socketFailure && !activeSessions.length) throw new TerminalDiscoveryError(socketFailure.cause)
     const storedIds = new Set(storedBeforeDiscovery.map((session) => session.id))
     const previouslyExternal = this.externalSessionIds
     const rediscoveredTerminalQueues = hadCompletedDiscovery
@@ -10165,10 +10173,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.externalSessionIds = new Set(
       [
         ...activeSessions.map((session) => session.id),
+        ...(socketFailure ? [...previouslyExternal].filter((id) => !excluded(id)) : []),
         ...this.launchingTerminalSessionIds,
       ],
     )
-    await this.clearUpdateNoticeForExited(previouslyExternal, isCurrent)
+    if (!socketFailure) await this.clearUpdateNoticeForExited(previouslyExternal, isCurrent)
     if (!isCurrent()) return false
     const indexedSessions = sessions.flatMap((session) => {
       if (excluded(session.sessionId)) {
@@ -10210,7 +10219,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!isCurrent()) return false
     const released = await this.store.syncBackends(
       activeSessions.map((session) => session.id),
-      indexedSessions.map((session) => session.id),
+      socketFailure ? undefined : indexedSessions.map((session) => session.id),
       isCurrent,
       (id) => this.liveTerminalAdmissions.has(id),
     )
@@ -10222,7 +10231,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // Admitted before this snapshot yet not listed: that owner is gone.
       if (
         this.store.isManagedOpen(id) || !this.store.get(id) ||
-        (!listed.has(id) && admission <= admissionsBeforeSnapshot)
+        (!socketFailure && !listed.has(id) && admission <= admissionsBeforeSnapshot)
       ) {
         this.liveTerminalAdmissions.delete(id)
       }
@@ -10243,15 +10252,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     if (!isCurrent()) return false
-    const present = [
-      ...this.externalSessionIds,
-      ...[...this.sessions.keys()].filter((id) => !excluded(id)),
-    ]
-    const confirmedAbsent = await this.confirmArchivalAbsence(present)
-    if (!isCurrent()) return false
-    await this.store.syncOpen(
-      present, isCurrent, (id) => confirmedAbsent.has(id) && !this.archivalBlocked(id),
-    )
+    if (!socketFailure) {
+      const present = [
+        ...this.externalSessionIds,
+        ...[...this.sessions.keys()].filter((id) => !excluded(id)),
+      ]
+      const confirmedAbsent = await this.confirmArchivalAbsence(present)
+      if (!isCurrent()) return false
+      await this.store.syncOpen(
+        present, isCurrent, (id) => confirmedAbsent.has(id) && !this.archivalBlocked(id),
+      )
+    }
     if (!isCurrent()) return false
     const before = new Map(storedBeforeDiscovery.map((session) => [session.id, session]))
     for (const indexed of this.store.discoveryIndex()) {
@@ -10271,6 +10282,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         console.info(JSON.stringify({ sessionLifecycle: 'archived', sessionId: session.id, at: session.archivedAt }))
       }
     }
+    // Publish confirmed owners, but never start recovery from partial evidence.
+    if (socketFailure) throw new TerminalDiscoveryError(socketFailure.cause)
     this.nativeStartupDiscoveryReady = isCurrent()
     if (this.nativeStartupDiscoveryReady) {
       this.nativeDiscoveryCompleted = true
@@ -13408,13 +13421,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw new Error('This computer cannot start terminal sessions')
     }
     // Remove provider files only for sessions previously retired as probes.
-    for (const leftover of await this.terminalController.endLeftoverProbes(
+    await this.terminalController.endLeftoverProbes(
       workspaces, (id) => this.store.isRetiredSession(id),
-    )) {
-      if (!this.store.isRetiredSession(leftover)) continue
-      this.forgetEventLog(leftover)
-      await removeCopilotSessionFiles(leftover)
-    }
+      async (leftover) => {
+        if (!this.store.isRetiredSession(leftover)) return
+        this.forgetEventLog(leftover)
+        await removeCopilotSessionFiles(leftover)
+      },
+    )
   }
 
   /**

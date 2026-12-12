@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -39,12 +39,14 @@ import {
 import {
   createIsolatedTmuxRoot,
   isolatedTmuxEnv,
+  isolatedTmuxSocket,
   eventually,
   readAfterPaneInput,
   stopIsolatedTmuxServer,
   waitForProcessCommand,
 } from './tmux-test-helpers.js'
 import * as tmuxErrors from './tmux-errors.js'
+import * as tmuxRouting from './tmux-socket-routing.js'
 import { sessionScopeAvailable } from './session-scope.js'
 import { clippedFolderTrustPane, fixtureReceiptWriter, readyComposer, scrolledFolderTrustPane } from './terminal-test-fixtures.js'
 
@@ -288,16 +290,25 @@ draw(composer(${JSON.stringify(initialText)}, ${working}))
   return { controller, sessionId, output, directory, tmuxSession, panePid }
 }
 
-async function ownedStartupFixture(initialPane?: string, footer = '') {
+async function ownedStartupFixture(
+  initialPane?: string,
+  footer = '',
+  options: { copilotHome?: string; reuseSession?: string } = {},
+) {
   const directory = await mkdtemp(path.join(tmpdir(), 'terminal-startup-consent-'))
   directories.push(directory)
   const executable = path.join(directory, 'copilot-startup.mjs')
   const output = path.join(directory, 'received.json')
   const replacementPath = path.join(directory, 'replacement-pane.txt')
+  const environment = path.join(directory, 'environment.json')
   await writeFile(output, JSON.stringify({ keys: '', pastes: [], submits: 0 }))
   await writeFile(executable, `#!/usr/bin/env node
 ${fixtureReceiptWriter(output)}
 import { readFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(environment)}, JSON.stringify({
+  tmux: process.env.TMUX ?? null,
+  pane: process.env.TMUX_PANE ?? null,
+}))
 const state = { keys: '', pastes: [], submits: 0 }
 const save = () => writeReceipt(state)
 const makeComposer = ${readyComposer.toString()}
@@ -361,20 +372,22 @@ process.stdin.on('data', (data) => {
 draw(${JSON.stringify(initialPane)} ?? composer())
 `)
   await chmod(executable, 0o755)
-  vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', '')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', options.reuseSession ?? '')
   vi.stubEnv('COPILOT_BIN', executable)
-  vi.stubEnv('COPILOT_HOME', path.join(directory, 'copilot-home'))
+  vi.stubEnv('COPILOT_HOME', options.copilotHome ?? path.join(directory, 'copilot-home'))
   // Consent/owner tests need a live isolated server, not a host-wide cold
   // absence verdict that can be indeterminate while unrelated processes exit.
-  const tmuxSession = `agentic-startup-${process.pid}`
-  tmuxSessions.push(tmuxSession)
-  await execFileAsync('tmux', [
-    'new-session', '-d', '-s', tmuxSession, 'sleep', '60',
-  ], { env: isolatedTmuxEnv(tmuxRoot) })
+  if (!options.reuseSession) {
+    const tmuxSession = `agentic-startup-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    await execFileAsync('tmux', [
+      'new-session', '-d', '-s', tmuxSession, 'sleep', '60',
+    ], { env: isolatedTmuxEnv(tmuxRoot) })
+  }
   const controller = new TmuxTerminalSessionController()
   const sessionId = randomUUID()
-  await controller.create(sessionId, directory, 'Owned startup', false)
-  return { controller, sessionId, output, replacementPath }
+  const { windowId } = await controller.create(sessionId, directory, 'Owned startup', false)
+  return { controller, sessionId, output, replacementPath, environment, windowId }
 }
 
 beforeEach(async () => {
@@ -427,6 +440,47 @@ describe('tmux test isolation', () => {
 })
 
 describe('TmuxTerminalSessionController', () => {
+  it('starts a clean managed pane and sends to it beside a legacy pane with the same ID', async () => {
+    const legacy = await ownedStartupFixture()
+    const label = 'managed'
+    const sessionName = 'socket-routing-fixture'
+    const managedRoot = await createIsolatedTmuxRoot(label)
+    try {
+      const socket = isolatedTmuxSocket(managedRoot)
+      const legacySocket = isolatedTmuxSocket(tmuxRoot)
+      const run = (args: string[]) => execFileAsync('tmux', ['-S', socket, ...args], {
+        env: isolatedTmuxEnv(managedRoot),
+      })
+      await run(['new-session', '-d', '-s', sessionName, 'sleep', '60'])
+      // Share a client namespace without sharing teardown: each server has
+      // its own registered root and watchdog.
+      await symlink(legacySocket, path.join(path.dirname(socket), 'default'))
+      vi.stubEnv('TMUX_TMPDIR', managedRoot)
+      vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', label)
+      vi.stubEnv('TMUX', `${legacySocket},123,0`)
+      vi.stubEnv('TMUX_PANE', '%0')
+      const managed = await ownedStartupFixture(undefined, '', {
+        copilotHome: process.env.COPILOT_HOME,
+        reuseSession: sessionName,
+      })
+      expect(JSON.parse(await readFile(managed.environment, 'utf8'))).toEqual({ tmux: null, pane: null })
+      const namedPane = (await run(['display-message', '-p', '-t', managed.windowId, '#{pane_id}'])).stdout.trim()
+      const defaultPane = (await execFileAsync('tmux', [
+        '-S', legacySocket, 'display-message', '-p', '-t', legacy.windowId, '#{pane_id}',
+      ], { env: isolatedTmuxEnv(tmuxRoot) })).stdout.trim()
+      expect(namedPane).toMatch(/^%\d+$/u)
+      expect(namedPane).toBe(defaultPane)
+      const restarted = new TmuxTerminalSessionController()
+      expect(await restarted.has(legacy.sessionId)).toBe(true)
+      expect(await restarted.send(managed.sessionId, 'Only the managed socket', false)).toBe(true)
+      await eventually(() => readFile(managed.output, 'utf8'), (receipt) => JSON.parse(receipt).submits === 1)
+      expect(JSON.parse(await readFile(managed.output, 'utf8')).pastes).toEqual(['Only the managed socket'])
+      expect(JSON.parse(await readFile(legacy.output, 'utf8')).pastes).toEqual([])
+    } finally {
+      await stopIsolatedTmuxServer(managedRoot)
+    }
+  }, 30_000)
+
   it("runs a session's Copilot as its pane's own process, in a scope an out-of-memory kill does not stop", async ({ skip }) => {
     skip(!(await sessionScopeAvailable()), 'This host cannot start a user systemd scope')
     const { controller, sessionId } = await ownedStartupFixture()
@@ -772,16 +826,32 @@ process.on('SIGHUP', () => setTimeout(() => {
   writeReceipt(state)
   process.exit(0)
 }, 300))
+state.ready = true
+writeReceipt(state)
 `)
     const stopping = new AbortController()
-    const probing = controller.probeStartup(randomUUID(), workspace, stopping.signal)
-    stopping.abort()
-
-    await expect(probing).rejects.toThrow(/^The probe was cancelled as it started/u)
-
-    expect(await probeSessions()).toEqual([])
-    const seen = await readFile(receipt, 'utf8').catch(() => undefined)
-    if (seen) expect(JSON.parse(seen).shutDown).toBe(true)
+    const id = randomUUID()
+    const name = `agentic-remote-canary-${id.slice(0, 8)}`
+    const execute = tmuxRouting.execTmux
+    const launch = vi.spyOn(tmuxRouting, 'execTmux').mockImplementation((args, options) => {
+      const result = execute(args, options)
+      if (args[0] !== 'new-session' || args[args.indexOf('-s') + 1] !== name) return result
+      // Hold the launch acknowledgement until tmux has started the pane
+      // and the fake CLI can observe shutdown.
+      return Object.assign(result.then(async (output) => {
+        await eventually(() => readFile(receipt, 'utf8').catch(() => '{}'), (seen) => JSON.parse(seen).ready === true)
+        stopping.abort()
+        return output
+      }), { child: result.child })
+    })
+    try {
+      await expect(controller.probeStartup(id, workspace, stopping.signal))
+        .rejects.toThrow(/^The probe was cancelled as it started/u)
+      expect(await probeSessions()).toEqual([])
+      expect(JSON.parse(await readFile(receipt, 'utf8'))).toMatchObject({ ready: true, shutDown: true })
+    } finally {
+      launch.mockRestore()
+    }
   }, 30_000)
 
   it('ends probes a stopped service left running, and only those', async () => {

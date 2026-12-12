@@ -4549,7 +4549,7 @@ describe('AgentService deletion', () => {
     },
   )
 
-  it('keeps a backend-less legacy owner closed while terminal discovery is indeterminate', async () => {
+  it.each([false, true])('preserves unknown legacy owners and admits confirmed owners (partial=%s)', async (partial) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-legacy-owner-'))
     directories.push(directory)
     const store = new SessionStore(path.join(directory, 'state'))
@@ -4571,11 +4571,19 @@ describe('AgentService deletion', () => {
       has: vi.fn(async () => true),
       send: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
+      create: vi.fn(),
     }
     const service = new AgentService(
       store, client,
       async () => {
-        if (unavailable) throw new Error('Indeterminate tmux discovery')
+        if (unavailable) {
+          const cause = new Error('Indeterminate tmux discovery')
+          if (!partial) throw cause
+          return Object.assign([{
+            id: 'confirmed-owner', cwd: directory, title: 'Confirmed live owner',
+            updatedAt: '2026-09-05T00:00:00.000Z',
+          }], { socketFailure: { cause } })
+        }
         return [{
           id: 'legacy-owner', cwd: directory, title: 'Legacy live owner',
           updatedAt: '2026-09-05T00:00:00.000Z',
@@ -4585,7 +4593,10 @@ describe('AgentService deletion', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       await service.start()
+      if (partial) expect(service.getSession('confirmed-owner')).toMatchObject({ isOpen: true, executionMode: 'tmux' })
       expect(store.backend('legacy-owner')).toBeUndefined()
+      expect(store.get('legacy-owner')?.interruption).toBeUndefined()
+      expect(terminal.create).not.toHaveBeenCalled()
       await expect(service.activateSession('legacy-owner')).rejects.toThrow(/discovery/)
       expect(client.resumedSessionIds).toEqual([])
       unavailable = false
@@ -6190,6 +6201,7 @@ describe('AgentService deletion', () => {
         path.basename(directory),
         effectivePermission,
         expect.objectContaining({ allowAllPermissions: effectivePermission }),
+        expect.any(Object),
       )
       expect(client.session.disconnectCount).toBe(1)
       expect(migrated).toMatchObject({
@@ -6261,6 +6273,7 @@ describe('AgentService deletion', () => {
       expect(terminal.create).toHaveBeenCalledWith(
         created.id, directory, path.basename(directory), true,
         expect.objectContaining({ allowAllPermissions: true }),
+        expect.any(Object),
       )
       expect(moved.runtime?.allowAllPermissions).toBe(true)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
@@ -6300,6 +6313,7 @@ describe('AgentService deletion', () => {
       expect(terminal.create).toHaveBeenCalledWith(
         created.id, directory, path.basename(directory), false,
         expect.objectContaining({ allowAllPermissions: false }),
+        expect.any(Object),
       )
       expect(moved.runtime?.allowAllPermissions).toBe(false)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
@@ -6460,24 +6474,38 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('restores the SDK owner with the same effective policy when a tmux move fails', async () => {
+  it.each([
+    [undefined, true], ['managed', true], ['managed', false],
+  ] as const)('restores the SDK owner after a failed move to %s (launch issued: %s)', async (socket, issued) => {
+    vi.stubEnv('TMUX', undefined)
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', socket)
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_LEGACY_LAUNCH', undefined)
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
     const store = new SessionStore(path.join(directory, 'state'))
     const terminal = {
-      create: vi.fn(async () => {
+      create: vi.fn(async (
+        _id: string, _cwd: string, _title: string, _allowAll: boolean, _runtime: unknown,
+        scope?: { onLaunchAttempt?: () => void },
+      ) => {
+        if (issued) scope?.onLaunchAttempt?.()
         throw new Error('tmux creation failed')
       }),
       has: vi.fn(async () => false),
       send: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
     }
+    const stopLaunch = vi.fn(async (_id: string, scope?: { socket?: string }) => {
+      if (!issued) throw new Error('Destination socket unreadable')
+      if (!scope || scope.socket !== socket) throw new Error('Unrelated socket unreadable')
+    })
     const service = new AgentService(
       store,
       client,
       async () => [],
-      async () => undefined,
+      stopLaunch,
       async () => [],
       async () => undefined,
       terminal,
@@ -6490,6 +6518,12 @@ describe('AgentService deletion', () => {
 
     await expect(service.moveToTerminal(created.id)).rejects.toThrow('tmux creation failed')
 
+    expect(terminal.create).toHaveBeenCalledExactlyOnceWith(
+      created.id, directory, path.basename(directory), false,
+      expect.objectContaining({ allowAllPermissions: false }), { socket, onLaunchAttempt: expect.any(Function) },
+    )
+    if (issued) expect(stopLaunch).toHaveBeenCalledExactlyOnceWith(created.id, { socket })
+    else expect(stopLaunch).not.toHaveBeenCalled()
     expect(client.resumedSessionIds).toEqual([created.id])
     expect(store.backend(created.id)).toBe('sdk')
     expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(false)
@@ -9291,9 +9325,13 @@ describe('AgentService deletion', () => {
       const leftover = randomUUID()
       const unrelated = randomUUID()
       const { service, terminal, directory } = await probeService(async () => undefined)
-      const endLeftoverProbes = vi.fn(async (_workspaces: string, ownsProbe: (id: string) => boolean) => {
+      const endLeftoverProbes = vi.fn(async (
+        _workspaces: string, ownsProbe: (id: string) => boolean, onRetired?: (id: string) => Promise<void>,
+      ) => {
         expect(ownsProbe(leftover)).toBe(true)
         expect(ownsProbe(unrelated)).toBe(false)
+        await onRetired?.(leftover)
+        await onRetired?.(unrelated)
         return [leftover, unrelated]
       })
       Object.assign(terminal, { endLeftoverProbes })

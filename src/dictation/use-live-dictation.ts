@@ -18,6 +18,7 @@ import {
   type LiveDictationCallbacks,
 } from './live-dictation-client'
 import { caretLine } from './caret-line'
+import { createListeningLevelSource, type ListeningLevelSource } from './level'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
 
@@ -63,6 +64,7 @@ export interface UseLiveDictationOptions {
   onError: (message: string) => void
   /** Dictation ended, and how; called after any `setDraft`. */
   onEnd?: (outcome: LiveDictationOutcome) => void
+  measureListeningLevel?: boolean
   dependencies?: Partial<LiveDictationDependencies>
 }
 
@@ -70,6 +72,7 @@ export interface LiveDictation {
   status: LiveDictationStatus
   seconds: number
   tentativeWords: number
+  listeningLevel: ListeningLevelSource
   /** What the text box shows while dictating: the draft with the dictated words in it. */
   draft: string | undefined
   start(): Promise<void>
@@ -128,6 +131,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     optionsRef.current = options
   })
   const [status, setStatus] = useState<LiveDictationStatus>('idle')
+  const [listeningLevel] = useState(createListeningLevelSource)
   const [seconds, setSeconds] = useState(0)
   const [view, setView] = useState<{ draft: string; tentativeWords: number }>()
   const streamRef = useRef<Stream | undefined>(undefined)
@@ -292,6 +296,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!deps.audioWorkletSupported()) return fallback('This browser cannot stream audio')
 
     const client = deps.createClient({
+      onLevel: optionsRef.current.measureListeningLevel ? listeningLevel.publish : undefined,
       onText: ({ committed, tentative }) => {
         if (stream.ended) return
         const text = [committed, tentative].filter(Boolean).join(' ')
@@ -329,7 +334,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       setSeconds(Math.floor((performance.now() - startedAt) / 1_000))
     }, 250)
     optionsRef.current.announce('Listening')
-  }, [finish, settle, show, stop])
+  }, [finish, listeningLevel, settle, show, stop])
 
   const onUserEdit = useCallback((previous: string, next: string) => {
     const stream = streamRef.current
@@ -366,6 +371,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     status,
     seconds,
     tentativeWords: view?.tentativeWords ?? 0,
+    listeningLevel,
     draft: view?.draft,
     start,
     stop,

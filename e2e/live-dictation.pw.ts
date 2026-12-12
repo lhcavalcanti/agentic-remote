@@ -7,15 +7,114 @@ import { createWorkspaceFixtureState, SELECTED_SESSION_ID, setupWorkspaceFixture
 const desktop = { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false }
 const phone = { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true }
 
+test.describe('v2-listening visuals on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: phone.viewport, timezoneId: 'UTC' })
+
+  for (const [variant, appearance, reducedMotion] of [
+    ['bars', 'graphite', 'no-preference'],
+    ['center', 'light', 'no-preference'],
+    ['halo', 'graphite', 'no-preference'],
+    ['center', 'graphite', 'reduce'],
+  ] as const) {
+    test(`v2-listening-${variant}-${reducedMotion}`, async ({ page, baseURL }) => {
+      await page.emulateMedia({ reducedMotion })
+      const state = createWorkspaceFixtureState()
+      state.settings.values = { previewFeatures: { uiV2: true }, appearance }
+      const { fixture } = await open(page, baseURL!, 'ready', state, undefined, true)
+      try {
+        await expect(page.locator('html')).toHaveAttribute('data-appearance', appearance)
+        if (variant !== 'bars') {
+          await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Settings', exact: true }).tap()
+          const settings = page.getByRole('main', { name: 'App settings' })
+          await settings.getByRole('button', { name: /^Interface/ }).tap()
+          await settings.getByRole('combobox', { name: 'Listening visual' }).selectOption(variant)
+          await settings.getByRole('button', { name: 'Close settings' }).tap()
+          await expect(settings).toBeHidden()
+          if (variant === 'halo') await page.reload()
+        }
+        await page.clock.install()
+        await page.getByRole('button', { name: 'Start microphone recording' }).tap()
+        const visual = page.locator(`.listening-visual--${variant}`)
+        await expect(page.locator('.composer-dictation-status')).toHaveText('Listening · 0:00')
+        await expect(visual).toBeVisible()
+        await expect(visual).toHaveAttribute('aria-hidden', 'true')
+        await expect(visual).toHaveAttribute('data-motion', reducedMotion === 'reduce' ? 'static' : 'live')
+        await page.clock.pauseAt(Date.now() + 100)
+        const signal = () => visual.evaluate((element) => element.classList.contains('listening-visual--halo')
+          ? (element as HTMLElement).style.getPropertyValue('--listening-scale')
+          : element.querySelector('.listening-visual__signal')?.getAttribute('d'))
+        const quiet = await signal()
+        await page.evaluate((levels) => window.dispatchEvent(new CustomEvent('fixture:dictation-levels', { detail: levels })),
+          [0.02, 0.06, 0.15, 0.32, 0.2, 0.08, 0.03, 0.16, 0.31, 0.45, 0.23, 0.11, 0.19, 0.31, 0.37, 0.21, 0.12, 0.04, 0.16, 0.27, 0.38])
+        await page.clock.runFor(64)
+        expect(await signal()).not.toBe(quiet)
+        if (reducedMotion === 'reduce') {
+          expect((await signal())?.match(/M/g)?.length).toBe(4)
+        }
+        const clip = variant === 'center' ? undefined : (await page.locator('.composer-area').boundingBox())!
+        expect(await page.screenshot({ animations: 'disabled', caret: 'hide', clip }))
+          .toMatchSnapshot(`v2-listening-${variant}-${reducedMotion}.png`, { maxDiffPixels: 0, threshold: 0.01 })
+        await page.clock.resume()
+        if (variant === 'center') {
+          const stop = page.getByRole('button', { name: 'Stop', exact: true })
+          await expect(stop).toBeInViewport()
+          const bounds = (await stop.boundingBox())!
+          expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44)
+          const timeline = (await page.locator('.timeline').boundingBox())!
+          const card = (await page.locator('.listening-stage__card').boundingBox())!
+          expect(Math.abs(card.y + card.height / 2 - (timeline.y + timeline.height / 2))).toBeLessThan(2)
+          await stop.press('Enter')
+          await expect(visual).toHaveCount(0)
+          await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeFocused()
+        } else {
+          await page.getByRole('button', { name: 'Cancel dictation' }).tap()
+          await expect(visual).toHaveCount(0)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+
+  test('v2-listening Oracle shares the composer waveform when dictating', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const { fixture } = await open(page, baseURL!, 'ready', state, undefined, true)
+    await page.route('**/api/manager', (route) => route.fulfill({ json: {
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    } }))
+    try {
+      await page.reload()
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await oracle.getByRole('button', { name: 'Dictate to Oracle' }).tap()
+      const visual = oracle.locator('.listening-visual--bars')
+      await expect(visual).toBeVisible()
+      const signal = visual.locator('.listening-visual__signal')
+      await expect(signal).toHaveAttribute('d', /^M/)
+      const quiet = await signal.getAttribute('d')
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture:dictation-levels', { detail: [0.2, 0.3] })))
+      await expect(signal).not.toHaveAttribute('d', quiet!)
+      await oracle.getByRole('button', { name: 'Cancel dictation' }).tap()
+      await expect(visual).toHaveCount(0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 /**
  * The synthetic workspace, except that live dictation goes to the E2E
  * server, whose fake engine hears a scripted sentence through the real
  * routes, host and word agreement. The microphone is a generated tone.
  */
 async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'ready',
-  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>) {
-  await installFakeDictationCapture(page)
-  const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden', state })
+  state?: ReturnType<typeof createWorkspaceFixtureState>, stopGate?: Promise<void>, manualLevels = false) {
+  await installFakeDictationCapture(page, manualLevels)
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl, knowledgeMode: 'hidden', state, preserveStorageOnReload: manualLevels,
+    appearance: state?.settings.values.appearance === 'light' ? 'light' : undefined,
+  })
   const context = page.context()
   await context.route((url) => url.pathname.startsWith('/api/dictation/') ||
     url.pathname === '/api/transcriptions/owner', (route) => route.continue())

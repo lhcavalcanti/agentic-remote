@@ -472,6 +472,23 @@ describe('tmux absence callers', () => {
     expect(await noTmuxServer(missing('legacy.sock'))).toBe(false)
 
     server('legacy.sock')
+    files.set('/proc/net/unix', header + listener('legacy.sock'))
+    links.set('/proc/123/cwd', '/unrelated')
+    await expect(activeSessions.findActiveCopilotProcesses()).resolves.toEqual([])
+
+    // A listener first appearing in the final snapshot is not the one
+    // whose unrelated directory was verified earlier.
+    const read = vi.mocked(readFile).getMockImplementation()!
+    let snapshots = 0
+    vi.mocked(readFile).mockImplementation(async (file, ...args) => {
+      if (file === '/proc/net/unix' && ++snapshots === 2) {
+        return header + listener('legacy.sock') + listener('legacy.sock', '43')
+      }
+      return read(file, ...args)
+    })
+    expect(await noTmuxServer(missing('legacy.sock'), 'legacy.sock')).toBe(false)
+    vi.mocked(readFile).mockImplementation(read)
+
     links.set('/proc/123/cwd', process.cwd())
     await expect(activeSessions.findActiveCopilotProcesses()).rejects.toThrow('legacy.sock')
   })

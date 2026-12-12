@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "229b3876a75acad556a09fcd35829fa635beb787",
+  "built_at_commit": "406b7d96aea5bbdcada1aafd5d88d1d92d969470",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -263510,7 +263510,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L227",
+      "source_location": "L232",
       "target": "server_tmux_errors_foreignsocketplace",
       "weight": 1.0
     },
@@ -263532,7 +263532,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L244",
+      "source_location": "L249",
       "target": "server_tmux_errors_processgone",
       "weight": 1.0
     },
@@ -263543,7 +263543,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L172",
+      "source_location": "L177",
       "target": "server_tmux_errors_procvisible",
       "weight": 1.0
     },
@@ -263554,7 +263554,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L240",
+      "source_location": "L245",
       "target": "server_tmux_errors_sameplace",
       "weight": 1.0
     },
@@ -263565,7 +263565,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L194",
+      "source_location": "L199",
       "target": "server_tmux_errors_socketidentity",
       "weight": 1.0
     },
@@ -263576,7 +263576,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L216",
+      "source_location": "L221",
       "target": "server_tmux_errors_socketplace",
       "weight": 1.0
     },
@@ -263587,7 +263587,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L252",
+      "source_location": "L257",
       "target": "server_tmux_errors_tmuxnotinstalled",
       "weight": 1.0
     },
@@ -263609,7 +263609,7 @@
       "relation": "contains",
       "source": "server_tmux_errors",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L146",
+      "source_location": "L151",
       "target": "server_tmux_errors_unixsockets",
       "weight": 1.0
     },
@@ -264238,7 +264238,7 @@
       "relation": "calls",
       "source": "server_tmux_errors_notmuxserver",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L128",
+      "source_location": "L129",
       "target": "server_tmux_errors_foreignsocketplace",
       "weight": 1.0
     },
@@ -264250,7 +264250,7 @@
       "relation": "calls",
       "source": "server_tmux_errors_notmuxserver",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L60",
+      "source_location": "L61",
       "target": "server_tmux_errors_processgone",
       "weight": 1.0
     },
@@ -264274,7 +264274,7 @@
       "relation": "calls",
       "source": "server_tmux_errors_notmuxserver",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L128",
+      "source_location": "L129",
       "target": "server_tmux_errors_sameplace",
       "weight": 1.0
     },
@@ -264286,7 +264286,7 @@
       "relation": "calls",
       "source": "server_tmux_errors_notmuxserver",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L114",
+      "source_location": "L115",
       "target": "server_tmux_errors_socketidentity",
       "weight": 1.0
     },
@@ -471938,7 +471938,7 @@
       "label": "foreignSocketPlace()",
       "norm_label": "foreignsocketplace()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L227"
+      "source_location": "L232"
     },
     {
       "_origin": "ast",
@@ -472091,7 +472091,7 @@
       "label": "processGone()",
       "norm_label": "processgone()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L244"
+      "source_location": "L249"
     },
     {
       "_callable": true,
@@ -472103,7 +472103,7 @@
       "label": "procVisible()",
       "norm_label": "procvisible()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L172"
+      "source_location": "L177"
     },
     {
       "_callable": true,
@@ -472115,7 +472115,7 @@
       "label": "samePlace()",
       "norm_label": "sameplace()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L240"
+      "source_location": "L245"
     },
     {
       "_callable": true,
@@ -472127,7 +472127,7 @@
       "label": "socketIdentity()",
       "norm_label": "socketidentity()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L194"
+      "source_location": "L199"
     },
     {
       "_callable": true,
@@ -472279,7 +472279,7 @@
       "label": "tmuxNotInstalled()",
       "norm_label": "tmuxnotinstalled()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L252"
+      "source_location": "L257"
     },
     {
       "_callable": true,
@@ -472304,7 +472304,7 @@
       "label": "unixSockets()",
       "norm_label": "unixsockets()",
       "source_file": "server/tmux-errors.ts",
-      "source_location": "L146"
+      "source_location": "L151"
     },
     {
       "_origin": "ast",

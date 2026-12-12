@@ -36,12 +36,12 @@ export async function noTmuxServer(error: unknown, explicitSocket?: string): Pro
     return false
   }
   // Only an explicit -S invocation proves which relative path failed.
-  const socket = path.isAbsolute(reported) ? reported : `${process.cwd()}/${reported}`
-  const matchesListener = ({ name }: UnixSocket) => name === socket || name === reported
+  const relative = !path.isAbsolute(reported)
+  const socket = relative ? `${process.cwd()}/${reported}` : reported
 
   try {
     // The kernel retains the bound pathname even after the file is unlinked.
-    if ((await unixSockets('/proc/net/unix')).some(matchesListener)) {
+    if ((await unixSockets('/proc/net/unix')).some(({ name }) => name === socket)) {
       return false
     }
     if (!(await procVisible())) {
@@ -49,6 +49,7 @@ export async function noTmuxServer(error: unknown, explicitSocket?: string): Pro
     }
     let mountNamespace: string | undefined
     let ours: SocketPlace | undefined
+    const unrelatedRelativeListeners = new Set<string>()
     for (const pid of await readdir('/proc')) {
       if (!/^\d+$/.test(pid)) {
         continue
@@ -131,10 +132,14 @@ export async function noTmuxServer(error: unknown, explicitSocket?: string): Pro
         } else if ((await socketIdentity(name)) === target) {
           return false
         }
+        // The raw pathname alone is ambiguous: two servers can bind the
+        // same relative name from different directories.
+        if (relative && listener.name === reported) unrelatedRelativeListeners.add(listener.inode)
       }
     }
     // Do not accept a server which appeared while processes were inspected.
-    return !(await unixSockets('/proc/net/unix')).some(matchesListener)
+    return !(await unixSockets('/proc/net/unix')).some(({ name, inode, listening }) =>
+      name === socket || (relative && listening && name === reported && !unrelatedRelativeListeners.has(inode)))
   } catch {
     // An unavailable probe is indeterminate, not absence. Let callers retry
     // and surface the original tmux error rather than a /proc implementation

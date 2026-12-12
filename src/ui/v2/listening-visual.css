@@ -19,7 +19,7 @@
 
 :root[data-ui="v2"] .listening-visual[data-motion="static"] .listening-visual__ticks {
   display: initial;
-  stroke: var(--border-strong);
+  stroke: var(--muted);
 }
 
 :root[data-ui="v2"] .listening-visual--bars {
@@ -55,8 +55,12 @@
 
 :root[data-ui="v2"] .listening-visual--halo[data-motion="static"] svg {
   display: block;
-  inline-size: var(--space-6);
+  inline-size: var(--space-7);
   margin-block-end: 2px;
+}
+
+:root[data-ui="v2"] .listening-visual--halo[data-motion="static"] .listening-visual__ticks {
+  stroke: currentColor;
 }
 
 :root[data-ui="v2"] .listening-stage {
@@ -70,17 +74,21 @@
   pointer-events: none;
 }
 
-:root[data-ui="v2"] .manager-empty:has(> .listening-stage) {
-  position: relative;
+:root[data-ui="v2"] .listening-stage[data-oracle-open] {
+  margin-inline-end: max(0px, calc(var(--oracle-panel-width) - var(--listening-stage-beyond, 0px)));
 }
 
-:root[data-ui="v2"] .manager-empty:has(> .listening-stage) > .manager-empty__suggestions {
-  margin-block-end: auto;
+:root[data-ui="v2"] .workspace--docked .listening-stage[data-oracle-open] {
+  --listening-stage-beyond: var(--knowledge-width);
 }
 
 :root[data-ui="v2"] .listening-stage--oracle {
   position: absolute;
   inset: 0;
+}
+
+:root[data-ui="v2"] :is(.timeline, .manager-transcript, .manager-empty):focus-within ~ .listening-stage {
+  visibility: hidden;
 }
 
 :root[data-ui="v2"] .listening-stage__card {
@@ -132,7 +140,7 @@
   }
 }
 
-@container listening-stage (max-height: 54px) {
+@container listening-stage (max-height: 54px) or (max-width: 9rem) {
   :root[data-ui="v2"] .listening-stage__card {
     display: none;
   }

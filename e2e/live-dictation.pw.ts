@@ -2,10 +2,59 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { captureOutputDirectory } from './fixture-frontend'
 import { installFakeDictationCapture } from './fixtures/fake-dictation'
-import { createWorkspaceFixtureState, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 
 const desktop = { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false }
 const phone = { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true }
+
+async function prepareCenter(page: Page, baseURL: string, reply?: string) {
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true }
+  const harness = await open(page, baseURL, 'ready', state, undefined, true)
+  await page.evaluate(() => localStorage.setItem('agentic-remote:listening-visual', 'center'))
+  await page.route('**/api/manager', (route) => route.fulfill({ json: {
+    available: true, status: 'idle', queued: 0, managedSessions: [],
+    messages: reply ? [{ id: 'listening-preview', role: 'assistant', content: reply, createdAt: FIXTURE_NOW }] : [],
+  } }))
+  await page.reload()
+  return harness
+}
+
+test.describe('v2-listening Center on desktop', () => {
+  test.use({ hasTouch: false, viewport: { width: 1000, height: 800 } })
+
+  test('a pointer Stop preserves the draft focus for Enter to send', async ({ page, baseURL }) => {
+    const { composer, fixture } = await prepareCenter(page, baseURL!)
+    try {
+      await composer.fill('Send these notes')
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await expect(composer).toBeFocused()
+      await page.getByRole('button', { name: 'Stop', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Start microphone recording' })).toBeVisible()
+      await expect(composer).toBeFocused()
+      const sent = page.waitForRequest((request) =>
+        request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
+      await page.keyboard.press('Enter')
+      expect((await sent).postDataJSON()).toMatchObject({ content: 'Send these notes' })
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps Stop outside the floating Oracle panel', async ({ page, baseURL }) => {
+    const { fixture } = await prepareCenter(page, baseURL!)
+    try {
+      await page.getByRole('button', { name: 'Start microphone recording' }).click()
+      await page.locator('.oracle-bubble').click()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const stop = page.getByRole('button', { name: 'Stop', exact: true })
+      await expect(oracle).toBeVisible()
+      const covered = (await oracle.boundingBox())!
+      const bounds = (await stop.boundingBox())!
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(covered.x)
+      await stop.click()
+      await expect(stop).toHaveCount(0)
+    } finally { fixture.assertHealthy() }
+  })
+})
 
 test.describe('v2-listening visuals on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: phone.viewport, timezoneId: 'UTC' })
@@ -100,6 +149,123 @@ test.describe('v2-listening visuals on a phone', () => {
     } finally {
       fixture.assertHealthy()
     }
+  })
+
+  test('v2-listening Oracle keeps Center anchored as the empty suggestions scroll', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 420 })
+    const { fixture } = await prepareCenter(page, baseURL!)
+    try {
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await oracle.getByRole('button', { name: 'Dictate to Oracle' }).tap()
+      const stop = oracle.getByRole('button', { name: 'Stop', exact: true })
+      const suggestions = oracle.locator('.manager-empty')
+      await expect(oracle.getByRole('button', { name: 'Stop dictation', exact: true })).toBeVisible()
+      await expect(stop).toBeHidden()
+      await page.setViewportSize({ width: 390, height: 500 })
+      await expect(stop).toBeInViewport({ ratio: 1 })
+      const before = (await stop.boundingBox())!
+      expect(await suggestions.evaluate((element) => {
+        element.scrollTop = element.scrollHeight
+        return element.scrollTop
+      })).toBeGreaterThan(0)
+      expect((await stop.boundingBox())!.y).toBeCloseTo(before.y, 0)
+      await stop.tap()
+      await expect(stop).toHaveCount(0)
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('v2-listening waits for a new metered stream if the preview turns on mid-dictation', async ({ page, baseURL }) => {
+    const { fixture } = await open(page, baseURL!, 'ready', undefined, undefined, true)
+    try {
+      await page.getByRole('button', { name: 'Start microphone recording' }).tap()
+      await expect(page.locator('.composer-dictation-status')).toContainText('Listening')
+      const saved = await page.evaluate(async () => {
+        const { settings } = await fetch('/api/settings').then((response) => response.json())
+        const response = await fetch('/api/settings', {
+          method: 'PATCH', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ changes: { previewFeatures: { value: { uiV2: true }, baseRevision: settings.revision } } }),
+        })
+        return response.ok
+      })
+      expect(saved).toBe(true)
+      await expect(page.locator('html')).toHaveAttribute('data-ui', 'v2')
+      await expect(page.locator('.listening-visual')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Cancel dictation' }).tap()
+      await page.getByRole('button', { name: 'Start microphone recording' }).tap()
+      await expect(page.locator('.listening-visual--bars')).toBeVisible()
+      await page.getByRole('button', { name: 'Cancel dictation' }).tap()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('v2-listening Center yields to a focused transcript link', async ({ page, baseURL }) => {
+    const paragraph = 'The synthetic notes record the work completed and what to check next.\n\n'
+    const reply = `${paragraph.repeat(12)}[Previous note](#previous) · [Review checklist](#checklist)\n\n${paragraph.repeat(12)}`
+    const { fixture } = await prepareCenter(page, baseURL!, reply)
+    try {
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await oracle.getByRole('button', { name: 'Dictate to Oracle' }).tap()
+      const card = oracle.locator('.listening-stage__card')
+      await expect(card).toBeVisible()
+      const bounds = (await card.boundingBox())!
+      const link = oracle.getByRole('link', { name: 'Review checklist', exact: true })
+      await link.evaluate((element, center) => {
+        element.closest('.manager-transcript')!.scrollTop += element.getBoundingClientRect().top - center
+      }, bounds.y + bounds.height / 2)
+      const covered = (await link.boundingBox())!
+      expect(covered.y).toBeGreaterThan(bounds.y)
+      expect(covered.y + covered.height).toBeLessThan(bounds.y + bounds.height)
+      expect(covered.x).toBeGreaterThan(bounds.x)
+      expect(covered.x + covered.width).toBeLessThan(bounds.x + bounds.width)
+      await oracle.getByRole('link', { name: 'Previous note', exact: true }).press('Tab')
+      await expect(link).toBeFocused()
+      await expect(card).toBeHidden()
+      await oracle.getByRole('button', { name: 'Close Oracle', exact: true }).focus()
+      await expect(card).toBeVisible()
+      await oracle.getByRole('button', { name: 'Cancel dictation' }).tap()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('v2-listening reduced-motion Halo keeps a legible track in Light Ocean at silence', async ({ page, baseURL }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const state = createWorkspaceFixtureState()
+    state.settings = { revision: 1, values: { previewFeatures: { uiV2: true }, appearance: 'light', accent: 'ocean' },
+      keyRevisions: { previewFeatures: 1, appearance: 1, accent: 1 } }
+    const { fixture } = await open(page, baseURL!, 'ready', state, undefined, true)
+    try {
+      await page.evaluate(() => localStorage.setItem('agentic-remote:listening-visual', 'halo'))
+      await page.reload()
+      await expect(page.locator('html')).toHaveAttribute('data-appearance', 'light')
+      await expect(page.locator('.app-shell')).toHaveAttribute('data-accent-theme', 'ocean')
+      await page.getByRole('button', { name: 'Start microphone recording' }).tap()
+      const halo = page.locator('.listening-visual--halo')
+      await expect(halo).toHaveAttribute('data-motion', 'static')
+      const track = halo.locator('.listening-visual__ticks')
+      await expect(track).toBeVisible()
+      const contrast = await track.evaluate((element) => {
+        const canvas = document.createElement('canvas').getContext('2d')!
+        const luminance = (color: string) => {
+          canvas.fillStyle = color
+          canvas.fillRect(0, 0, 1, 1)
+          const [red, green, blue] = Array.from(canvas.getImageData(0, 0, 1, 1).data, (value) => {
+            const channel = value / 255
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        }
+        const a = luminance(getComputedStyle(element).stroke)
+        const b = luminance(getComputedStyle(element.closest('button')!).backgroundColor)
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+      })
+      expect(contrast).toBeGreaterThanOrEqual(3)
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture:dictation-levels', { detail: [0.2] })))
+      const filled = halo.locator('.listening-visual__signal')
+      await expect(filled).toHaveAttribute('d', /^M/)
+      expect(await track.evaluate((element: SVGPathElement) => element.getBBox().height))
+        .toBeLessThan(await filled.evaluate((element: SVGPathElement) => element.getBBox().height))
+      await page.getByRole('button', { name: 'Cancel dictation' }).tap()
+    } finally { fixture.assertHealthy() }
   })
 })
 

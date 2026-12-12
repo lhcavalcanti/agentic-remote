@@ -6180,6 +6180,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedKey === dictationTarget
   // What the text box shows: while dictating here, the draft with the words in it.
   const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
+  const sessionListeningVisual = listeningVisual && liveDictation.listeningLevel
+    ? { variant: listeningVisual, source: liveDictation.listeningLevel }
+    : undefined
 
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
@@ -16483,10 +16486,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           />}
         </div>
 
-        {listeningVisual === 'center' && dictationHere && liveDictation.status === 'listening' &&
+        {sessionListeningVisual?.variant === 'center' && dictationHere &&
           !settingsOpen && !phoneOracleOpen && !(v2Phone && sidebarOpen) ? (
-            <ListeningStage source={liveDictation.listeningLevel} seconds={liveDictation.seconds}
-              onStop={liveDictation.stop} microphone={dictationMicRef} />
+            <ListeningStage source={sessionListeningVisual.source} seconds={liveDictation.seconds}
+              onStop={liveDictation.stop} microphone={dictationMicRef} phone={phoneEnterCreatesNewline()}
+              oracleOverlay={oraclePanelWidth !== undefined && effectiveOraclePlacement === 'overlay'} />
           ) : null}
         {selected && statusline.enabled ? (
           <SessionStatusline
@@ -16564,7 +16568,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             dictationMicRef={dictationMicRef}
             dictation={dictationHere && liveDictation.status !== 'idle'
               ? { status: liveDictation.status, seconds: liveDictation.seconds,
-                visual: listeningVisual ? { variant: listeningVisual, source: liveDictation.listeningLevel } : undefined }
+                visual: sessionListeningVisual }
               : undefined}
             cancelling={cancelling}
             readonlyResourceCommand={selected ? readonlyResourceCommand : undefined}

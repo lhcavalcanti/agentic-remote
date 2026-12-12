@@ -4,8 +4,8 @@ import type { ListeningVisualChoice } from './listening-visual-setting'
 import type { ListeningLevelSource } from './level'
 
 const meterTicks = 5
-const meterPath = (filled: number) => Array.from({ length: filled }, (_, index) =>
-  `M${20 + index * 32} 17v14`).join('')
+const meterPath = (ticks: number, height: number) => Array.from({ length: ticks }, (_, index) =>
+  `M${20 + index * 32} ${24 - height / 2}v${height}`).join('')
 
 /** Audio samples update only this decorative element, never the React tree. */
 export function ListeningVisual({ variant, source }: { variant: ListeningVisualChoice; source: ListeningLevelSource }) {
@@ -27,7 +27,7 @@ export function ListeningVisual({ variant, source }: { variant: ListeningVisualC
         element.checkVisibility?.({ checkVisibilityCSS: true }) === false) return
       element.dataset.motion = motion.matches ? 'static' : 'live'
       if (motion.matches) {
-        path.setAttribute('d', meterPath(Math.ceil(latest * meterTicks)))
+        path.setAttribute('d', meterPath(Math.ceil(latest * meterTicks), 14))
       } else if (variant === 'halo') {
         element.style.setProperty('--listening-scale', String(1 + 0.22 * latest))
       } else {
@@ -71,29 +71,34 @@ export function ListeningVisual({ variant, source }: { variant: ListeningVisualC
     <span aria-hidden="true" className={`listening-visual listening-visual--${variant}`} ref={visual}>
       {variant === 'halo' ? <span className="listening-visual__ring" /> : null}
       <svg viewBox="0 0 168 48" focusable="false">
-        <path className="listening-visual__ticks" d={meterPath(meterTicks)} />
+        <path className="listening-visual__ticks" d={meterPath(meterTicks, 6)} />
         <path className="listening-visual__signal" ref={signal} />
       </svg>
     </span>
   )
 }
 
-export function ListeningStage({ source, seconds, onStop, microphone, oracle = false }: {
+export function ListeningStage({ source, seconds, onStop, microphone, phone, oracle = false, oracleOverlay = false }: {
   source: ListeningLevelSource
   seconds: number
   onStop: () => void
   microphone: RefObject<HTMLButtonElement | null>
+  phone: boolean
   oracle?: boolean
+  oracleOverlay?: boolean
 }) {
   return (
-    <div className={`listening-stage${oracle ? ' listening-stage--oracle' : ''}`}>
+    <div className={`listening-stage${oracle ? ' listening-stage--oracle' : ''}`}
+      data-oracle-open={oracleOverlay ? '' : undefined}>
       <div className="listening-stage__card">
         <span aria-hidden="true" className="listening-stage__status">Listening · {recordingDuration(seconds)}</span>
         <ListeningVisual source={source} variant="center" />
-        <button className="secondary-button listening-stage__stop" type="button" onClick={(event) => {
-          if (document.activeElement === event.currentTarget) microphone.current?.focus({ preventScroll: true })
-          onStop()
-        }}>Stop</button>
+        <button className="secondary-button listening-stage__stop" type="button"
+          onMouseDown={(event) => { if (!phone) event.preventDefault() }}
+          onClick={(event) => {
+            if (document.activeElement === event.currentTarget) microphone.current?.focus({ preventScroll: true })
+            onStop()
+          }}>Stop</button>
       </div>
     </div>
   )

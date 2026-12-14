@@ -39,8 +39,14 @@ export function installFastTmuxGuard(): () => void {
   const recorder = path.join(directory, 'tmux')
   const receipt = `${recorder}.blocked`
   const guardPath = `${directory}${path.delimiter}${blockerDirectory}`
-  copyFileSync(blocker, recorder)
-  writeFileSync(receipt, '', { mode: 0o600 })
+  try {
+    copyFileSync(blocker, recorder)
+    accessSync(recorder, constants.X_OK)
+    writeFileSync(receipt, '', { mode: 0o600 })
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true })
+    throw new Error('The fast tmux guard requires a writable, executable TMPDIR.', { cause: error })
+  }
   const originalPath = process.env.PATH
   let firstAttempt: Error | undefined
   process.env.PATH = `${guardPath}${path.delimiter}${originalPath ?? fallbackPath}`

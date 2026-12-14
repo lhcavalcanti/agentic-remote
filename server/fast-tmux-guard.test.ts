@@ -93,6 +93,29 @@ it('reports a swallowed refusal even when the shell keeps only PATH', () => {
   `)
 })
 
+it('fails setup if a noexec TMPDIR would skip the refusal recorder', () => {
+  probeGuard(`
+    checkAndRestore()
+    const accessSync = fs.accessSync
+    let recorder
+    fs.accessSync = (file, mode) => {
+      if (typeof file === 'string' && file.includes('/fast-tmux-guard-') && file.endsWith('/tmux') && mode === fs.constants.X_OK) {
+        recorder = file
+        throw Object.assign(new Error('noexec'), { code: 'EACCES' })
+      }
+      accessSync(file, mode)
+    }
+    syncBuiltinESMExports()
+    try {
+      assert.throws(() => installFastTmuxGuard()(), /writable, executable TMPDIR/)
+      assert.equal(existsSync(recorder), false)
+    } finally {
+      fs.accessSync = accessSync
+      syncBuiltinESMExports()
+    }
+  `, false)
+})
+
 it.each(['ordinary', 'with a retired fake'])('keeps tmux blocked in a shell that outlives teardown (%s)', (kind) => {
   const withFake = kind === 'with a retired fake'
   probeGuard(`

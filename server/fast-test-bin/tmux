@@ -1,0 +1,7 @@
+#!/bin/sh
+receipt=${AGENTIC_REMOTE_TEST_TMUX_RECEIPT:-}
+if [ -n "$receipt" ] && [ -d "${receipt%/*}" ]; then
+  : > "$receipt"
+fi
+printf '%s\n' 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.' >&2
+exit 126

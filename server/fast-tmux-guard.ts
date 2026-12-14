@@ -1,5 +1,5 @@
 import childProcess from 'node:child_process'
-import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,22 +7,26 @@ import { fileURLToPath } from 'node:url'
 
 const blocked = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 const fallbackPath = '/usr/bin:/bin'
+const receiptVariable = 'AGENTIC_REMOTE_TEST_TMUX_RECEIPT'
+// A child's PATH must still refuse tmux after the test has collected its receipt.
+const blocker = path.join(import.meta.dirname, 'fast-test-bin', 'tmux')
+const blockerDirectory = path.dirname(blocker)
 const shims = new Set<string>()
 
 export function allowFastTmuxShim(file: string): void {
   shims.add(realpathSync(file))
 }
 
-function resolveExecutable(file: string, searchPath: string, cwd: string): string | undefined {
+function resolveExecutable(file: string, searchPath: string, cwd: string) {
   const paths = file.includes('/') ? [file] : searchPath.split(path.delimiter).map((dir) =>
     dir ? `${dir}/${file}` : file,
   )
-  for (const candidate of paths) {
+  for (const [index, candidate] of paths.entries()) {
     const absolute = path.isAbsolute(candidate) ? candidate : `${cwd}/${candidate}`
     try {
       if (!statSync(absolute).isFile()) continue
       accessSync(absolute, constants.X_OK)
-      return realpathSync(absolute)
+      return { file: realpathSync(absolute), index }
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES') throw error
@@ -31,32 +35,35 @@ function resolveExecutable(file: string, searchPath: string, cwd: string): strin
 }
 
 export function installFastTmuxGuard(): () => void {
+  accessSync(blocker, constants.X_OK)
+  const blockerPath = realpathSync(blocker)
   const directory = mkdtempSync(path.join(tmpdir(), 'fast-tmux-guard-'))
-  const shim = path.join(directory, 'tmux')
+  const receipt = path.join(directory, 'blocked')
   const originalPath = process.env.PATH
-  writeFileSync(shim, `#!/bin/sh
-: > "$0.blocked"
-printf '%s\\n' '${blocked}' >&2
-exit 126
-`, { mode: 0o700 })
-  const shimPath = realpathSync(shim)
   let firstAttempt: Error | undefined
-  process.env.PATH = `${directory}${path.delimiter}${originalPath ?? fallbackPath}`
+  process.env.PATH = `${blockerDirectory}${path.delimiter}${originalPath ?? fallbackPath}`
 
   function guardedFile(file: string, searchPath: string, cwd: string): string {
     if (path.basename(file) !== 'tmux') return file
     const executable = resolveExecutable(file, searchPath, cwd)
-    if (executable && shims.has(executable)) return executable
+    if (executable && shims.has(executable.file)) return executable.file
     const error = new Error(blocked)
     firstAttempt ??= error
     throw error
   }
 
   function guardedPath(searchPath: string, cwd: string): string {
-    if (searchPath === directory || searchPath.startsWith(`${directory}${path.delimiter}`)) return searchPath
+    if (searchPath === blockerDirectory || searchPath.startsWith(`${blockerDirectory}${path.delimiter}`)) return searchPath
     const executable = resolveExecutable('tmux', searchPath, cwd)
-    if (!executable || executable === shimPath || shims.has(executable)) return searchPath
-    return `${directory}${path.delimiter}${searchPath}`
+    if (executable?.file === blockerPath) return searchPath
+    if (executable && shims.has(executable.file)) {
+      const entries = searchPath.split(path.delimiter)
+      if (entries[executable.index + 1] !== blockerDirectory) {
+        entries.splice(executable.index + 1, 0, blockerDirectory)
+      }
+      return entries.join(path.delimiter)
+    }
+    return `${blockerDirectory}${path.delimiter}${searchPath}`
   }
 
   // Node's async exec, execFile, fork and spawn converge at this dispatch.
@@ -67,13 +74,11 @@ exit 126
   prototype.spawn = function (options) {
     const cwd = options.cwd ?? process.cwd()
     const index = options.envPairs.findIndex((pair) => pair.startsWith('PATH='))
+    const receiptIndex = options.envPairs.findIndex((pair) => pair.startsWith(`${receiptVariable}=`))
     const searchPath = options.envPairs[index]?.slice(5) ?? fallbackPath
     options.file = guardedFile(options.file, searchPath, cwd)
-    const safePath = guardedPath(searchPath, cwd)
-    if (safePath !== searchPath) {
-      if (index < 0) options.envPairs.push(`PATH=${safePath}`)
-      else options.envPairs[index] = `PATH=${safePath}`
-    }
+    options.envPairs[index < 0 ? options.envPairs.length : index] = `PATH=${guardedPath(searchPath, cwd)}`
+    options.envPairs[receiptIndex < 0 ? options.envPairs.length : receiptIndex] = `${receiptVariable}=${receipt}`
     return spawn.call(this, options)
   }
 
@@ -81,11 +86,10 @@ exit 126
     const cwd = options?.cwd instanceof URL ? fileURLToPath(options.cwd) : options?.cwd ?? process.cwd()
     const env = options?.env ?? process.env
     const searchPath = env.PATH ?? fallbackPath
-    const safePath = guardedPath(searchPath, cwd)
     return {
       cwd,
       searchPath,
-      options: safePath === searchPath ? options : { ...options, env: { ...env, PATH: safePath } },
+      options: { ...options, env: { ...env, PATH: guardedPath(searchPath, cwd), [receiptVariable]: receipt } },
     }
   }
 
@@ -109,7 +113,7 @@ exit 126
     if (originalPath === undefined) delete process.env.PATH
     else process.env.PATH = originalPath
     shims.clear()
-    const shimAttempted = existsSync(`${shim}.blocked`)
+    const shimAttempted = existsSync(receipt)
     rmSync(directory, { recursive: true, force: true })
     if (firstAttempt) throw firstAttempt
     if (shimAttempted) throw new Error(blocked)

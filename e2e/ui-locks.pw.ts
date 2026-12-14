@@ -3657,6 +3657,7 @@ test.describe('v2-sessions coarse targets', () => {
               expect.soft(geometry.folder, `${scene}: folder`).toBeGreaterThanOrEqual(44)
               expect.soft(geometry.timeClear, `${scene}: time`).toBe(true)
               expect.soft(geometry.runClear, `${scene}: Run`).toBe(true)
+              await expectCenteredSessionText(row, `${width}px phone ${scene}`)
             }
             await expectTouchTargets([row.getByRole('button', { name: `Hide ${title} from the list` })], { width: 44, height: 44 })
             await toggle.tap()
@@ -3922,6 +3923,32 @@ test.describe('v2-sessions coarse targets', () => {
   })
 })
 
+async function expectCenteredSessionText(row: Locator, scene: string) {
+  const { above, below, height } = await row.evaluate((element) => {
+    const textBounds = (selector: string) => {
+      const contents = element.querySelector(selector)!
+      const walker = document.createTreeWalker(contents, NodeFilter.SHOW_TEXT)
+      const range = new Range()
+      const edges: DOMRect[] = []
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue
+        range.selectNodeContents(node)
+        edges.push(...Array.from(range.getClientRects()).filter(({ width }) => width > 0))
+      }
+      return { top: Math.min(...edges.map(({ top }) => top)), bottom: Math.max(...edges.map(({ bottom }) => bottom)) }
+    }
+    const { top, height } = element.getBoundingClientRect()
+    const title = textBounds('.session-item__text > strong')
+    const metadata = textBounds('.session-item__where')
+    const body = element.querySelector('.session-item__body')!.getBoundingClientRect()
+    const run = element.querySelector('.session-origin-run-link')?.getBoundingClientRect()
+    const contentEnd = body.bottom + body.top - top - (run && run.top + 1 >= metadata.bottom ? run.height : 0)
+    return { above: title.top - top, below: contentEnd - metadata.bottom, height }
+  })
+  expect.soft(Math.abs(above - below), `${scene}: ${above.toFixed(2)}px above, ${below.toFixed(2)}px below (${height.toFixed(2)}px row)`)
+    .toBeLessThanOrEqual(1)
+}
+
 async function expectRowActionPlacement(row: Locator) {
   await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '1')
   const { bounds, contentEnd, controls, run, time, labels } = await row.evaluate((element) => {
@@ -4020,8 +4047,7 @@ for (const viewport of [uiViewports[0], phone]) {
         const time = row.locator('time')
         await expect(open).toBeVisible()
         const bounds = (await row.boundingBox())!
-        expect(bounds.height).toBeGreaterThanOrEqual(50)
-        expect(bounds.height).toBeLessThanOrEqual(56)
+        expect(bounds.height).toBe(viewport.hasTouch ? 52 : 56)
         if (viewport.hasTouch) await expectTouchTargets([open], { width: 44, height: 44 })
         await expect(row.locator('.session-state')).toHaveCount(1)
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
@@ -4040,6 +4066,27 @@ for (const viewport of [uiViewports[0], phone]) {
         expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(providerBox.y)
         expect(stateBox.x + stateBox.width).toBeCloseTo(timeBox.x + timeBox.width, 0)
         expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(stateBox.x)
+        const search = list.getByRole('searchbox', { name: 'Search sessions' })
+        const toggle = row.getByRole('button', { name: /^Session actions for Check handbook links/ })
+        for (const dir of ['ltr', 'rtl']) {
+          await list.evaluate((element, direction) => element.setAttribute('dir', direction), dir)
+          await page.mouse.move(0, 0)
+          await search.focus()
+          await expectCenteredSessionText(row, `${viewport.name} ${dir} at rest`)
+          await open.focus()
+          await expectCenteredSessionText(row, `${viewport.name} ${dir} with focus`)
+          if (viewport.hasTouch) {
+            await expectTouchTargets([toggle], { width: 44, height: 44 })
+            await toggle.tap()
+            await expectCenteredSessionText(row, `${viewport.name} ${dir} with actions expanded`)
+            await toggle.tap()
+          } else {
+            await search.focus()
+            await row.locator('.session-item__text > strong').hover()
+            await expectCenteredSessionText(row, `${viewport.name} ${dir} on hover`)
+            await expectRowActionPlacement(row)
+          }
+        }
       } finally {
         fixture.assertHealthy()
       }
@@ -4127,6 +4174,7 @@ for (const viewport of [uiViewports[0], phone]) {
           await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
           await expect(row.locator('.session-item__controls')).toHaveCSS('opacity', '0')
           await expectFolderBeforeTime()
+          await expectCenteredSessionText(row, 'scheduled row at rest')
           await time.hover()
           expect(await time.evaluate((element) => element.matches(':hover'))).toBe(true)
           await expectFolderBeforeTime()
@@ -4134,6 +4182,7 @@ for (const viewport of [uiViewports[0], phone]) {
           const controls = (await row.locator('.session-item__controls').boundingBox())!
           expect(controls.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height)
           await expectRowActionPlacement(row)
+          await expectCenteredSessionText(row, 'scheduled row on hover')
           await expectTouchTargets([close], { width: minimum, height: minimum })
           expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
           await expect(row).toHaveScreenshot('desktop-v2-sessions-scheduled-row-actions.png', lockedScreenshot)
@@ -4146,6 +4195,7 @@ for (const viewport of [uiViewports[0], phone]) {
           await expect(close).toBeFocused()
           await expectRowActionPlacement(row)
           await expectFolderBeforeTime()
+          await expectCenteredSessionText(row, 'scheduled RTL row with focus')
         }
         await expectTouchTargets([run], { width: minimum, height: minimum })
         await run.click()
@@ -4192,6 +4242,7 @@ test.describe('v2-sessions narrow desktop', () => {
         expect.soft(folder.width, `${direction}: folder width`).toBeGreaterThanOrEqual(24)
         expect.soft(Math.abs(folder.y + folder.height / 2 - time.y - time.height / 2),
           `${direction}: time beside the folder`).toBeLessThanOrEqual(2)
+        await expectCenteredSessionText(row, `220px ${direction} at rest`)
       }
     } finally {
       fixture.assertHealthy()
@@ -4303,6 +4354,7 @@ test.describe('v2-sessions narrow desktop', () => {
                   expect.soft(geometry.controlsInside, `${scene}: actions inside the row`).toBe(true)
                 }
                 if (scheduled) expect.soft(geometry.runClear, `${scene}: separate Run band`).toBe(true)
+                await expectCenteredSessionText(row, scene)
               }
             }
           }

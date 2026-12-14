@@ -3925,13 +3925,21 @@ test.describe('v2-sessions coarse targets', () => {
 
 async function expectCenteredSessionText(row: Locator, scene: string) {
   const { above, below, height } = await row.evaluate((element) => {
-    const textBounds = (selector: string) => {
+    const time = element.querySelector('time')
+    const timeBox = time?.getBoundingClientRect()
+    const controls = element.querySelector('.session-item__controls')!
+    const controlsBox = controls.getBoundingClientRect()
+    const controlsStyle = getComputedStyle(controls)
+    const timeCovered = timeBox && controlsStyle.position === 'absolute' && controlsStyle.pointerEvents !== 'none' &&
+      controlsBox.left < timeBox.right && timeBox.left < controlsBox.right &&
+      controlsBox.top < timeBox.bottom && timeBox.top < controlsBox.bottom
+    const textBounds = (selector: string, excludeTime = false) => {
       const contents = element.querySelector(selector)!
       const walker = document.createTreeWalker(contents, NodeFilter.SHOW_TEXT)
       const range = new Range()
       const edges: DOMRect[] = []
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (!node.textContent?.trim()) continue
+        if (!node.textContent?.trim() || (excludeTime && time?.contains(node))) continue
         range.selectNodeContents(node)
         edges.push(...Array.from(range.getClientRects()).filter(({ width }) => width > 0))
       }
@@ -3939,10 +3947,12 @@ async function expectCenteredSessionText(row: Locator, scene: string) {
     }
     const { top, height } = element.getBoundingClientRect()
     const title = textBounds('.session-item__text > strong')
-    const metadata = textBounds('.session-item__where')
+    const metadata = textBounds('.session-item__where', timeCovered)
     const body = element.querySelector('.session-item__body')!.getBoundingClientRect()
     const run = element.querySelector('.session-origin-run-link')?.getBoundingClientRect()
-    const contentEnd = body.bottom + body.top - top - (run && run.top + 1 >= metadata.bottom ? run.height : 0)
+    let contentEnd = body.bottom + body.top - top
+    if (run && run.top + 1 >= metadata.bottom) contentEnd -= run.height
+    if (timeCovered && timeBox.top + 1 >= metadata.bottom) contentEnd = controlsBox.top
     return { above: title.top - top, below: contentEnd - metadata.bottom, height }
   })
   expect.soft(Math.abs(above - below), `${scene}: ${above.toFixed(2)}px above, ${below.toFixed(2)}px below (${height.toFixed(2)}px row)`)

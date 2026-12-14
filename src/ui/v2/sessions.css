@@ -583,7 +583,13 @@
       .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
       display: grid;
       min-block-size: var(--target-min);
-      align-items: end;
+      align-items: center;
+    }
+
+    :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
+      .session-item__body:not(:has(> .session-origin-run-link))
+      .session-item__text--compact:not(:has(.session-item__computer)) {
+      inset-block-start: 1px;
     }
   }
 

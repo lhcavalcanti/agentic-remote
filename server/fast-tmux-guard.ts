@@ -1,5 +1,5 @@
 import childProcess from 'node:child_process'
-import { accessSync, constants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { accessSync, constants, copyFileSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 
 const blocked = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 const fallbackPath = '/usr/bin:/bin'
-const receiptVariable = 'AGENTIC_REMOTE_TEST_TMUX_RECEIPT'
 // A child's PATH must still refuse tmux after the test has collected its receipt.
 const blocker = path.join(import.meta.dirname, 'fast-test-bin', 'tmux')
 const blockerDirectory = path.dirname(blocker)
@@ -36,12 +35,15 @@ function resolveExecutable(file: string, searchPath: string, cwd: string) {
 
 export function installFastTmuxGuard(): () => void {
   accessSync(blocker, constants.X_OK)
-  const blockerPath = realpathSync(blocker)
   const directory = mkdtempSync(path.join(tmpdir(), 'fast-tmux-guard-'))
-  const receipt = path.join(directory, 'blocked')
+  const recorder = path.join(directory, 'tmux')
+  const receipt = `${recorder}.blocked`
+  const guardPath = `${directory}${path.delimiter}${blockerDirectory}`
+  copyFileSync(blocker, recorder)
+  writeFileSync(receipt, '', { mode: 0o600 })
   const originalPath = process.env.PATH
   let firstAttempt: Error | undefined
-  process.env.PATH = `${blockerDirectory}${path.delimiter}${originalPath ?? fallbackPath}`
+  process.env.PATH = `${guardPath}${path.delimiter}${originalPath ?? fallbackPath}`
 
   function guardedFile(file: string, searchPath: string, cwd: string): string {
     if (path.basename(file) !== 'tmux') return file
@@ -53,17 +55,17 @@ export function installFastTmuxGuard(): () => void {
   }
 
   function guardedPath(searchPath: string, cwd: string): string {
-    if (searchPath === blockerDirectory || searchPath.startsWith(`${blockerDirectory}${path.delimiter}`)) return searchPath
+    if (searchPath === guardPath || searchPath.startsWith(`${guardPath}${path.delimiter}`)) return searchPath
     const executable = resolveExecutable('tmux', searchPath, cwd)
-    if (executable?.file === blockerPath) return searchPath
     if (executable && shims.has(executable.file)) {
       const entries = searchPath.split(path.delimiter)
-      if (entries[executable.index + 1] !== blockerDirectory) {
-        entries.splice(executable.index + 1, 0, blockerDirectory)
+      const next = executable.index + 1
+      if (entries[next] !== directory || entries[next + 1] !== blockerDirectory) {
+        entries.splice(next, 0, directory, blockerDirectory)
       }
       return entries.join(path.delimiter)
     }
-    return `${blockerDirectory}${path.delimiter}${searchPath}`
+    return `${guardPath}${path.delimiter}${searchPath}`
   }
 
   // Node's async exec, execFile, fork and spawn converge at this dispatch.
@@ -74,11 +76,9 @@ export function installFastTmuxGuard(): () => void {
   prototype.spawn = function (options) {
     const cwd = options.cwd ?? process.cwd()
     const index = options.envPairs.findIndex((pair) => pair.startsWith('PATH='))
-    const receiptIndex = options.envPairs.findIndex((pair) => pair.startsWith(`${receiptVariable}=`))
     const searchPath = options.envPairs[index]?.slice(5) ?? fallbackPath
     options.file = guardedFile(options.file, searchPath, cwd)
     options.envPairs[index < 0 ? options.envPairs.length : index] = `PATH=${guardedPath(searchPath, cwd)}`
-    options.envPairs[receiptIndex < 0 ? options.envPairs.length : receiptIndex] = `${receiptVariable}=${receipt}`
     return spawn.call(this, options)
   }
 
@@ -89,7 +89,7 @@ export function installFastTmuxGuard(): () => void {
     return {
       cwd,
       searchPath,
-      options: { ...options, env: { ...env, PATH: guardedPath(searchPath, cwd), [receiptVariable]: receipt } },
+      options: { ...options, env: { ...env, PATH: guardedPath(searchPath, cwd) } },
     }
   }
 
@@ -113,7 +113,7 @@ export function installFastTmuxGuard(): () => void {
     if (originalPath === undefined) delete process.env.PATH
     else process.env.PATH = originalPath
     shims.clear()
-    const shimAttempted = existsSync(receipt)
+    const shimAttempted = statSync(receipt).size > 0
     rmSync(directory, { recursive: true, force: true })
     if (firstAttempt) throw firstAttempt
     if (shimAttempted) throw new Error(blocked)

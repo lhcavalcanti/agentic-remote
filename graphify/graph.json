@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "67f9e9f3a895eff486b5bf8a90160c9c4c491bc3",
+  "built_at_commit": "8e0cca0e9585355fc5eabe539945c265695e249a",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -102434,7 +102434,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L16",
+      "source_location": "L15",
       "target": "server_fast_tmux_guard_allowfasttmuxshim",
       "weight": 1.0
     },
@@ -102445,7 +102445,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L12",
+      "source_location": "L11",
       "target": "server_fast_tmux_guard_blocker",
       "weight": 1.0
     },
@@ -102456,7 +102456,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L13",
+      "source_location": "L12",
       "target": "server_fast_tmux_guard_blockerdirectory",
       "weight": 1.0
     },
@@ -102467,7 +102467,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L37",
+      "source_location": "L36",
       "target": "server_fast_tmux_guard_installfasttmuxguard",
       "weight": 1.0
     },
@@ -102478,7 +102478,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L20",
+      "source_location": "L19",
       "target": "server_fast_tmux_guard_resolveexecutable",
       "weight": 1.0
     },
@@ -102489,7 +102489,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L14",
+      "source_location": "L13",
       "target": "server_fast_tmux_guard_shims",
       "weight": 1.0
     },
@@ -102501,7 +102501,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard_installfasttmuxguard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L46",
+      "source_location": "L48",
       "target": "server_fast_tmux_guard_installfasttmuxguard_guardedfile",
       "weight": 1.0
     },
@@ -102513,7 +102513,7 @@
       "relation": "contains",
       "source": "server_fast_tmux_guard_installfasttmuxguard",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L55",
+      "source_location": "L57",
       "target": "server_fast_tmux_guard_installfasttmuxguard_guardedpath",
       "weight": 1.0
     },
@@ -102537,7 +102537,7 @@
       "relation": "calls",
       "source": "server_fast_tmux_guard_installfasttmuxguard_guardedfile",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L48",
+      "source_location": "L50",
       "target": "server_fast_tmux_guard_resolveexecutable",
       "weight": 1.0
     },
@@ -102549,7 +102549,7 @@
       "relation": "calls",
       "source": "server_fast_tmux_guard_installfasttmuxguard_guardedpath",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L57",
+      "source_location": "L59",
       "target": "server_fast_tmux_guard_resolveexecutable",
       "weight": 1.0
     },
@@ -417905,7 +417905,7 @@
       "label": "allowFastTmuxShim()",
       "norm_label": "allowfasttmuxshim()",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L16"
+      "source_location": "L15"
     },
     {
       "_origin": "ast",
@@ -417916,7 +417916,7 @@
       "label": "blocker",
       "norm_label": "blocker",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L12"
+      "source_location": "L11"
     },
     {
       "_origin": "ast",
@@ -417927,7 +417927,7 @@
       "label": "blockerDirectory",
       "norm_label": "blockerdirectory",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L13"
+      "source_location": "L12"
     },
     {
       "_callable": true,
@@ -417939,7 +417939,7 @@
       "label": "installFastTmuxGuard()",
       "norm_label": "installfasttmuxguard()",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L37"
+      "source_location": "L36"
     },
     {
       "_callable": true,
@@ -417951,7 +417951,7 @@
       "label": "guardedFile()",
       "norm_label": "guardedfile()",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L46"
+      "source_location": "L48"
     },
     {
       "_callable": true,
@@ -417963,7 +417963,7 @@
       "label": "guardedPath()",
       "norm_label": "guardedpath()",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L55"
+      "source_location": "L57"
     },
     {
       "_callable": true,
@@ -417987,7 +417987,7 @@
       "label": "resolveExecutable()",
       "norm_label": "resolveexecutable()",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L20"
+      "source_location": "L19"
     },
     {
       "_origin": "ast",
@@ -417998,7 +417998,7 @@
       "label": "shims",
       "norm_label": "shims",
       "source_file": "server/fast-tmux-guard.ts",
-      "source_location": "L14"
+      "source_location": "L13"
     },
     {
       "_origin": "ast",

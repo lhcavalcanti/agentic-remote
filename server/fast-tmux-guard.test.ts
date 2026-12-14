@@ -87,6 +87,12 @@ it('provides a guarded PATH when a child would otherwise choose its own default'
   `)
 })
 
+it('reports a swallowed refusal even when the shell keeps only PATH', () => {
+  probeGuard(`
+    execSync("exec /usr/bin/env -i PATH=\\"$PATH\\" /bin/sh -c 'tmux 2>/dev/null || :'", { stdio: 'pipe' })
+  `)
+})
+
 it.each(['ordinary', 'with a retired fake'])('keeps tmux blocked in a shell that outlives teardown (%s)', (kind) => {
   const withFake = kind === 'with a retired fake'
   probeGuard(`

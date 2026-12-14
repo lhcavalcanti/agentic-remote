@@ -831,7 +831,7 @@
   "inputs": {
     ".github/CODEOWNERS": "334716e0471a01eadddb55757e7794ef5d9a4a11f8ea1d68487604c64a0cb421",
     ".github/copilot-instructions.md": "03d9664de9489495b64bdda845ea7419e677bfa6b14145e03cd9fcc6cca79a30",
-    ".github/dependabot.yml": "c83574dbb413af2f52272f1074547ce5e4f389365a899391c01633dbffd65176",
+    ".github/dependabot.yml": "2814e052bba6e85561292d56d64501dc0e28199842e7d89d1b6b79efdb3920ec",
     ".github/skills/agentic-remote-navigation/SKILL.md": "8f99aae0ecd63565e595ee25959e9103185639879643451a42b8f4dfde56c68a",
     ".github/skills/frontend-design/LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     ".github/skills/frontend-design/SKILL.md": "dc239b9eb5e8fc8632af8c4ac87c5544482b584b638c2d12098db07959228eab",
@@ -2461,18 +2461,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "dfccc374d8e499c4f3fb19a1ae2d29ebb04ea84aaf1ce2942dc1d7298204f8da",
+    "GRAPH_REPORT.md": "7426f1853c7020411e2f1c9166190c7b374fc9def3657888ef987a9e66e6473e",
     "communities.json": "381e61f00c3eef29aa8c83f6131407728013cc9305f6ed3936217aacff9bfa9f",
-    "graph.html": "c578e1adb4c2bacd23fec273b9e5b10ed6f5dc48487c36c056f404e426e28eb4",
-    "graph.json": "5bf96700e169800d80f16f920ef31b6d09fc2a9a7dc2b8143667272b15ac5438"
+    "graph.html": "b3213d8c938cbd069afab9ea2b3032abc20a2d0cbc05a559ee0c5500440d1a2a",
+    "graph.json": "eea815d9fbf1e8dcd9f4fe88d99e53d6704b6854cbd2bf2c2eea2b0cb9ff4efe"
   },
   "schema_version": 1,
-  "source_commit": "b85c71c9875df734613dedbfff32cd69c2da955a",
-  "source_fingerprint": "f478e18c7be1612838c9b488ce07da84997a6a2dcc2d56e96f81fd173668cdda",
+  "source_commit": "46f87009e021d1c7c515c5c615715e7806da69d1",
+  "source_fingerprint": "7970d7d10234ca34271727c4d3f6a857f6fb00a1974e3763a061ad33ce587565",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    ".github/dependabot.yml"
   ]
 }

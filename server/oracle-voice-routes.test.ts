@@ -9,6 +9,7 @@ import WebSocket from 'ws'
 import {
   ORACLE_VOICE_PROTOCOL,
   ORACLE_VOICE_SAMPLE_RATE,
+  encodeVoiceAudioFrame,
   type VoiceClientControl,
   type VoiceServerControl,
 } from '../shared/oracle-voice.js'
@@ -18,7 +19,8 @@ import type {
   ManagerSubmissionOptions,
   ManagerSnapshot,
 } from '../shared/manager.js'
-import type { VoiceBackendCapability } from '../shared/contracts.js'
+import type { ComputerSummary, VoiceBackendCapability } from '../shared/contracts.js'
+import type { AudioOwnerBinding } from '../shared/audio-owners.js'
 import { buildApp } from './app.js'
 import type { ManagerAgent } from './manager-agent.js'
 import type { OracleVoiceManager } from './oracle-voice-coordinator.js'
@@ -414,15 +416,17 @@ describe('Oracle voice hub routes', () => {
     await registerOracleVoiceRoutes(app, {
       identity: {
         info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+        lifecycleGeneration: 'hub-generation',
       },
       computers: {
         listComputers: () => [
-          { id: 'hub', name: 'Hub', isLocal: true, online: true },
+          { id: 'hub', name: 'Hub', isLocal: true, online: true, lifecycleGeneration: 'hub-generation' },
           {
             id: 'lowercase',
             name: 'speech node',
             isLocal: false,
             online: true,
+            lifecycleGeneration: 'lowercase-generation',
             voice: { ...availableVoice, ttsVoice: 'wrong-case' },
           },
           {
@@ -430,13 +434,19 @@ describe('Oracle voice hub routes', () => {
             name: 'Speech node',
             isLocal: false,
             online: true,
+            lifecycleGeneration: 'exact-generation',
             voice: { ...availableVoice, ttsVoice: 'exact-match' },
           },
         ],
         connectVoice: vi.fn(),
       },
       manager: new RouteManager() as unknown as OracleVoiceManager,
-      selectedComputerName: 'Speech node',
+      enabled: true,
+      owner: () => ({
+        computerId: 'exact',
+        lifecycleGeneration: 'exact-generation',
+        computerName: 'Speech node',
+      }),
       unavailableReason: 'Voice unavailable',
     })
 
@@ -473,6 +483,7 @@ describe('Oracle voice hub routes', () => {
     await registerOracleVoiceRoutes(app, {
       identity: {
         info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+        lifecycleGeneration: 'hub-generation',
       },
       computers: {
         listComputers: () => [],
@@ -481,6 +492,12 @@ describe('Oracle voice hub routes', () => {
       manager: manager as unknown as OracleVoiceManager,
       managerEvents: manager,
       localBackend: new RouteVoiceBackend(),
+      enabled: true,
+      owner: () => ({
+        computerId: 'hub',
+        lifecycleGeneration: 'hub-generation',
+        computerName: 'Hub',
+      }),
       unavailableReason: 'Voice unavailable',
     })
     const issued = await app.inject({
@@ -641,6 +658,70 @@ describe('Oracle voice hub routes', () => {
     }
   })
 
+  it.each(['reselection', 'replacement registration'] as const)(
+    'rejects a Conversation ticket after %s',
+    async (change) => {
+      const owner = {
+        computerId: 'voice-node',
+        lifecycleGeneration: 'voice-generation',
+        computerName: 'Voice node',
+      }
+      let selectedOwner = owner
+      const backend = new RouteVoiceBackend()
+      const voiceNode: ComputerSummary = {
+        id: owner.computerId,
+        name: owner.computerName,
+        lifecycleGeneration: owner.lifecycleGeneration,
+        isLocal: false,
+        online: true,
+        voice: backend.capability(),
+      }
+      let registered = voiceNode
+      const connectVoice = vi.fn(async () => { throw new Error('Unexpected connection') })
+      const app = Fastify({ logger: false })
+      openApps.push(app)
+      await app.register(fastifyWebsocket)
+      await registerOracleVoiceRoutes(app, {
+        identity: {
+          info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+          lifecycleGeneration: owner.lifecycleGeneration,
+        },
+        computers: { listComputers: () => [registered], connectVoice },
+        manager: new RouteManager(),
+        localBackend: backend,
+        owner: () => selectedOwner,
+        enabled: true,
+        unavailableReason: 'Voice unavailable',
+      })
+      const endpoint = await listen(app)
+      const url = `${endpoint}/api/oracle-voice?ticket=${await ticket(app)}`
+      const localOwner = {
+        computerId: 'hub', lifecycleGeneration: owner.lifecycleGeneration, computerName: 'Hub',
+      }
+      if (change === 'reselection') {
+        selectedOwner = localOwner
+      } else {
+        registered = { ...voiceNode, lifecycleGeneration: 'replacement-generation' }
+        selectedOwner = { ...owner, lifecycleGeneration: 'replacement-generation' }
+      }
+
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: 401 })
+      registered = voiceNode
+      selectedOwner = owner
+      await expect(connect(url)).rejects.toMatchObject({ statusCode: 401 })
+      expect(connectVoice).not.toHaveBeenCalled()
+      expect(backend.opened).toEqual([])
+
+      selectedOwner = localOwner
+      const fresh = await connect(`${endpoint}/api/oracle-voice?ticket=${await ticket(app)}`)
+      await expect(fresh.first).resolves.toMatchObject({
+        type: 'hello',
+        capabilities: { computerId: 'hub' },
+      })
+      await closeSocket(fresh.socket)
+    },
+  )
+
   it('aborts an unresolved paired-node connection when the browser disconnects', async () => {
     let connectSignal: AbortSignal | undefined
     let connectStarted!: () => void
@@ -649,7 +730,7 @@ describe('Oracle voice hub routes', () => {
     })
     const connectVoice = vi.fn(
       async (
-        _computerId: string,
+        _owner: AudioOwnerBinding,
         _streamId: string,
         signal?: AbortSignal,
       ): Promise<never> => {
@@ -674,6 +755,7 @@ describe('Oracle voice hub routes', () => {
     await registerOracleVoiceRoutes(app, {
       identity: {
         info: { id: 'hub', name: 'Hub', version: '1.17.0' },
+        lifecycleGeneration: 'hub-generation',
       },
       computers: {
         listComputers: () => [{
@@ -681,6 +763,7 @@ describe('Oracle voice hub routes', () => {
           name: 'Speech node',
           isLocal: false,
           online: true,
+          lifecycleGeneration: 'speech-generation',
           voice: {
             available: true,
             sampleRate: ORACLE_VOICE_SAMPLE_RATE,
@@ -695,7 +778,12 @@ describe('Oracle voice hub routes', () => {
       },
       manager: manager as unknown as OracleVoiceManager,
       managerEvents: manager,
-      selectedComputerName: 'Speech node',
+      enabled: true,
+      owner: () => ({
+        computerId: 'speech-node',
+        lifecycleGeneration: 'speech-generation',
+        computerName: 'Speech node',
+      }),
       unavailableReason: 'Voice unavailable',
     })
     const endpoint = await listen(app as Awaited<ReturnType<typeof buildApp>>['app'])
@@ -900,6 +988,92 @@ describe('Oracle voice hub routes', () => {
     await vi.waitFor(() => expect(backend.busy()).toBe(false), {
       timeout: 1_000,
     })
+  })
+
+  it('revalidates queued audio after its gate opens', async () => {
+    const backend = new RouteVoiceBackend()
+    const originalOpen = backend.open.bind(backend)
+    const deliveredAudio = vi.fn(async () => undefined)
+    let confirmationStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      confirmationStarted = resolve
+    })
+    let releaseConfirmation!: () => void
+    const confirmationGate = new Promise<void>((resolve) => {
+      releaseConfirmation = resolve
+    })
+    vi.spyOn(backend, 'open').mockImplementation(async (options) => {
+      const session = await originalOpen(options)
+      return {
+        ...session,
+        control: async (message) => {
+          if (message.type === 'speech_confirmed') {
+            confirmationStarted()
+            await confirmationGate
+          }
+          await session.control(message)
+        },
+        audio: deliveredAudio,
+      }
+    })
+    const { app, settingsProfileStore } = await runtime(backend)
+    const endpoint = await listen(app)
+    const issued = await ticket(app)
+    const connected = await connect(
+      `${endpoint}/api/oracle-voice?ticket=${encodeURIComponent(issued)}`,
+    )
+    const hello = await connected.first
+    if (hello.type !== 'hello') throw new Error('Expected voice hello')
+    const streamId = hello.streamId
+    connected.socket.send(JSON.stringify({
+      type: 'start',
+      protocol: ORACLE_VOICE_PROTOCOL,
+      streamId,
+      generation: 0,
+      language: 'en',
+      defaults: {},
+      answerOnly: false,
+    }))
+    connected.socket.send(JSON.stringify({
+      type: 'speech_confirmed',
+      protocol: ORACLE_VOICE_PROTOCOL,
+      streamId,
+      generation: 1,
+      utteranceId: 'queued-owner-change',
+    }))
+    connected.socket.send(Buffer.from(encodeVoiceAudioFrame({
+      direction: 'microphone',
+      generation: 1,
+      sequence: 0,
+      sampleRate: ORACLE_VOICE_SAMPLE_RATE,
+      samples: new Int16Array(160),
+    })))
+    await started
+    await new Promise((resolve) => setImmediate(resolve))
+
+    const settings = settingsProfileStore!.snapshot()
+    await settingsProfileStore!.update({
+      conversationOwner: {
+        value: {
+          computerId: 'replacement',
+          lifecycleGeneration: 'replacement-generation',
+          computerName: 'Replacement',
+        },
+        baseRevision: settings.revision,
+      },
+    })
+    const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+      connected.socket.once('close', (code, reason) => {
+        resolve({ code, reason: reason.toString() })
+      })
+    })
+    releaseConfirmation()
+
+    await expect(closed).resolves.toEqual({
+      code: 1008,
+      reason: 'The Conversation computer changed. Start Conversation again.',
+    })
+    expect(deliveredAudio).not.toHaveBeenCalled()
   })
 
   it('stops the configured voice service before app shutdown completes', async () => {

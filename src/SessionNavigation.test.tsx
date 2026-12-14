@@ -105,6 +105,9 @@ function NavigationHarness({
   pendingCreations,
   closingSessions = new Set<string>(),
   recentlyClosedCount,
+  compactHeading,
+  onManageComputers,
+  onBackToWorkspace,
   onOpenRecentlyClosed,
   onRefresh,
   categories,
@@ -127,6 +130,9 @@ function NavigationHarness({
   pendingCreations?: PendingSessionCreation[]
   closingSessions?: ReadonlySet<string>
   recentlyClosedCount?: number
+  compactHeading?: boolean
+  onManageComputers?: () => void
+  onBackToWorkspace?: () => void
   onOpenRecentlyClosed?: () => void
   onRefresh?: () => void
 }) {
@@ -141,6 +147,9 @@ function NavigationHarness({
     <DndContext onDragStart={({ active }) => pickedUp(active.id)} sensors={sensors}>
       <SessionNavigation
         {...actions}
+        compactHeading={compactHeading}
+        onManageComputers={onManageComputers}
+        onBackToWorkspace={onBackToWorkspace}
         closingSessions={closingSessions}
         hiddenSessions={hidden}
         hidingSessions={hidingSessions}
@@ -898,6 +907,36 @@ describe('session navigation', () => {
     expect(screen.getByRole('button', { name: 'Close Build docs' })).toHaveAttribute(
       'title', 'Permanently delete this session and its history',
     )
+  })
+
+  it('keeps New session upfront and exposes secondary actions through the compact heading', () => {
+    const onRefresh = vi.fn()
+    const onOpenRecentlyClosed = vi.fn()
+    const onManageComputers = vi.fn()
+    const onBackToWorkspace = vi.fn()
+    render(<NavigationHarness compactHeading onRefresh={onRefresh}
+      onOpenRecentlyClosed={onOpenRecentlyClosed} onManageComputers={onManageComputers}
+      onBackToWorkspace={onBackToWorkspace} recentlyClosedCount={3} />)
+
+    const list = within(screen.getByRole('navigation', { name: 'Sessions' }))
+    expect(list.getByRole('heading', { name: 'Sessions 4' })).toBeVisible()
+    expect(list.getByRole('button', { name: 'New session' })).toBeVisible()
+    expect(list.queryByRole('combobox', { name: 'Session order' })).toBeNull()
+    const more = list.getByRole('button', { name: 'More session list actions' })
+    fireEvent.click(more)
+    fireEvent.change(list.getByRole('combobox', { name: 'Session order' }), { target: { value: 'recent' } })
+    expect(actions.onSortChange).toHaveBeenCalledWith('recent')
+    for (const [name, action] of [
+      ['Refresh sessions and Oracle', onRefresh],
+      ['Recently closed, 3 sessions', onOpenRecentlyClosed],
+      ['Manage computers', onManageComputers],
+      ['Back to workspace', onBackToWorkspace],
+    ] as const) {
+      if (more.getAttribute('aria-expanded') === 'false') fireEvent.click(more)
+      fireEvent.click(list.getByRole('button', { name }))
+      expect(action).toHaveBeenCalledOnce()
+      if (action !== onBackToWorkspace) expect(more).toHaveFocus()
+    }
   })
 
   it('offers Recently closed in the header between Refresh and New session, with how many it holds', () => {

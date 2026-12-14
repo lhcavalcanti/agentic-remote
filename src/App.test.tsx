@@ -13,7 +13,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import type { DragEndEvent } from '@dnd-kit/core'
 import type {
@@ -113,19 +113,27 @@ import {
   validateSessionDirectory,
   moveSessionToTmux,
   removeQueuedPrompt,
+  addComputer,
+  reconnectComputer,
+  replaceComputer,
   reorderQueuedPrompts,
   updateQueuedPrompt,
   renameSession,
   readWorkspaceFile,
   restartSession,
+  replyPermission,
   replyUserInput,
   sendMessage,
   sendTestPushNotification,
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
+  fetchTranscriptionModels,
+  manageTranscriptionModel,
 } from './api'
+import { speechModelFacts, type TranscriptionModels } from '../shared/transcription-models'
 import { HubSignInExpiredError, setHubSignInExpired } from './hub-sign-in'
 import { activityPresentation } from './activity-presentation'
 import { composerMaximumHeight } from './composer-sizing'
@@ -135,6 +143,7 @@ import type { DocumentRenderEvent } from './markdown-document/pipeline'
 import { DocumentRendererContext } from './markdown-document/renderer'
 import type { DocumentRenderer } from './markdown-document/renderer'
 import { PWA_UPDATE_EVENT } from './pwa'
+import { SessionPatchReceiver } from './session-patches'
 import { currentSessionEventSequence, rememberSessionResponse } from './session-response-order'
 import * as shell from './shell'
 
@@ -295,7 +304,7 @@ vi.mock('./api', async (importOriginal) => ({
   })),
   listComputerSkills: vi.fn(async () => ({ revision: 'a'.repeat(64), skills: [], warnings: [] })),
   fetchTranscriptionModels: vi.fn(async () => ({ computerName: 'development', models: [] })),
-  measureTranscriptionModel: vi.fn(),
+  manageTranscriptionModel: vi.fn(),
   getManager: vi.fn(),
   getSchedule: vi.fn(),
   listScheduleProposals: vi.fn(),
@@ -370,6 +379,8 @@ vi.mock('./api', async (importOriginal) => ({
   listSessionSkills: vi.fn(),
   listSessionMcpServers: vi.fn(),
   addComputer: vi.fn(),
+  reconnectComputer: vi.fn(),
+  replaceComputer: vi.fn(),
   removeComputer: vi.fn(),
   createSession: vi.fn(),
   configureRuntime: vi.fn(),
@@ -383,6 +394,14 @@ vi.mock('./api', async (importOriginal) => ({
   sendMessage: vi.fn(),
   executeCommand: vi.fn(),
   getPushSettings: vi.fn(),
+  getPushDevices: vi.fn(async () => []),
+  getPushPublicKey: vi.fn(),
+  claimPushDevice: vi.fn(async () => undefined),
+  enrollPushDevice: vi.fn(async () => ({ managementId: 'device-id', grant: 'a'.repeat(43), created: true })),
+  refreshPushDevice: vi.fn(),
+  deletePushSubscription: vi.fn(),
+  updatePushDevice: vi.fn(),
+  revokePushDevice: vi.fn(),
   cancelSession: vi.fn(),
   askSession: vi.fn(),
   cancelBackgroundTask: vi.fn(),
@@ -393,6 +412,7 @@ vi.mock('./api', async (importOriginal) => ({
   sendTestPushNotification: vi.fn(),
   setSessionNotificationsMuted: vi.fn(),
   transcribeAudio: vi.fn(),
+  getTranscriptionOwner: vi.fn(async () => undefined),
   uploadSessionFile: vi.fn(),
 }))
 
@@ -661,18 +681,11 @@ function holdingRenderer(held: string) {
   return { renderer, release: () => releaseHeld(waiting) }
 }
 
-function openSessionActions() {
-  const trigger = screen.getByRole('button', { name: 'Session actions' })
+async function openSessionActions() {
+  const trigger = await screen.findByRole('button', { name: 'Session actions' })
   if (trigger.getAttribute('aria-expanded') !== 'true') {
     fireEvent.click(trigger)
   }
-}
-
-function sessionAction(name: string) {
-  openSessionActions()
-  return within(
-    screen.getByRole('group', { name: 'Session actions' }),
-  ).getByRole('button', { name })
 }
 
 /** Answers the Close confirmation: to reopen later, or for good. */
@@ -683,11 +696,12 @@ function confirmClose(choice: 'Close session' | 'Delete permanently' | 'Cancel' 
 }
 
 async function findSessionAction(name: string) {
-  await screen.findByRole('button', { name: 'Session actions' })
-  openSessionActions()
-  return within(
+  await openSessionActions()
+  const actions = within(
     screen.getByRole('group', { name: 'Session actions' }),
-  ).findByRole('button', { name })
+  )
+  // Avoid another timer turn once the menu is open: composer focus can close it.
+  return actions.queryByRole('button', { name }) ?? actions.findByRole('button', { name })
 }
 
 describe('App', () => {
@@ -1561,6 +1575,31 @@ describe('App', () => {
       }
     }
 
+    it('downloads a speech-to-text model from Settings on the computer that transcribes', async () => {
+      const listing: TranscriptionModels = {
+        computerName: 'development',
+        engine: { name: 'parakeet', threads: 4, model: 'parakeet-ultra' },
+        manageable: true,
+        models: [
+          { ...speechModelFacts('parakeet-ultra'), state: 'in-use', installedBy: 'setup', removable: false },
+          { ...speechModelFacts('nemotron-streaming'), state: 'not-installed' },
+          { ...speechModelFacts('zipformer-en'), state: 'not-installed' },
+        ],
+      }
+      vi.mocked(fetchTranscriptionModels).mockResolvedValue(listing)
+      vi.mocked(manageTranscriptionModel).mockResolvedValue({
+        ...listing,
+        download: { modelId: 'zipformer-en', phase: 'downloading', receivedBytes: 1_000_000, totalBytes: 127_887_156, startedAt: '2026-12-08T04:00:00.000Z' },
+      })
+      render(<App />)
+      await screen.findByLabelText('Message')
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Models/ }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Download 128 MB, Zipformer English' }))
+      await waitFor(() => expect(manageTranscriptionModel).toHaveBeenCalledWith('download', 'zipformer-en'))
+      expect(await screen.findByRole('progressbar', { name: 'Downloading Zipformer English' })).toBeVisible()
+    })
+
     it('keeps an explicit appearance and accent on the hub and across a reopened tab', async () => {
       const rendered = render(<App />)
       await screen.findByLabelText('Message')
@@ -1855,36 +1894,53 @@ describe('App', () => {
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value })
         act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       }
+      vi.stubGlobal('WebSocket', class extends MockWebSocket {
+        override readyState = 0
+        override close() { this.readyState = 3 }
+      })
+      const open = (socket: MockWebSocket) => act(async () => {
+        socket.readyState = 1
+        socket.onopen?.()
+      })
+      const presence = (socket: MockWebSocket) => socket.send.mock.calls
+        .map(([data]) => JSON.parse(String(data)))
+        .filter((message) => message.type === 'presence')
+        .map((message) => message.oracleVisible)
       try {
         render(<App />)
         await screen.findByLabelText('Message')
         const socket = MockWebSocket.instances.at(-1)!
-        await act(async () => { socket.onopen?.() })
-        const presence = () => socket.send.mock.calls
-          .map(([data]) => JSON.parse(String(data)))
-          .filter((message) => message.type === 'presence')
-          .map((message) => message.oracleVisible)
-        expect(presence()).toEqual([false])
+        await open(socket)
+        expect(presence(socket)).toEqual([false])
         const dock = document.querySelector<HTMLElement>('.timeline-dock')!
         fireEvent.click(await within(dock).findByRole('button', { name: 'Oracle' }))
-        expect(presence()).toEqual([false, true])
+        expect(presence(socket)).toEqual([false, true])
         setVisibility('hidden')
-        expect(presence()).toEqual([false, true, false])
+        expect(presence(socket)).toEqual([false, true, false])
         setVisibility('visible')
-        expect(presence()).toEqual([false, true, false, true])
-        // Renewed while on screen, so the hub never lets it lapse meanwhile.
-        vi.useFakeTimers()
-        try {
-          const toggle = within(dock).getByRole('button', { name: 'Oracle' })
-          fireEvent.click(toggle)
-          fireEvent.click(toggle)
-          expect(presence()).toEqual([false, true, false, true, false, true])
-          act(() => { vi.advanceTimersByTime(30_000) })
-          expect(presence()).toEqual([false, true, false, true, false, true, true])
-        } finally {
-          vi.useRealTimers()
-        }
+        const resumed = MockWebSocket.instances.at(-1)!
+        expect(resumed).not.toBe(socket)
+        expect(socket.readyState).toBe(3)
+        expect(presence(socket)).toEqual([false, true, false])
+        expect(presence(resumed)).toEqual([])
+        await open(resumed)
+        expect(presence(resumed)).toEqual([true])
+        // Exercise renewal without faking the interval jsdom uses to render.
+        const intervals = vi.spyOn(window, 'setInterval')
+        const cleared = vi.spyOn(window, 'clearInterval')
+        const toggle = within(dock).getByRole('button', { name: 'Oracle' })
+        fireEvent.click(toggle)
+        fireEvent.click(toggle)
+        expect(presence(resumed)).toEqual([true, false, true])
+        const renewals = intervals.mock.calls.flatMap(([callback, delay], index) => {
+          const handle = intervals.mock.results[index]?.value
+          return delay === 30_000 && typeof callback === 'function' &&
+            !cleared.mock.calls.some(([cancelled]) => cancelled === handle) ? [callback] : []
+        })
+        await act(async () => { for (const renew of renewals) renew() })
+        expect(presence(resumed)).toEqual([true, false, true, true])
       } finally {
+        vi.unstubAllGlobals()
         if (visibility) Object.defineProperty(document, 'visibilityState', visibility)
         else Reflect.deleteProperty(document, 'visibilityState')
       }
@@ -2134,7 +2190,7 @@ describe('App', () => {
 
   })
 
-  it('fills the installed window when the idle visual viewport is shorter', async () => {
+  it('fills the installed window from its edges while the keyboard is closed', async () => {
     const originalVisualViewport = window.visualViewport
     const originalMatchMedia = window.matchMedia
     const originalInnerHeight = window.innerHeight
@@ -2170,10 +2226,10 @@ describe('App', () => {
     const rendered = render(<App />)
     const shell = document.querySelector<HTMLElement>('.app-shell')
     try {
-      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '852px',
-      )
-      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('0px')
+      // The window's own edges size the shell; the height it reports does not.
+      expect(shell).toHaveClass('app-shell--fills-window')
+      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe('')
+      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('')
 
       document.body.append(editor)
       document.body.append(nextEditor)
@@ -2194,6 +2250,7 @@ describe('App', () => {
       })
       act(() => visualViewport.dispatchEvent(new Event('resize')))
       expect(shell).toHaveClass('app-shell--keyboard-open')
+      expect(shell).not.toHaveClass('app-shell--fills-window')
       expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
         '510px',
       )
@@ -2236,10 +2293,9 @@ describe('App', () => {
       await waitFor(() =>
         expect(shell).not.toHaveClass('app-shell--keyboard-open'),
       )
-      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '852px',
-      )
-      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('0px')
+      expect(shell).toHaveClass('app-shell--fills-window')
+      expect(shell?.style.getPropertyValue('--visual-viewport-height')).toBe('')
+      expect(shell?.style.getPropertyValue('--visual-viewport-top')).toBe('')
     } finally {
       editor.remove()
       nextEditor.remove()
@@ -2269,6 +2325,8 @@ describe('App', () => {
     // Restores the factory's default answer; neither call above undoes a
     // test's own Dreamer answer.
     vi.mocked(getDreamer).mockReset()
+    vi.mocked(fetchTranscriptionModels).mockReset()
+    vi.mocked(manageTranscriptionModel).mockReset()
     dragHandlers.clear()
     localStorage.clear()
     sessionStorage.clear()
@@ -2509,7 +2567,7 @@ describe('App', () => {
       capturedAt: '2026-09-05T00:00:00.000Z',
       servers: [{ name: 'project-tools', status: 'connected', source: 'project' }],
     }))
-    vi.mocked(createSession).mockResolvedValue(session)
+    vi.mocked(createSession).mockReset().mockResolvedValue(session)
     vi.mocked(getRuntimeOptions).mockResolvedValue({
       current: {
         model: 'fixture-model',
@@ -2613,7 +2671,7 @@ describe('App', () => {
         allowDuringAgentExecution: true,
       },
     ])
-    vi.mocked(sendMessage).mockResolvedValue(session)
+    vi.mocked(sendMessage).mockReset().mockResolvedValue(session)
     vi.mocked(transcribeAudio).mockResolvedValue({
       transcript: 'Transcribed walking idea',
       durationSeconds: 12,
@@ -3044,8 +3102,7 @@ describe('App', () => {
     })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Session retention' }))
+    fireEvent.click(await findSessionAction('Session retention'))
     const dialog = await screen.findByRole('dialog', { name: 'Session retention' })
 
     fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close' }), {
@@ -3907,12 +3964,12 @@ describe('App', () => {
     await waitFor(() => expect(getSession).toHaveBeenCalledWith(
       session.computerId,
       session.id,
-      undefined,
+      expect.any(AbortSignal),
       { passive: true },
     ))
   })
 
-  it('refreshes the morning plan and live task bar from authoritative sources without mutating tasks', async () => {
+  it('waits for Dreamer and the live task bar during authoritative refresh without mutating tasks', async () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     render(<App />)
     await screen.findByRole('textbox', { name: 'Message' })
@@ -3974,62 +4031,6 @@ describe('App', () => {
     expect(cancelBackgroundTask).not.toHaveBeenCalled()
   })
 
-  it('uses coordinated authoritative refresh when retrying Dreamer evidence', async () => {
-    vi.mocked(listComputers).mockResolvedValue([taskComputer])
-    vi.mocked(getManager).mockResolvedValue({
-      available: true,
-      status: 'idle',
-      messages: [],
-      queued: 0,
-      managedSessions: [],
-    })
-    vi.mocked(getDreamer).mockResolvedValue({
-      available: true,
-      revision: 3,
-      settings: { enabled: true, timeZone: 'UTC' },
-      plan: {
-        id: 'morning-plan',
-        localDate: '2026-11-02',
-        timeZone: 'America/Los_Angeles',
-        createdAt: '2026-11-02T10:00:00.000Z',
-        coverage: [],
-        omitted: 0,
-        items: [{
-          id: 'session-review',
-          label: 'Session needs attention',
-          reason: 'Authoritative session evidence is unavailable.',
-          status: 'pending',
-          source: 'session',
-          computerId: session.computerId,
-          sessionId: session.id,
-          completionSourceUnavailable: true,
-          sourceState: 'unavailable',
-          sourceStateReason: 'The owning session is offline or unavailable. Reconnect it, then refresh.',
-        }],
-      },
-    })
-    render(<App />)
-    await screen.findByRole('textbox', { name: 'Message' })
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Oracle' })).at(-1)!)
-    await screen.findByRole('dialog', { name: 'Oracle' })
-    fireEvent.click(await screen.findByText('Morning plan'))
-    const retry = await screen.findByRole('button', {
-      name: 'Retry evidence for Session needs attention',
-    })
-    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
-    vi.mocked(listSessionListing).mockClear()
-    vi.mocked(getDreamer).mockClear()
-    vi.mocked(listBackgroundTasks).mockClear()
-
-    fireEvent.click(retry)
-
-    await waitFor(() => {
-      expect(listSessionListing).toHaveBeenCalled()
-      expect(getDreamer).toHaveBeenCalled()
-      expect(listBackgroundTasks).toHaveBeenCalledWith(session.computerId, session.id)
-    })
-  })
-
   it('still refreshes background tasks when a session event lands during the passive detail read', async () => {
     vi.mocked(listComputers).mockResolvedValue([taskComputer])
     render(<App />)
@@ -4048,7 +4049,7 @@ describe('App', () => {
     await waitFor(() => expect(getSession).toHaveBeenCalledWith(
       session.computerId,
       session.id,
-      undefined,
+      expect.any(AbortSignal),
       { passive: true },
     ))
     act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
@@ -4141,7 +4142,6 @@ describe('App', () => {
     await screen.findByRole('textbox', { name: 'Message' })
     fireEvent.click((await screen.findAllByRole('button', { name: 'Oracle' })).at(-1)!)
     await screen.findByRole('dialog', { name: 'Oracle' })
-    await waitFor(() => expect(getDreamer).toHaveBeenCalled())
 
     const listingBeforeReconnect = vi.mocked(listSessionListing).mock.calls.length
     const managerBeforeReconnect = vi.mocked(getManager).mock.calls.length
@@ -4192,6 +4192,262 @@ describe('App', () => {
     ).not.toBeInTheDocument())
     expect(screen.queryByText('Connection failed')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
+  })
+
+  it('retries the whole read-only refresh quietly after a gateway response', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    const composer = await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.change(composer, { target: { value: 'Keep my release draft' } })
+    await act(async () => undefined)
+    const listingReads = vi.mocked(listSessionListing).mock.calls.length
+    const computerReads = vi.mocked(listComputers).mock.calls.length
+    const oracleReads = vi.mocked(getManager).mock.calls.length
+    const listing = vi.mocked(listSessionListing).getMockImplementation()!
+    const restartNotice = /hub.*may be restarting.*retrying automatically/i
+    vi.mocked(listSessionListing).mockRejectedValue(
+      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent('reconnecting to the hub')
+      expect(listSessionListing).toHaveBeenCalledTimes(listingReads + 2)
+      expect(listComputers).toHaveBeenCalledTimes(computerReads + 2)
+      expect(getManager).toHaveBeenCalledTimes(oracleReads + 2)
+      await act(async () => { await vi.advanceTimersByTimeAsync(28_999) })
+      expect(screen.queryAllByText('Gateway unavailable')).toHaveLength(0)
+      expect(screen.queryAllByText(restartNotice)).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(screen.getAllByText(restartNotice).length).toBeGreaterThan(0)
+
+      vi.mocked(listSessionListing).mockImplementation(listing)
+      await act(async () => { window.dispatchEvent(new Event('online')) })
+      expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
+      expect(screen.queryAllByText(restartNotice)).toHaveLength(0)
+      expect(composer).toHaveValue('Keep my release draft')
+      expect(sendMessage).not.toHaveBeenCalled()
+      expect(sendManagerMessage).not.toHaveBeenCalled()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops automatic recovery for an actionable refusal without replacing a send error', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Send failed'))
+    const { unmount } = render(<App />)
+    const composer = await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.change(composer, { target: { value: 'Unsent work' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findAllByText('Send failed')
+    const before = vi.mocked(listSessionListing).mock.calls.length
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.mocked(listComputers).mockRejectedValueOnce(new SubmissionError('Computer listing refused', 403))
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' }))
+        .toHaveTextContent('Computer listing refused')
+      expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
+      expect(listSessionListing).toHaveBeenCalledTimes(before + 1)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('bounds a stalled Oracle read and retries the full refresh', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
+    vi.mocked(getManager).mockResolvedValue(oracle)
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await act(async () => undefined)
+    const before = vi.mocked(listSessionListing).mock.calls.length
+    let finishOracle!: (value: typeof oracle) => void
+    vi.mocked(getManager).mockImplementationOnce(() => new Promise((resolve) => {
+      finishOracle = resolve
+    }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' }))
+        .toHaveTextContent('reconnecting to the hub')
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(listSessionListing).toHaveBeenCalledTimes(before + 2)
+      expect(screen.queryByRole('status', { name: 'Session data freshness' })).not.toBeInTheDocument()
+    } finally {
+      unmount()
+      finishOracle?.(oracle)
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows reconnecting before a stalled sibling settles, without starting an overlapping retry', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const oracle = { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] }
+    vi.mocked(getManager).mockResolvedValue(oracle)
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await act(async () => undefined)
+    const before = vi.mocked(listSessionListing).mock.calls.length
+    let finishOracle!: () => void
+    vi.mocked(getManager).mockImplementationOnce(() => new Promise((resolve) => {
+      finishOracle = () => resolve(oracle)
+    }))
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent('reconnecting to the hub')
+      expect(listSessionListing).toHaveBeenCalledTimes(before + 1)
+      await act(async () => { finishOracle(); await vi.advanceTimersByTimeAsync(1_000) })
+      expect(listSessionListing).toHaveBeenCalledTimes(before + 2)
+    } finally {
+      unmount()
+      finishOracle?.()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([false, true])('handles the restart deadline while a recovery round waits on a task summary (Oracle refused: %s)', async (oracleRefused) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    await act(async () => undefined)
+    vi.mocked(listSessionListing).mockImplementationOnce(() => new Promise((resolve) => {
+      setTimeout(() => resolve({ sessions: [session], answeredComputerIds: [taskComputer.id] }), 8_000)
+    }))
+    if (oracleRefused) {
+      vi.mocked(getPushSettings).mockRejectedValueOnce(
+        Object.assign(new Error('Gateway unavailable'), { hubReadUnavailable: true }),
+      )
+      vi.mocked(getManager).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new SubmissionError('Oracle refresh refused', 403)), 10_000)
+      }))
+    }
+    let finishDetail!: () => void
+    let finishTasks!: () => void
+    vi.mocked(getSession).mockImplementationOnce(() => new Promise((resolve) => {
+      finishDetail = () => resolve(session)
+    }))
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((resolve) => {
+      finishTasks = () => resolve({ supported: true, runningCount: 0, tasks: [] })
+    }))
+    const notice = /hub.*may be restarting.*retrying automatically/i
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_999) })
+      expect(finishTasks).toBeDefined()
+      expect(screen.queryAllByText(notice)).toHaveLength(0)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      if (oracleRefused) expect(screen.queryAllByText(notice)).toHaveLength(0)
+      else expect(screen.getAllByText(notice).length).toBeGreaterThan(0)
+    } finally {
+      unmount()
+      finishDetail?.()
+      finishTasks?.()
+      vi.useRealTimers()
+    }
+  })
+
+  it('retries a task summary from the snapshot even if detail is refused on the retry', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    const { unmount } = render(<App />)
+    await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+    await act(async () => undefined)
+    vi.mocked(listBackgroundTasks).mockClear().mockRejectedValueOnce(
+      Object.assign(new Error('Task gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    vi.mocked(getSession).mockResolvedValueOnce(session)
+      .mockRejectedValueOnce(new SubmissionError('Selected detail refused', 403))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(listBackgroundTasks).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('status', { name: 'Session data freshness' })).toHaveTextContent('Selected detail refused')
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(listBackgroundTasks).toHaveBeenCalledTimes(2)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a send error when an in-flight task read joins the refresh and gets a gateway response', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    vi.mocked(getManager).mockResolvedValue({
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    })
+    vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Send failed'))
+    let failTasks!: (error: Error) => void
+    vi.mocked(listBackgroundTasks).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      failTasks = reject
+    }))
+    const { unmount } = render(<App />)
+    const composer = await screen.findByRole('textbox', { name: 'Message' })
+    await waitFor(() => expect(failTasks).toBeDefined())
+    fireEvent.change(composer, { target: { value: 'Unsent work' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await screen.findAllByText('Send failed')
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
+      await act(async () => undefined)
+      await act(async () => {
+        failTasks(Object.assign(new Error('Task gateway unavailable'), { hubReadUnavailable: true }))
+      })
+      expect(screen.getAllByText('Send failed').length).toBeGreaterThan(0)
+      expect(screen.queryAllByText('Task gateway unavailable')).toHaveLength(0)
+    } finally {
+      unmount()
+    }
+  })
+
+  it('does not retry a standalone startup listing failure', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(listSessionListing).mockRejectedValueOnce(
+      Object.assign(new Error('Startup listing gateway unavailable'), { hubReadUnavailable: true }),
+    )
+    const { unmount } = render(<App />)
+    expect(await screen.findByText('Startup listing gateway unavailable')).toBeVisible()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(listSessionListing).toHaveBeenCalledOnce()
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('treats a hub the page cannot reach on returning as reconnecting and retries without an error', async () => {
@@ -4320,10 +4576,8 @@ describe('App', () => {
     await act(async () => undefined)
     vi.mocked(listBackgroundTasks).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions and Oracle' }))
-    expect((await screen.findAllByText('Failed to fetch')).length).toBeGreaterThan(0)
-    // Nothing retries outside a return, so the data is not shown as reconnecting.
-    expect(screen.getByRole('status', { name: 'Session data freshness' }))
-      .not.toHaveTextContent('reconnecting to the hub')
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Session data freshness' }))
+      .toHaveTextContent('Data may be stale: Failed to fetch'))
   })
 
   it('keeps recovering when a newer refresh supersedes the one on returning and also cannot reach the hub', async () => {
@@ -4494,7 +4748,7 @@ describe('App', () => {
     vi.mocked(listSessionListing).mockRejectedValueOnce(new Error('The hub stopped answering'))
     fireEvent(document, new Event('visibilitychange'))
     expect((await screen.findAllByText('The hub stopped answering'))[0]).toBeVisible()
-    expect(screen.getAllByRole('button', { name: 'Dismiss error' })).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Retry loading sessions' })).toBeInTheDocument()
   })
 
   it('asks to sign in again instead of reporting what the expired sign-in broke', async () => {
@@ -4985,6 +5239,108 @@ describe('App', () => {
     expect(within(reply).queryByRole('button', { name: /^Show (all|less)$/ })).toBeNull()
   })
 
+  it.each([true, false])('uses compact prompt metadata and attachment paths only in UI v2 (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    const path = '/home/demo/uploads/fixture-session/00000000-0000-4000-8000-000000000000-notes.md'
+    const transmitted = [
+      `Check the notes.\nAttached file: \`${path}\`\nReview **the links** next.`,
+      '> Attached file: `/home/demo/example.md`',
+      'Keep `/home/demo/guide.md` as inline code.',
+    ].join('\n\n')
+    const fixture = {
+      ...session,
+      messages: [{ id: 'compact-prompt', role: 'user' as const, content: transmitted, createdAt: '2026-07-22T00:00:00.000Z' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([fixture])
+    vi.mocked(getSession).mockResolvedValue(fixture)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      render(<App />)
+      const prompt = (await screen.findByText(/^Check the notes\./)).closest('article')!
+      expect(within(prompt).getByText('You')).toBeInTheDocument()
+      expect(prompt.querySelector('time')).toHaveAttribute('datetime', '2026-07-22T00:00:00.000Z')
+      expect(within(prompt).getByText('/home/demo/guide.md', { selector: 'code' })).toBeInTheDocument()
+      expect(within(prompt).getByText('/home/demo/example.md', { selector: 'blockquote code' })).toBeInTheDocument()
+      const instructions = within(prompt).getByText('the links', { selector: 'strong' })
+      if (uiV2) {
+        expect(prompt.querySelector('.message__metadata')).toHaveClass('message__metadata--compact')
+        expect(prompt.querySelector('.conversation-byline__mark')).toBeNull()
+        const attachment = within(prompt).getByRole('button', { name: 'Copy path for notes.md' })
+        expect(attachment).toHaveAttribute('title', path)
+        expect(attachment.compareDocumentPosition(instructions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+        expect(within(prompt).queryByText(path, { selector: 'code' })).toBeNull()
+        fireEvent.click(attachment)
+        await waitFor(() => expect(writeText).toHaveBeenCalledWith(path))
+        await within(prompt).findByText('Attachment path copied.')
+      } else {
+        expect(prompt.querySelector('.message__metadata')).not.toHaveClass('message__metadata--compact')
+        expect(within(prompt).getByText(path, { selector: 'code' })).toBeInTheDocument()
+        expect(within(prompt).queryByRole('button', { name: /Copy path/ })).toBeNull()
+      }
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('keeps v2 Read more associated with the long prompt it expands', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const content = Array.from({ length: 32 }, (_, index) => `Checkpoint ${index + 1}: inspect the field notes.`).join('\n')
+    const fixture = {
+      ...session,
+      messages: [{ id: 'compact-long-prompt', role: 'user' as const, content, createdAt: '2026-07-22T00:00:00.000Z' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([fixture])
+    vi.mocked(getSession).mockResolvedValue(fixture)
+    render(<App />)
+
+    const readMore = await screen.findByRole('button', { name: 'Read more' })
+    const body = document.getElementById(readMore.getAttribute('aria-controls')!)!
+    expect(body).toHaveTextContent('Checkpoint 32: inspect the field notes.')
+    expect(body).toHaveClass('message__content--collapsed')
+    expect(readMore).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(readMore)
+    expect(readMore).toHaveAccessibleName('Show less')
+    expect(readMore).toHaveAttribute('aria-expanded', 'true')
+    expect(body).not.toHaveClass('message__content--collapsed')
+  })
+
+  it('reveals a selectable full attachment path when copying a v2 prompt fails', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const path = '/home/demo/uploads/fixture-session/notes.md'
+    const content = `Attached file: \`${path}\`\n\n` +
+      Array.from({ length: 32 }, (_, index) => `Checkpoint ${index + 1}: inspect the field notes.`).join('\n')
+    const fixture = {
+      ...session,
+      messages: [{ id: 'attachment-no-clipboard', role: 'user' as const, content, createdAt: '2026-07-22T00:00:00.000Z' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([fixture])
+    vi.mocked(getSession).mockResolvedValue(fixture)
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const execCommand = Object.getOwnPropertyDescriptor(document, 'execCommand')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('Clipboard denied')) },
+    })
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: vi.fn().mockReturnValue(false) })
+    try {
+      render(<App />)
+      const copy = await screen.findByRole('button', { name: 'Copy path for notes.md' })
+      const prompt = within(copy.closest('article')!)
+      expect(prompt.getByRole('button', { name: 'Read more' })).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(copy)
+      expect(await prompt.findByText(path, { selector: 'code' })).toBeVisible()
+      expect(prompt.getByRole('status')).toHaveTextContent('Could not copy')
+      expect(prompt.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+      if (execCommand) Object.defineProperty(document, 'execCommand', execCommand)
+      else Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
   it('renders MCP activity as a compact, identifiable tool row', async () => {
     const mcpSession: ManagedSession = {
       ...session,
@@ -5062,16 +5418,18 @@ describe('App', () => {
   })
 
   /**
-   * The first session with a Bash and a View row, next to a second session.
-   * The returned step adds 260 newer messages, which leaves both rows behind
-   * the rendered window.
+   * The first session with a Bash and a View row, next to a second session;
+   * an answer between them keeps them rows of their own, and without it they
+   * are one run. The returned step adds 260 newer messages, which leaves both
+   * rows behind the rendered window.
    */
-  function sessionWithToolRows() {
+  function sessionWithToolRows({ run = false } = {}) {
     let current: ManagedSession = {
       ...session,
       messages: [
         session.messages[0]!,
         { id: 'tool:call_window', role: 'activity', content: 'Bash\n$ pnpm build', createdAt: '2026-07-22T00:00:00.500Z', activityStatus: 'completed' },
+        ...(run ? [] : [{ id: 'between-rows', role: 'assistant' as const, content: 'Built it.', createdAt: '2026-07-22T00:00:00.550Z' }]),
         { id: 'tool:call_readme', role: 'activity', content: 'View\nREADME.md', createdAt: '2026-07-22T00:00:00.600Z', activityStatus: 'completed' },
       ],
     }
@@ -5095,6 +5453,11 @@ describe('App', () => {
     }
   }
 
+  /** The Bash and View rows of a run fold into one line, opened here. */
+  async function openToolRun() {
+    fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+  }
+
   it('keeps a tool row the reader opened in place once newer messages push it past the rendered window, open or closed again', async () => {
     const pushPastWindow = sessionWithToolRows()
     render(<App />)
@@ -5116,6 +5479,252 @@ describe('App', () => {
     expect(screen.queryByText('Built in 4.2s')).not.toBeInTheDocument()
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     expect(scrollIntoView.mock.contexts).toContain(closed.closest('article'))
+  })
+
+  it('keeps a run the reader opened in place once newer messages push it past the rendered window, open or closed there', async () => {
+    const pushPastWindow = sessionWithToolRows({ run: true })
+    render(<App />)
+    await openToolRun()
+    await pushPastWindow()
+    const run = screen.getByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })
+    expect(run).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toBeInTheDocument()
+
+    // Closed there, it stays in place until the reader moves to another session.
+    fireEvent.click(run)
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    const openSession = (title: string) => fireEvent.click(
+      screen.getAllByText(title).find((element) => element.closest('.session-item'))!.closest('button')!,
+    )
+    openSession(secondSession.title)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    openSession(session.title)
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(session.title))
+    expect(await screen.findByText('Step 259')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps an explicitly closed run closed after switching sessions, even around an open call', async () => {
+    sessionWithToolRows({ run: true })
+    render(<App />)
+    await openToolRun()
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: Bash/ }))
+    expect(await screen.findByText('Built in 4.2s')).toBeInTheDocument()
+    const runName = /^Activity: ran 1 command and read 1 file/
+    fireEvent.click(screen.getByRole('button', { name: runName }))
+
+    for (const title of [secondSession.title, session.title]) {
+      fireEvent.click(screen.getAllByText(title).find((element) => element.closest('.session-item'))!.closest('button')!)
+      await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(title))
+    }
+
+    const run = await screen.findByRole('button', { name: runName })
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    fireEvent.click(run)
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  /** A tool row at `index` of a long transcript, done. */
+  const pagedCall = (index: number, change: Partial<ChatMessage> = {}): ChatMessage => ({
+    id: `tool:paged-${index}`, role: 'activity', content: `Bash\n$ step ${index}`,
+    createdAt: new Date(Date.UTC(2026, 6, 22, 0, 0, index)).toISOString(), activityStatus: 'completed', ...change,
+  })
+  const pagedLine = (index: number): ChatMessage => ({
+    id: `paged-line-${index}`, role: 'assistant', content: `paged line ${index}`,
+    createdAt: new Date(Date.UTC(2026, 6, 22, 0, 0, index)).toISOString(),
+  })
+  const pagedLines = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => pagedLine(from + index))
+
+  /**
+   * Rows 40-299 held, starting with a run's last three calls; its first four
+   * end the page before them.
+   */
+  function sessionWithRunAtHeldStart() {
+    const held = [pagedCall(40), pagedCall(41), pagedCall(42), ...pagedLines(43, 300)]
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, messages: held, messagesStart: 40, messagesTotal: 300, carriedMessages: [],
+    })
+    vi.mocked(readSessionMessages).mockResolvedValue({
+      messages: [...pagedLines(0, 36), pagedCall(36), pagedCall(37), pagedCall(38), pagedCall(39)],
+      messagesStart: 0, messagesTotal: 300,
+    })
+  }
+
+  it('keeps a run open, under the key it was opened by, as earlier calls of it are read', async () => {
+    sessionWithRunAtHeldStart()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 3 commands/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    const run = screen.getByRole('button', { name: /^Activity: ran 7 commands/ })
+    expect(run).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getAllByRole('button', { name: /^Completed: Bash/ })).toHaveLength(7)
+  })
+
+  it('closes a run in place once earlier calls of it are read', async () => {
+    sessionWithRunAtHeldStart()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Activity: ran 3 commands/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    const run = screen.getByRole('button', { name: /^Activity: ran 7 commands/ })
+    fireEvent.click(run)
+    // The same line, closed and brought back to where the reader is.
+    expect(run).toBeInTheDocument()
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollIntoView.mock.contexts).toContain(run.closest('article'))
+  })
+
+  it('keeps the run the reader is at in place as earlier calls of it are read', async () => {
+    sessionWithRunAtHeldStart()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    const run = await screen.findByRole('button', { name: /^Activity: ran 3 commands/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    // The same line, grown, so the reader's place is kept by it.
+    expect(run).toBeInTheDocument()
+    expect(run).toHaveAccessibleName(/^Activity: ran 7 commands/)
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps open call details when a carried call joins the untouched anchor run', async () => {
+    const carried = pagedCall(39, { activityStatus: 'running' })
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, status: 'running', messages: [pagedCall(40), pagedCall(41), pagedLine(42)],
+      messagesStart: 40, messagesTotal: 43, carriedMessages: [carried],
+    })
+    vi.mocked(readSessionMessages).mockResolvedValue({
+      messages: [...pagedLines(0, 39), carried], messagesStart: 0, messagesTotal: 43,
+    })
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'paged-39', toolName: 'bash', kind: 'tool', status: 'running',
+      arguments: { format: 'command', text: 'pnpm verify', truncated: false, originalBytes: 11 },
+    })
+    render(<App />)
+    const run = await screen.findByRole('button', { name: /^Activity: ran 2 commands/ })
+    expect(run).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: /^Running: Bash/ }))
+    expect(await screen.findByText('pnpm verify')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 39 earlier messages' }))
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    expect(run).toHaveAccessibleName(/^Activity: ran 3 commands/)
+    expect(run).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText('pnpm verify')).toBeInTheDocument()
+  })
+
+  it('keeps the reader on a call that earlier calls fold into a run as they are read', async () => {
+    backScrollTop()
+    const held = [pagedCall(40), ...pagedLines(41, 300)]
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, messages: held, messagesStart: 40, messagesTotal: 300, carriedMessages: [],
+    })
+    vi.mocked(readSessionMessages).mockResolvedValue({
+      messages: [...pagedLines(0, 38), pagedCall(38), pagedCall(39)], messagesStart: 0, messagesTotal: 300,
+    })
+    render(<App />)
+    // The reader has scrolled up the timeline, so it no longer follows the end.
+    const timeline = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('.timeline')
+      expect(element).not.toBeNull()
+      return element!
+    })
+    Object.defineProperties(timeline, {
+      scrollHeight: { configurable: true, value: 5_000 },
+      clientHeight: { configurable: true, value: 600 },
+    })
+    timeline.scrollTop = 1_000
+    fireEvent.scroll(timeline)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 50 earlier messages' }))
+    const call = (await screen.findByRole('button', { name: /^Completed: Bash/ })).closest('article')!
+    // The call the reader is at stands 100px down the timeline; once earlier
+    // rows go in, the line it folds into stands 400px down until scrolled back.
+    const rect = (top: number) => ({
+      top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}),
+    }) as DOMRect
+    const place = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === call) return rect(100)
+      return rect(this.classList.contains('activity-run') ? 400 : 0)
+    })
+    onTestFinished(() => place.mockRestore())
+    const scrolled = timeline.scrollTop
+    fireEvent.click(screen.getByRole('button', { name: 'Show 40 earlier messages' }))
+
+    expect(await screen.findByText('paged line 0')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Activity: ran 3 commands/ })).toBeInTheDocument()
+    expect(timeline.scrollTop).toBe(scrolled + 300)
+  })
+
+  it('counts the calls an agent made before the rendered window when the hub carries its row', async () => {
+    const agent: ChatMessage = {
+      id: 'tool:hub-agent', role: 'activity', content: 'Agent (explore) · Find the links',
+      createdAt: '2026-07-22T00:00:00.000Z', activityStatus: 'completed', activityKind: 'agent',
+    }
+    const held = [
+      ...Array.from({ length: 60 }, (_, index) => pagedCall(index, { activityGroupId: agent.id })),
+      ...pagedLines(60, 300),
+    ]
+    vi.mocked(listSessions).mockResolvedValue([{ ...session, messages: [] }])
+    vi.mocked(getSession).mockResolvedValue({
+      ...session, messages: held, messagesStart: 10, messagesTotal: 310, carriedMessages: [agent],
+    })
+    render(<App />)
+    expect(await screen.findByRole('button', { name: /^Activity in agent\(explore\): ran 60 commands/ }))
+      .toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('counts every call of an agent wholly past the rendered window that a running call brings along', async () => {
+    const agent: ChatMessage = {
+      id: 'tool:past-agent', role: 'activity', content: 'Agent (explore) · Find the links',
+      createdAt: '2026-07-22T00:00:00.000Z', activityStatus: 'running', activityKind: 'agent',
+    }
+    const calls = Array.from({ length: 60 }, (_, index) => pagedCall(index, {
+      activityGroupId: agent.id,
+      ...(index === 59 ? { activityStatus: 'running' as const } : index < 2 ? { activityStatus: 'failed' as const } : {}),
+    }))
+    // The agent and all its calls are more than 250 rows back.
+    const pastSession: ManagedSession = { ...session, messages: [agent, ...calls, ...pagedLines(60, 320)] }
+    vi.mocked(listSessions).mockResolvedValue([pastSession])
+    vi.mocked(getSession).mockResolvedValue(pastSession)
+    render(<App />)
+    expect(await screen.findByRole('button', { name: /^Activity in agent\(explore\): ran 60 commands; 2 failed; running: / }))
+      .toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('draws a run the rendered window cuts through whole, under one key', async () => {
+    const filler = (from: number, count: number) => Array.from({ length: count }, (_, index): ChatMessage => ({
+      id: `filler-${from + index}`, role: 'assistant', content: `Line ${from + index}`, createdAt: '2026-07-22T00:00:01.000Z',
+    }))
+    // Three hundred rows: the window starts with the run's second call.
+    const cutSession: ManagedSession = {
+      ...session,
+      messages: [
+        ...filler(0, 49),
+        { id: 'tool:cut-1', role: 'activity', content: 'Bash\n$ ls', createdAt: '2026-07-22T00:00:00.500Z', activityStatus: 'completed' },
+        { id: 'tool:cut-2', role: 'activity', content: 'Bash\n$ pwd', createdAt: '2026-07-22T00:00:00.600Z', activityStatus: 'completed' },
+        { id: 'tool:cut-3', role: 'activity', content: 'Bash\n$ pnpm test', createdAt: '2026-07-22T00:00:00.700Z', activityStatus: 'completed' },
+        ...filler(49, 248),
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([cutSession])
+    vi.mocked(getSession).mockResolvedValue(cutSession)
+    render(<App />)
+    expect(await screen.findByText('Line 296')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Activity: ran 3 commands/ })).toBeInTheDocument()
+    expect(screen.queryByText('Line 48')).not.toBeInTheDocument()
   })
 
   it('lets a closed tool row it kept past the rendered window go once the reader moves to another session', async () => {
@@ -5216,15 +5825,17 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in skill\(service-inventory\): searched once/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Activity: read 1 file and searched once; 1 failed; pending: Search · cache$/ }))
 
     expect(screen.getByText('skill(service-inventory)')).toBeInTheDocument()
     expect(screen.getByText('search_config_keys')).toBeInTheDocument()
     expect(screen.getByText('(MCP: configuration-service)')).toBeInTheDocument()
-    expect(screen.getByText('48 lines read')).toBeInTheDocument()
-    expect(screen.getByText('1.3s')).toBeInTheDocument()
+    expect(screen.getByText('48 lines read').closest('.activity-message')).toHaveTextContent('1.3s')
     expect(screen.getByText('Error: file not found')).toBeInTheDocument()
     expect(screen.getByText('cache')).toBeInTheDocument()
-    expect(document.querySelectorAll('.activity-message')).toHaveLength(4)
+    const rows = '.activity-message:not(.activity-message--fold)'
+    expect(document.querySelectorAll(rows)).toHaveLength(4)
     expect(document.querySelector('.activity-group__children')).toHaveTextContent(
       'search_config_keys',
     )
@@ -5232,7 +5843,7 @@ describe('App', () => {
       document.querySelector('.activity-message--pending'),
     ).toHaveTextContent('—')
     expect(
-      document.querySelectorAll('.activity-message__glyph'),
+      document.querySelectorAll(`${rows} .activity-message__glyph`),
     ).toHaveLength(4)
   })
 
@@ -5272,6 +5883,8 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in agent\(reviewer\)/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in skill\(agentic-remote-navigation\)/ }))
 
     expect(document.querySelectorAll('.activity-group')).toHaveLength(2)
     const nestedGroup = [...document.querySelectorAll('.activity-group')].find(
@@ -5326,6 +5939,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    fireEvent.click(screen.getByRole('button', { name: /^Activity in agent\(reviewer\)/ }))
 
     // The agent's own later tool belongs to it, and a child owning activity of
     // its own in between must not turn that into a top-level row.
@@ -5371,6 +5985,8 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
+    // The two calls after the skill follow each other, so they fold together.
+    fireEvent.click(screen.getByRole('button', { name: /^Activity: read 1 file and searched once/ }))
 
     expect(
       [...document.querySelectorAll('.activity-message__name')].map(
@@ -5378,6 +5994,224 @@ describe('App', () => {
       ),
     ).toEqual(['skill(service-inventory)', 'Read', 'Search Repositories'])
     expect(document.querySelectorAll('.activity-group')).toHaveLength(0)
+  })
+
+  /** A tool row for a logged call, finished unless said otherwise. */
+  function toolRow(id: string, content: string, change: Partial<ChatMessage> = {}): ChatMessage {
+    return {
+      id: `tool:${id}`, role: 'activity', content, createdAt: '2026-07-22T00:00:00.500Z',
+      activityStatus: 'completed', activityKind: 'tool', ...change,
+    }
+  }
+
+  function upsertSession(next: ManagedSession) {
+    act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+      data: JSON.stringify({ type: 'session.upserted', session: next }),
+    } as MessageEvent))
+  }
+
+  it('folds calls in a row into one line that opens onto them', async () => {
+    const folded: ManagedSession = {
+      ...session,
+      messages: [
+        session.messages[0]!,
+        toolRow('run-bash', 'Bash · Check the links\n$ pnpm links', { createdAt: '2026-07-22T00:00:00.100Z', activityDurationMs: 2_000 }),
+        toolRow('run-view', 'View\nREADME.md', { createdAt: '2026-07-22T00:00:03.000Z', activityDurationMs: 100 }),
+        toolRow('run-edit', 'Edit\nREADME.md', { createdAt: '2026-07-22T00:00:04.000Z', activityStatus: 'failed', activityDurationMs: 900 }),
+        session.messages[2]!,
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([folded])
+    vi.mocked(getSession).mockResolvedValue(folded)
+    render(<App />)
+
+    const summary = await screen.findByRole('button', {
+      name: 'Activity: ran 1 command, read 1 file, and edited 1 file; 1 failed; 4.8 s',
+    })
+    expect(summary).toHaveTextContent('Ran 1 command, read 1 file, and edited 1 file · 1 failed')
+    expect(summary).toHaveTextContent('4.8s')
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    const calls = document.getElementById(summary.getAttribute('aria-controls')!)!
+    expect(within(calls).getByRole('button', { name: /^Completed: Bash · Check the links/ })).toBeInTheDocument()
+    expect(within(calls).getByRole('button', { name: /^Completed: View/ })).toBeInTheDocument()
+    expect(within(calls).getByRole('button', { name: /^Failed: Edit/ })).toBeInTheDocument()
+
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    // Closing pulls what was below up, so the line is brought back into view.
+    expect(scrollIntoView.mock.contexts).toContain(summary.closest('article'))
+  })
+
+  it('names the newest running call of a folded run, and keeps the run open as it grows', async () => {
+    const started: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [
+        session.messages[0]!,
+        toolRow('grow-bash', 'Bash\n$ pnpm build'),
+        toolRow('grow-view', 'View\nREADME.md', { activityStatus: 'running', createdAt: '2026-07-22T00:00:07.500Z' }),
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([started])
+    vi.mocked(getSession).mockResolvedValue(started)
+    render(<App />)
+
+    const summary = await screen.findByRole('button', {
+      name: 'Activity: ran 1 command and read 1 file; running: View · README.md',
+    })
+    expect(summary).toHaveTextContent('Running: View · README.md')
+    // As far as the owning computer has logged, whatever this page's clock
+    // reads against those timestamps.
+    expect(summary.querySelector('.activity-message__duration')).toHaveTextContent(/^7s$/)
+    // The call running now is inside, so the folded line stands for it.
+    expect(summary.closest('article')).toHaveClass('tool-activity-slot')
+
+    fireEvent.click(summary)
+    upsertSession({
+      ...started,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [
+        ...started.messages.slice(0, 2),
+        { ...started.messages[2]!, activityStatus: 'completed' },
+        toolRow('grow-edit', 'Edit · Fix the link\nREADME.md', { activityStatus: 'running' }),
+      ],
+    })
+    const grown = await screen.findByRole('button', {
+      name: 'Activity: ran 1 command, read 1 file, and edited 1 file; running: Edit · Fix the link',
+    })
+    expect(grown).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Running: Edit · Fix the link/ })).toBeInTheDocument()
+  })
+
+  it('folds the calls an agent made under its row', async () => {
+    const agentSession: ManagedSession = {
+      ...session,
+      messages: [
+        session.messages[0]!,
+        toolRow('agent-call', 'Agent (reviewer) · Check the links', { activityKind: 'agent', activityDurationMs: 9_000 }),
+        toolRow('agent-bash', 'Bash\n$ pnpm links', { activityGroupId: 'tool:agent-call' }),
+        toolRow('agent-view', 'View\nREADME.md', { activityGroupId: 'tool:agent-call' }),
+        session.messages[2]!,
+      ],
+    }
+    vi.mocked(listSessions).mockResolvedValue([agentSession])
+    vi.mocked(getSession).mockResolvedValue(agentSession)
+    render(<App />)
+
+    const agent = await screen.findByRole('button', { name: /^Completed: Agent \(reviewer\) · Check the links/ })
+    const inside = screen.getByRole('button', { name: /^Activity in agent\(reviewer\): ran 1 command and read 1 file/ })
+    expect(inside).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Completed: Bash/ })).not.toBeInTheDocument()
+    expect(agent.closest('.activity-group')).toContainElement(inside)
+
+    fireEvent.click(inside)
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Completed: View/ })).toBeInTheDocument()
+  })
+
+  it('keeps a call the reader opened in view when the next call folds it into a run', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('lone-bash', 'Bash\n$ pnpm test')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'lone-bash', toolName: 'bash', kind: 'tool', status: 'completed',
+      result: { text: 'All 42 tests passed', truncated: false, originalBytes: 19 },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Completed: Bash/ }))
+    expect(await screen.findByText('All 42 tests passed')).toBeInTheDocument()
+
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [...single.messages, toolRow('next-view', 'View\nREADME.md', { activityStatus: 'running' })],
+    })
+    expect(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+      .toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: Bash/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('All 42 tests passed')).toBeInTheDocument()
+
+    // Closing that call keeps the run it is in open, so the row stays where
+    // the reader is and is brought back into view as any row is.
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+    scrollIntoView.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: Bash/ }))
+    expect(screen.getByRole('button', { name: /^Activity: ran 1 command and read 1 file/ }))
+      .toHaveAttribute('aria-expanded', 'true')
+    const closed = screen.getByRole('button', { name: /^Completed: Bash/ })
+    expect(closed).toHaveAttribute('aria-expanded', 'false')
+    expect(scrollIntoView.mock.contexts).toContain(closed.closest('article'))
+  })
+
+  it('keeps every fold that opened around a call open when the reader closes that call', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('nest-view', 'View\nREADME.md')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    vi.mocked(getActivityDetail).mockResolvedValue({
+      toolCallId: 'nest-view', toolName: 'view', kind: 'tool', status: 'completed',
+      result: { text: '# Project notes', truncated: false, originalBytes: 15 },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Completed: View/ }))
+    expect(await screen.findByText('# Project notes')).toBeInTheDocument()
+
+    // The log regroups the call under a skill inside an agent: both folds
+    // open around it, untouched.
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [
+        single.messages[0]!,
+        toolRow('nest-agent', 'Agent (reviewer) · Check the links', { activityKind: 'agent', activityStatus: 'running' }),
+        toolRow('nest-skill', 'Skill (field-guide)', { activityKind: 'skill', activityGroupId: 'tool:nest-agent' }),
+        { ...single.messages[1]!, activityGroupId: 'tool:nest-skill' },
+      ],
+    })
+    const outer = await screen.findByRole('button', { name: /^Activity in agent\(reviewer\)/ })
+    const inner = screen.getByRole('button', { name: /^Activity in skill\(field-guide\)/ })
+    expect(outer).toHaveAttribute('aria-expanded', 'true')
+    expect(inner).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Completed: View/ }))
+    expect(outer).toHaveAttribute('aria-expanded', 'true')
+    expect(inner).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Completed: View/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('hands keyboard focus to the line that folds a focused call into a run', async () => {
+    const single: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [session.messages[0]!, toolRow('focus-bash', 'Bash\n$ pnpm test')],
+    }
+    vi.mocked(listSessions).mockResolvedValue([single])
+    vi.mocked(getSession).mockResolvedValue(single)
+    render(<App />)
+    const row = await screen.findByRole('button', { name: /^Completed: Bash/ })
+    act(() => row.focus())
+    expect(row).toHaveFocus()
+
+    upsertSession({
+      ...single,
+      updatedAt: '2026-07-22T00:00:02.000Z',
+      messages: [...single.messages, toolRow('focus-view', 'View\nREADME.md', { activityStatus: 'running' })],
+    })
+    expect(await screen.findByRole('button', { name: /^Activity: ran 1 command and read 1 file/ })).toHaveFocus()
   })
 
   it('keeps sidebar actions outside the independently scrolling navigation', async () => {
@@ -5680,19 +6514,23 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    expect(document.querySelectorAll('.tool-activity-history')).toHaveLength(1)
-    expect(document.querySelector('.tool-activity-history')).toHaveTextContent(
-      'Bash',
-    )
-    expect(document.querySelector('.tool-activity-slot')).toHaveTextContent(
-      'Task · Review implementation',
-    )
+    // Folded, the line the calls fold into stands for the running one, and
+    // flows with the conversation.
+    const folded = document.querySelector('.tool-activity-slot')
+    expect(folded).toHaveTextContent('Running: Task · Review implementation')
     const stack = document.querySelector('.message-stack')
-    const runningTool = document.querySelector('.tool-activity-slot')
     const response = screen.getByText('Ready.').closest('article')
-    expect(
-      [...(stack?.children || [])].indexOf(runningTool as Element),
-    ).toBeLessThan([...(stack?.children || [])].indexOf(response as Element))
+    const position = (element: Element | null) =>
+      [...(stack?.children || [])].findIndex((child) => element !== null && child.contains(element))
+    expect(position(folded)).toBeLessThan(position(response))
+
+    fireEvent.click(screen.getByRole('button', { name: /^Activity: ran 1 command and started 1 agent/ }))
+    const rows = document.querySelectorAll('.activity-fold__calls .message--activity')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveClass('tool-activity-history')
+    expect(rows[0]).toHaveTextContent('Bash')
+    expect(rows[1]).toHaveClass('tool-activity-slot')
+    expect(rows[1]).toHaveTextContent('Task · Review implementation')
   })
 
   it('marks a running background agent as still working', async () => {
@@ -5786,6 +6624,247 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
     expect(screen.getByRole('checkbox', { name: 'Desktop rail' })).toBeChecked()
+  })
+
+  it.each([true, false])('shows the UI v2 Sessions group labels only when opted in (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    vi.mocked(listComputers).mockResolvedValue([computer, { ...secondComputer, online: false }])
+    render(<App />)
+
+    const nav = within(await screen.findByRole('navigation', { name: 'Sessions' }))
+    const online = within(await nav.findByRole('region', { name: computer.name }))
+    const offline = within(await nav.findByRole('region', { name: secondComputer.name }))
+    if (uiV2) {
+      expect(await online.findByText('Online', { exact: true })).toBeVisible()
+      expect(online.getByLabelText('1 of 1 sessions')).toHaveTextContent('1')
+      expect(online.getByText('This hub', { exact: true })).toBeVisible()
+      expect(offline.getByText('Paired computer', { exact: true })).toBeVisible()
+    } else {
+      expect(online.queryByText('Online', { exact: true })).not.toBeInTheDocument()
+      expect(online.queryByText('This hub', { exact: true })).not.toBeInTheDocument()
+    }
+    expect(offline.getByText('Offline', { exact: true })).toBeVisible()
+  })
+
+  it.each([true, false])('shows selected session status in the UI v2 Sessions header only (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    const running: ManagedSession = {
+      ...session, status: 'running', provider: 'claude', executionMode: 'sdk',
+    }
+    vi.mocked(listSessions).mockResolvedValue([running])
+    vi.mocked(getSession).mockResolvedValue(running)
+    const { container } = render(<App />)
+
+    await screen.findByRole('button', { name: 'Browse current session folder' })
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    if (uiV2) {
+      expect(await header.findByText('Working', { exact: true })).toBeVisible()
+      expect(container.querySelector('.conversation-header__provider')).toHaveTextContent('Claude | SDK')
+      expect(header.getByText(`on ${computer.name}`)).toBeVisible()
+      act(() => {
+        MockWebSocket.instances[0]?.onmessage?.({
+          data: JSON.stringify({ type: 'computer.updated', computer: { ...computer, online: false } }),
+        } as MessageEvent)
+      })
+      expect(await header.findByText('Offline', { exact: true })).toBeVisible()
+      expect(header.queryByText('Working', { exact: true })).not.toBeInTheDocument()
+    } else {
+      expect(header.getByText(/^Claude Agent · SDK · development/)).toBeVisible()
+      expect(header.queryByText('Working', { exact: true })).not.toBeInTheDocument()
+    }
+    expect(header.getByRole('button', { name: 'Browse current session folder' })).toBeVisible()
+  })
+
+  it('replaces Idle with Archived in the UI v2 Sessions header when the open session is archived', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const { container } = render(<App />)
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    expect(await header.findByText('Idle', { exact: true })).toBeVisible()
+    expect(await header.findByRole('button', { name: /^Read later: mark Project chat/ })).toBeVisible()
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: { ...session, isOpen: false, archivedAt: '2026-10-19T06:52:00Z' },
+        }),
+      } as MessageEvent)
+    })
+    expect(await header.findByText('Archived', { exact: true })).toBeVisible()
+    expect(header.queryByText('Idle', { exact: true })).not.toBeInTheDocument()
+    expect(header.queryByRole('button', { name: /^Read later:/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeDisabled()
+  })
+
+  it('applies UI v2 to the shell and portals only while the preview is enabled', async () => {
+    const { unmount } = render(<App />)
+    await screen.findAllByText('Project chat')
+    const root = document.documentElement
+    const shell = document.querySelector('.app-shell')
+    expect(shell).toBeInTheDocument()
+    expect(shell).not.toHaveAttribute('data-ui')
+    expect(root).not.toHaveAttribute('data-ui')
+
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
+    const toggle = screen.getByRole('checkbox', { name: 'UI v2' })
+    expect(toggle).not.toBeChecked()
+
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(shell).toHaveAttribute('data-ui', 'v2')
+      expect(root).toHaveAttribute('data-ui', 'v2')
+      expect(savedSetting('previewFeatures')).toEqual({ uiV2: true })
+    })
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(shell).not.toHaveAttribute('data-ui')
+      expect(root).not.toHaveAttribute('data-ui')
+      expect(savedSetting('previewFeatures')).toEqual({ uiV2: false })
+    })
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(root).toHaveAttribute('data-ui', 'v2'))
+    unmount()
+    expect(root).not.toHaveAttribute('data-ui')
+  })
+
+  it('labels a streaming v2 reply without relabeling completed messages', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const streamed: ManagedSession = {
+      ...session,
+      messages: [...session.messages, {
+        id: 'stream-v2', role: 'assistant', content: 'Checking the examples.',
+        createdAt: '2026-07-22T00:00:02.000Z', streaming: true,
+      }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([streamed])
+    vi.mocked(getSession).mockResolvedValue(streamed)
+    render(<App />)
+
+    const streaming = (await screen.findByText('Checking the examples.')).closest('article')!
+    expect(await within(streaming).findByText('Responding')).toBeVisible()
+    const completed = screen.getByText('Ready.').closest('article')!
+    expect(within(completed).queryByText('Responding')).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('preserves the reader’s place when UI v2 reflows the transcript (following: %s)', async (following) => {
+    render(<App />)
+    await screen.findByText('Ready.')
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, get: () => document.documentElement.dataset.ui === 'v2' ? 1080 : 1000 },
+      scrollTop: { configurable: true, writable: true, value: following ? 500 : 100 },
+    })
+    fireEvent.scroll(timeline)
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
+    const toggle = screen.getByRole('checkbox', { name: 'UI v2' })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    expect(timeline.scrollTop).toBe(following ? 1080 : 100)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-ui'))
+    expect(timeline.scrollTop).toBe(following ? 1000 : 100)
+  })
+
+  it('shows a v2 permission receipt after the owning session accepts the allow reply', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const waiting: ManagedSession = {
+      ...session,
+      revision: 1,
+      status: 'waiting',
+      pendingPermission: {
+        requestId: 'fixture-read', title: 'Allow the document validation command?',
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([waiting])
+    vi.mocked(getSession).mockResolvedValue(waiting)
+    let resolve!: (value: ManagedSession) => void
+    vi.mocked(replyPermission).mockReturnValueOnce(new Promise((settle) => { resolve = settle }))
+    render(<App />)
+
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
+    expect(replyPermission).toHaveBeenCalledExactlyOnceWith(computer.id, session.id, 'fixture-read', { optionId: 'allow-once' })
+    expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+    const approved: ManagedSession = { ...waiting, revision: 2, pendingPermission: undefined, status: 'running' }
+    await act(async () => resolve(approved))
+    expect(await screen.findByText('Approved by you')).toBeVisible()
+    const sameTurn: ManagedSession = {
+      ...approved,
+      revision: 3,
+      messages: [...approved.messages, {
+        id: 'fixture-result', role: 'assistant', content: 'Document validation passed.',
+        createdAt: '2026-07-22T00:00:03.000Z',
+      }],
+    }
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: sameTurn }),
+      } as MessageEvent)
+    })
+    await screen.findByText('Document validation passed.')
+    expect(screen.getByText('Approved by you')).toBeVisible()
+
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: {
+          ...sameTurn,
+          revision: 4,
+          messages: [...sameTurn.messages, {
+            id: 'fixture-next-turn', role: 'user', content: 'Review a different document.',
+            createdAt: '2026-07-22T00:00:04.000Z',
+          }],
+        } }),
+      } as MessageEvent)
+    })
+    await screen.findByText('Review a different document.')
+    expect(screen.queryByText('Approved by you')).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('keeps the late v2 permission receipt at the reader’s position (following: %s)', async (following) => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const waiting: ManagedSession = {
+      ...session,
+      revision: 1,
+      status: 'waiting',
+      pendingPermission: {
+        requestId: 'fixture-read', title: 'Allow the document validation command?',
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+      },
+    }
+    vi.mocked(listSessions).mockResolvedValue([waiting])
+    vi.mocked(getSession).mockResolvedValue(waiting)
+    let resolve!: (value: ManagedSession) => void
+    vi.mocked(replyPermission).mockReturnValueOnce(new Promise((settle) => { resolve = settle }))
+    render(<App />)
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-ui', 'v2'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow once' }))
+
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, get: () => timeline.querySelector('.conversation-approval') ? 1080 : 1000 },
+      scrollTop: { configurable: true, writable: true, value: following ? 500 : 100 },
+    })
+    fireEvent.scroll(timeline)
+    const completed: ManagedSession = { ...waiting, revision: 2, pendingPermission: undefined, status: 'idle' }
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: { ...completed, revision: 3, activity: 'The check is running.' },
+        }),
+      } as MessageEvent)
+    })
+    await screen.findByText('The check is running.')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Allow once' })).not.toBeInTheDocument())
+    await act(async () => resolve(completed))
+
+    expect(await screen.findByText('Approved by you')).toBeVisible()
+    expect(timeline.scrollTop).toBe(following ? 1080 : 100)
   })
 
   it('groups app settings by what they are about', async () => {
@@ -7186,10 +8265,13 @@ describe('App', () => {
       await pause()
       expect(ahead()).toHaveLength(0)
 
+      const previous = MockWebSocket.instances.at(-1)
       visibility.mockReturnValue('visible')
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))
       })
+      expect(MockWebSocket.instances.at(-1)).not.toBe(previous)
+      openSocket()
       await waitFor(() => expect(ahead()).toHaveLength(1))
       act(() => MockWebSocket.instances.at(-1)?.onclose?.())
       expect(ahead()[0].signal?.aborted).toBe(true)
@@ -9388,7 +10470,7 @@ describe('App', () => {
       fireEvent.paste(textarea, { clipboardData: { getData: () => pasted } })
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
       await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
-      fireEvent.click(sessionAction('Close session'))
+      fireEvent.click(await findSessionAction('Close session'))
       confirmClose()
       await waitFor(() => expect(screen.queryByText('Project chat')).not.toBeInTheDocument())
       await act(async () => {
@@ -9565,7 +10647,7 @@ describe('App', () => {
       clipboardData: { getData: () => pasted },
     })
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() =>
       expect(clearConversation).toHaveBeenCalledWith(
         'computer-1',
@@ -9873,7 +10955,7 @@ describe('App', () => {
     fireEvent.paste(textarea, {
       clipboardData: { getData: () => pasted },
     })
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(clearConversation).toHaveBeenCalledOnce())
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
@@ -9946,6 +11028,27 @@ describe('App', () => {
       expect(textarea).toHaveValue('Transcribed walking idea'),
     )
     expect(transcribeAudio).toHaveBeenCalledWith(file)
+  })
+
+  it('pins an attached recording at intake while an earlier file holds the upload queue', async () => {
+    let finishUpload!: () => void
+    vi.mocked(uploadSessionFile).mockReturnValueOnce(new Promise((resolve) => {
+      finishUpload = () => resolve({ name: 'notes.txt', path: '/synthetic/notes.txt', size: 4 })
+    }))
+    let selectedOwner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    const original = selectedOwner
+    vi.mocked(getTranscriptionOwner).mockImplementationOnce(async () => selectedOwner)
+    render(<App />)
+    await screen.findByLabelText('Message')
+    const input = screen.getByLabelText('File attachment')
+    const file = new File(['audio'], 'voice.webm', { type: 'audio/webm' })
+    fireEvent.change(input, { target: { files: [new File(['data'], 'notes.txt', { type: 'text/plain' })] } })
+    await waitFor(() => expect(uploadSessionFile).toHaveBeenCalledOnce())
+    fireEvent.change(input, { target: { files: [file] } })
+    selectedOwner = { computerId: 'new-route', lifecycleGeneration: 'new-generation' }
+    expect(transcribeAudio).not.toHaveBeenCalled()
+    await act(async () => { finishUpload() })
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalledWith(file, original))
   })
 
   it('renders exact safe breaks in conversation Markdown without executing raw HTML', async () => {
@@ -10200,6 +11303,8 @@ describe('App', () => {
 
 
   it('records microphone audio and transcribes it into the draft', async () => {
+    const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+    vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockResolvedValueOnce(owner)
     class MockMediaRecorder extends EventTarget {
       static isTypeSupported = vi.fn(() => true)
       state: RecordingState = 'inactive'
@@ -10253,6 +11358,7 @@ describe('App', () => {
     const recordedFile = vi.mocked(transcribeAudio).mock.calls[0][0]
     expect(recordedFile.name).toBe('recording.m4a')
     expect(recordedFile.type).toBe('audio/mp4')
+    expect(transcribeAudio).toHaveBeenCalledWith(recordedFile, owner)
     await waitFor(() =>
       expect(screen.getByLabelText('Message')).toHaveValue(
         'Transcribed walking idea',
@@ -10303,6 +11409,53 @@ describe('App', () => {
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
       vi.unstubAllGlobals()
     })
+
+    it.each(['same owner', 'reselected owner', 'unmount during lookup', 'unmount during permission'] as const)(
+      'guards recorded fallback while the pairing check is pending: %s',
+      async (outcome) => {
+        liveDictationFake.capabilities = { live: false, computerName: 'Development' }
+        const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+        let finishLookup!: (next: typeof owner) => void
+        vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockReturnValueOnce(new Promise((resolve) => {
+          finishLookup = resolve
+        }))
+        const start = vi.fn()
+        vi.stubGlobal('MediaRecorder', class extends EventTarget {
+          static isTypeSupported = () => true
+          state = 'inactive'
+          start() { start() }
+        })
+        const getUserMedia = vi.mocked(navigator.mediaDevices.getUserMedia)
+        const stopTrack = vi.fn()
+        let grantPermission!: (stream: MediaStream) => void
+        if (outcome === 'unmount during permission') {
+          getUserMedia.mockReturnValueOnce(new Promise((resolve) => { grantPermission = resolve }))
+        }
+        const view = render(<App />)
+        const mic = { name: 'Start microphone recording' }
+        fireEvent.click(await screen.findByRole('button', mic))
+        await waitFor(() => expect(getTranscriptionOwner).toHaveBeenCalledTimes(2))
+        expect(getUserMedia).not.toHaveBeenCalled()
+        if (outcome === 'unmount during lookup') view.unmount()
+        else fireEvent.click(screen.getByRole('button', mic))
+        await act(async () => {
+          finishLookup(outcome === 'reselected owner' ? { ...owner, lifecycleGeneration: 'different-generation' } : owner)
+        })
+        if (outcome === 'unmount during permission') {
+          expect(getUserMedia).toHaveBeenCalledOnce()
+          view.unmount()
+          await act(async () => { grantPermission({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream) })
+          expect(stopTrack).toHaveBeenCalledOnce()
+        }
+
+        expect(getTranscriptionOwner).toHaveBeenCalledTimes(2)
+        expect(getUserMedia).toHaveBeenCalledTimes(outcome === 'same owner' || outcome === 'unmount during permission' ? 1 : 0)
+        expect(start).toHaveBeenCalledTimes(outcome === 'same owner' ? 1 : 0)
+        if (outcome === 'reselected owner') {
+          expect(within(screen.getByRole('main')).getByRole('alert')).toHaveTextContent(/transcription computer changed/i)
+        }
+      },
+    )
 
     it('shows words in the composer while speaking and saves only the final text', async () => {
       render(<App />)
@@ -11913,7 +13066,7 @@ describe('App', () => {
       ),
     )
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
 
     await waitFor(() =>
       expect(clearConversation).toHaveBeenCalledWith('computer-1', 'session-1'),
@@ -12875,6 +14028,29 @@ describe('App', () => {
       data: JSON.stringify(event),
     } as MessageEvent))
 
+    it.each([true, false])('shows a v2 attachment chip while the sent steer waits for the terminal log (upload first: %s)', async (uploadFirst) => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      vi.mocked(listSessions).mockResolvedValue([running])
+      vi.mocked(getSession).mockResolvedValue(running)
+      vi.mocked(sendMessage).mockResolvedValue(running)
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      await act(async () => {})
+
+      const path = '/home/demo/uploads/fixture-session/notes.md'
+      const upload = `Attached file: \`${path}\``
+      const sent = uploadFirst ? `${upload}\n${steer}` : `${steer}\n${upload}`
+      fireEvent.change(textarea, { target: { value: sent } })
+      submitComposerMessage()
+
+      const bubble = await screen.findByRole('article', {
+        name: 'Your message was sent to the terminal and is waiting for the agent',
+      })
+      expect(bubble).toHaveTextContent(steer)
+      expect(within(bubble).getByRole('button', { name: 'Copy path for notes.md' })).toHaveAttribute('title', path)
+      expect(vi.mocked(sendMessage).mock.calls[0]?.[2]).toEqual(expect.objectContaining({ content: sent }))
+    })
+
     it('collapses a long steer behind Show all while it waits', async () => {
       vi.mocked(listSessions).mockResolvedValue([running])
       vi.mocked(getSession).mockResolvedValue(running)
@@ -13601,7 +14777,7 @@ describe('App', () => {
     await waitFor(() => expect(getSession).toHaveBeenLastCalledWith(
       computer.id,
       session.id,
-      undefined,
+      expect.any(AbortSignal),
       { passive: true },
     ))
     expect(screen.getByText('Hello agent')).toBeInTheDocument()
@@ -13649,7 +14825,7 @@ describe('App', () => {
     vi.mocked(getSession).mockResolvedValue(kept)
     render(<App />)
     await screen.findByText('Hello agent')
-    openSessionActions()
+    await openSessionActions()
     for (const name of ['Restart session', 'Move session to tmux']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -13705,8 +14881,7 @@ describe('App', () => {
     vi.mocked(configureRetention).mockResolvedValue({ ...session, retention: { pinned: true } })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Session retention' }))
+    fireEvent.click(await findSessionAction('Session retention'))
     const dialog = await screen.findByRole('dialog', { name: 'Session retention' })
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Keep for review' }))
     await waitFor(() => expect(within(dialog).getByRole('checkbox')).toBeChecked())
@@ -13730,9 +14905,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(
-      sessionAction('Mute session notifications'),
-    )
+    fireEvent.click(await findSessionAction('Mute session notifications'))
 
     await waitFor(() =>
       expect(setSessionNotificationsMuted).toHaveBeenCalledWith(
@@ -13742,7 +14915,7 @@ describe('App', () => {
       ),
     )
     expect(
-      sessionAction('Unmute session notifications'),
+      await findSessionAction('Unmute session notifications'),
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -14288,9 +15461,20 @@ describe('App', () => {
       })
     }
 
-    async function startSession() {
+    async function startSession(computerId?: string) {
       fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0])
-      fireEvent.click(screen.getByRole('button', { name: 'Create session' }))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Choose a folder' }))
+      if (computerId) {
+        const computer = dialog.getByLabelText<HTMLSelectElement>('Computer')
+        if (computer.value !== computerId) fireEvent.change(computer, { target: { value: computerId } })
+      }
+      const create = dialog.getByRole('button', { name: 'Create session' })
+      await waitFor(() => {
+        if (computerId) expect(dialog.getByLabelText('Computer')).toHaveValue(computerId)
+        expect(dialog.queryByText('Loading folders…')).not.toBeInTheDocument()
+        expect(create).toBeEnabled()
+      })
+      await act(async () => { fireEvent.click(create) })
       return within(screen.getByRole('main')).findByRole('status', { name: 'Starting session' })
     }
 
@@ -14304,6 +15488,182 @@ describe('App', () => {
       .getAllByRole('listitem')
       .map((item) => item.textContent)
     const sentContents = () => vi.mocked(sendMessage).mock.calls.map(([, , input]) => input.content)
+
+    it.each(['none', 'same socket', 'after reconnect'] as const)('keeps new-owner starts after a delayed removal for the old pairing (queued status: %s)', async (queuedStatus) => {
+      const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+      const replacement = { ...remote, lifecycleGeneration: 'new-pairing', name: 'New pairing' }
+      const old = started({ computerId: remote.id, computerName: remote.name, id: 'old-session', title: 'Retired pairing chat' })
+      const fresh = started({ computerId: replacement.id, computerName: replacement.name, title: 'New owner chat' })
+      const creation = slowCreation()
+      vi.mocked(listComputers).mockResolvedValue([computer, remote])
+      vi.mocked(listSessions).mockResolvedValue([session, old])
+      vi.mocked(replaceComputer).mockResolvedValueOnce(replacement)
+      answerAs(old, fresh)
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: /^Retired pairing chat,/ }))
+      write('Draft from the retired pairing')
+
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+      fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+      await within(dialog).findByText(replacement.name, { exact: true })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+
+      if (queuedStatus === 'after reconnect') {
+        vi.mocked(listComputers).mockResolvedValue([computer, replacement])
+        vi.mocked(listSessions).mockResolvedValue([session])
+        act(() => window.dispatchEvent(new Event('online')))
+        expect(MockWebSocket.instances).toHaveLength(2)
+        await act(async () => MockWebSocket.instances.at(-1)?.onopen?.())
+      }
+      await startSession(replacement.id)
+      send('Held for the new pairing')
+      write('Draft for the new pairing')
+      const socket = MockWebSocket.instances.at(-1)!
+      const publish = (event: unknown) => socket.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+      act(() => {
+        if (queuedStatus !== 'none') {
+          publish({
+            type: 'computer.updated', computer: { ...remote, online: false },
+          })
+        }
+        const { messages: _messages, ...summary } = old
+        publish({
+          type: 'session.patched', session: summary, lifecycleGeneration: remote.lifecycleGeneration,
+          patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+        })
+        publish({
+          type: 'session.upserted', session: old, lifecycleGeneration: remote.lifecycleGeneration, patchVersion: 3,
+        })
+        publish({
+          type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+        })
+      })
+      expect(socket.send).not.toHaveBeenCalledWith(
+        expect.stringContaining(`"type":"session.resync","computerId":"${remote.id}","sessionId":"${old.id}"`),
+      )
+      const main = screen.getByRole('main')
+      expect(within(main).getByRole('status', { name: 'Starting session' })).toBeVisible()
+      expect(heldTexts()).toEqual(['Held for the new pairing'])
+
+      await creation.finish(fresh)
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith(
+        replacement.id, fresh.id, expect.objectContaining({ content: 'Held for the new pairing' }), replacement.lifecycleGeneration,
+      ))
+      expect(sendMessage).toHaveBeenCalledOnce()
+      expect(message()).toHaveValue('Draft for the new pairing')
+      expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+      write('')
+      act(() => {
+        publish({
+          type: 'session.removed', computerId: replacement.id, sessionId: fresh.id,
+          lifecycleGeneration: remote.lifecycleGeneration,
+        })
+        publish({
+          type: 'session.tasks.patched', computerId: replacement.id, sessionId: fresh.id,
+          lifecycleGeneration: remote.lifecycleGeneration, runningCount: 0, supported: true,
+          patch: { from: 1, to: 2, count: 0, tasks: [], removed: [] },
+        })
+        publish({
+          type: 'error', computerId: replacement.id, sessionId: fresh.id,
+          lifecycleGeneration: remote.lifecycleGeneration,
+          message: 'Retired failure', failedPrompt: 'Retired prompt',
+        })
+      })
+      expect(screen.getByRole('button', { name: /^New owner chat,/ })).toBeVisible()
+      expect(socket.send).not.toHaveBeenCalledWith(
+        expect.stringContaining(`"type":"session.tasks.resync","computerId":"${replacement.id}","sessionId":"${fresh.id}"`),
+      )
+      expect(screen.queryByText('Retired failure')).not.toBeInTheDocument()
+      expect(message()).toHaveValue('')
+    })
+
+    it('parks active and queued starts when their computer is replaced', async () => {
+      const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+      const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+      const old = { ...started(), computerId: remote.id, computerName: remote.name, title: 'Late old start' }
+      const first = slowCreation()
+      vi.mocked(listComputers).mockResolvedValue([computer, remote])
+      answerAs(old)
+      render(<App />)
+      await screen.findByRole('button', { name: /^Project chat,/ })
+      await startSession(remote.id)
+      send('Held for the old start')
+      await startSession(remote.id)
+      send('Held for the queued start')
+      write('Draft for the queued start')
+
+      act(() => {
+        const socket = MockWebSocket.instances[0]
+        socket?.onmessage?.({ data: JSON.stringify({
+          type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+        }) } as MessageEvent)
+        socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: replacement }) } as MessageEvent)
+      })
+      await first.finish(old)
+
+      expect(createSession).toHaveBeenCalledOnce()
+      expect(createSession).toHaveBeenCalledWith(remote.id, expect.anything(), remote.lifecycleGeneration)
+      expect(sendMessage).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: /^Late old start,/ })).not.toBeInTheDocument()
+      const main = screen.getByRole('main')
+      expect(within(main).getByRole('alert')).toHaveTextContent(/pairing changed/i)
+      expect(within(main).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+      expect(heldTexts()).toEqual(['Held for the queued start'])
+      expect(message()).toHaveValue('Draft for the queued start')
+    })
+
+    it.each(['replacement', 'same-generation reconnect'] as const)('does not retarget a held send after %s', async (change) => {
+      const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+      const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+      const old = { ...started(), computerId: remote.id, computerName: remote.name, title: 'Old pairing chat' }
+      const fresh = { ...old, title: 'Recycled session ID', revision: 10 }
+      const creation = slowCreation()
+      vi.mocked(listComputers).mockResolvedValue([computer, remote])
+      answerAs(old)
+      render(<App />)
+      await screen.findByRole('button', { name: /^Project chat,/ })
+      await startSession(remote.id)
+      send('First held prompt')
+      send('Second held prompt')
+      let finishSend!: (value: ManagedSession) => void
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((resolve) => { finishSend = resolve }))
+      await creation.finish(old)
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+
+      if (change === 'replacement') {
+        vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? fresh : session)
+      }
+      act(() => {
+        const socket = MockWebSocket.instances[0]
+        if (change === 'replacement') {
+          socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.removed', computerId: remote.id }) } as MessageEvent)
+          socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: replacement }) } as MessageEvent)
+          socket?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: fresh }) } as MessageEvent)
+        } else {
+          socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: { ...remote, registrationId: 'reconnected' } }) } as MessageEvent)
+        }
+      })
+      if (change === 'replacement') {
+        fireEvent.click(await screen.findByRole('button', { name: /^Recycled session ID,/ }))
+        write('Draft for the new pairing')
+      }
+      await act(async () => { finishSend(old) })
+
+      if (change === 'replacement') {
+        expect(sendMessage).toHaveBeenCalledOnce()
+        expect(message()).toHaveValue('Draft for the new pairing')
+        expect(screen.queryByRole('region', { name: 'Held messages' })).not.toBeInTheDocument()
+      } else {
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+        expect(sentContents()).toEqual(['First held prompt', 'Second held prompt'])
+      }
+      expect(vi.mocked(sendMessage).mock.calls.every(([, , , generation]) => generation === remote.lifecycleGeneration)).toBe(true)
+    })
 
     it('opens in the main view at once, saying what is starting and for how long', async () => {
       const creation = slowCreation()
@@ -14956,7 +16316,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Rename session'))
+    fireEvent.click(await findSessionAction('Rename session'))
 
     // The frame takes the focus only when the dialog has not placed it
     // itself. Pulling it back here would take the reader out of the field
@@ -15658,9 +17018,19 @@ describe('App', () => {
   })
 
   it('renames the selected session from the conversation header', async () => {
-    render(<App />)
-    await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Rename session'))
+    let answer!: (lastOpened: LastOpenedSession | null) => void
+    vi.mocked(fetchLastOpenedSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    // Keep the startup fallback from opening the header before the mock answers.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { render(<App />) })
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Session actions' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+    queueMicrotask(() => answer(null))
+    fireEvent.click(await findSessionAction('Rename session'))
     fireEvent.change(screen.getByLabelText('Session name'), {
       target: { value: 'Renamed project' },
     })
@@ -16356,7 +17726,7 @@ describe('App', () => {
     })
     try {
       fireEvent.click(edit)
-      fireEvent.click(sessionAction('Rename session'))
+      fireEvent.click(await findSessionAction('Rename session'))
       const name = screen.getByLabelText('Session name')
       act(() => {
         while (frames.length) frames.shift()!(0)
@@ -17492,7 +18862,7 @@ describe('App', () => {
         const editor = await screen.findByLabelText('Message')
         await waitFor(() => expect(editor).toHaveValue(recovery.content))
         if (surface === 'rename') {
-          fireEvent.click(sessionAction('Rename session'))
+          fireEvent.click(await findSessionAction('Rename session'))
           fireEvent.change(screen.getByLabelText('Session name'), { target: { value: returned.title } })
           fireEvent.submit(screen.getByLabelText('Session name').closest('form')!)
         } else if (surface === 'queue removal') {
@@ -17590,7 +18960,7 @@ describe('App', () => {
       try {
         render(<App />)
         await screen.findByLabelText('Message')
-        fireEvent.click(sessionAction('Rename session'))
+        fireEvent.click(await findSessionAction('Rename session'))
         fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Held serialized rename' } })
         fireEvent.submit(screen.getByLabelText('Session name').closest('form')!)
         await waitFor(() => expect(release).toBeDefined())
@@ -18921,7 +20291,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     expect(screen.getByRole('dialog', { name: 'Close session' })).toHaveTextContent(
       'Close “Project chat” on development? You can reopen it from Recently closed for 14 days.',
     )
@@ -18941,7 +20311,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     const dialog = screen.getByRole('dialog', { name: 'Close session' })
     expect(within(dialog).getByRole('button', { name: 'Close session' })).toHaveFocus()
     await user.keyboard('{Enter}')
@@ -18955,7 +20325,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose('Delete permanently')
 
     await waitFor(() => {
@@ -18988,7 +20358,7 @@ describe('App', () => {
     })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() => expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-1'))
 
@@ -19009,7 +20379,7 @@ describe('App', () => {
   it('drops a Close confirmation whose session was closed elsewhere', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     expect(screen.getByRole('dialog', { name: 'Close session' })).toBeInTheDocument()
 
     act(() => {
@@ -19070,7 +20440,7 @@ describe('App', () => {
   it('shows a session closed here under Recently closed, and deletes it for good from there', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     const entry = await screen.findByRole('button', { name: 'Recently closed, 1 session' })
     vi.mocked(listClosedSessions).mockResolvedValue([
@@ -19090,7 +20460,7 @@ describe('App', () => {
     const target = resourceSession()
     render(<App />)
     await screen.findByLabelText('Message')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument())
     act(() => {
@@ -19136,13 +20506,18 @@ describe('App', () => {
     expect(closeSession).not.toHaveBeenCalled()
   })
 
-  it('reveals a card close failure from the phone session drawer', async () => {
+  it('shows a card close failure from the phone drawer without replacing the prior session in Back', async () => {
     const originalWidth = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
     vi.mocked(closeSession).mockRejectedValueOnce(new Error('Node refused the close'))
+    vi.mocked(listSessions).mockResolvedValue([session, secondSession])
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+      id === secondSession.id ? secondSession : session)
+    window.history.replaceState({}, '', '/')
+    window.history.pushState({}, '', `/?computer=${computer.id}&session=${secondSession.id}`)
     try {
       render(<App />)
-      await screen.findAllByText('Project chat')
+      await screen.findAllByText('Second chat')
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(screen.getByRole('button', { name: 'Close Project chat' }))
       confirmClose()
@@ -19151,6 +20526,13 @@ describe('App', () => {
         'Node refused the close',
       )
       expect(document.querySelector('.sidebar')).not.toHaveClass('sidebar--open')
+      await waitFor(() => expect(window.location.search).toContain(`session=${session.id}`))
+      await act(async () => {
+        const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+        window.history.back()
+        await traversed
+      })
+      await waitFor(() => expect(window.location.search).toContain(`session=${secondSession.id}`))
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
     }
@@ -19177,7 +20559,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-1'),
@@ -19210,7 +20592,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -19239,7 +20621,7 @@ describe('App', () => {
     )
     // Only the session being closed waits for its close.
     expect(screen.getByRole('button', { name: 'Close Project chat' })).toBeDisabled()
-    expect(sessionAction('Close session')).toBeDisabled()
+    expect(await findSessionAction('Close session')).toBeDisabled()
     const closeSecond = screen.getByRole('button', { name: 'Close Second chat' })
     expect(closeSecond).toBeEnabled()
 
@@ -19289,7 +20671,7 @@ describe('App', () => {
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-2'),
     )
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -19319,7 +20701,7 @@ describe('App', () => {
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-2'),
     )
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -19347,7 +20729,7 @@ describe('App', () => {
     await waitFor(() =>
       expect(closeSession).toHaveBeenCalledWith('computer-1', 'session-2'),
     )
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument(),
@@ -19375,9 +20757,7 @@ describe('App', () => {
     const textarea = screen.getByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Keep this draft' } })
 
-    fireEvent.click(
-      sessionAction('Clear conversation'),
-    )
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() =>
       expect(clearConversation).toHaveBeenCalledWith(
         'computer-1',
@@ -19404,7 +20784,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    fireEvent.click(sessionAction('Restart session'))
+    fireEvent.click(await findSessionAction('Restart session'))
     await waitFor(() =>
       expect(restartSession).toHaveBeenCalledWith(
         'computer-1',
@@ -19428,7 +20808,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    const restart = sessionAction('Restart session')
+    const restart = await findSessionAction('Restart session')
     expect(restart).toBeEnabled()
     fireEvent.click(restart)
 
@@ -19481,7 +20861,7 @@ describe('App', () => {
     const textarea = screen.getByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Keep this recovery draft' } })
 
-    fireEvent.click(sessionAction('Recover conversation'))
+    fireEvent.click(await findSessionAction('Recover conversation'))
 
     await waitFor(() =>
       expect(recoverConversation).toHaveBeenCalledWith(
@@ -19505,7 +20885,7 @@ describe('App', () => {
     await screen.findByText('Hello agent')
     const textarea = screen.getByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Keep this manual recovery draft' } })
-    const recover = sessionAction('Recover conversation')
+    const recover = await findSessionAction('Recover conversation')
     await waitFor(() => expect(recover).toBeEnabled())
     fireEvent.click(recover)
 
@@ -19604,7 +20984,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByText('Hello agent')
 
-    expect(sessionAction('Recover conversation')).toBeDisabled()
+    expect(await findSessionAction('Recover conversation')).toBeDisabled()
     expect(recoverConversation).not.toHaveBeenCalled()
   })
 
@@ -19630,7 +21010,7 @@ describe('App', () => {
       await screen.findByText('Hello agent')
       await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
 
-      expect(sessionAction('Recover conversation')).toBeDisabled()
+      expect(await findSessionAction('Recover conversation')).toBeDisabled()
       expect(recoverConversation).not.toHaveBeenCalled()
     },
   )
@@ -19682,10 +21062,7 @@ describe('App', () => {
 
     render(<App />)
 
-    await findSessionAction('Move session to tmux')
-    fireEvent.click(
-      sessionAction('Move session to tmux'),
-    )
+    fireEvent.click(await findSessionAction('Move session to tmux'))
 
     await waitFor(() =>
       expect(moveSessionToTmux).toHaveBeenCalledWith(
@@ -19693,7 +21070,7 @@ describe('App', () => {
         'session-1',
       ),
     )
-    openSessionActions()
+    await openSessionActions()
     expect(
       screen.queryByRole('button', { name: 'Move session to tmux' }),
     ).not.toBeInTheDocument()
@@ -19716,10 +21093,55 @@ describe('App', () => {
     render(<App />)
 
     await screen.findByLabelText('Message')
-    openSessionActions()
+    await openSessionActions()
     expect(
       screen.queryByRole('button', { name: 'Move session to tmux' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('arms the event watchdog on visibility return even when reconnect is deduped', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      const before = MockWebSocket.instances.length
+      act(() => window.dispatchEvent(new Event('online')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      const connecting = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(connecting, 'close')
+      visibility.mockReturnValue('visible')
+      act(() => document.dispatchEvent(new Event('visibilitychange')))
+      expect(MockWebSocket.instances).toHaveLength(before + 1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits for keepalive support before enforcing an opened event socket deadline', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { unmount } = render(<App />)
+    await screen.findByLabelText('Message')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      visibility.mockReturnValue('visible')
+      act(() => window.dispatchEvent(new Event('online')))
+      const socket = MockWebSocket.instances.at(-1)!
+      const close = vi.spyOn(socket, 'close')
+      act(() => socket.onopen?.())
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+      expect(close).not.toHaveBeenCalled()
+
+      act(() => socket.onmessage?.({ data: '{"type":"keepalive"}' } as MessageEvent))
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(close).toHaveBeenCalledWith(4000, 'Event stream silent')
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('resynchronizes sessions when the event stream reconnects', async () => {
@@ -19858,7 +21280,7 @@ describe('App', () => {
     await act(async () => { socket.onopen!() })
     await waitFor(() => {
       expect(getSession).toHaveBeenCalledTimes(2)
-      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, undefined, { passive: true })
+      expect(getSession).toHaveBeenLastCalledWith(computer.id, session.id, expect.any(AbortSignal), { passive: true })
     }, { timeout: 10_000 })
     act(() => {
       socket.onmessage!({
@@ -20023,8 +21445,55 @@ describe('App', () => {
     expect(within(dialog).queryByRole('button', { name: `Remove ${secondComputer.name}` })).not.toBeInTheDocument()
   })
 
-  it('removes unpaired computer sessions and task cache on a connection check', async () => {
-    const remote = { ...secondComputer, providers: taskComputer.providers }
+  it.each(['unpaired', 'same-ID replacement'] as const)('rejects buffered frames after Check connection finds a pairing %s', async (change) => {
+    const remote = { ...secondComputer, providers: taskComputer.providers, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, lifecycleGeneration: 'new-pairing', name: 'Current node' }
+    const oldChat = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Retired chat' }
+    const freshChat = { ...oldChat, computerName: fresh.name, title: 'Current chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, oldChat])
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? oldChat : session)
+    window.history.replaceState({}, '', `/?computer=${remote.id}&session=${oldChat.id}`)
+    render(<App />)
+    await screen.findByRole('button', { name: /^Retired chat,/ })
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Draft for the retired pairing' } })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+    vi.mocked(listComputers).mockResolvedValue(change === 'unpaired' ? [computer] : [computer, fresh])
+    vi.mocked(listSessions).mockResolvedValue([session])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Check connection' })).toBeEnabled())
+
+    const publish = (event: unknown) => MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    await act(async () => {
+      publish({ type: 'computer.updated', computer: remote })
+      publish({ type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration })
+      publish({ type: 'computer.updated', computer: remote })
+      publish({ type: 'session.upserted', session: oldChat, lifecycleGeneration: remote.lifecycleGeneration })
+      publish({
+        type: 'session.tasks.updated', computerId: remote.id, sessionId: oldChat.id,
+        lifecycleGeneration: remote.lifecycleGeneration, supported: true, runningCount: 1,
+        tasks: [{ id: 'old-task', type: 'shell', description: 'Old task', status: 'running', startedAt: session.updatedAt, canCancel: false }],
+      })
+    })
+    expect(within(dialog).queryByText(remote.name, { exact: true })).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('button', { name: /^Retired chat,/ })).not.toBeInTheDocument()
+
+    vi.mocked(getSession).mockImplementation(async (id) => id === fresh.id ? freshChat : session)
+    await act(async () => {
+      publish({ type: 'computer.updated', computer: fresh })
+      publish({ type: 'session.upserted', session: freshChat, lifecycleGeneration: fresh.lifecycleGeneration })
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /^Current chat,/ }))
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+    expect(screen.queryByRole('button', { name: 'View background tasks for Current chat' })).not.toBeInTheDocument()
+  })
+
+  it.each(['unpaired', 'replaced outside this browser', 'replaced through this browser'] as const)('removes sessions, drafts and task cache for a computer %s', async (change) => {
+    const remote = { ...secondComputer, providers: taskComputer.providers, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing', name: 'New pairing' }
     const remoteSession = { ...session, id: 'remote-task-session', computerId: remote.id, computerName: remote.name, title: 'Remote task chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
@@ -20037,12 +21506,22 @@ describe('App', () => {
     vi.mocked(listBackgroundTasks).mockResolvedValue(tasks)
     render(<App />)
     await screen.findByRole('button', { name: 'View background tasks for Remote task chat' })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Draft for the old pairing' } })
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'App settings' })
     fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
-    vi.mocked(listComputers).mockResolvedValue([computer])
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Check connection' })).toBeEnabled())
+    if (change === 'replaced through this browser') {
+      vi.mocked(replaceComputer).mockResolvedValueOnce(replacement)
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Replace$/ }))
+      fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+      await within(dialog).findByText(replacement.name, { exact: true })
+    } else {
+      vi.mocked(listComputers).mockResolvedValue(change === 'unpaired' ? [computer] : [computer, replacement])
+      vi.mocked(listSessions).mockResolvedValue([session])
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Check connection' })).toBeEnabled())
+    }
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Project chat'))
     let finish!: (value: BackgroundTaskSnapshot) => void
@@ -20050,12 +21529,535 @@ describe('App', () => {
     vi.mocked(listBackgroundTasks).mockReturnValue(pending)
     const before = vi.mocked(listBackgroundTasks).mock.calls.length
     act(() => {
-      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: remote }) } as MessageEvent)
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: replacement }) } as MessageEvent)
       MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: remoteSession }) } as MessageEvent)
     })
     await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledTimes(before + 1))
     expect(screen.queryByRole('button', { name: 'View background tasks for Remote task chat' })).not.toBeInTheDocument()
     await act(async () => { finish({ supported: true, runningCount: 0, tasks: [] }) })
+    fireEvent.click(await screen.findByRole('button', { name: /^Remote task chat,/ }))
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+  })
+
+  it.each([
+    ['same ID already announced', true, 'none'],
+    ['different ID already announced', false, 'none'],
+    ['same ID superseded', true, 'replaced'],
+    ['different ID superseded', false, 'replaced'],
+    ['different ID retired', false, 'retired'],
+    ['same ID removal seen without announcement', true, 'unannounced'],
+    ['different ID destination seen without source removal', false, 'destination-only'],
+  ] as const)('keeps current pairing state after a delayed Replace reply (%s)', async (_scenario, sameId, followUp) => {
+    const source = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const reply = {
+      ...source, id: sameId ? source.id : 'replacement-node',
+      name: 'HTTP pairing name', lifecycleGeneration: 'replacement-pairing',
+    }
+    const announced = { ...reply, name: 'Socket pairing name' }
+    const current = followUp === 'none' || followUp === 'unannounced' || followUp === 'destination-only' ? announced : {
+      ...announced, id: followUp === 'retired' ? 'current-node' : announced.id,
+      lifecycleGeneration: 'current-pairing', name: 'Current pairing',
+    }
+    const currentSession = { ...secondSession, computerId: current.id, computerName: current.name, title: 'Current pairing chat' }
+    const oldSession = { ...secondSession, id: 'old-pairing-session', computerId: source.id, computerName: source.name, title: 'Old pairing chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, source])
+    if (followUp === 'destination-only') vi.mocked(listSessions).mockResolvedValue([session, oldSession])
+    vi.mocked(getSession).mockImplementation(async (id) =>
+      id === current.id ? currentSession : id === source.id ? oldSession : session,
+    )
+    let finishReplace!: (computer: ComputerSummary) => void
+    vi.mocked(replaceComputer).mockReturnValueOnce(new Promise((resolve) => { finishReplace = resolve }))
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    if (followUp === 'destination-only') {
+      expect(await screen.findByRole('button', { name: /^Old pairing chat,/ })).toBeVisible()
+    }
+    const openRemoteMachines = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+      const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+      return dialog
+    }
+    const dialog = await openRemoteMachines()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+    fireEvent.change(within(dialog).getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-new' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm replacement' }))
+    expect(replaceComputer).toHaveBeenCalledWith(source.id, expect.objectContaining({
+      expectedLifecycleGeneration: source.lifecycleGeneration,
+    }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    const publish = (event: unknown) => MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    act(() => {
+      if (followUp !== 'destination-only') publish({ type: 'computer.removed', computerId: source.id })
+      if (followUp !== 'unannounced') publish({ type: 'computer.updated', computer: announced })
+    })
+    if (followUp === 'unannounced') {
+      vi.mocked(listComputers).mockResolvedValue([computer, current])
+      await act(async () => { finishReplace(reply) })
+      const currentDialog = await openRemoteMachines()
+      expect(await within(currentDialog).findByText(current.name, { exact: true })).toBeVisible()
+      expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+      return
+    }
+    if (followUp !== 'none' && followUp !== 'destination-only') {
+      act(() => {
+        publish({ type: 'computer.removed', computerId: announced.id })
+        publish({ type: 'computer.updated', computer: current })
+      })
+    }
+    act(() => { publish({ type: 'session.upserted', session: currentSession }) })
+    fireEvent.click(await screen.findByRole('button', { name: /^Current pairing chat,/ }))
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Draft for the current pairing' } })
+
+    await act(async () => { finishReplace(reply) })
+    expect(screen.getByLabelText('Message')).toHaveValue('Draft for the current pairing')
+    if (followUp === 'destination-only') {
+      expect(screen.queryByRole('button', { name: /^Old pairing chat,/ })).not.toBeInTheDocument()
+    }
+    const currentDialog = await openRemoteMachines()
+    expect(within(currentDialog).getByText(current.name, { exact: true })).toBeVisible()
+    expect(within(currentDialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+  })
+
+  it.each(['unpaired', 'new pairing', 'newer status', 'unchanged'] as const)('keeps current computer state after a delayed Reconnect reply (%s)', async (update) => {
+    const remote = { ...secondComputer, name: 'Original node', lifecycleGeneration: 'old-pairing', online: false }
+    const reply = { ...remote, name: 'Reconnect reply', online: true }
+    const current = {
+      ...remote, name: 'Current node',
+      lifecycleGeneration: update === 'new pairing' ? 'new-pairing' : remote.lifecycleGeneration,
+    }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    let finishReconnect!: (value: ComputerSummary) => void
+    vi.mocked(reconnectComputer).mockReturnValueOnce(new Promise((resolve) => { finishReconnect = resolve }))
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reconnect' }))
+
+    if (update !== 'unchanged') {
+      act(() => {
+        MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(update === 'unpaired'
+          ? { type: 'computer.removed', computerId: remote.id }
+          : { type: 'computer.updated', computer: current }) } as MessageEvent)
+      })
+    }
+    await act(async () => { finishReconnect(reply) })
+    if (update === 'unchanged') {
+      expect(within(dialog).getByText(reply.name, { exact: true })).toBeVisible()
+    } else {
+      expect(within(dialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+      if (update === 'unpaired') {
+        expect(within(dialog).queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+      } else {
+        expect(within(dialog).getByText(current.name, { exact: true })).toBeVisible()
+        expect(within(dialog).getByText('Offline · Node · Version not reported')).toBeVisible()
+      }
+    }
+  })
+
+  it.each(['not announced', 'same pairing', 'replaced', 'removed'] as const)('keeps current computer state after a delayed Add reply (%s)', async (update) => {
+    const reply = { ...secondComputer, name: 'Add reply', lifecycleGeneration: 'added-pairing' }
+    const announced = { ...reply, name: 'Announced computer' }
+    const current = { ...announced, name: 'Replacement computer', lifecycleGeneration: 'replacement-pairing' }
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.change(within(dialog).getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add computer' }))
+
+    if (update === 'not announced') {
+      vi.mocked(listComputers).mockResolvedValue([computer, reply])
+    } else {
+      act(() => {
+        const socket = MockWebSocket.instances[0]
+        socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: announced }) } as MessageEvent)
+        if (update !== 'same pairing') {
+          socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.removed', computerId: reply.id }) } as MessageEvent)
+          if (update === 'replaced') {
+            socket?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: current }) } as MessageEvent)
+          }
+        }
+      })
+    }
+    await act(async () => { finishAdd(reply) })
+    if (update === 'not announced') {
+      expect(within(dialog).getByText(reply.name, { exact: true })).toBeVisible()
+    } else {
+      expect(within(dialog).queryByText(reply.name, { exact: true })).not.toBeInTheDocument()
+      if (update === 'removed') {
+        expect(within(dialog).queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+      } else {
+        expect(within(dialog).getByText(update === 'replaced' ? current.name : announced.name, { exact: true })).toBeVisible()
+      }
+    }
+    expect(within(dialog).getByLabelText('Pairing token')).toHaveValue('')
+  })
+
+  it.each([
+    ['Add', 'still absent', 'without Check connection'],
+    ['Add', 'confirmed', 'without Check connection'],
+    ['Replace', 'still absent', 'without Check connection'],
+    ['Replace', 'confirmed', 'without Check connection'],
+    ['Add', 'still absent', 'after Check connection'],
+    ['Replace', 'still absent', 'after Check connection'],
+    ['Add', 'confirmed', 'after roster timeout'],
+    ['Replace', 'confirmed', 'after roster timeout'],
+    ['Replace', 'still absent', 'after roster timeout'],
+  ] as const)('rechecks an unseen destination from a delayed %s reply (%s, %s)', async (action, outcome, checkTiming) => {
+    const source = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-pairing' }
+    const reply = { ...source, id: 'unseen-route', name: 'Delayed reply name', lifecycleGeneration: 'fresh-pairing' }
+    const confirmed = { ...reply, name: 'Verified pairing' }
+    vi.mocked(listComputers).mockResolvedValue(action === 'Replace' ? [computer, source] : [computer])
+    let finishPairing!: (value: ComputerSummary) => void
+    const pending = new Promise<ComputerSummary>((resolve) => { finishPairing = resolve })
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    if (action === 'Replace') {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      vi.mocked(replaceComputer).mockReturnValueOnce(pending)
+      fireEvent.click(dialog.getByRole('button', { name: 'Replace' }))
+      fireEvent.change(dialog.getByLabelText('Replacement pairing token'), { target: { value: 'synthetic-replace' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Confirm replacement' }))
+      expect(replaceComputer).toHaveBeenCalledWith(source.id, expect.objectContaining({
+        expectedLifecycleGeneration: source.lifecycleGeneration,
+      }))
+    } else {
+      vi.mocked(addComputer).mockReturnValueOnce(pending)
+      fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+      fireEvent.change(dialog.getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
+    }
+
+    if (checkTiming === 'after Check connection') {
+      vi.mocked(listComputers).mockResolvedValue([computer])
+      fireEvent.click(dialog.getByRole('button', { name: 'Check connection' }))
+      await dialog.findByText(`${computer.name}: Online`)
+    }
+
+    let finishVerification!: (value: ComputerSummary[]) => void
+    vi.mocked(listComputers).mockReturnValue(new Promise((resolve) => { finishVerification = resolve }))
+    const rosterTimedOut = checkTiming === 'after roster timeout'
+    if (rosterTimedOut) {
+      vi.mocked(listComputers).mockRejectedValueOnce(
+        Object.assign(new Error('Computer listing timed out'), { hubUnreachable: true }),
+      )
+    }
+    const reads = vi.mocked(listComputers).mock.calls.length
+    await act(async () => { finishPairing(reply) })
+    expect(dialog.queryByRole('button', { name: 'Remove Previous pairing' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
+    expect(listComputers).toHaveBeenCalledTimes(reads + (rosterTimedOut ? 2 : 1))
+
+    if (outcome === 'confirmed') {
+      vi.mocked(listSessions).mockResolvedValue([session, {
+        ...secondSession, computerId: confirmed.id, computerName: confirmed.name, title: 'Recovered pairing chat',
+      }])
+    }
+    await act(async () => { finishVerification(outcome === 'confirmed' ? [computer, confirmed] : [computer]) })
+    expect(dialog.queryByRole('button', { name: 'Remove Delayed reply name' })).not.toBeInTheDocument()
+    if (outcome === 'confirmed') {
+      expect(dialog.getByRole('button', { name: 'Remove Verified pairing' })).toBeVisible()
+      fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+      expect(await screen.findByRole('button', { name: /^Recovered pairing chat,/ })).toBeVisible()
+    } else {
+      expect(dialog.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    }
+  })
+
+  it('evicts the socket transcript and task bases when a Remove reply arrives before its event', async () => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const old = { ...secondSession, computerId: remote.id }
+    const receive = vi.spyOn(SessionPatchReceiver.prototype, 'receive')
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, old])
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    const socket = MockWebSocket.instances[0]!
+    const publish = (event: unknown) => socket.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    const lifecycleGeneration = remote.lifecycleGeneration
+    act(() => {
+      publish({ type: 'session.upserted', session: old, patchVersion: 1, lifecycleGeneration })
+      publish({
+        type: 'session.tasks.updated', computerId: remote.id, sessionId: old.id,
+        tasks: [], runningCount: 0, supported: true, patchVersion: 1, lifecycleGeneration,
+      })
+    })
+    const receiver = receive.mock.contexts[0] as SessionPatchReceiver
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.click(dialog.getByRole('button', { name: `Remove ${remote.name}` }))
+    await waitFor(() => expect(dialog.queryByRole('button', { name: `Remove ${remote.name}` })).not.toBeInTheDocument())
+
+    const { messages: _messages, ...summary } = old
+    expect(receiver.receive({
+      type: 'session.patched', session: summary, lifecycleGeneration,
+      patch: { from: 1, to: 2, keep: 0, count: 0, messages: [] },
+    })).toBeUndefined()
+    expect(receiver.receive({
+      type: 'session.tasks.patched', computerId: remote.id, sessionId: old.id,
+      runningCount: 0, supported: true, lifecycleGeneration,
+      patch: { from: 1, to: 2, count: 0, tasks: [], removed: [] },
+    })).toBeUndefined()
+  })
+
+  it.each([true, false])('reconciles an overtaken Remove reply when the newer pairing still exists: %s', async (retained) => {
+    const remote = { ...secondComputer, name: 'Previous pairing', lifecycleGeneration: 'old-generation' }
+    const current = { ...remote, name: 'Current pairing', lifecycleGeneration: 'new-generation' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    let finishRemove!: () => void
+    vi.mocked(removeComputer).mockReturnValueOnce(new Promise<void>((resolve) => { finishRemove = resolve }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<App />)
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const settings = await screen.findByRole('dialog', { name: 'App settings' })
+    fireEvent.click(within(settings).getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.click(await within(settings).findByRole('button', { name: 'Remove Previous pairing' }))
+    expect(removeComputer).toHaveBeenCalledWith(remote.id, remote.lifecycleGeneration)
+
+    act(() => {
+      const socket = MockWebSocket.instances.at(-1)!
+      socket.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+      socket.onmessage?.({ data: JSON.stringify({
+        type: 'computer.updated', computer: current,
+      }) } as MessageEvent)
+    })
+    await within(settings).findByRole('button', { name: 'Remove Current pairing' })
+    vi.mocked(listComputers).mockResolvedValue(retained ? [computer, current] : [computer])
+    const reads = vi.mocked(listComputers).mock.calls.length
+    await act(async () => { finishRemove() })
+    await waitFor(() => expect(listComputers).toHaveBeenCalledTimes(reads + 1))
+    if (retained) {
+      expect(within(settings).getByRole('button', { name: 'Remove Current pairing' })).toBeVisible()
+    } else {
+      await waitFor(() => expect(within(settings).queryByRole('button', { name: 'Remove Current pairing' })).not.toBeInTheDocument())
+    }
+  })
+
+  it.each([
+    { title: 'both reads succeed', rosterTimedOut: false, sessionsFailed: false },
+    { title: 'sessions fail', rosterTimedOut: false, sessionsFailed: true },
+    { title: 'the first roster times out', rosterTimedOut: true, sessionsFailed: false },
+    { title: 'the first roster times out and sessions fail', rosterTimedOut: true, sessionsFailed: true },
+  ])('shows a same-ID re-pairing when $title', async ({ rosterTimedOut, sessionsFailed }) => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, name: 'Re-paired node', lifecycleGeneration: 'added-pairing' }
+    const oldChat = { ...secondSession, computerId: remote.id, title: 'Old paired chat' }
+    const freshChat = { ...oldChat, title: 'New paired chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, oldChat])
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
+    render(<App />)
+    await screen.findByRole('button', { name: /^Old paired chat,/ })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'App settings' }))
+    fireEvent.click(dialog.getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.change(dialog.getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+    fireEvent.change(dialog.getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Add computer' }))
+    await act(async () => {
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+    })
+    vi.mocked(listComputers).mockResolvedValue([computer, fresh])
+    vi.mocked(listSessions).mockResolvedValue([session, freshChat])
+    if (sessionsFailed) {
+      vi.mocked(listSessionListing).mockRejectedValueOnce(new SubmissionError('Session listing refused', 403))
+    }
+    if (rosterTimedOut) {
+      vi.mocked(listComputers).mockRejectedValueOnce(
+        Object.assign(new Error('Computer listing timed out'), { hubUnreachable: true }),
+      )
+    }
+    await act(async () => { finishAdd(fresh) })
+
+    expect(await dialog.findByRole('button', { name: 'Remove Re-paired node' })).toBeVisible()
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    if (!sessionsFailed) {
+      expect(await screen.findByRole('button', { name: /^New paired chat,/ })).toBeVisible()
+    }
+    expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()
+  })
+
+  it('accepts a same-ID Add reply after an unseen removal without inheriting browser ownership', async () => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, name: 'Added node', lifecycleGeneration: 'added-pairing' }
+    const oldChat = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Old paired chat' }
+    const freshChat = { ...oldChat, computerName: fresh.name, title: 'New paired chat' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, oldChat])
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? oldChat : session)
+    let finishAdd!: (value: ComputerSummary) => void
+    vi.mocked(addComputer).mockReturnValueOnce(new Promise((resolve) => { finishAdd = resolve }))
+    window.history.replaceState({}, '', `/?computer=${remote.id}&session=${oldChat.id}`)
+    render(<App />)
+    await screen.findByRole('button', { name: /^Old paired chat,/ })
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Old pairing draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'App settings' })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
+    fireEvent.change(within(dialog).getByLabelText('Node URL'), { target: { value: 'https://node.example.test' } })
+    fireEvent.change(within(dialog).getByLabelText('Pairing token'), { target: { value: 'synthetic-add' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add computer' }))
+    // This roster was read before the unseen Remove/Add and still shows the
+    // submitted generation. The Add reply is the first evidence of its successor.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check connection' }))
+    await within(dialog).findByText(`${computer.name}: Online · ${remote.name}: Online`)
+    const reads = vi.mocked(listComputers).mock.calls.length
+    await act(async () => { finishAdd(fresh) })
+    expect(await within(dialog).findByText(fresh.name, { exact: true })).toBeVisible()
+    expect(listComputers).toHaveBeenCalledTimes(reads)
+
+    vi.mocked(getSession).mockImplementation(async (id) => id === fresh.id ? freshChat : session)
+    await act(async () => {
+      const publish = (event: unknown) => MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+      publish({ type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration })
+      publish({ type: 'computer.updated', computer: remote })
+      publish({ type: 'session.upserted', session: oldChat, lifecycleGeneration: remote.lifecycleGeneration })
+      publish({ type: 'session.upserted', session: freshChat, lifecycleGeneration: fresh.lifecycleGeneration })
+    })
+    expect(within(dialog).getByText(fresh.name, { exact: true })).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('button', { name: /^Old paired chat,/ })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /^New paired chat,/ }))
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+  })
+
+  it('does not open a new pairing roster under an old computer snapshot', async () => {
+    const hub = { ...taskComputer, lifecycleGeneration: 'hub-pairing' }
+    const remote = { ...secondComputer, providers: taskComputer.providers, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+    const old = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Old pairing chat' }
+    const fresh = { ...old, title: 'New pairing chat', revision: 10 }
+    vi.mocked(listComputers).mockResolvedValue([hub, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, old])
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? old : session)
+    window.history.replaceState({}, '', `/?computer=${remote.id}&session=${old.id}`)
+    render(<App />)
+    const oldRow = await screen.findByRole('button', { name: /^Old pairing chat,/ })
+    await waitFor(() => expect(oldRow).toHaveAttribute('aria-current', 'page'))
+    await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalledWith(remote.id, old.id))
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Draft for the retired pairing' } })
+
+    let finishCheck!: (value: ComputerSummary[]) => void
+    vi.mocked(listComputers)
+      .mockResolvedValueOnce([hub, remote])
+      .mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve }))
+      .mockResolvedValue([hub, replacement])
+    vi.mocked(listSessionListing).mockResolvedValue({
+      sessions: [session, fresh], answeredComputerIds: [computer.id, remote.id],
+      pairingGenerations: { [hub.id]: hub.lifecycleGeneration, [remote.id]: replacement.lifecycleGeneration },
+    })
+    vi.mocked(getSession).mockClear().mockImplementation(async (id) => id === remote.id ? fresh : session)
+    vi.mocked(listBackgroundTasks).mockClear()
+    await act(async () => { MockWebSocket.instances[0]?.onopen?.() })
+    expect(screen.queryByRole('button', { name: /^New pairing chat,/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveValue('Draft for the retired pairing')
+    expect(vi.mocked(getSession).mock.calls.filter(([id]) => id === remote.id)).toEqual([])
+    expect(listBackgroundTasks).toHaveBeenCalledWith(hub.id, session.id)
+    expect(listBackgroundTasks).not.toHaveBeenCalledWith(remote.id, old.id)
+
+    await act(async () => { finishCheck([hub, replacement]) })
+    fireEvent.click(await screen.findByRole('button', { name: /^New pairing chat,/ }))
+    expect(await screen.findByLabelText('Message')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: /^Old pairing chat,/ })).not.toBeInTheDocument()
+  })
+
+  it('refetches the session roster after reconnect detects a same-ID pairing replacement', async () => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+    const old = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Old pairing session' }
+    const fresh = { ...old, title: 'Replacement pairing session' }
+    vi.mocked(listComputers).mockResolvedValue([computer, remote])
+    vi.mocked(listSessions).mockResolvedValue([session, old])
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? old : session)
+    window.history.replaceState({}, '', `/?computer=${remote.id}&session=${old.id}`)
+    render(<App />)
+    const composer = await screen.findByLabelText('Message')
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(old.title))
+    fireEvent.change(composer, { target: { value: 'Old pairing draft' } })
+
+    vi.mocked(listComputers).mockResolvedValue([computer, replacement])
+    vi.mocked(listSessionListing)
+      .mockResolvedValueOnce({ sessions: [session, old], answeredComputerIds: [computer.id, remote.id] })
+      .mockResolvedValue({ sessions: [session, fresh], answeredComputerIds: [computer.id, remote.id] })
+    vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? fresh : session)
+    act(() => MockWebSocket.instances.at(-1)?.onopen?.())
+    const row = await screen.findByRole('button', { name: /^Replacement pairing session,/ })
+    expect(screen.queryByRole('button', { name: /^Old pairing session,/ })).not.toBeInTheDocument()
+    fireEvent.click(row)
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+  })
+
+  it.each(['startup', 'reconnect'] as const)('does not use a retired pairing from an overtaken %s listing', async (source) => {
+    const remote = { ...secondComputer, lifecycleGeneration: 'old-pairing' }
+    const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+    const stable = { ...secondComputer, id: 'stable-node', name: 'Stable node', lifecycleGeneration: 'stable-pairing' }
+    const fresh = { ...secondSession, computerId: remote.id, computerName: remote.name, title: 'Current pairing chat' }
+    const old = { ...fresh, id: 'retired-session', title: 'Retired pairing chat', replacedSessionIds: [fresh.id] }
+    const stableSession = { ...secondSession, computerId: stable.id, computerName: stable.name, title: 'Stable pairing chat' }
+    const hubOnly = { sessions: [session], answeredComputerIds: [computer.id] }
+    let finishOlder!: (value: Awaited<ReturnType<typeof listSessionListing>>) => void
+    const olderListing = new Promise<Awaited<ReturnType<typeof listSessionListing>>>((resolve) => { finishOlder = resolve })
+    vi.mocked(getSession).mockImplementation(async (id, sessionId) =>
+      id === stable.id ? stableSession : id === remote.id ? (sessionId === fresh.id ? fresh : old) : session,
+    )
+    if (source === 'reconnect') {
+      vi.mocked(listComputers).mockResolvedValueOnce([computer, remote, stable])
+      vi.mocked(listSessionListing).mockResolvedValueOnce(hubOnly)
+    }
+    vi.mocked(listComputers)
+      .mockResolvedValueOnce([computer, remote, stable])
+      .mockResolvedValue([computer, replacement, stable])
+    vi.mocked(listSessionListing).mockReturnValueOnce(olderListing).mockResolvedValue(hubOnly)
+
+    render(<App />)
+    if (source === 'reconnect') {
+      await screen.findByRole('button', { name: /^Project chat,/ })
+      act(() => { MockWebSocket.instances[0]?.onopen?.() })
+      await waitFor(() => expect(listSessionListing).toHaveBeenCalledTimes(2))
+    }
+    await act(async () => { MockWebSocket.instances[0]?.onopen?.() })
+    await screen.findByRole('button', { name: /^Project chat,/ })
+    act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: fresh }),
+      } as MessageEvent)
+    })
+    await act(async () => {
+      finishOlder({ sessions: [old, stableSession], answeredComputerIds: [remote.id, stable.id] })
+    })
+    expect(await screen.findByRole('button', { name: /^Stable pairing chat,/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Retired pairing chat,/ })).not.toBeInTheDocument()
+
+    // The old roster must not redirect a link into the new pairing.
+    const currentRow = await screen.findByRole('button', { name: /^Current pairing chat,/ })
+    act(() => {
+      window.history.replaceState({}, '', `/?computer=${remote.id}&session=${fresh.id}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await waitFor(() => expect(currentRow).toHaveAttribute('aria-current', 'page'))
   })
 
   it('drops side answers for a computer a connection check finds unpaired', async () => {
@@ -20178,7 +22180,7 @@ describe('App', () => {
     vi.mocked(removeComputer).mockResolvedValue(undefined)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${remote.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id, remote.lifecycleGeneration))
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Project chat'))
@@ -20229,7 +22231,13 @@ describe('App', () => {
     }
     expect(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` })).toBeVisible()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
-    expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Live remote chat')
+    if (changed === 're-added computer') {
+      // Remove retires the selection with the old pairing, even when Add
+      // and the new session arrive in the same socket batch.
+      expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Project chat')
+      fireEvent.click(await screen.findByRole('button', { name: /^Live remote chat,/ }))
+    }
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent('Live remote chat'))
   })
 
   it('does not let a transcription that finishes after a local removal recreate the removed draft', async () => {
@@ -20252,7 +22260,7 @@ describe('App', () => {
     vi.mocked(removeComputer).mockResolvedValue(undefined)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id, secondComputer.lifecycleGeneration))
     await act(async () => { finish() })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     act(() => {
@@ -20280,7 +22288,7 @@ describe('App', () => {
       vi.mocked(removeComputer).mockResolvedValue(undefined)
       vi.spyOn(window, 'confirm').mockReturnValue(true)
       fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` }))
-      await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id))
+      await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id, secondComputer.lifecycleGeneration))
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     } else {
       act(() => {
@@ -20380,14 +22388,15 @@ describe('App', () => {
     vi.mocked(removeComputer).mockResolvedValue(undefined)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${secondComputer.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(secondComputer.id, secondComputer.lifecycleGeneration))
     await act(async () => { finish() })
     expect(screen.queryByText('Late send response')).not.toBeInTheDocument()
     expect(screen.queryByText('Remote send chat')).not.toBeInTheDocument()
   })
 
-  it('does not refill task state from a read that settles after a local removal', async () => {
-    const remote = { ...secondComputer, providers: taskComputer.providers }
+  it.each(['reply', 'socket'] as const)('does not refill task state after removal by %s', async (source) => {
+    const remote = { ...secondComputer, providers: taskComputer.providers, lifecycleGeneration: 'old-pairing' }
+    const fresh = { ...remote, lifecycleGeneration: 'new-pairing' }
     const remoteSession = { ...session, id: 'remote-task-removed', computerId: remote.id, computerName: remote.name, title: 'Remote removed task chat' }
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
@@ -20403,15 +22412,26 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const dialog = await screen.findByRole('dialog', { name: 'App settings' })
     fireEvent.click(within(dialog).getByRole('button', { name: /^Remote machines/ }))
-    vi.mocked(removeComputer).mockResolvedValue(undefined)
+    let finishRemove!: () => void
+    vi.mocked(removeComputer).mockReturnValueOnce(new Promise<void>((resolve) => { finishRemove = resolve }))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(within(dialog).getByRole('button', { name: `Remove ${remote.name}` }))
-    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id))
+    await waitFor(() => expect(removeComputer).toHaveBeenCalledWith(remote.id, remote.lifecycleGeneration))
+    if (source === 'reply') await act(async () => { finishRemove() })
+    else act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({
+        type: 'computer.removed', computerId: remote.id, lifecycleGeneration: remote.lifecycleGeneration,
+      }) } as MessageEvent)
+    })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     act(() => {
-      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: remote }) } as MessageEvent)
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'computer.updated', computer: fresh }) } as MessageEvent)
       MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: remoteSession }) } as MessageEvent)
     })
+    if (source === 'socket') {
+      vi.mocked(listComputers).mockResolvedValue([computer, fresh])
+      await act(async () => { finishRemove() })
+    }
     await act(async () => { finishOld({
       supported: true, runningCount: 1,
       tasks: [{ id: 'stale-removed-task', type: 'shell', description: 'Stale removed response', status: 'running', startedAt: session.updatedAt, canCancel: false }],
@@ -21585,6 +23605,32 @@ describe('App', () => {
     ).toHaveTextContent('Review the implementation')
   })
 
+  it.each([true, false])('offers Background tasks in the session header while asking aside only in UI v2 (%s)', async (uiV2) => {
+    seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: false, backgroundTasks: false } })
+    vi.mocked(listComputers).mockResolvedValue([{
+      ...taskComputer,
+      providers: taskComputer.providers?.map((provider) =>
+        provider.id === 'copilot' ? { ...provider, supportsSideQuestions: true } : provider),
+    }])
+    vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+    const { container } = render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+    const question = await screen.findByRole('textbox', { name: 'Side question' })
+    fireEvent.change(question, { target: { value: 'Keep this question' } })
+    expect(screen.queryByTestId('web-statusline')).not.toBeInTheDocument()
+    const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+    fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+    const actions = within(header.getByRole('group', { name: 'Session actions' }))
+    if (uiV2) {
+      fireEvent.click(actions.getByRole('button', { name: 'Background tasks' }))
+      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
+      expect(question).toHaveValue('Keep this question')
+    } else {
+      expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
+    }
+  })
+
   it('shows the running tasks first in the panel, then the newest finished', async () => {
     // The order the sorting produces has to be the order on screen: the panel
     // is opened to see what is running right now, so anything still going
@@ -22073,6 +24119,38 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: 'Completed shell: Run checks' })).toHaveAttribute('aria-expanded', 'true')
     expect(await screen.findByText('All checks passed')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '0 background tasks running' })).toBeInTheDocument()
+  })
+
+  it('offers Queue for an idle SDK session whose running agent is outside the task panel', async () => {
+    const sdkSession = { ...session, executionMode: 'sdk' as const }
+    vi.mocked(listSessions).mockResolvedValue([sdkSession])
+    vi.mocked(getSession).mockResolvedValue(sdkSession)
+    vi.mocked(listComputers).mockResolvedValue([taskComputer])
+    const snapshot = {
+      tasks: [{
+        id: 'visible-shell', type: 'shell' as const, description: 'Run checks', status: 'running' as const,
+        executionMode: 'background' as const, startedAt: '2026-08-31T18:00:00.000Z', canCancel: false,
+      }],
+      runningCount: 1, supported: true, hasRunningBackgroundAgent: true,
+    }
+    vi.mocked(listBackgroundTasks).mockResolvedValue(snapshot)
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Wait for the hidden review' } })
+    expect(await screen.findByRole('button', { name: 'Queue message' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+
+    const event = { type: 'session.tasks.updated', computerId: 'computer-1', sessionId: 'session-1' }
+    const send = (payload: unknown) => act(() => {
+      MockWebSocket.instances[0]?.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent)
+    })
+    send({ ...event, ...snapshot, summary: true, patchVersion: 1 })
+    expect(screen.getByRole('button', { name: 'Queue message' })).toBeEnabled()
+    send({
+      ...event, type: 'session.tasks.patched', runningCount: 1, supported: true,
+      hasRunningBackgroundAgent: false, patch: { from: 1, to: 2, count: 1, tasks: [], removed: [] },
+    })
+    expect(screen.queryByRole('button', { name: 'Queue message' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
   })
 
   it('offers Queue while an SDK background agent runs', async () => {
@@ -22958,6 +25036,31 @@ describe('App', () => {
       return screen.getByRole('button', { name: 'Ask agent about file' })
     }
 
+    it('moves Knowledge keyboard focus without resetting the open document offset', async () => {
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+      try {
+        const user = userEvent.setup()
+        const { container } = render(<App />)
+        await openNote()
+        const reader = container.querySelector<HTMLElement>('.knowledge-reader .workspace-preview__content')!
+        reader.scrollTop = 150
+        fireEvent.scroll(reader)
+
+        screen.getByRole('button', { name: 'Return to conversation' }).focus()
+        await user.keyboard('{Escape}')
+        const opener = screen.getByRole('button', { name: 'Session knowledge' })
+        expect(opener).toHaveFocus()
+        await user.keyboard('{Enter}')
+
+        expect(screen.getByRole('heading', { name: 'Workspace guide' })).toBeVisible()
+        expect(screen.getByRole('button', { name: 'Back to files' })).toHaveFocus()
+        expect(reader.scrollTop).toBe(150)
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      }
+    })
+
     it.each([
       { source: 'knowledge', action: 'save' },
       { source: 'knowledge', action: 'send' },
@@ -23396,7 +25499,7 @@ describe('App', () => {
       })
       try {
         fireEvent.click(ask)
-        fireEvent.click(sessionAction('Rename session'))
+        fireEvent.click(await findSessionAction('Rename session'))
         const name = screen.getByLabelText('Session name')
         expect(name).toHaveFocus()
         act(() => {
@@ -23860,6 +25963,52 @@ describe('App', () => {
     expect(titles()).toEqual(['Zulu', 'Mike', 'Alpha'])
   })
 
+  it.each([
+    ['ArrowUp', 'history-up', 'History up'],
+    ['ArrowDown', 'history-down', 'History down'],
+  ] as const)('preserves rapid session navigation history with Alt+%s', async (arrow, targetId, targetTitle) => {
+    const items = [
+      { ...session, id: 'history-up', title: 'History up', updatedAt: session.updatedAt, messages: [] },
+      { ...session, id: 'history-middle', title: 'History middle', messages: [] },
+      { ...session, id: 'history-down', title: 'History down', messages: [] },
+      { ...session, id: 'history-origin', title: 'History origin', messages: [] },
+    ]
+    const address = (id: string) => `?computer=${computer.id}&session=${id}`
+    window.history.replaceState({}, '', `/${address('history-origin')}`)
+    localStorage.setItem('agentic-remote:session-order', JSON.stringify({
+      [computer.id]: items.map((item) => `${computer.id}:${item.id}`),
+    }))
+    const middle = new Promise<ManagedSession>(() => {})
+    vi.mocked(listSessions).mockResolvedValue(items)
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) => {
+      if (id === 'history-middle') return middle
+      return items.find((item) => item.id === id)!
+    })
+    const back = () => act(async () => {
+      const traversed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
+      window.history.back()
+      await traversed
+    })
+    const activeTitle = () => document.querySelector('.session-item--active strong')?.textContent
+    render(<App />)
+    await waitFor(() => expect(activeTitle()).toBe('History origin'))
+    const openMiddle = screen.getByRole('button', { name: /^History middle,/ })
+
+    act(() => {
+      fireEvent.click(openMiddle)
+      fireEvent.keyDown(window, { key: arrow, code: arrow, altKey: true })
+    })
+    await waitFor(() => expect(activeTitle()).toBe(targetTitle))
+    expect(window.location.search).toBe(address(targetId))
+    await back()
+    await waitFor(() => expect(activeTitle()).toBe('History middle'))
+    expect(window.location.search).toBe(address('history-middle'))
+    expect(getSession).toHaveBeenCalledWith(computer.id, 'history-middle')
+    await back()
+    await waitFor(() => expect(activeTitle()).toBe('History origin'))
+    expect(window.location.search).toBe(address('history-origin'))
+  })
+
   it('keeps session shortcuts inside the visible search and attention results', async () => {
     const items = [
       { ...session, id: 'visible-first', title: 'Visible first', messages: [] },
@@ -24095,6 +26244,169 @@ describe('App', () => {
       else Reflect.deleteProperty(document, 'visibilityState')
     })
 
+    it('saves Read later, focuses the unread row, and does not auto-read it on refresh', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([{ ...session, status: 'running' }, other], [])
+      hubCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [key(session.id)] }],
+      }
+      let finishSave!: (order: typeof hubSessionOrder) => void
+      vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = resolve
+      }))
+      render(<App />)
+      const readLater = await screen.findByRole('button', {
+        name: 'Read later: mark Project chat unread and go back to sessions',
+      })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      readLater.focus()
+      fireEvent.click(readLater)
+      expect(saveSessionUnread).toHaveBeenCalledWith(computer.id, session.id, true)
+      expect(readLater).toHaveFocus()
+      expect(readLater).toHaveAttribute('aria-disabled', 'true')
+      expect(readLater).toHaveAttribute('aria-busy', 'true')
+      fireEvent.click(readLater)
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+
+      emit({ type: 'session.upserted', session: { ...session, status: 'idle' } })
+      hubMarksUnread(session.id)
+      setVisibility('hidden')
+      setVisibility('visible')
+      await act(async () => finishSave(structuredClone(hubSessionOrder)))
+
+      const row = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      await waitFor(() => expect(row).toHaveFocus())
+      expect(row).not.toHaveAttribute('aria-current')
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(window.location.search).toBe('')
+      const listings = vi.mocked(listSessionListing).mock.calls.length
+      await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
+      expect(listSessionListing).toHaveBeenCalledTimes(listings + 1)
+      expect(row).toBeInTheDocument()
+      setVisibility('hidden')
+      setVisibility('visible')
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+      expect(row).not.toHaveAttribute('aria-current')
+
+      fireEvent.click(row)
+      await waitFor(() =>
+        expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
+      expect(saveSessionUnread).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the session open and reports a refused Read later save', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      vi.mocked(saveSessionUnread).mockRejectedValueOnce(new Error('Hub unavailable'))
+      render(<App />)
+
+      const readLater = await screen.findByRole('button', {
+        name: 'Read later: mark Project chat unread and go back to sessions',
+      })
+      readLater.focus()
+      fireEvent.click(readLater)
+      expect(await within(screen.getByRole('main'))
+        .findByText('Could not mark Project chat as unread: Hub unavailable')).toBeVisible()
+      expect(readLater).toBeEnabled()
+      expect(readLater).toHaveFocus()
+      expect(readLater).not.toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByLabelText('Message')).toBeVisible()
+      expect(hubSessionOrder.unread).toEqual([])
+    })
+
+    it('does not reopen the marked session when the Read later list is reloaded', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      const first = render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: /^Read later: mark Project chat/ }))
+      await waitFor(() => expect(window.location.search).toBe(''))
+      first.unmount()
+
+      render(<App />)
+      const row = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      expect(row).not.toHaveAttribute('aria-current')
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(saveSessionUnread).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not create a Read later reveal when a newer read beats the save response', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      let finishSave!: (order: typeof hubSessionOrder) => void
+      vi.mocked(saveSessionUnread).mockImplementationOnce(() => new Promise((resolve) => {
+        finishSave = resolve
+      }))
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      fireEvent.change(nav.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+
+      hubMarksUnread(session.id)
+      const response = structuredClone(hubSessionOrder)
+      hubSessionOrder = { ...hubSessionOrder, revision: hubSessionOrder.revision + 1, unread: [] }
+      emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+      await act(async () => finishSave(response))
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+
+      hubMarksUnread(session.id)
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+      expect(hubSessionOrder.unread).toContain(key(session.id))
+    })
+
+    it.each(['hide', 'read', 'collapse'] as const)('ends the Read later reveal after %s', async (action) => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      if (action === 'collapse') {
+        hubCategories = {
+          revision: 1, collapsedShows: 'none',
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: false, sessions: [key(session.id)] }],
+        }
+      }
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      if (action === 'read') fireEvent.click(nav.getByRole('button', { name: 'Unread' }))
+      fireEvent.click(readLater)
+      await waitFor(() => expect(nav.getByRole('button', { name: /^Project chat, unread,/ })).toHaveFocus())
+
+      const name = action === 'hide' ? 'Hide Project chat from the list'
+        : action === 'read' ? 'Mark Project chat as read' : /^Reviews,/
+      fireEvent.click(nav.getByRole('button', { name }))
+      await waitFor(() => expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument())
+    })
+
+    it('does not reveal the unread row again when another client closes and reopens its category', async () => {
+      seedHubSettings({ previewFeatures: { uiV2: true } })
+      listed([session, other], [])
+      const category = { id: 'reviews', name: 'Reviews', collapsed: false, sessions: [key(session.id)] }
+      hubCategories = { revision: 1, collapsedShows: 'none', categories: [category] }
+      render(<App />)
+      const readLater = await screen.findByRole('button', { name: /^Read later: mark Project chat/ })
+      const nav = within(screen.getByRole('navigation', { name: 'Sessions' }))
+      fireEvent.change(nav.getByRole('searchbox', { name: 'Search sessions' }), {
+        target: { value: 'Other work' },
+      })
+      fireEvent.click(readLater)
+      await waitFor(() => expect(nav.getByRole('button', { name: /^Project chat, unread,/ })).toHaveFocus())
+
+      act(() => {
+        for (const collapsed of [true, false]) {
+          hubCategories = {
+            ...hubCategories, revision: hubCategories.revision + 1, categories: [{ ...category, collapsed }],
+          }
+          emit({ type: 'session.categories.updated', categories: hubCategories })
+        }
+      })
+      expect(nav.queryByRole('button', { name: /^Project chat,/ })).not.toBeInTheDocument()
+      expect(hubSessionOrder.unread).toContain(key(session.id))
+    })
+
     it('marks a session read when you open it, and leaves the others unread', async () => {
       const third = { ...session, id: 'third-work', title: 'Third work', messages: [] }
       listed([session, other, third], [other.id, third.id])
@@ -24199,12 +26511,17 @@ describe('App', () => {
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
 
-      // So does opening it again.
+      // Leaving and reopening it in one render still reads it.
       fireEvent.click(screen.getByRole('button', { name: 'Open sessions' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Project chat as unread' }))
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, true))
-      fireEvent.click(await screen.findByRole('button', { name: /^Project chat, unread,/ }))
+      const reopen = await screen.findByRole('button', { name: /^Project chat, unread,/ })
+      const leave = screen.getByRole('button', { name: /^Other work,/ })
+      act(() => {
+        fireEvent.click(leave)
+        fireEvent.click(reopen)
+      })
       await waitFor(() =>
         expect(saveSessionUnread).toHaveBeenLastCalledWith(computer.id, session.id, false))
       expect(saveSessionUnread).toHaveBeenCalledTimes(4)
@@ -24877,7 +27194,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Include hidden sessions' }))
       .toHaveTextContent('Hidden1'))
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
     // Such a node reports a plain removal, then a session nothing links to it.
     act(() => {
@@ -24952,7 +27269,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Include hidden sessions' }))
       .toHaveTextContent('Hidden2'))
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
     act(() => {
       emit({ type: 'session.removed', computerId: computer.id, sessionId: session.id })
@@ -25331,7 +27648,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByLabelText('Message')
     fireEvent.click(screen.getByRole('button', { name: 'Session knowledge' }))
-    const action = sessionAction('Rename session')
+    const action = await findSessionAction('Rename session')
     action.focus()
     fireEvent.keyDown(action, { key: 'Escape' })
     expect(screen.queryByRole('group', { name: 'Session actions' })).toBeNull()
@@ -25349,7 +27666,7 @@ describe('App', () => {
         data: JSON.stringify({ type: 'computer.updated', computer: { ...computer, online: false } }),
       } as MessageEvent)
     })
-    openSessionActions()
+    await openSessionActions()
     for (const name of ['Rename session', 'Restart session', 'Clear conversation', 'Close session', 'Move session to tmux']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -25373,7 +27690,7 @@ describe('App', () => {
     vi.mocked(getSession).mockResolvedValue(pending)
     render(<App />)
     await screen.findByRole('heading', { name: 'Keep this pending' })
-    openSessionActions()
+    await openSessionActions()
     for (const name of ['Restart session', 'Clear conversation', 'Move session to tmux']) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
@@ -28470,7 +30787,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Close session'))
+    fireEvent.click(await findSessionAction('Close session'))
     confirmClose()
 
     await waitFor(() =>
@@ -28569,12 +30886,10 @@ describe('App', () => {
     await screen.findAllByText('Project chat')
     await waitFor(() => expect(answerSettings).toBeDefined())
 
-    fireEvent.click(
-      sessionAction('Mute session notifications'),
-    )
+    fireEvent.click(await findSessionAction('Mute session notifications'))
     await findSessionAction('Unmute session notifications')
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
         data: JSON.stringify({
@@ -28784,7 +31099,7 @@ describe('App', () => {
       fireEvent.change(textarea, { target: { value: 'Continue after clear' } })
       await waitFor(() => expect(MockWebSocket.instances[0]).toBeDefined())
       if (localClear) {
-        fireEvent.click(sessionAction('Clear conversation'))
+        fireEvent.click(await findSessionAction('Clear conversation'))
         await waitFor(() => expect(answerClear).toBeDefined())
       }
       // This earlier effect delivers the next frame after removal rendered,
@@ -28840,7 +31155,7 @@ describe('App', () => {
       }))
       render(<App />)
       await screen.findAllByText('Project chat')
-      fireEvent.click(sessionAction('Clear conversation'))
+      fireEvent.click(await findSessionAction('Clear conversation'))
       await waitFor(() => expect(accept).toBeDefined())
       if (source === 'removal') {
         await act(async () => {
@@ -29738,7 +32053,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
 
     await act(async () => {
@@ -29803,7 +32118,7 @@ describe('App', () => {
     render(<App />)
     await screen.findAllByText('Project chat')
 
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(answerClear).toBeDefined())
 
     // B is cleared into C before A's answer names B. Moving the draft into B
@@ -30073,7 +32388,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
 
     // Clearing gives the session a new id, so its reading position has to
     // travel with it rather than being stranded under the old one.
@@ -30255,6 +32570,76 @@ describe('App', () => {
         ),
       { timeout: 250 },
     )
+  })
+
+  it.each([
+    [390, false],
+    [390, true],
+    [820, false],
+    [820, true],
+  ])('moves Knowledge keyboard focus in and back at %ipx (UI v2 %s)', async (width, uiV2) => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    seedHubSettings({ previewFeatures: { uiV2 } })
+    mockKnowledgeRoots([{
+      id: 'root-1',
+      computerId: computer.id,
+      computerName: computer.name,
+      path: '/home/tester/docs',
+      name: 'docs',
+      createdAt: '2026-08-01T00:00:00.000Z',
+    }])
+    vi.mocked(listKnowledgeEntries).mockResolvedValue({ path: '.', entries: [] })
+    try {
+      const user = userEvent.setup()
+      render(<App />)
+      await screen.findByRole('button', { name: 'Browse current session folder' })
+      const opener = screen.getByRole('button', { name: 'Session knowledge' })
+      opener.focus()
+      await user.keyboard('{Enter}')
+
+      const panel = screen.getByRole('complementary', { name: 'Session knowledge' })
+      expect(within(panel).getByRole('button', { name: 'Show files' })).toHaveFocus()
+      if (width === 390 && uiV2) {
+        const addRoot = within(panel).getByRole('button', { name: 'New knowledge root' })
+        addRoot.focus()
+        await user.keyboard('{Enter}')
+        const dialog = await screen.findByRole('dialog', { name: 'Add knowledge root' })
+        expect(dialog.contains(document.activeElement)).toBe(true)
+        await user.keyboard('{Escape}')
+        expect(dialog).not.toBeInTheDocument()
+        expect(panel).toBeVisible()
+        expect(addRoot).toHaveFocus()
+      }
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('complementary', { name: 'Session knowledge' })).not.toBeInTheDocument()
+      expect(opener).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('moves Knowledge keyboard focus from the empty workspace and restores that opener', async () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    vi.mocked(listSessions).mockResolvedValue([])
+    mockKnowledgeRoots([knowledgeRoot])
+    vi.mocked(listKnowledgeEntries).mockResolvedValue({ path: '.', entries: [] })
+    try {
+      const user = userEvent.setup()
+      render(<App />)
+      const opener = await screen.findByRole('button', { name: 'Open Knowledge' })
+      opener.focus()
+      await user.keyboard('{Enter}')
+
+      const panel = screen.getByRole('complementary', { name: 'Session knowledge' })
+      expect(within(panel).getByRole('button', { name: 'Show files' })).toHaveFocus()
+      await user.keyboard('{Escape}')
+      expect(opener).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
   })
 
   it('colours the knowledge toggles while they are on', async () => {
@@ -30808,9 +33193,8 @@ describe('App', () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
 
     render(<App />)
-    await screen.findAllByText('Project chat')
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Keep this draft across clear' } })
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Keep this draft across clear' } })
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(releaseClear).toBeDefined())
 
     // The server removes the old session and creates a replacement, and the
@@ -31003,11 +33387,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findAllByText('Project chat')
-    await waitFor(() =>
-      expect(
-        sessionAction('Unmute session notifications'),
-      ).toBeInTheDocument(),
-    )
+    await findSessionAction('Unmute session notifications')
 
     // Removal and upsert arrive separately. Following the replacement keeps
     // the conversation selected and silenced across the gap, instead of
@@ -31039,7 +33419,7 @@ describe('App', () => {
       ),
     )
     expect(
-      sessionAction('Unmute session notifications'),
+      await findSessionAction('Unmute session notifications'),
     ).toBeInTheDocument()
   })
 
@@ -31130,7 +33510,7 @@ describe('App', () => {
     render(<App />)
     const textarea = await screen.findByLabelText('Message')
     fireEvent.change(textarea, { target: { value: 'Draft worth keeping' } })
-    fireEvent.click(sessionAction('Clear conversation'))
+    fireEvent.click(await findSessionAction('Clear conversation'))
     await waitFor(() => expect(releaseClear).toBeDefined())
 
     // A node on an older build sends no replacement link, so the removal
@@ -31161,7 +33541,7 @@ describe('App', () => {
     )
     expect(screen.getByLabelText('Message')).toHaveValue('Draft worth keeping')
     expect(
-      sessionAction('Unmute session notifications'),
+      await findSessionAction('Unmute session notifications'),
     ).toBeInTheDocument()
     confirmSpy.mockRestore()
   })

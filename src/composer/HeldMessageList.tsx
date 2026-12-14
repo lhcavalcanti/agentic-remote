@@ -25,7 +25,9 @@ export function HeldMessageList({
     <section aria-label="Held messages" className="queued-prompts held-messages">
       <header>
         <strong>
-          {starting
+          {queue.parked
+            ? 'Held on the previous pairing'
+            : starting
             ? 'Will send when the session starts'
             : failure ? 'Not sent yet'
               : !queue.sending && waitsForEditedMessage(queue)

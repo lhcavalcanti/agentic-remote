@@ -182,6 +182,15 @@ export type TerminalQueueOutcome =
   | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
+export interface TerminalHandoff {
+  id: string
+  dispatchedAt: string
+  content: string
+  handedAt: string
+  workingAtSubmit?: boolean
+  precedingDispatchAt?: string
+}
+
 /**
  * Refuses work on a session kept for review: an interrupted or archived
  * record's queue, runtime, and pending briefs stay exactly as they are until
@@ -234,11 +243,13 @@ interface StoredState {
 }
 
 interface StoredSession extends SessionDetail {
+  forkCopiedThrough?: string
   archivedMessages?: ChatMessage[]
   managedOpen?: boolean
   backend?: 'sdk' | 'terminal'
   customTitle?: boolean
   queueDispatchAt?: string
+  terminalHandoff?: TerminalHandoff
   contextCwd?: boolean
   workspaceTitle?: boolean
   terminalQueueDispatch?: TerminalQueueDispatch
@@ -436,6 +447,21 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
   return session.managedOpen !== true && Boolean(session.queuedPrompts?.length)
 }
 
+const terminalHandoffNoticePrefix = 'terminal-handoff:'
+
+function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
+  const previous = session.terminalHandoff
+  if (previous && previous.id !== handoff.id) {
+    session.messages.push({
+      id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
+      content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${previous.content}`,
+      createdAt: handoff.handedAt,
+    })
+    session.updatedAt = handoff.handedAt
+  }
+  session.terminalHandoff = handoff
+}
+
 /**
  * Records a session as closed without deleting it. It leaves the open list and
  * the recovery set, keeps its identity, transcript, and provider data, and
@@ -462,6 +488,7 @@ function recordClosure(session: StoredSession, closedAt: string, keepWork = fals
   session.pendingPermission = undefined
   session.pendingUserInput = undefined
   session.queueDispatchAt = undefined
+  session.terminalHandoff = undefined
   if (!keepWork) {
     session.queuedPrompts = []
     session.queuedCount = 0
@@ -623,7 +650,9 @@ function cloneSession(session: StoredSession): SessionDetail {
     managedOpen: _managedOpen,
     backend,
     customTitle: _customTitle,
+    forkCopiedThrough: _forkCopiedThrough,
     queueDispatchAt: _queueDispatchAt,
+    terminalHandoff: _terminalHandoff,
     terminalQueueDispatch,
     queuedPromptReservation: _queuedPromptReservation,
     sdkQueueAdmission,
@@ -1205,11 +1234,18 @@ export class SessionStore {
     return this.isRetiredSession(id) ? undefined : this.state.sessions[id]?.backend
   }
 
+  forkHistory(id: string): { copiedThrough?: string; forkedAt: string } | undefined {
+    const session = this.state.sessions[id]
+    return session?.forkedFrom ? { copiedThrough: session.forkCopiedThrough, forkedAt: session.forkedFrom.forkedAt } : undefined
+  }
+
   async create(
     session: SessionDetail,
     options: {
       managedOpen?: boolean
       backend?: 'sdk' | 'terminal'
+      customTitle?: boolean
+      forkCopiedThrough?: string
     } = {},
   ): Promise<SessionDetail> {
     const incoming = cloneSession(session)
@@ -1238,6 +1274,8 @@ export class SessionStore {
           (state.sessions[incoming.id]?.revision ?? 0) + 1,
         ),
         managedOpen: options.managedOpen,
+        ...(options.customTitle ? { customTitle: true } : {}),
+        ...(options.forkCopiedThrough ? { forkCopiedThrough: options.forkCopiedThrough } : {}),
         executionMode: undefined,
         backend: options.backend,
       }
@@ -1262,7 +1300,7 @@ export class SessionStore {
         // A closed record keeps what it was when it closed.
         if (previous?.closedAt) continue
         if (previous) {
-          const cwd = previous.contextCwd ? previous.cwd : discovered.cwd
+          const cwd = previous.contextCwd || previous.forkedFrom ? previous.cwd : discovered.cwd
           const title =
             previous.customTitle || previous.workspaceTitle || !discovered.title
               ? previous.title
@@ -1313,7 +1351,12 @@ export class SessionStore {
     observation = this.observeTranscript(sessionId),
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
-      session.messages = markGeneratedPrompt(session, messages)
+      const handoffNotices = session.messages.filter((message) =>
+        message.role === 'notice' && message.id.startsWith(terminalHandoffNoticePrefix) &&
+        !messages.some((entry) => entry.id === message.id))
+      session.messages = markGeneratedPrompt(session, handoffNotices.length
+        ? [...messages, ...handoffNotices].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        : messages)
       return true
     })
   }
@@ -1357,9 +1400,10 @@ export class SessionStore {
         session.pendingUserInput?.question ||
         (newerTerminalDispatch ? session.activity : activity)
       if (nextRuntime) {
-        session.runtime = nextRuntime
+        // A copied transcript can still contain the parent's permission events.
+        session.runtime = session.forkedFrom ? { ...nextRuntime, allowAllPermissions: false } : nextRuntime
       }
-      if (nextCwd && (!session.contextCwd || contextCwd)) {
+      if (nextCwd && (contextCwd || (!session.forkedFrom && !session.contextCwd))) {
         session.cwd = nextCwd
         session.contextCwd ||= contextCwd
       }
@@ -1519,12 +1563,12 @@ export class SessionStore {
    */
   async syncBackends(
     terminalSessionIds: string[],
-    sdkSessionIds: string[],
+    sdkSessionIds: string[] | undefined,
     isCurrent?: () => boolean,
     liveAdmission?: (sessionId: string) => boolean,
   ): Promise<string[]> {
     const activeTerminal = new Set(terminalSessionIds)
-    const knownSdk = new Set(sdkSessionIds)
+    const knownSdk = sdkSessionIds === undefined ? undefined : new Set(sdkSessionIds)
     return this.change((state) => {
       const released: string[] = []
       if (isCurrent && !isCurrent()) return () => released
@@ -1569,7 +1613,7 @@ export class SessionStore {
             ...(admitted ? { managedOpen: true } : {}),
           }
         } else if (
-          !session.backend &&
+          knownSdk && !session.backend &&
           (knownSdk.has(session.id) || session.managedOpen === true)
         ) {
           state.sessions[session.id] = {
@@ -2035,7 +2079,7 @@ export class SessionStore {
     metadata: { cwd?: string; title?: string; updatedAt?: string },
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
-      if (metadata.cwd) {
+      if (metadata.cwd && !session.forkedFrom) {
         session.cwd = metadata.cwd
         session.contextCwd = true
       }
@@ -2047,7 +2091,7 @@ export class SessionStore {
         session.updatedAt = metadata.updatedAt
       }
     }, (session) =>
-      Boolean(metadata.cwd && (metadata.cwd !== session.cwd || !session.contextCwd)) ||
+      Boolean(metadata.cwd && !session.forkedFrom && (metadata.cwd !== session.cwd || !session.contextCwd)) ||
       Boolean(metadata.title && !session.customTitle &&
         (metadata.title !== session.title || !session.workspaceTitle)) ||
       Boolean(metadata.updatedAt && metadata.updatedAt > session.updatedAt),
@@ -2079,6 +2123,7 @@ export class SessionStore {
       session.queuedCount = 0
       session.queueState = undefined
       session.queueDispatchAt = undefined
+      session.terminalHandoff = undefined
       session.terminalQueueDispatch = undefined
       if (session.runtime) {
         session.runtime.contextTokens = undefined
@@ -2148,6 +2193,7 @@ export class SessionStore {
         queuedCount: 0,
         queueState: undefined,
         queueDispatchAt: undefined,
+        terminalHandoff: undefined,
         terminalQueueDispatch: undefined,
         queuedPromptReservation: undefined,
         sdkQueueAdmission: undefined,
@@ -2264,6 +2310,7 @@ export class SessionStore {
         queuedCount: existing.queuedPrompts?.length || 0,
         queueState: undefined,
         queueDispatchAt: undefined,
+        terminalHandoff: undefined,
         terminalQueueDispatch: undefined,
         queuedPromptReservation: undefined,
         sdkQueueAdmission: undefined,
@@ -2313,14 +2360,25 @@ export class SessionStore {
     sessionId: string,
     prompt: QueuedPrompt,
     prepend = false,
+    folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
       if (session.launchStopping) {
         throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409 })
       }
+      if (folderTrust) {
+        if (session.pendingUserInput ||
+            (session.pendingPermission && session.pendingPermission.requestId !== folderTrust.requestId)) {
+          throw Object.assign(new Error('The terminal permission changed before queueing the message.'), { statusCode: 409 })
+        }
+        session.pendingPermission = folderTrust
+        session.status = 'waiting'
+        session.activity = folderTrust.title
+      }
       const queue = session.queuedPrompts || []
-      session.queuedPrompts = prepend ? [prompt, ...queue] : [...queue, prompt]
+      const entry = folderTrust ? { ...prompt, folderTrustRequestId: folderTrust.requestId } : prompt
+      session.queuedPrompts = prepend ? [entry, ...queue] : [...queue, entry]
       session.queuedCount = session.queuedPrompts.length
     })
   }
@@ -2854,7 +2912,7 @@ export class SessionStore {
         stored.terminalQueueDispatch || stored.failedPrompt ||
         (stored.queueState?.state === 'error' && stored.queueState.promptId === head?.id) ||
         stored.recoverySeed ||
-        !head || head.id !== expected.id || head.content !== expected.content ||
+        !head || head.folderTrustRequestId || head.id !== expected.id || head.content !== expected.content ||
         head.createdAt !== expected.createdAt || head.command !== expected.command ||
         head.steer !== expected.steer
       ) {
@@ -2923,6 +2981,10 @@ export class SessionStore {
       }
       if (stored.queueDispatchAt !== dispatch.startedAt) return
       if (outcome.kind === 'accepted' && outcome.startedTurn) {
+        if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
+          id: dispatch.id, dispatchedAt: dispatch.startedAt,
+          content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
+        })
         stored.foregroundTurnActive = true
         if (stored.status === 'running') stored.activity = 'Sent queued prompt'
         return
@@ -3246,13 +3308,27 @@ export class SessionStore {
     return this.state.sessions[sessionId]?.queueDispatchAt
   }
 
+  hasTrackedTerminalHandoff(sessionId: string, dispatchedAt: string): boolean {
+    const stored = this.state.sessions[sessionId]
+    const claim = stored?.terminalQueueDispatch
+    return stored?.terminalHandoff?.dispatchedAt === dispatchedAt ||
+      (claim?.startedAt === dispatchedAt && !claim.prompt.command)
+  }
+
+  terminalHandoff(sessionId: string): TerminalHandoff | undefined {
+    const handoff = this.state.sessions[sessionId]?.terminalHandoff
+    return handoff && { ...handoff }
+  }
+
   async markTerminalPromptDispatched(
     sessionId: string,
     dispatchedAt: string,
     activity = 'Sent queued prompt',
+    handoff?: TerminalHandoff,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       session.queueDispatchAt = dispatchedAt
+      if (handoff) recordTerminalHandoff(session, handoff)
       session.status = 'running'
       session.foregroundTurnActive = true
       session.activity = activity
@@ -3268,6 +3344,55 @@ export class SessionStore {
       if (session.queueDispatchAt === dispatchedAt) {
         session.queueDispatchAt = undefined
       }
+    })
+  }
+
+  async acknowledgeTerminalHandoff(
+    sessionId: string,
+    handoffId: string,
+    observation: TranscriptObservation,
+  ): Promise<SessionDetail | undefined> {
+    return this.installTranscript(sessionId, observation, (session) => {
+      if (session.terminalHandoff?.id !== handoffId) return false
+      session.terminalHandoff = undefined
+      return true
+    }, true)
+  }
+
+  async expireTerminalHandoff(
+    sessionId: string,
+    handoffId: string,
+    observation: TranscriptObservation,
+    { afterRestart = false, keepForeground = false }: { afterRestart?: boolean; keepForeground?: boolean } = {},
+  ): Promise<SessionDetail | undefined> {
+    return this.installTranscript(sessionId, observation, (session) => {
+      const handoff = session.terminalHandoff
+      if (handoff?.id !== handoffId || session.terminalQueueDispatch ||
+          !session.isOpen || session.archivedAt || session.interruption ||
+          session.pendingUserInput || session.pendingPermission) return false
+      session.terminalHandoff = undefined
+      if (session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
+      const createdAt = new Date(this.now()).toISOString()
+      let notice = afterRestart
+        ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
+        : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
+      if (session.failedPrompt) {
+        notice += `\n\n${handoff.content}`
+      } else {
+        session.failedPrompt = {
+          content: handoff.content, failedAt: `terminal-start:${handoff.id}`, uncertain: true, reason: 'terminal-start-timeout',
+        }
+      }
+      session.messages.push({
+        id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
+      })
+      if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
+        session.status = 'error'
+        session.foregroundTurnActive = false
+        session.activity = 'Terminal message did not start'
+      }
+      session.updatedAt = createdAt
+      return true
     })
   }
 
@@ -3558,10 +3683,23 @@ export class SessionStore {
     continuation?:
       | { status: SessionStatus; activity?: string }
       | ((session: Readonly<SessionDetail>) => { status: SessionStatus; activity?: string }),
+    folderTrust?: 'allow' | 'deny',
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       const ownsCard = session[kind]?.requestId === requestId
       if (ownsCard) session[kind] = undefined
+      if (folderTrust && session.queuedPrompts) {
+        session.queuedPrompts = session.queuedPrompts.flatMap((prompt) => {
+          if (prompt.folderTrustRequestId !== requestId) return [prompt]
+          if (folderTrust === 'deny') {
+            if (session.queueState?.promptId === prompt.id) session.queueState = undefined
+            return []
+          }
+          const { folderTrustRequestId: _, ...released } = prompt
+          return [released]
+        })
+        session.queuedCount = session.queuedPrompts.length
+      }
       if (session.sdkAcceptedReply?.generation === 0 &&
           session.sdkAcceptedReply.requestId === requestId) {
         session.sdkAcceptedReply = undefined
@@ -3576,6 +3714,7 @@ export class SessionStore {
           next.activity
       }
     }, (session) => session[kind]?.requestId === requestId ||
+      (folderTrust !== undefined && !!session.queuedPrompts?.some((prompt) => prompt.folderTrustRequestId === requestId)) ||
       (session.sdkAcceptedReply?.generation === 0 &&
         session.sdkAcceptedReply.requestId === requestId))
   }

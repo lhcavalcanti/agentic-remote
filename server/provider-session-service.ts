@@ -185,8 +185,12 @@ export class ProviderSessionService
     contextTier?: 'default' | 'long_context',
     mode?: AgentMode,
     launchId?: string,
+    assertActive?: () => void,
   ): Promise<SessionDetail> {
     const service = provider === 'claude' ? this.claude : this.copilot
+    const launchArguments: [launchId?: string, assertActive?: () => void] = assertActive
+      ? [launchId, assertActive]
+      : launchId !== undefined ? [launchId] : []
     const create = () => service.createSession(
       cwd,
       terminalBacked,
@@ -196,7 +200,7 @@ export class ProviderSessionService
       reasoningEffort,
       contextTier,
       mode,
-      ...(launchId !== undefined ? [launchId] : []),
+      ...launchArguments,
     )
     if (launchId === undefined) return create()
     launchIdentitySchema.parse(launchId)
@@ -460,6 +464,14 @@ export class ProviderSessionService
     return service.askSession(sessionId, question, earlier)
   }
 
+  forkManagedSession(sessionId: string, input: ForkSessionInput): Promise<SessionDetail> {
+    const service = this.serviceFor(sessionId)
+    if (service !== this.copilot || !service.forkManagedSession) {
+      throw Object.assign(new Error('Session forks are available for GitHub Copilot sessions only.'), { statusCode: 409 })
+    }
+    return service.forkManagedSession(sessionId, input)
+  }
+
   async readActivityDetail(sessionId: string, toolCallId: string): Promise<ActivityDetail> {
     const service = this.serviceFor(sessionId)
     // Named by the service that owns it: a copy of the session would carry
@@ -602,3 +614,4 @@ export class ProviderSessionService
     )
   }
 }
+import type { ForkSessionInput } from '../shared/session-fork.js'

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionActions } from './SessionActions'
 
@@ -53,6 +54,28 @@ describe('session actions disclosure', () => {
     fireEvent.pointerDown(next)
     next.focus()
     expect(next).toHaveFocus()
+    expect(screen.queryByRole('group', { name: 'Session actions' })).toBeNull()
+  })
+
+  it('closes without restoring the trigger when the action moves focus elsewhere', () => {
+    function Navigation() {
+      const next = useRef<HTMLButtonElement>(null)
+      return (
+        <>
+          <SessionActions>
+            <button onClick={(event) => {
+              event.preventDefault()
+              next.current?.focus()
+            }} type="button">Return to workspace</button>
+          </SessionActions>
+          <button ref={next} type="button">Workspace</button>
+        </>
+      )
+    }
+    render(<Navigation />)
+    fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Return to workspace' }))
+    expect(screen.getByRole('button', { name: 'Workspace' })).toHaveFocus()
     expect(screen.queryByRole('group', { name: 'Session actions' })).toBeNull()
   })
 

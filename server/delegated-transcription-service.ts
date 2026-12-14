@@ -1,5 +1,13 @@
-import type { AudioTranscription } from '../shared/contracts.js'
+import type { AudioTranscription, ComputerSummary } from '../shared/contracts.js'
 import type { ComputerManager } from './computer-manager.js'
+import {
+  audioOwnerPin,
+  migrateLegacyAudioOwner,
+  sameAudioOwnerPin,
+  validateAudioOwner,
+  type AudioOwnerPin,
+  type AudioOwnerSetting,
+} from '../shared/audio-owners.js'
 import {
   MAX_AUDIO_BYTES,
   supportsAudioUpload,
@@ -10,7 +18,9 @@ import {
 
 export interface DelegatedTranscriptionOptions {
   manager: ComputerManager
-  computerName: string
+  owner?: () => AudioOwnerSetting
+  /** One-time compatibility input; resolved to a durable binding at construction. */
+  computerName?: string
   local: TranscriptionService
 }
 
@@ -29,13 +39,18 @@ const MAX_FORWARDED_RECORDINGS = 2
 export class DelegatedTranscriptionService implements TranscriptionService {
   private readonly manager: ComputerManager
   private readonly local: TranscriptionService
+  private readonly owner: () => AudioOwnerSetting
   private readonly active = new Set<AbortController>()
-
-  readonly computerName: string
 
   constructor(options: DelegatedTranscriptionOptions) {
     this.manager = options.manager
-    this.computerName = options.computerName
+    const migrated = options.computerName
+      ? migrateLegacyAudioOwner(options.computerName, options.manager.listComputers())
+      : undefined
+    if (!options.owner && !migrated) {
+      throw new Error('A transcription owner is required')
+    }
+    this.owner = options.owner ?? (() => migrated!)
     this.local = options.local
   }
 
@@ -43,26 +58,20 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     await this.local.initialize()
   }
 
+  captureOwner(): AudioOwnerPin {
+    return audioOwnerPin(this.requireOwner().binding)
+  }
+
   async transcribe(
     upload: AudioUpload,
     signal?: AbortSignal,
   ): Promise<AudioTranscription> {
-    const computer = this.manager.findComputer(this.computerName)
-    if (!computer) {
-      throw new TranscriptionError(
-        `Audio transcription is assigned to "${this.computerName}", which is not a paired computer`,
-        503,
-      )
-    }
+    const initial = this.requireOwner(upload.expectedOwner)
+    const computer = initial.computer
     if (computer.isLocal) {
       return this.local.transcribe(upload, signal)
     }
-    if (!computer.online) {
-      throw new TranscriptionError(
-        `${computer.name} transcribes audio for this hub and is offline`,
-        503,
-      )
-    }
+    requireRecordingTarget(computer)
     if (this.active.size >= MAX_FORWARDED_RECORDINGS) {
       throw new TranscriptionError(
         'Another audio recording is already being transcribed',
@@ -82,12 +91,16 @@ export class DelegatedTranscriptionService implements TranscriptionService {
     }
     try {
       const audio = await collect(upload, controller.signal)
+      const { binding } = initial
+      const assertOwner = () => requireRecordingTarget(this.requireOwner(binding).computer)
+      assertOwner()
       return await this.manager.transcribeAudio(
-        computer.id,
+        binding,
         upload.filename,
         upload.mimeType,
         audio,
         controller.signal,
+        assertOwner,
       )
     } catch (error) {
       if (error instanceof TranscriptionError) {
@@ -119,6 +132,26 @@ export class DelegatedTranscriptionService implements TranscriptionService {
   async stop(): Promise<void> {
     for (const controller of this.active) controller.abort()
     await this.local.stop()
+  }
+
+  private requireOwner(expected?: AudioOwnerPin) {
+    const validation = validateAudioOwner(
+      this.owner(),
+      this.manager.listComputers(),
+    )
+    if (!validation.valid) {
+      throw new TranscriptionError(validation.message, 409)
+    }
+    if (expected && !sameAudioOwnerPin(expected, validation.binding)) {
+      throw new TranscriptionError('The transcription computer changed. Start a new recording or attach the audio again.', 409)
+    }
+    return validation
+  }
+}
+
+function requireRecordingTarget(computer: ComputerSummary): void {
+  if (!computer.online && computer.transcriptionViaHttp === false) {
+    throw new TranscriptionError(`${computer.name} transcribes audio for this hub and is offline`, 503)
   }
 }
 

@@ -34,6 +34,45 @@ it('explains why Claude schedules are unavailable and permits retargeting a lega
   await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
 })
 
+it.each(['loaded', 'in flight'] as const)('uses the current pairing catalog after retargeting when the old catalog was %s', async (oldCatalog) => {
+  const remote = { ...computer, isLocal: false, lifecycleGeneration: 'old-pairing' }
+  const replacement = { ...remote, lifecycleGeneration: 'new-pairing' }
+  let resolveOld!: (value: { models: RuntimeModelOption[] }) => void
+  let resolveNew!: (value: { models: RuntimeModelOption[] }) => void
+  vi.mocked(getProviderRuntimeOptions)
+    .mockReturnValueOnce(oldCatalog === 'loaded' ? Promise.resolve({ models: [wideModel] }) :
+      new Promise((resolve) => { resolveOld = resolve }))
+    .mockReturnValueOnce(new Promise((resolve) => { resolveNew = resolve }))
+  const onSave = vi.fn().mockResolvedValue(undefined)
+  const form = (targetComputer: typeof remote) => <ScheduleForm
+    initial={{ ...definition, target: { ...definition.target, lifecycleGeneration: remote.lifecycleGeneration, model: wideModel.id } }}
+    computers={[targetComputer]} pending={false} onSave={onSave} onCancel={vi.fn()} />
+  const { rerender } = render(form(remote))
+  fireEvent.click(screen.getByRole('button', { name: 'Target' }))
+  if (oldCatalog === 'loaded') await screen.findByRole('option', { name: wideModel.name })
+
+  rerender(form(replacement))
+  fireEvent.click(screen.getByRole('button', { name: 'Retarget to current pairing' }))
+  expect(screen.queryByRole('option', { name: wideModel.name })).toBeNull()
+  expect(screen.getByRole('option', { name: 'wide-model (unverified)' })).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toMatch(/catalog loading/)
+  await act(async () => { resolveNew({ models: [model] }) })
+  if (oldCatalog === 'in flight') await act(async () => { resolveOld({ models: [wideModel] }) })
+
+  expect(screen.getByRole('option', { name: model.name })).toBeTruthy()
+  expect(screen.getByRole('option', { name: 'wide-model (not in current catalog)' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Policies' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+  expect(onSave).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toMatch(/not in the current catalog/)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: model.id } })
+  fireEvent.click(screen.getByRole('button', { name: 'Policies' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }))
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+    target: expect.objectContaining({ lifecycleGeneration: replacement.lifecycleGeneration, model: model.id }),
+  })))
+})
+
 it.each([false, true])('keeps worktree roots bound to their computer (retargeted: %s)', async (retargeted) => {
   const other = { ...computer, id: 'other', name: 'Other computer', isLocal: false }
   const onSave = vi.fn().mockResolvedValue(undefined)

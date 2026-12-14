@@ -6,6 +6,7 @@ import fastifyMultipart from '@fastify/multipart'
 import fastifyWebsocket from '@fastify/websocket'
 import { z } from 'zod'
 import { parseAppVersion, type AppVersion } from '../shared/app-version.js'
+import { HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus } from '../shared/hub-read-failure.js'
 import { parseFeatureFlag, readHubFeatureFlags } from '../shared/feature-flags.js'
 import type { SchedulerChanged } from '../shared/schedules.js'
 import type {
@@ -94,6 +95,7 @@ import { ChildVoiceEngine } from './oracle-voice-worker.js'
 import { ParakeetWorker } from './parakeet-worker.js'
 import {
   readTranscriptionEngineConfig,
+  transcriptionWorkerThreads,
   type ParakeetConfig,
   type TranscriptionEngineConfig,
 } from './transcription-engine-config.js'
@@ -104,12 +106,14 @@ import {
 import { registerDictationRoutes } from './dictation-routes.js'
 import {
   LocalTranscriptionModels,
+  speechModelLocations,
   speechModelPaths,
-  type TranscriptionModelsSource,
 } from './speech-model-catalog.js'
-import { measurableSpeechModels } from './speech-model-engines.js'
-import { SpeechModelMeasurements } from './speech-model-measurement.js'
-import { registerTranscriptionModelRoutes } from './transcription-model-routes.js'
+import { readSpeechModelChoice } from './speech-model-choice.js'
+import { SpeechModelDownloads, type SpeechModelDownloadsOptions } from './speech-model-downloads.js'
+import { SpeechModelManager, SwitchableSpeechWorker } from './speech-model-manager.js'
+import { SPEECH_MODEL_ASSETS } from './speech-model-assets.js'
+import { registerTranscriptionModelRoutes, type ManagedTranscriptionModels } from './transcription-model-routes.js'
 import { LiveDictationHost, type LiveDictationEngine } from './live-dictation-host.js'
 import type { LiveDictationOptions } from './live-dictation-session.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
@@ -128,6 +132,8 @@ import { configuredScheduleWorktreeRoots, ScheduleWorktreeService } from './sche
 import { ScheduleNotificationService } from './schedule-notification-service.js'
 import { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
+import { initializeAudioOwners } from './audio-owners.js'
+import { isAudioOwnerBinding } from '../shared/audio-owners.js'
 
 export type ServerRole = 'hub' | 'node'
 
@@ -157,12 +163,14 @@ export interface BuildAppOptions {
    * Parakeet engine, and browsers record and upload instead.
    */
   liveDecoder?: LiveDictationEngine
-  /** Builds the Parakeet worker; tests give it a stand-in child process. */
+  /** Builds the transcription worker for any model; tests give it a stand-in child process. */
   parakeetWorkerFactory?: (config: ParakeetConfig) => ParakeetWorker
   /** Pass timing for live dictation streams; tests shorten it. */
   liveDictationSession?: Partial<LiveDictationOptions>
   /** This computer's speech-to-text models, in place of the installed ones. */
-  transcriptionModels?: TranscriptionModelsSource
+  transcriptionModels?: ManagedTranscriptionModels
+  /** Where Settings downloads models from; tests serve a stand-in archive. */
+  speechModelDownloads?: Pick<SpeechModelDownloadsOptions, 'assets' | 'allowHttp' | 'freeBytes'>
   /**
    * The session manager agent. Built on a hub with the built-in session
    * service unless false or turned off with AGENTIC_REMOTE_MANAGER=off.
@@ -202,7 +210,8 @@ export async function buildApp(
   /** Local transcription readiness and its worker, if this computer transcribes. */
   transcriptionEngine: {
     config: TranscriptionEngineConfig
-    worker?: ParakeetWorker
+    /** Runs Parakeet, or the model Settings chose. */
+    worker?: SwitchableSpeechWorker
   }
   knowledgeStore?: KnowledgeStore
   sessionKnowledgeStore?: SessionKnowledgeStore
@@ -242,17 +251,48 @@ export async function buildApp(
     }
   }
   const app = Fastify({ logger: options.logger ?? true })
+  if (role === 'hub') {
+    app.addHook('onSend', async (request, reply, payload) => {
+      if (request.method === 'GET' && request.routeOptions.url?.startsWith('/api/') &&
+        isTransientHubReadStatus(reply.statusCode)) {
+        reply.header(HUB_ERROR_RESPONSE_HEADER, '1')
+      }
+      return payload
+    })
+  }
   registerResponseCompression(app)
   if (hubFlags) app.log.info({ hubFlags }, 'Hub feature flags')
   const dataDirectory = options.dataDirectory ?? resolveDataDirectory()
   const startupPhases = options.startupPhases ?? silentStartupPhases
+  const identity = options.identity ?? new NodeIdentityStore(dataDirectory)
+  await identity.initialize()
+  const settingsProfileStore = role === 'hub'
+    ? options.settingsProfileStore ?? new SettingsProfileStore(dataDirectory)
+    : undefined
+  await settingsProfileStore?.initialize()
   const voiceSelection = readOracleVoiceSelection()
+  const storedConversationOwner =
+    settingsProfileStore?.snapshot().values.conversationOwner
+  const conversationRunsHere = storedConversationOwner
+    ? isAudioOwnerBinding(storedConversationOwner)
+      && storedConversationOwner.computerId === identity.info.id
+      && storedConversationOwner.lifecycleGeneration === identity.lifecycleGeneration
+    : !voiceSelection.enabled || !voiceSelection.computerName
   let voiceConfig: OracleVoiceConfig = { enabled: false }
   let voiceConfigurationError: string | undefined
   try {
-    voiceConfig = await readOracleVoiceConfig(dataDirectory, process.env, {
-      requireLocal: role === 'node' || !voiceSelection.enabled || !voiceSelection.computerName,
-    })
+    voiceConfig =
+      role === 'hub' && voiceSelection.enabled && !conversationRunsHere
+        ? {
+            enabled: true,
+            computerName: storedConversationOwner
+              && isAudioOwnerBinding(storedConversationOwner)
+              ? storedConversationOwner.computerName
+              : voiceSelection.computerName ?? 'unavailable selection',
+          }
+        : await readOracleVoiceConfig(dataDirectory, process.env, {
+            requireLocal: role === 'node' || conversationRunsHere,
+          })
   } catch (error) {
     voiceConfigurationError = error instanceof Error ? error.message : String(error)
   }
@@ -306,11 +346,9 @@ export async function buildApp(
         new SessionStore(path.join(dataDirectory, 'claude')),
       ),
     )
-  const identity = options.identity ?? new NodeIdentityStore(dataDirectory)
   const skillSettings = options.skillSettings ?? new SkillSettingsService({
     folders: () => [...service.listSessions(), ...service.listHistory()].map((session) => session.cwd),
   })
-  await identity.initialize()
   const processContext: ProcessScanContext = {
     listSessionPaneRoots: () => service.listSessionPaneRoots?.() ?? Promise.resolve([]),
   }
@@ -389,7 +427,13 @@ export async function buildApp(
   // Only the computer that transcribes reads its engine, and an invalid one
   // fails its startup. A hub that sends recordings elsewhere loads none.
   const assignedComputer = role === 'hub' ? transcriptionComputerName() : undefined
-  const transcribesHere = !assignedComputer || namesComputer(assignedComputer, identity.info)
+  const storedTranscriptionOwner =
+    settingsProfileStore?.snapshot().values.transcriptionOwner
+  const transcribesHere = storedTranscriptionOwner
+    ? isAudioOwnerBinding(storedTranscriptionOwner)
+      && storedTranscriptionOwner.computerId === identity.info.id
+      && storedTranscriptionOwner.lifecycleGeneration === identity.lifecycleGeneration
+    : !assignedComputer || namesComputer(assignedComputer, identity.info)
   const transcriptionEngine: TranscriptionEngineConfig = transcribesHere
     ? readTranscriptionEngineConfig(process.env, dataDirectory)
     : { engine: 'delegated' }
@@ -420,40 +464,68 @@ export async function buildApp(
   }
   const createParakeetWorker = options.parakeetWorkerFactory
     ?? ((config: ParakeetConfig) => new ParakeetWorker(config))
-  const parakeetWorker = !options.transcriptionService && transcriptionEngine.engine === 'parakeet'
-    ? createParakeetWorker(transcriptionEngine.parakeet)
+  const speechPaths = speechModelPaths(dataDirectory, process.env)
+  const transcriptionThreads = transcriptionEngine.engine === 'parakeet'
+    ? transcriptionEngine.parakeet.threads
+    : transcribesHere ? transcriptionWorkerThreads(process.env) : undefined
+  // The model Settings chose replaces the environment's default while it is installed.
+  const choice = transcribesHere && !options.transcriptionService ? readSpeechModelChoice(dataDirectory) : undefined
+  const chosen = choice ? speechModelLocations(speechPaths)[choice.modelId] : undefined
+  if (choice && !chosen) {
+    app.log.warn({ modelId: choice.modelId }, 'The speech-to-text model chosen in Settings is not installed; transcribing with the default')
+  }
+  const startupModel = chosen && choice
+    ? {
+        model: choice.modelId,
+        config: {
+          modelDirectory: chosen.directory,
+          threads: transcriptionThreads ?? transcriptionWorkerThreads(process.env),
+          ...(SPEECH_MODEL_ASSETS[choice.modelId].recognizer === 'parakeet' ? {} : { recognizer: SPEECH_MODEL_ASSETS[choice.modelId].recognizer }),
+        },
+      }
+    : transcriptionEngine.engine === 'parakeet'
+      ? { model: 'parakeet-ultra' as const, config: transcriptionEngine.parakeet }
+      : undefined
+  const parakeetWorker = !options.transcriptionService && transcribesHere
+    ? new SwitchableSpeechWorker(
+        startupModel ? { worker: createParakeetWorker(startupModel.config), model: startupModel.model } : undefined,
+        unavailableReason ?? 'no speech-to-text model is installed',
+      )
     : undefined
-  const localTranscription =
-    options.transcriptionService ??
-    new LocalTranscriptionService({
-      ...localTranscriptionOptions(dataDirectory),
-      parakeetWorker,
-      unavailableReason,
-      modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
-      logger: app.log,
-    })
+  const localTranscriptionService = options.transcriptionService
+    ? undefined
+    : new LocalTranscriptionService({
+        ...localTranscriptionOptions(dataDirectory),
+        parakeetWorker,
+        unavailableReason,
+        modelOverride: Boolean(process.env.AGENTIC_REMOTE_PARAKEET_MODEL_DIR?.trim()),
+        logger: app.log,
+      })
+  const localTranscription = options.transcriptionService ?? localTranscriptionService!
   await localTranscription.initialize()
-  if (parakeetWorker && role === 'node') {
+  if (parakeetWorker?.model && role === 'node') {
     // Only a hub assigning it audio uses a node's engine, so the model loads
     // on the first recording or stream and stays loaded.
-    app.log.info({ engine: 'parakeet' }, 'Parakeet transcription engine loads on its first recording or live dictation')
-  } else if (parakeetWorker && transcriptionEngine.engine === 'parakeet') {
-    const { modelDirectory, threads } = transcriptionEngine.parakeet
+    app.log.info({ engine: 'parakeet', modelId: parakeetWorker.model }, 'Transcription engine loads on its first recording or live dictation')
+  } else if (parakeetWorker?.model && startupModel) {
+    const { modelDirectory, threads } = startupModel.config
     // The model loads in the background; recordings meanwhile wait for it.
     app.addHook('onReady', async () => {
       const started = performance.now()
       void parakeetWorker.start().then(() => {
         app.log.info({
           engine: 'parakeet',
+          modelId: startupModel.model,
           threads,
           loadMs: Math.round(performance.now() - started),
-        }, 'Parakeet transcription engine is ready')
+        }, 'Transcription engine is ready')
       }, (error: unknown) => {
         app.log.warn({
           engine: 'parakeet',
+          modelId: startupModel.model,
           modelDirectory,
           reason: error instanceof Error ? error.message : String(error),
-        }, 'Parakeet transcription engine is unavailable')
+        }, 'Transcription engine is unavailable')
       })
     })
   }
@@ -463,35 +535,45 @@ export async function buildApp(
     log: app.log,
     session: options.liveDictationSession,
   })
-  const speechPaths = speechModelPaths(dataDirectory, process.env, transcriptionEngine)
-  const measurableModels = measurableSpeechModels({
-    dataDirectory,
-    env: process.env,
-    engine: transcriptionEngine,
-    paths: speechPaths,
-    parakeetWorker,
-    createParakeetWorker,
-  })
-  const speechMeasurements = new SpeechModelMeasurements({
-    dataDirectory,
+  const speechDownloads = parakeetWorker
+    ? new SpeechModelDownloads({
+        directory: speechPaths.downloads,
+        computerName: () => identity.info.name,
+        installed: (id) => Boolean(speechModelLocations(speechPaths)[id]),
+        log: app.log,
+        ...options.speechModelDownloads,
+      })
+    : undefined
+  await speechDownloads?.removeLeftovers()
+  const speechManager = parakeetWorker && speechDownloads && localTranscriptionService
+    ? new SpeechModelManager({
+        dataDirectory,
+        computerName: () => identity.info.name,
+        paths: speechPaths,
+        worker: parakeetWorker,
+        createWorker: createParakeetWorker,
+        threads: transcriptionThreads ?? transcriptionWorkerThreads(process.env),
+        // A switch waits for recordings and live dictation, never the reverse.
+        busy: () => liveDictation.busy || localTranscriptionService.busy,
+        voiceSttDirectory: localVoiceConfig?.stt.modelDirectory,
+        downloads: speechDownloads,
+        log: app.log,
+      })
+    : undefined
+  const localModels = new LocalTranscriptionModels({
     computerName: () => identity.info.name,
-    model: measurableModels,
-    // Measurements wait for recordings and live dictation, never the reverse.
-    activity: () => ({
-      busy: liveDictation.busy || localTranscription.busy === true,
-      started: liveDictation.started + (localTranscription.started ?? 0),
-    }),
-    log: app.log,
-  })
-  const transcriptionModels = options.transcriptionModels ?? new LocalTranscriptionModels({
-    computerName: () => identity.info.name,
-    engine: transcriptionEngine,
+    transcribes: transcribesHere,
+    threads: transcriptionThreads,
     worker: parakeetWorker,
     voiceSttProfile: localVoiceConfig?.stt.profile,
+    voiceSttDirectory: localVoiceConfig?.stt.modelDirectory,
     paths: speechPaths,
-    measurable: measurableModels,
-    measurements: speechMeasurements,
+    management: speechManager,
   })
+  const transcriptionModels: ManagedTranscriptionModels = options.transcriptionModels ?? {
+    snapshot: () => localModels.snapshot(),
+    ...(speechManager ? { actions: speechManager } : {}),
+  }
   await registerNodeRoutes(
     app,
     service,
@@ -515,7 +597,6 @@ export async function buildApp(
   let sessionKnowledgeStore: SessionKnowledgeStore | undefined
   let sessionOrderStore: SessionOrderStore | undefined
   let sessionCategoryStore: SessionCategoryStore | undefined
-  let settingsProfileStore: SettingsProfileStore | undefined
   let lastOpenedSessionStore: LastOpenedSessionStore | undefined
   let managerAgent: ManagerAgent | undefined
   let managerStore: ManagerStore | undefined
@@ -552,13 +633,33 @@ export async function buildApp(
         identity,
         new ComputerRegistry(dataDirectory),
         scheduleWorktrees,
+        app.log,
       )
     await manager.initialize()
     knowledgeStore = options.knowledgeStore ?? new KnowledgeStore(dataDirectory)
+    knowledgeStore.setPairingPolicy((root) => manager!.knowledgePairingIsCurrent(root.computerId, root.lifecycleGeneration))
     await knowledgeStore.initialize()
+    await knowledgeStore.recoverPairingRetirement((id) => manager!.computerPairingGeneration(id))
     sessionKnowledgeStore = options.sessionKnowledgeStore ??
       new SessionKnowledgeStore(dataDirectory, knowledgeStore)
+    sessionKnowledgeStore.setPairingPolicy({
+      ownerGeneration(computerId) {
+        const owner = manager!.listComputers().find(({ id }) => id === computerId)
+        return owner?.isLocal ? undefined : owner?.lifecycleGeneration
+      },
+      isCurrent: (computerId, generation) => manager!.knowledgePairingIsCurrent(computerId, generation),
+    })
     await sessionKnowledgeStore.initialize()
+    // Older hubs could remove a route before cleaning up its Knowledge.
+    const storedKnowledgeOwners = [...knowledgeStore.storedComputerIds(), ...sessionKnowledgeStore.storedComputerIds()]
+    if (storedKnowledgeOwners.length > 0) {
+      const retired = await manager.retireUnregisteredKnowledgeRoutes(storedKnowledgeOwners)
+      // Keep the tombstone even after both stores have removed its evidence.
+      for (const id of retired) {
+        await knowledgeStore.removeRootsForComputer(id)
+        await sessionKnowledgeStore.removeComputer(id)
+      }
+    }
     await knowledgeStore.recoverProvisionalRoots(
       sessionKnowledgeStore.listBindings(),
     )
@@ -571,8 +672,22 @@ export async function buildApp(
     await sessionCategoryStore.initialize()
     const categoriesUnavailable = sessionCategoryStore.unavailableReason()
     if (categoriesUnavailable) app.log.warn(categoriesUnavailable)
-    settingsProfileStore = options.settingsProfileStore ?? new SettingsProfileStore(dataDirectory)
-    await settingsProfileStore.initialize()
+    await initializeAudioOwners(
+      settingsProfileStore!,
+      manager.listComputers().map((computer) =>
+        computer.isLocal && !computer.lifecycleGeneration
+          ? {
+              ...computer,
+              lifecycleGeneration:
+                identity.lifecycleGeneration || `local:${computer.id}`,
+            }
+          : computer),
+      {
+        transcription: assignedComputer,
+        conversation: voiceSelection.computerName,
+      },
+      (legacyValue) => manager!.legacyAudioOwnerNeedsSelection(legacyValue),
+    )
     // Its own file too: it changes on every open, and in session-order.json
     // each write would move the revision order changes are checked against.
     lastOpenedSessionStore = options.lastOpenedSessionStore ?? new LastOpenedSessionStore(dataDirectory)
@@ -597,6 +712,8 @@ export async function buildApp(
       scheduler = new SchedulerDispatcher(scheduleStore,
         options.scheduleLauncher ?? new SessionScheduleLauncher(manager, scheduleStore, managerStore), {
         targetOnline: (computerId) => manager!.listComputers().some((computer) => computer.id === computerId && computer.online),
+        targetGeneration: (computerId) => manager!.listComputers().find((computer) => computer.id === computerId)?.lifecycleGeneration,
+        tryWithTargetPairing: manager.tryWithComputerPairingExclusive.bind(manager),
         warn: (message) => app.log.warn(message),
       })
       await startupPhases.run('scheduler.initialize', () => scheduleStore.initialize())
@@ -627,7 +744,7 @@ export async function buildApp(
     if (notificationCenter) pushService.setRecorder(notificationCenter)
     else pushService.setRecorder?.(undefined)
     const presence = new ClientPresence()
-    const profile = settingsProfileStore
+    const profile = settingsProfileStore!
     pushService.setPolicy({
       scope: () => profile.snapshot().values.notificationScope,
       oracleWatched: () => presence.oracleWatched(),
@@ -704,6 +821,7 @@ export async function buildApp(
         ...(hubFlags?.scheduler ? {
           scheduler: () => scheduler?.store,
           schedulerAllowAllForOracle: () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+          schedulerBindTarget: (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget),
         } : {}),
         structuredMemory: managerStructuredMemory,
         recordProactiveOutcomes: (input) => {
@@ -942,9 +1060,8 @@ export async function buildApp(
         manager: managerAgent,
         managerEvents: managerAgent,
         localBackend: voiceService,
-        ...(voiceSelection.enabled && voiceSelection.computerName
-          ? { selectedComputerName: voiceSelection.computerName }
-          : {}),
+        enabled: voiceSelection.enabled || Boolean(options.voiceBackend),
+        owner: () => settingsProfileStore!.snapshot().values.conversationOwner!,
         unavailableReason: voiceCapability.available
           ? 'Oracle voice is unavailable.'
           : voiceCapability.reason,
@@ -985,27 +1102,26 @@ export async function buildApp(
     }
     await registerNotificationRoutes(app, notificationCenter)
     if (scheduler) await registerSchedulerRoutes(app, scheduler,
-      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true)
-    const delegate = transcriptionComputerName()
-    transcriptionService = delegate
-      ? new DelegatedTranscriptionService({
-          manager,
-          computerName: delegate,
-          local: localTranscription,
-        })
-      : localTranscription
+      () => settingsProfileStore?.snapshot().values.schedulerAllowAllForOracle === true,
+      (target, explicitRetarget) => manager!.bindScheduleTarget(target, explicitRetarget))
+    const delegatedTranscription = new DelegatedTranscriptionService({
+      manager,
+      owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
+      local: localTranscription,
+    })
+    transcriptionService = delegatedTranscription
     await app.register(fastifyMultipart, transcriptionMultipartOptions)
-    await registerTranscriptionRoutes(app, transcriptionService)
+    await registerTranscriptionRoutes(app, delegatedTranscription, () => delegatedTranscription.captureOwner())
     await registerDictationRoutes(app, {
       host: liveDictation,
       computers: manager,
-      computerName: delegate,
+      owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
       log: app.log,
     })
     registerTranscriptionModelRoutes(app, {
       local: transcriptionModels,
       computers: manager,
-      computerName: delegate,
+      owner: () => settingsProfileStore!.snapshot().values.transcriptionOwner!,
     })
     await registerFileUploadRoutes(app, manager)
     app.get('/api/version', async (_request, reply) => {
@@ -1044,9 +1160,10 @@ export async function buildApp(
     ? createCliCanary({
         dataDirectory,
         copilotBin: process.env.COPILOT_BIN?.trim() || '/usr/local/bin/copilot',
-        probe: (cwd, signal) => agent.probeTerminalStartup(cwd, signal),
+        retireLeftovers: (workspaces) => agent.retireLeftoverTerminalProbes(workspaces),
+        probe: (cwd, signal, id) => agent.probeTerminalStartup(cwd, signal, id),
         alert: (message) => agent.publishAlert(message),
-        cancel: () => agent.endTerminalProbes(),
+        cancel: (workspaces) => agent.endTerminalProbes(workspaces),
       })
     : undefined
   // Ready only once the service has started, so the probe never races the
@@ -1098,7 +1215,8 @@ export async function buildApp(
     if (forwardManagerToDreamer) managerAgent?.off('event', forwardManagerToDreamer)
     await voiceService?.stop()
     await liveDictation.close()
-    await speechMeasurements.close()
+    await speechManager?.close()
+    await speechDownloads?.close()
     await proactiveCoordinator?.stop()
     await dreamerService?.stop()
     await managerAgent?.stop()

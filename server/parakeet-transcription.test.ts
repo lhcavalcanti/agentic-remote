@@ -2,11 +2,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { SpeechModelId } from '../shared/transcription-models.js'
 import {
   joinChunkTexts,
   ParakeetSpeechEngine,
   pcm16WavToFloat32,
   splitForDecode,
+  transcriptionDeadlineMs,
 } from './parakeet-transcription.js'
 import { ParakeetTimeoutError } from './parakeet-worker.js'
 
@@ -199,5 +201,29 @@ describe('ParakeetSpeechEngine', () => {
 
     expect(calls.map(({ timeoutMs }) => timeoutMs)).toEqual([600_000, 200_000])
     expect(calls.every(({ signal }) => signal === controller.signal)).toBe(true)
+  })
+
+  it('gives a long recording twice its length with a streaming model, and Parakeet its ten minutes', async () => {
+    const file = await wavFile(new Float32Array(360 * SAMPLE_RATE))
+    const firstBudget = async (model?: SpeechModelId) => {
+      const budgets: number[] = []
+      const engine = new ParakeetSpeechEngine({
+        model,
+        decode: async (_samples, options) => {
+          budgets.push(options.timeoutMs)
+          return { text: '', tokens: [], timestamps: [], durations: [] }
+        },
+      }, { now: () => 0 })
+      await engine.transcribe(file, new AbortController().signal)
+      return budgets[0]
+    }
+    expect(await firstBudget('nemotron-streaming')).toBe(720_000)
+    expect(await firstBudget('parakeet-ultra')).toBe(600_000)
+    expect(await firstBudget()).toBe(600_000)
+  })
+
+  it('never gives a streaming model less than Parakeet’s ten minutes', () => {
+    expect(transcriptionDeadlineMs('zipformer-en', 60)).toBe(600_000)
+    expect(transcriptionDeadlineMs('nemotron-streaming', 15 * 60)).toBe(1_800_000)
   })
 })

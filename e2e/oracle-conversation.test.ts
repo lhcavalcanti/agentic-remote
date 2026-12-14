@@ -184,3 +184,31 @@ test('Oracle Conversation handles permission, turns, interruption, reconnect, mo
   await expect(page.getByText(/Recording 0:00/)).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).tap()
 })
+
+test('v2 Oracle Conversation exposes the current typed mode in its accessible description', async ({ page }) => {
+  await installFakeBrowserVoice(page)
+  expect((await page.request.post('/__e2e/reset')).ok()).toBe(true)
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const profile = await response.json()
+    profile.settings.values.previewFeatures = { ...profile.settings.values.previewFeatures, uiV2: true }
+    await route.fulfill({ response, json: profile })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+  await nav.getByRole('button', { name: /^Oracle/ }).tap()
+  await page.getByRole('button', { name: 'Start conversation', exact: true }).tap()
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible()
+  const mode = page.getByRole('group', { name: 'Oracle mode', exact: true })
+  const status = page.getByRole('note', { name: 'Conversation mode', exact: true })
+  for (const label of ['Delegate', 'Ask'] as const) {
+    await mode.getByRole('button', { name: label, exact: true }).tap()
+    const hint = `Conversation voice is Ask-only; typed messages use ${label}`
+    await expect(status.getByText(hint, { exact: true })).toBeVisible()
+    await expect(mode).toHaveAccessibleDescription(hint)
+  }
+  await page.getByRole('button', { name: 'Stop conversation', exact: true }).tap()
+  await expect(page.getByRole('button', { name: 'Dictate to Oracle', exact: true })).toBeEnabled()
+})

@@ -150,6 +150,19 @@ describe('tmux absence evidence', () => {
     expect(await noTmuxServer(missing())).toBe(true)
   })
 
+  it('distinguishes a same-namespace relative listener using the server working directory', async () => {
+    server('legacy.sock')
+    links.set('/proc/123/cwd', '/owned/tmux-1000')
+    expect(await noTmuxServer(missing())).toBe(true)
+
+    server('work project')
+    expect(await noTmuxServer(missing())).toBe(false)
+
+    server('legacy.sock')
+    links.delete('/proc/123/cwd')
+    expect(await noTmuxServer(missing())).toBe(false)
+  })
+
   it('checks a live server in another network namespace', async () => {
     server()
     expect(await noTmuxServer(missing())).toBe(false)
@@ -427,6 +440,85 @@ describe('tmux absence callers', () => {
     )
     expect(execute).toHaveBeenCalledTimes(1)
     expect(execute.mock.calls[0][1][0]).toBe('list-sessions')
+  })
+
+  it('starts the first dedicated socket beside an unrelated relative legacy listener', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed')
+    vi.stubEnv('TMUX', 'legacy.sock,123,0')
+    server('legacy.sock')
+    links.set('/proc/123/cwd', '/owned')
+    execute.mockImplementation(async (_command, args: string[]) => {
+      if (args[2] === 'new-session') throw new Error('Reached dedicated launch')
+      throw missing('/owned/tmux-1000/managed')
+    })
+
+    const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+    await expect(controller.create('new-session', '/owned', 'test')).rejects.toThrow('Reached dedicated launch')
+    expect(execute.mock.calls.map(([, args]) => args.slice(0, 3))).toEqual([
+      ['-L', 'managed', 'list-sessions'],
+      ['-L', 'managed', 'new-session'],
+    ])
+  })
+
+  it('accepts a drained relative socket only when it was explicitly requested', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed')
+    vi.stubEnv('TMUX', 'legacy.sock,123,0')
+    vi.mocked(lstat).mockRejectedValue(errno('ENOENT'))
+    execute.mockImplementation(async (command, args: string[]) => {
+      if (command === 'tmux' && args[0] === '-S') throw missing('legacy.sock')
+      return { stdout: '', stderr: '' }
+    })
+    await expect(activeSessions.findActiveCopilotProcesses()).resolves.toEqual([])
+    expect(await noTmuxServer(missing('legacy.sock'))).toBe(false)
+
+    server('legacy.sock')
+    const unrelated = header + listener('legacy.sock') +
+      listener('legacy.sock', '44').replace('00010000 0001 01', '00000000 0001 03') +
+      listener('legacy.sock', '45').replace('00010000 0001 01', '00000000 0002 01')
+    files.set('/proc/net/unix', unrelated)
+    links.set('/proc/123/cwd', '/unrelated')
+    await expect(activeSessions.findActiveCopilotProcesses()).resolves.toEqual([])
+
+    // A listener first appearing in the final snapshot is not the one
+    // whose unrelated directory was verified earlier.
+    const read = vi.mocked(readFile).getMockImplementation()!
+    const newSocket = listener('legacy.sock', '43')
+    for (const entry of [newSocket, newSocket.replace('00010000', '00000000')]) {
+      let snapshots = 0
+      vi.mocked(readFile).mockImplementation(async (file, ...args) => {
+        if (file === '/proc/net/unix' && ++snapshots === 2) return unrelated + entry
+        return read(file, ...args)
+      })
+      expect(await noTmuxServer(missing('legacy.sock'), 'legacy.sock')).toBe(false)
+    }
+    vi.mocked(readFile).mockImplementation(read)
+
+    links.set('/proc/123/cwd', process.cwd())
+    await expect(activeSessions.findActiveCopilotProcesses()).rejects.toThrow('legacy.sock')
+  })
+
+  it('retries owner discovery on the known launch socket despite a failing legacy socket', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', 'managed')
+    vi.stubEnv('TMUX', undefined)
+    const scan = vi.spyOn(activeSessions, 'findActiveCopilotProcesses').mockImplementation(async (_partial, sockets) => {
+      if (sockets?.[0] !== 'managed') {
+        return Object.assign([], { socketFailure: { cause: new Error('Legacy socket unreadable') } })
+      }
+      return scan.mock.calls.length === 1 ? [] : [{ pid: 456, sessionId: 'new-session', source: 'argument' }]
+    })
+    execute.mockImplementation(async (_command, args: string[]) => {
+      switch (args[2]) {
+        case 'list-sessions': return { stdout: 'agentic-remote\t0\t1\n', stderr: '' }
+        case 'new-window': return { stdout: 'agentic-remote\t@7\n', stderr: '' }
+        case 'display-message': return { stdout: '%7\n', stderr: '' }
+        case 'list-panes': return { stdout: '456\t%7\n', stderr: '' }
+        case 'capture-pane': throw new Error('Reached the launched pane after retrying')
+        default: return { stdout: '', stderr: '' }
+      }
+    })
+    const controller = new TmuxTerminalSessionController({ sessionScope: async () => false })
+    await expect(controller.create('new-session', '/owned', 'test')).rejects.toThrow('Reached the launched pane after retrying')
+    expect(scan.mock.calls.length).toBeGreaterThan(1)
   })
 
   it('propagates lost socket failures when looking up a known pane owner', async () => {

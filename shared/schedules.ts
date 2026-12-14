@@ -66,6 +66,8 @@ export const scheduleRecurrenceSchema = z.discriminatedUnion('type', [
 
 export const scheduleTargetSchema = z.object({
   computerId: identifier,
+  /** Durable pairing generation captured when this target was explicitly selected. */
+  lifecycleGeneration: identifier.optional(),
   folder: z.string().min(1).max(4096).refine((folder) => folder.trim().length > 0, 'Folder must not be blank'),
   provider: z.enum(['copilot', 'claude']),
   model: z.string().trim().min(1).max(200).optional(),
@@ -116,6 +118,8 @@ export const scheduleRunSchema = z.object({
   worktreeIntent: scheduleWorktreeInputSchema.optional(),
   sessionId: identifier.optional(),
   computerId: identifier,
+  /** Pairing generation that owns this run; absent only on legacy runs. */
+  lifecycleGeneration: identifier.optional(),
   createdAt: timestamp.optional(),
   retryUntil: timestamp.optional(),
   attention: z.object({

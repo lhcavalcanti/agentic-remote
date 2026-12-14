@@ -1,13 +1,40 @@
-import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
-import { promisify } from 'node:util'
 import { parseProcessStat } from './process-proc.js'
+import { execTmux, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetSocket } from '../tmux-socket-routing.js'
+import { tmuxNotInstalled } from '../tmux-errors.js'
 
-const execFileAsync = promisify(execFile)
 const MAX_ANCESTRY_READS = 4096
 const ANCESTRY_YIELD_INTERVAL = 32
 const MAX_RETAINED_ROOTS = 4096
+
+function paneEntries(output: string, socket?: string): Array<[string, number]> {
+  return output.split('\n').flatMap((line): Array<[string, number]> => {
+    const [target, pid] = line.split('\t')
+    return target && pid ? [[tmuxTarget(target, socket), Number(pid)]] : []
+  })
+}
+
+async function listSocketPanes(socket?: string): Promise<Array<[string, number]>> {
+  try {
+    const { stdout } = await execTmux([
+      'list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}',
+    ], { timeout: 2_000, maxBuffer: 1024 * 1024, socket })
+    return paneEntries(stdout, socket)
+  } catch (error) {
+    if (tmuxNotInstalled(error) || await noServerOnTmuxSocket(error, socket)) return []
+    throw error
+  }
+}
+
+async function listReachablePanes() {
+  const sockets = await tmuxSockets()
+  const results = await Promise.allSettled(sockets.map(listSocketPanes))
+  return {
+    entries: results.flatMap((result) => result.status === 'fulfilled' ? result.value : []),
+    unreadable: new Set(sockets.filter((_, index) => results[index].status === 'rejected')),
+  }
+}
 
 export interface SessionPaneRoot {
   sessionId: string
@@ -27,9 +54,7 @@ export class SessionPaneRoots {
 
   constructor(
     private readonly readStat = async (pid: number) => readFileSync(`/proc/${pid}/stat`, 'utf8'),
-    private readonly listPanes = async () => (await execFileAsync('tmux', [
-      'list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}',
-    ], { timeout: 2_000, maxBuffer: 1024 * 1024 })).stdout,
+    private readonly listPanes?: () => Promise<string>,
     private readonly yieldTraversal: () => Promise<void> = () => yieldToEventLoop(),
   ) {}
 
@@ -65,12 +90,15 @@ export class SessionPaneRoots {
     if (!this.roots.size) return []
     const observedRoots = [...this.roots.values()]
     try {
-      const panes = new Map((await this.listPanes()).trim().split('\n').map((line) => {
-        const [target, pid] = line.split('\t')
-        return [target, Number(pid)]
-      }))
+      const { entries, unreadable } = this.listPanes
+        ? { entries: paneEntries(await this.listPanes()), unreadable: undefined }
+        : await listReachablePanes()
+      const panes = new Map(entries)
       const candidates = observedRoots.filter((root) => {
         if (this.roots.get(root.sessionId) !== root) return false
+        // An unreadable socket cannot confirm a root, but it cannot prove
+        // the pane gone either. Verify it again when the socket recovers.
+        if (unreadable?.has(tmuxTargetSocket(root.target))) return false
         if (panes.get(root.target) === root.panePid) return true
         this.retire(root)
         return false

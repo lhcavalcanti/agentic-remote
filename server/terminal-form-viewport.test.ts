@@ -11,7 +11,7 @@ import {
 import { createIsolatedTmuxRoot, eventually, stopIsolatedTmuxServer, waitForProcessCommand } from './tmux-test-helpers.js'
 
 const exec = promisify(execFile)
-let root: string
+let root = ''
 
 beforeEach(async () => {
   root = await createIsolatedTmuxRoot()
@@ -21,9 +21,13 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await stopIsolatedTmuxServer(root)
-  vi.restoreAllMocks()
-  vi.unstubAllEnvs()
+  try {
+    if (root) await stopIsolatedTmuxServer(root)
+  } finally {
+    root = ''
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  }
 })
 
 async function formFixture(lines = 52, repaint = true, options: {

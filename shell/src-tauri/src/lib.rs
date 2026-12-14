@@ -2,8 +2,8 @@
 //!
 //! One Tauri project targets macOS, iOS, Windows, and Linux. The UI is served
 //! by the hub over HTTPS and loaded directly, so the shell never bundles a copy
-//! of the app and the page stays same-origin with the API it calls. See
-//! `docs/native-shell.md` for why that matters.
+//! of the app and the page stays same-origin with the API it calls. This is
+//! retained compatibility code; browser and installed PWA usage is supported.
 //!
 //! Window model, deliberately the same everywhere:
 //! - `main` is created once and shows either the hub or the local settings page.

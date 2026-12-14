@@ -675,6 +675,41 @@ async function issueTicket(baseUrl: string): Promise<string> {
   return (response.body as { ticket: string }).ticket
 }
 
+async function selectConversationOwner(
+  baseUrl: string,
+  computerId: string,
+): Promise<void> {
+  const computers = await requestJson(
+    baseUrl,
+    'GET',
+    '/api/computers',
+    trusted,
+  )
+  const computer = (computers.body as {
+    computers: Array<{
+      id: string
+      name: string
+      lifecycleGeneration: string
+    }>
+  }).computers.find((candidate) => candidate.id === computerId)
+  expect(computer).toBeDefined()
+  const settings = await requestJson(baseUrl, 'GET', '/api/settings', trusted)
+  const revision = (settings.body as { settings: { revision: number } }).settings.revision
+  const selected = await requestJson(baseUrl, 'PATCH', '/api/settings', trusted, {
+    changes: {
+      conversationOwner: {
+        value: {
+          computerId: computer!.id,
+          lifecycleGeneration: computer!.lifecycleGeneration,
+          computerName: computer!.name,
+        },
+        baseRevision: revision,
+      },
+    },
+  })
+  expect(selected.statusCode).toBe(200)
+}
+
 function requestJson(
   baseUrl: string,
   method: string,
@@ -1511,6 +1546,7 @@ describe('Oracle voice cross-layer integration', () => {
       },
     )
     expect(paired.statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, nodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       const capability = await requestJson(
         hub.baseUrl,
@@ -1598,7 +1634,8 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'remote-21',
       text: transcriptSentinel,
     })
-    await vi.waitFor(() => expect(manager.send).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(manager.submitted).toHaveLength(1), { timeout: 5_000 })
+    expect(manager.send).toHaveBeenCalledOnce()
     expect(manager.send).toHaveBeenCalledWith(
       transcriptSentinel,
       pairedDefaults,
@@ -1685,7 +1722,7 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'remote-22',
       text: 'Paired cancellation target.',
     })
-    await vi.waitFor(() => expect(manager.send).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(manager.submitted).toHaveLength(2), { timeout: 5_000 })
     const cancelTarget = manager.submitted[1]
     sendControl(browser, hello.streamId, 'speech_confirmed', 23, {
       utteranceId: 'remote-23',
@@ -1792,6 +1829,7 @@ describe('Oracle voice cross-layer integration', () => {
         name: 'Restartable speech node',
       },
     )).statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, firstNodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       expect((await requestJson(
         hub.baseUrl,
@@ -1959,6 +1997,7 @@ describe('Oracle voice cross-layer integration', () => {
         name: 'Rejecting speech node',
       },
     )).statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, nodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       expect((await requestJson(
         hub.baseUrl,
@@ -2063,6 +2102,7 @@ describe('Oracle voice cross-layer integration', () => {
         name: 'Slow speech node',
       },
     )).statusCode).toBe(201)
+    await selectConversationOwner(hub.baseUrl, nodeBuilt.identity.info.id)
     await vi.waitFor(async () => {
       expect((await requestJson(
         hub.baseUrl,
@@ -2286,7 +2326,8 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'rapid-8',
       text: 'First generation.',
     })
-    await vi.waitFor(() => expect(rapid.manager.send).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(rapid.manager.submitted).toHaveLength(1))
+    expect(rapid.manager.send).toHaveBeenCalledOnce()
     const first = rapid.manager.submitted[0]
 
     sendControl(rapid.browser, rapid.streamId, 'speech_confirmed', 9, {
@@ -2321,7 +2362,8 @@ describe('Oracle voice cross-layer integration', () => {
       utteranceId: 'rapid-9',
       text: 'Current generation.',
     })
-    await vi.waitFor(() => expect(rapid.manager.send).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(rapid.manager.submitted).toHaveLength(2))
+    expect(rapid.manager.send).toHaveBeenCalledTimes(2)
     const second = rapid.manager.submitted[1]
     expect([first.content, second.content]).toEqual([
       'First generation.',

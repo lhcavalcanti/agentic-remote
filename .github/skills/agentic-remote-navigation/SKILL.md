@@ -80,7 +80,7 @@ Open `graphify/graph.html` for an offline visual overview. Read
 | What differs between providers? | `docs/provider-compatibility.md` |
 | How is it installed, run, and secured? | `README.md` (quick start), `docs/operations.md`, `SECURITY.md` |
 | How are builds promoted and cleaned up? | `docs/deployment-promotion.md` |
-| Why is there a native shell, and how does it connect? | `docs/native-shell.md` |
+| How do users install the browser/PWA client? | `README.md` |
 | Rollout approval policy | `.github/copilot-instructions.md` |
 | Host topology and deployment | The machine-local promotion profile and `docs/deployment-promotion.md` |
 
@@ -119,7 +119,7 @@ landmarks rather than reading it end to end; source locations can change.
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation (stream, word agreement, composer span) | `server/live-dictation-session.ts`, `server/dictation-agreement.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `shared/dictation.ts`, `src/dictation/`; `docs/design/live-dictation.md` |
-| Speech-to-text models in Settings (catalogue, state, speed and quality measured on the transcribing computer) | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx`, `scripts/measure-speech-models.ts`; `docs/design/speech-to-text-models.md` |
+| Speech-to-text models in Settings (catalogue, state on the transcribing computer, published benchmarks; download, delete, switch) | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-assets.ts`, `server/speech-model-downloads.ts`, `server/speech-model-archive.ts`, `server/speech-model-manager.ts`, `server/speech-model-choice.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx`; `docs/design/speech-to-text-models.md` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | Install and service management | `bin/agentic-remote` |
 | Merge gate (full checks on an exact SHA) | `bin/agentic-remote-gate` |
@@ -310,12 +310,14 @@ pnpm vitest run server/x.test.ts -t "name"   # targeted
 pnpm test:canary                # real-tmux send/readiness subset, ~1 min
 pnpm test:fast                  # every file needing no host tmux/Copilot/Claude
 pnpm test:quick                 # fast minus slowTests; the hosted check's tests
-NODE_ENV=production pnpm check  # guards the inherited-env regression
+NODE_ENV=production pnpm check:production  # fast files + build; guards the inherited-env regression
 bin/agentic-remote-gate <PR>    # merge gate: both checks + Chromium specs on the exact head
 ```
 
 - Vitest projects `fast`, `canary`, and `tmux` partition the files, so
-  `pnpm test` still runs each file once, serially. Add a new real-tmux file to
+  `pnpm test` still runs each file once. `fast` files run in parallel (half
+  the cores; `AGENTIC_REMOTE_TEST_WORKERS=1` makes them serial), while
+  `canary` and `tmux` stay serial because they share the host tmux. Add a new real-tmux file to
   `canaryTests` or `tmuxTests` in `vite.config.ts`; otherwise it lands in
   `fast`, which must pass without tmux, Copilot, or Claude.
 - `tsconfig.e2e.json` type-checks `e2e/` with the DOM and the server its
@@ -395,19 +397,19 @@ before choosing the next number; do not reserve versions on concurrent,
 unmerged branches or bump again when the current release candidate already
 contains the required increment.
 
-Keep every shipped shell version synchronized with the application version:
-update `package.json`, `shell/package.json`,
-`shell/src-tauri/tauri.conf.json`, `shell/src-tauri/Cargo.toml`, the local shell
-package entry in `shell/src-tauri/Cargo.lock`, and versioned bundle examples.
-Run the version-policy test before handoff. The build identity remains separate
-and must still change on every build.
+Keep the retained compatibility manifests synchronized with the application
+version: update `package.json`, `shell/package.json`,
+`shell/src-tauri/tauri.conf.json`, `shell/src-tauri/Cargo.toml`, and the local
+shell package entry in `shell/src-tauri/Cargo.lock`. They are not a supported
+binary installation path. Run the version-policy test before handoff. The
+build identity remains separate and must still change on every build.
 
 1. **Start from an issue.** File one first if the work is not already tracked,
    so the change has a rationale to link to.
 2. **Branch** with a short prefixed name: `fix/…`, `feat/…`, `perf/…`,
    `docs/…`.
 3. **Validate before opening**: `pnpm check`, plus
-   `NODE_ENV=production pnpm check` when the change touches tests or config.
+   `NODE_ENV=production pnpm check:production` when the change touches tests or config.
 4. **Open a PR that links its issues** using closing keywords, so merging
    closes them automatically:
 
@@ -419,7 +421,7 @@ and must still change on every build.
    Use `Refs #11` for a partial slice that should leave the issue open.
 5. **Gate the exact final head.** Run `bin/agentic-remote-gate <PR>` once the
    head is final. It clones that SHA afresh, runs `pnpm check`,
-   `NODE_ENV=production pnpm check`, and then Playwright's `chromium` specs
+   `NODE_ENV=production pnpm check:production`, and then Playwright's `chromium` specs
    serially under a host-wide lock (promotion
    validation takes it too, so a gate can queue behind one) inside a
    credentialless `bwrap` sandbox, with `bwrap` itself started from the

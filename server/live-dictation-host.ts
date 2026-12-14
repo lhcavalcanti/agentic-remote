@@ -28,6 +28,10 @@ export type LiveDictationEngineState = 'stopped' | 'starting' | 'ready' | 'faile
 export type LiveDictationEngine = LiveDecoder & {
   readonly state: LiveDictationEngineState
   start?(): Promise<void>
+  /** Set while the engine has no model to load at all. */
+  readonly unavailableReason?: string
+  /** The model chosen in Settings, when it is not Parakeet. */
+  readonly engineName?: string
 }
 
 export interface LiveDictationLog {
@@ -84,7 +88,6 @@ export class LiveDictationHost {
   readonly #limits: LiveDictationHostLimits
   readonly #connections = new Set<DictationConnection>()
   #active: DictationConnection | undefined
-  #started = 0
 
   constructor(options: LiveDictationHostOptions) {
     this.#options = options
@@ -95,18 +98,13 @@ export class LiveDictationHost {
     return this.#active !== undefined
   }
 
-  /** How many streams it has taken, so a short one between two looks is not missed. */
-  get started(): number {
-    return this.#started
-  }
-
   capabilities(): DictationCapabilities {
     const computerName = this.#options.computerName()
     const unavailable = this.#unavailableReason()
     return unavailable ? { live: false, reason: unavailable, computerName } : { live: true, computerName }
   }
 
-  attach(socket: WebSocket): void {
+  attach(socket: WebSocket, validateOwner?: () => string | undefined): void {
     const connection = new DictationConnection(socket, {
       limits: this.#limits,
       session: this.#options.session,
@@ -114,9 +112,9 @@ export class LiveDictationHost {
       computerName: this.#options.computerName,
       engine: () => this.#options.engine,
       unavailableReason: () => this.#unavailableReason(),
+      validateOwner,
       claim: (claimant) => {
         if (this.#active && this.#active !== claimant) return false
-        if (this.#active !== claimant) this.#started += 1
         this.#active = claimant
         return true
       },
@@ -135,10 +133,10 @@ export class LiveDictationHost {
   #unavailableReason(): string | undefined {
     const computerName = this.#options.computerName()
     const engine = this.#options.engine
-    if (!engine) return `Live dictation needs the Parakeet engine on ${computerName}`
+    if (!engine || engine.unavailableReason !== undefined) return `Live dictation needs the Parakeet engine on ${computerName}`
     if (engine.state === 'ready' || engine.state === 'starting') return undefined
     if (engine.state === 'stopped' && engine.start) return undefined
-    return `Parakeet is unavailable on ${computerName}`
+    return `${engine.engineName ?? 'Parakeet'} is unavailable on ${computerName}`
   }
 }
 
@@ -149,6 +147,7 @@ interface ConnectionContext {
   computerName: () => string
   engine: () => LiveDictationEngine | undefined
   unavailableReason: () => string | undefined
+  validateOwner?: () => string | undefined
   claim: (connection: DictationConnection) => boolean
   release: (connection: DictationConnection) => void
 }
@@ -187,6 +186,11 @@ class DictationConnection {
 
   #receive(data: WebSocket.RawData, isBinary: boolean): void {
     if (this.#phase === 'ended') return
+    const ownerFailure = this.#context.validateOwner?.()
+    if (ownerFailure) {
+      this.#fatal('node_offline', ownerFailure)
+      return
+    }
     this.#armStall()
     if (isBinary) {
       this.#audio(data)
@@ -234,6 +238,11 @@ class DictationConnection {
     }
     this.#phase = 'warming'
     if (!await this.#engineReady(engine) || this.#phase !== 'warming') return
+    const ownerFailure = this.#context.validateOwner?.()
+    if (ownerFailure) {
+      this.#fatal('node_offline', ownerFailure)
+      return
+    }
     const session = new LiveDictationSession(
       engine,
       (update) => {

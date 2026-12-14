@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, within } from '@testing-library/react'
 import { useCallback, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActivityDetail, ActivityStatus, ChatMessage } from '../shared/contracts'
 import { SubmissionError } from '../shared/submission-error'
 import { activityPresentation } from './activity-presentation'
 import { getActivityDetail } from './api'
+import { ActivityFold } from './ActivityFold'
 import { ActivityRow } from './ActivityRow'
+import { summarizeActivity, type ActivityNode } from './activity-runs'
 import { PauseFollowingContext } from './sent-message'
 
 // Every test here renders a transcript and waits for the details read and
@@ -58,7 +60,7 @@ function row(status: ActivityStatus = 'completed', overrides: Partial<ChatMessag
 }
 
 /** Owns which rows are open, as the conversation does: one stable toggle for every row. */
-function Transcript({ messages, sessionId }: { messages: ChatMessage[]; sessionId: string }) {
+function Transcript({ messages, sessionId, uiV2 }: { messages: ChatMessage[]; sessionId: string; uiV2?: boolean }) {
   const [open, setOpen] = useState<string[]>([])
   const toggle = useCallback((id: string) => {
     setOpen((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id])
@@ -74,6 +76,7 @@ function Transcript({ messages, sessionId }: { messages: ChatMessage[]; sessionI
           message={message}
           onToggle={toggle}
           sessionId={sessionId}
+          uiV2={uiV2}
         />
       ))}
     </>
@@ -81,16 +84,16 @@ function Transcript({ messages, sessionId }: { messages: ChatMessage[]; sessionI
 }
 
 /** Each transcript is a session of its own, so no test reads another's cached call. */
-function renderTranscript(messages: ChatMessage[], pauseFollowing = () => {}) {
+function renderTranscript(messages: ChatMessage[], pauseFollowing = () => {}, initialUiV2 = false) {
   session += 1
   const sessionId = `session-${session}`
-  const tree = (next: ChatMessage[]) => (
+  const tree = (next: ChatMessage[], uiV2: boolean) => (
     <PauseFollowingContext.Provider value={pauseFollowing}>
-      <Transcript messages={next} sessionId={sessionId} />
+      <Transcript messages={next} sessionId={sessionId} uiV2={uiV2} />
     </PauseFollowingContext.Provider>
   )
-  const view = render(tree(messages))
-  return { sessionId, rerender: (next: ChatMessage[]) => view.rerender(tree(next)) }
+  const view = render(tree(messages, initialUiV2))
+  return { sessionId, rerender: (next: ChatMessage[], uiV2 = initialUiV2) => view.rerender(tree(next, uiV2)) }
 }
 
 const toggleFor = (name: RegExp) => screen.getByRole('button', { name })
@@ -105,6 +108,22 @@ describe('ActivityRow', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView
     delete (navigator as Partial<Navigator> & { clipboard?: Clipboard }).clipboard
     delete (document as Partial<Document>).execCommand
+  })
+
+  it('keeps completed activity identifiable without a visible status pill in v2', async () => {
+    const message = row()
+    const { rerender } = renderTranscript([message])
+    const toggle = toggleFor(/^Completed: Bash · Run the activity tests/)
+    expect(within(toggle).queryByText('Completed')).not.toBeInTheDocument()
+
+    rerender([message], true)
+    expect(within(toggle).queryByText('Completed')).not.toBeInTheDocument()
+    expect(toggle).toHaveAccessibleName(/^Completed: Bash/)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText(output, raw)).toBeVisible()
   })
 
   it('opens a tool row onto its complete call and closes it again, reading the call once', async () => {
@@ -271,13 +290,19 @@ describe('ActivityRow', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
     renderTranscript([row('completed')])
-    fireEvent.click(toggleFor(/^Completed: Bash/))
+    await act(async () => { fireEvent.click(toggleFor(/^Completed: Bash/)) })
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy command' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command))
-    expect(await screen.findByRole('button', { name: 'Command copied' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Copy output' }))
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(output))
+    const copyCommand = screen.getByRole('button', { name: 'Copy command' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { fireEvent.click(copyCommand) })
+      expect(writeText).toHaveBeenCalledWith(command)
+      expect(screen.getByRole('button', { name: 'Command copied' })).toBeInTheDocument()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy output' })) })
+      expect(writeText).toHaveBeenLastCalledWith(output)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('copies over plain HTTP, where browsers withhold the Clipboard API', async () => {
@@ -289,13 +314,17 @@ describe('ActivityRow', () => {
     Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
     vi.mocked(getActivityDetail).mockResolvedValue(bashDetail())
     renderTranscript([row('completed')])
-    fireEvent.click(toggleFor(/^Completed: Bash/))
-    // A busy host can take past findByRole's 1s default to load and copy.
-    const copy = await screen.findByRole('button', { name: 'Copy output' })
+    await act(async () => { fireEvent.click(toggleFor(/^Completed: Bash/)) })
+    const copy = screen.getByRole('button', { name: 'Copy output' })
     copy.focus()
 
-    fireEvent.click(copy)
-    expect(await screen.findByRole('button', { name: 'Output copied' })).toHaveFocus()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => { fireEvent.click(copy) })
+      expect(screen.getByRole('button', { name: 'Output copied' })).toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
     expect(execCommand).toHaveBeenCalledExactlyOnceWith('copy')
     expect(copied).toBe(output)
     expect(document.getSelection()?.toString()).toBe('')
@@ -339,5 +368,58 @@ describe('ActivityRow', () => {
 
     view.rerender([structuredClone(first), { ...second, activityStatus: 'completed' }])
     expect(renders()).toBe(initial + 1)
+  })
+})
+
+describe('a running fold’s time so far', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
+    vi.setSystemTime(Date.parse('2026-09-04T16:05:00.000Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const call = (id: string, second: string, change: Partial<ChatMessage> = {}): ActivityNode => ({
+    message: {
+      id, role: 'activity', content: 'Bash\n$ ls', createdAt: `2026-09-04T16:00:${second}.000Z`,
+      activityStatus: 'completed', activityDurationMs: 1_000, ...change,
+    },
+    children: [],
+  })
+  const runningCall = (id: string, second: string) => call(id, second, {
+    activityStatus: 'running', activityDurationMs: undefined,
+  })
+  const fold = (nodes: ActivityNode[]) => (
+    <ActivityFold current={false} foldKey="b" label="Activity" onToggle={() => {}} open={false} summary={summarizeActivity(nodes)}>
+      {null}
+    </ActivityFold>
+  )
+
+  it('keeps counting on when earlier calls join the fold, rather than starting over', () => {
+    const running = runningCall('c', '20')
+    const view = render(fold([call('b', '10'), running]))
+    // Ten seconds logged by the owning computer, then thirty more on this page.
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+    })
+    expect(screen.getByText('40s')).toBeInTheDocument()
+
+    // A call from five seconds earlier is read in: the run is that much longer.
+    view.rerender(fold([call('a', '05'), call('b', '10'), running]))
+    expect(screen.getByText('45s')).toBeInTheDocument()
+  })
+
+  it('keeps ticking when a new log timestamp trails the time already shown', () => {
+    const first = call('b', '10')
+    const view = render(fold([first, runningCall('c', '20')]))
+    act(() => vi.advanceTimersByTime(30_500))
+    expect(screen.getByText('40s')).toBeInTheDocument()
+
+    view.rerender(fold([first, call('c', '20'), runningCall('d', '22')]))
+    expect(screen.getByText('40s')).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(500))
+    expect(screen.getByText('41s')).toBeInTheDocument()
   })
 })

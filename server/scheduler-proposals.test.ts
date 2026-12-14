@@ -7,7 +7,7 @@ import { NoopScheduleLauncher, SchedulerDispatcher } from './scheduler-dispatche
 
 const input = (name = 'Fictional review') => ({
   name, prompt: 'Review the fictional guide.',
-  target: { computerId: 'fictional-studio', folder: '/fictional/repo', provider: 'copilot' as const },
+  target: { computerId: 'fictional-studio', folder: '/fictional/repo', provider: 'copilot' as const, lifecycleGeneration: 'pair-a' },
   recurrence: { type: 'daily' as const, time: '09:00' },
   timezone: 'UTC',
 })
@@ -44,6 +44,19 @@ describe('durable schedule proposals', () => {
     expect((await restarted.approveProposal(proposal.id)).status).toBe('applied')
     expect(restarted.list()).toHaveLength(1)
     expect(restarted.list()[0].createdBy).toBe('oracle')
+  })
+
+  it('fails a previously persisted create proposal without a generation instead of binding it at approval', async () => {
+    const proposal = await store.propose({
+      operation: 'create', payload: { ...input(), target: { ...input().target, lifecycleGeneration: undefined } },
+    })
+    const restarted = new SchedulerStore(directory, { now: () => now })
+    await restarted.initialize()
+
+    await expect(restarted.approveProposal(proposal.id, false, (target) => ({ ...target, lifecycleGeneration: 'pair-b' })))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(restarted.proposal(proposal.id).status).toBe('failed')
+    expect(restarted.list()).toEqual([])
   })
 
   it('refuses revision drift at approval without applying any change', async () => {

@@ -5,7 +5,8 @@ import {
   CLOSED_SESSION_RETENTION_DAYS,
   closedSessionExpiresAt,
 } from '../shared/closed-sessions'
-import { DialogFrame } from './components/DialogFrame'
+import { DialogActions, DialogFrame } from './components/DialogFrame'
+import { usePreviewFeature } from './preview-features'
 import { computerTone, providerName, sessionKey, shortPath } from './session-presentation'
 
 // English like the rest of the interface, rather than the browser's language
@@ -46,6 +47,7 @@ function relative(at: number, now: number): string {
 export function CloseSessionDialog({
   session,
   recoverable,
+  openForks = 0,
   onCloseSession,
   onDelete,
   onCancel,
@@ -53,21 +55,35 @@ export function CloseSessionDialog({
   session: ManagedSession
   /** The owning computer keeps closed sessions to reopen. */
   recoverable: boolean
+  openForks?: number
   onCloseSession: () => void
   onDelete: () => void
   onCancel: () => void
 }) {
   const queued = session.queuedCount || session.queuedPrompts?.length || 0
+  const uiV2 = usePreviewFeature('uiV2')
+  const primary = recoverable ? (
+    // Enter closes, which Reopen undoes; a delete for good never starts focused.
+    <button autoFocus className="primary-button" onClick={onCloseSession} type="button">
+      Close session
+    </button>
+  ) : (
+    <button className="danger-button" onClick={onDelete} type="button">
+      <Trash2 aria-hidden="true" size={15} />
+      Delete permanently
+    </button>
+  )
+  const cancel = <button className="secondary-button" onClick={onCancel} type="button">Cancel</button>
   return (
     <DialogFrame
       className="close-session-dialog"
       eyebrow={session.computerName}
       onClose={onCancel}
-      title="Close session"
+      title={uiV2 && recoverable ? `Close “${session.title}”?` : 'Close session'}
     >
       {recoverable ? (
         <p className="close-session-dialog__message">
-          Close “{session.title}” on {session.computerName}? You can reopen it from
+          {!uiV2 ? `Close “${session.title}” on ${session.computerName}? ` : null}You can reopen it from
           Recently closed for {CLOSED_SESSION_RETENTION_DAYS} days.
           {queued > 0
             ? ` Its ${queued} queued message${queued === 1 ? ' is' : 's are'} discarded.`
@@ -79,22 +95,10 @@ export function CloseSessionDialog({
           {providerName(session.provider)} session and its history.
         </p>
       )}
-      <div className="close-session-dialog__actions">
-        {recoverable ? (
-          // Enter closes, which Reopen undoes; a delete for good never starts focused.
-          <button autoFocus className="primary-button" onClick={onCloseSession} type="button">
-            Close session
-          </button>
-        ) : (
-          <button className="danger-button" onClick={onDelete} type="button">
-            <Trash2 aria-hidden="true" size={15} />
-            Delete permanently
-          </button>
-        )}
-        <button className="secondary-button" onClick={onCancel} type="button">
-          Cancel
-        </button>
-      </div>
+      {openForks ? <p className="dialog-message">{openForks === 1 ? 'One fork will stay open.' : `${openForks} forks will stay open.`}</p> : null}
+      {uiV2 ? <DialogActions className="close-session-dialog__actions" primary={primary} cancel={cancel} /> : (
+        <div className="close-session-dialog__actions">{primary}{cancel}</div>
+      )}
       {recoverable ? (
         <div className="close-session-dialog__permanent">
           <p className="dialog-message">

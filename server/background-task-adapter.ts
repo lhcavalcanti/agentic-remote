@@ -110,7 +110,7 @@ function numberValue(value: unknown): number | undefined {
   return undefined
 }
 
-function statusValue(value: string): BackgroundTaskStatus {
+export function normalizeBackgroundTaskStatus(value: string): BackgroundTaskStatus {
   switch (value) {
     case 'queued':
     case 'running':
@@ -171,7 +171,7 @@ export function normalizeBackgroundTask(
   progress: CopilotTaskProgress | null | undefined,
   canCancel: boolean,
 ): BackgroundTask {
-  const status = statusValue(task.status)
+  const status = normalizeBackgroundTaskStatus(task.status)
   const executionMode =
     executionModeValue(task.executionMode) ||
     (task.type === 'shell' ? 'background' : undefined)

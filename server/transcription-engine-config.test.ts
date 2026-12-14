@@ -6,6 +6,7 @@ import {
   PARAKEET_MODEL_FILES,
   parakeetSetupFailureRecord,
   readTranscriptionEngineConfig,
+  transcriptionWorkerThreads,
 } from './transcription-engine-config.js'
 
 const dataDirectory = '/srv/agentic-remote'
@@ -189,6 +190,13 @@ describe('automatic transcription engine', () => {
       dataDirectory,
       8,
     )).toMatchObject({ engine: 'unavailable' })
+  })
+
+  it('gives a model chosen in Settings the configured threads, or the default where the setting is unusable', () => {
+    expect(transcriptionWorkerThreads({ AGENTIC_REMOTE_PARAKEET_THREADS: '2' }, 8)).toBe(2)
+    // Without Parakeet nothing else reads it, so it must not stop the server.
+    expect(transcriptionWorkerThreads({ AGENTIC_REMOTE_PARAKEET_THREADS: 'x' }, 8)).toBe(4)
+    expect(transcriptionWorkerThreads({}, 2)).toBe(2)
   })
 })
 

@@ -21,7 +21,7 @@ const DETAIL_READ_TIMEOUT_MS = 1000
 
 /** Optional push ingress: absent when the hub feature is off. */
 export interface NotificationRecorder {
-  hub(event: HubEvent, baseline?: boolean): Promise<void>
+  hub(event: HubEvent, baseline?: boolean, mutedAtEvent?: boolean | Promise<boolean>): Promise<void>
   oracle(event: ManagerEvent): Promise<void>
 }
 
@@ -47,14 +47,15 @@ export class NotificationCenterService implements NotificationRecorder {
     },
   ) {}
 
-  hub(event: HubEvent, baseline = false): Promise<void> {
+  hub(event: HubEvent, baseline = false, mutedAtEvent?: boolean | Promise<boolean>): Promise<void> {
     const existing = this.admissions.get(event)
     if (existing) return existing
     const snapshot = structuredClone(event)
     const scheduled = snapshot.type === 'session.upserted' && this.options.isScheduledSession?.(snapshot.session) === true
-    const muted = event.type === 'session.upserted' &&
-      this.options.mutedSessions().includes(`${event.session.computerId}:${event.session.id}`)
-    const ingest = () => this.enqueue(() => this.store.ingest((cursors) =>
+    const mutedAtIngress = event.type === 'session.upserted'
+      ? mutedAtEvent ?? this.options.mutedSessions().includes(`${event.session.computerId}:${event.session.id}`)
+      : false
+    const ingest = (muted: boolean) => this.enqueue(() => this.store.ingest((cursors) =>
       classifyHubNotification(snapshot, cursors, this.now(), baseline, scheduled)
         .filter((record) => this.inApp(record))
         .map((record) => ({ ...record, muted: record.muted || muted }))))
@@ -69,15 +70,16 @@ export class NotificationCenterService implements NotificationRecorder {
         (!baseline || snapshot.session.status === 'running')
         ? this.detail(computerId, sessionId) : undefined
       const previous = this.sessions.get(key)
-      if (!previous && !detailRead) admitted = ingest()
+      if (!previous && !detailRead && typeof mutedAtIngress === 'boolean') admitted = ingest(mutedAtIngress)
       else {
+        // A pending mute or detail read only blocks this session's records.
         admitted = (previous ?? Promise.resolve()).then(async () => {
-          const detail = await detailRead
+          const [detail, muted] = await Promise.all([detailRead, mutedAtIngress])
           if (detail && detail.status === snapshot.session.status &&
               (detail.revision !== undefined && snapshot.session.revision !== undefined
                 ? detail.revision === snapshot.session.revision
                 : detail.updatedAt === snapshot.session.updatedAt)) snapshot.session.messages = detail.messages
-          await ingest()
+          await ingest(muted)
         })
         const settled = admitted.catch(() => undefined)
         this.sessions.set(key, settled)
@@ -85,7 +87,7 @@ export class NotificationCenterService implements NotificationRecorder {
           if (this.sessions.get(key) === settled) this.sessions.delete(key)
         })
       }
-    } else admitted = ingest()
+    } else admitted = ingest(false)
     this.admissions.set(event, admitted)
     return admitted
   }

@@ -12,6 +12,8 @@ import type { DndContext, DragEndEvent } from '@dnd-kit/core'
 import type { AgentProviderCapability, ManagedSession, QueuedPrompt, SlashCommand } from '../../shared/contracts'
 import type { HeldQueue } from '../held-messages'
 import type { SessionResourceTab } from '../session-resource-commands'
+import type { ListeningLevelSource } from '../dictation/level'
+import type { ListeningVisualChoice } from '../dictation/listening-visual-setting'
 
 export type ComposerAttachment = {
   id: string
@@ -31,6 +33,7 @@ export type ComposerAttachment = {
 export type ComposerDictation = {
   status: 'connecting' | 'listening' | 'finishing'
   seconds: number
+  visual?: { variant: ListeningVisualChoice; source: ListeningLevelSource }
 }
 
 export type ComposerProps = {
@@ -67,6 +70,7 @@ export type ComposerProps = {
   recordingSeconds: number
   /** Live dictation into this composer, while it runs. */
   dictation?: ComposerDictation
+  dictationMicRef?: RefObject<HTMLButtonElement | null>
   cancelling: boolean
   readonlyResourceCommand?: { tab: SessionResourceTab; filter: string }
   composerDraftRecovered: boolean

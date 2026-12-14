@@ -9,10 +9,10 @@ import { FolderPicker } from './FolderPicker'
 
 export type ScheduleDefinition = ReturnType<typeof editableSchedule>
 
-export function newSchedule(computerId: string): ScheduleDefinition {
+export function newSchedule(computerId: string, lifecycleGeneration?: string): ScheduleDefinition {
   return {
     name: '', prompt: '', timezone: DEFAULT_SCHEDULE_TIMEZONE, recurrence: { type: 'daily', time: '09:00' },
-    target: { computerId, folder: '', provider: 'copilot', mode: 'autopilot', permissionPolicy: 'ask', folderTrust: 'ask' },
+    target: { computerId, ...(lifecycleGeneration ? { lifecycleGeneration } : {}), folder: '', provider: 'copilot', mode: 'autopilot', permissionPolicy: 'ask', folderTrust: 'ask' },
     workspace: 'checkout', catchUp: 'skip', overlap: 'skip', maxRuntimeMin: 60, notify: 'attention', enabled: true,
   }
 }
@@ -37,31 +37,39 @@ export function ScheduleForm({ initial, computers, editing, pending, saveError, 
   onSave(definition: ScheduleDefinition): Promise<void>
   onCancel(): void
 }) {
-  const [draft, setDraft] = useState(() => initial ?? newSchedule(computers.find((computer) => computer.isLocal)?.id ?? computers[0]?.id ?? ''))
+  const firstComputer = computers.find((computer) => computer.isLocal) ?? computers[0]
+  const [draft, setDraft] = useState(() => initial ?? newSchedule(firstComputer?.id ?? '', firstComputer?.lifecycleGeneration))
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState<string>()
   const [runtimeCatalog, setRuntimeCatalog] = useState<{
-    computerId: string; provider: ScheduleTarget['provider']; models?: RuntimeModelOption[]; error?: string
+    computerId: string; provider: ScheduleTarget['provider']; lifecycleGeneration?: string
+    models?: RuntimeModelOption[]; error?: string
   }>()
   const [step, setStep] = useState<'Details' | 'Target' | 'Policies'>('Details')
   const [clock] = useState(() => new Date())
   const { recurrence, target } = draft
   const providerError = scheduleProviderUnavailableReason(target.provider)
-  const targetPaired = computers.some((computer) => computer.id === target.computerId)
-  const catalog = runtimeCatalog?.computerId === target.computerId && runtimeCatalog.provider === target.provider ? runtimeCatalog : undefined
+  const selectedComputer = computers.find((computer) => computer.id === target.computerId)
+  const targetPaired = selectedComputer !== undefined
+  const lifecycleGeneration = selectedComputer?.lifecycleGeneration
+  const pairingCurrent = !lifecycleGeneration || target.lifecycleGeneration === lifecycleGeneration
+  const needsRetarget = !pairingCurrent
+  const catalog = targetPaired && runtimeCatalog?.computerId === target.computerId &&
+    runtimeCatalog.provider === target.provider && runtimeCatalog.lifecycleGeneration === lifecycleGeneration
+    ? runtimeCatalog : undefined
   const models = catalog?.models ?? []
   const modelsLoaded = catalog?.models !== undefined
   const modelsError = catalog?.error
   useEffect(() => {
     let active = true
-    const scope = { computerId: target.computerId, provider: target.provider }
+    const scope = { computerId: target.computerId, provider: target.provider, lifecycleGeneration }
     setRuntimeCatalog(scope)
     if (!targetPaired || providerError) return
     void getProviderRuntimeOptions(target.computerId, target.provider).then((options) => {
       if (active) setRuntimeCatalog({ ...scope, models: options.models })
     }).catch((caught) => { if (active) setRuntimeCatalog({ ...scope, error: scheduleError(caught) }) })
     return () => { active = false }
-  }, [target.computerId, target.provider, targetPaired, providerError])
+  }, [target.computerId, target.provider, targetPaired, providerError, lifecycleGeneration])
   const preview = useMemo(() => {
     try { return { dates: nextOccurrences(recurrence, draft.timezone, clock, 5), error: undefined } }
     catch (caught) { return { dates: [], error: caught instanceof Error ? caught.message : 'Invalid recurrence' } }
@@ -78,6 +86,11 @@ export function ScheduleForm({ initial, computers, editing, pending, saveError, 
     setError(undefined)
     if (providerError) { setStep('Target'); setError(providerError); return }
     if (!targetPaired) { setStep('Target'); setError('Choose a paired computer before saving this schedule.'); return }
+    if (!pairingCurrent) {
+      setStep('Target')
+      setError('This computer was paired again. Retarget the schedule before saving it.')
+      return
+    }
     if (!target.model && (target.effort || target.context === 'long_context')) {
       setStep('Target'); setError('Choose an explicit model for effort or long context, or reset those options to defaults.'); return
     }
@@ -143,10 +156,18 @@ export function ScheduleForm({ initial, computers, editing, pending, saveError, 
     <fieldset disabled={pending} hidden={step !== 'Target'}>
       <legend>Session target</legend>
       {!targetPaired && <p role="status" className="schedule-caption">This target computer is not paired. Choose a paired computer before saving.</p>}
+      {needsRetarget && <p role="alert" className="schedule-caption">
+        This target is pinned to an older pairing. Nothing will be delivered until you explicitly retarget it.
+        <button type="button" className="secondary-button" onClick={() => updateTarget('lifecycleGeneration', selectedComputer?.lifecycleGeneration)}>Retarget to current pairing</button>
+      </p>}
       {targetPaired && !target.model && <p className="schedule-caption">Use default effort and context, or select an explicit model for runtime overrides.</p>}
       <div className="schedule-grid">
         <label className="field">Computer<select className="dialog-select" value={target.computerId} onChange={(event) => {
-          update('target', { ...target, computerId: event.target.value, worktreeRoot: undefined, model: undefined, effort: undefined, context: undefined })
+          const computer = computers.find((entry) => entry.id === event.target.value)
+          update('target', {
+            ...target, computerId: event.target.value, lifecycleGeneration: computer?.lifecycleGeneration,
+            worktreeRoot: undefined, model: undefined, effort: undefined, context: undefined,
+          })
         }}>
           {!targetPaired && <option value={target.computerId} disabled>{target.computerId ? `${target.computerId} (not paired)` : 'Choose a paired computer'}</option>}
           {computers.map((computer) => <option key={computer.id} value={computer.id}>{computer.name} · {computer.isLocal ? 'Hub' : 'Node'}{computer.online ? '' : ' · Offline'}</option>)}</select></label>

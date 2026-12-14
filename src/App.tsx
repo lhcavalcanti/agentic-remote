@@ -12,9 +12,12 @@ import {
 } from 'react'
 import ReaderWorkspace, { READER_WIDTH_MIN } from './ReaderWorkspace'
 import { Composer } from './composer/Composer'
+import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
+import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
   activeComposerPastes,
   applyComposerEdit,
@@ -64,7 +67,10 @@ import {
 } from './app-shortcuts'
 import type { ShortcutBinding, ShortcutId } from './app-shortcuts'
 import { AppSettingsDialog } from './settings/AppSettingsDialog'
+import { SettingsPageNavigationContext } from './settings/settings-page-navigation'
 import { ShellNavigation } from './rail/ShellNavigation'
+import { DesktopRail } from './ui/v2/components/DesktopRail'
+import { PhoneNavBar, phoneSessionsId } from './ui/v2/components/PhoneNavBar'
 import { publishFeatureEvent } from './features/events'
 import { NotificationPanel } from './notifications/NotificationPanel'
 import { useNotifications } from './notifications/use-notifications'
@@ -72,6 +78,10 @@ import { readScheduleLink } from './notifications/schedule-link'
 import { HostMonitorView } from './host-monitor/HostMonitorView'
 import { SchedulerView } from './scheduler/SchedulerView'
 import { usePreviewFeature } from './preview-features'
+import { ConversationByline, ConversationResponding } from './ui/v2/components/ConversationByline'
+import { ConversationAttachmentParagraph } from './ui/v2/components/ConversationAttachment'
+import { remarkConversationAttachmentLines } from './ui/v2/conversation-attachments'
+import { ConversationPermission } from './ui/v2/components/ConversationPermission'
 import { emptyRuntimeSelection } from './settings/runtime-defaults'
 import { StatuslineControls } from './settings/StatuslineControls'
 import type {
@@ -80,10 +90,8 @@ import type {
 } from './settings/types'
 import { PreviewFeaturesProvider } from './PreviewFeaturesProvider'
 import {
-  coordinatedAuthoritativeRefresh,
   dispatchAuthoritativeRefresh,
   DreamerRefreshOwner,
-  waitUntilAuthoritativeRefresh,
 } from './OracleDreamer'
 import { isManagerEvent } from '../shared/manager'
 import type { ManagerClientDefaults, ManagerEvent, ManagerSessionRef } from '../shared/manager'
@@ -118,6 +126,7 @@ import {
   ArrowUp,
   Bell,
   BellOff,
+  Bookmark,
   BookOpen,
   Bot,
   ChevronDown,
@@ -130,8 +139,10 @@ import {
   FolderInput,
   FolderOpen,
   FileText,
+  GitFork,
   History,
   Layers,
+  ListTodo,
   LoaderCircle,
   Maximize2,
   Menu,
@@ -166,8 +177,20 @@ import {
   useSessionKnowledgeRoot,
 } from './use-session-knowledge-root'
 import { SessionActions } from './SessionActions'
+import { ActivityFold } from './ActivityFold'
+import { ActivityFocusHandoff } from './activity-focus'
 import { ActivityRow } from './ActivityRow'
 import { activityKindFromMessage, activityPresentation } from './activity-presentation'
+import {
+  activityFoldOpen,
+  type ActivityFoldState,
+  type ActivityFoldStates,
+  activityLayout,
+  itemCovering,
+  summarizeActivity,
+  transcriptItems,
+  type ActivityNode,
+} from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
 import { SessionRetentionSettings } from './SessionRetentionSettings'
@@ -181,6 +204,7 @@ import {
 } from './session-resource-commands'
 import {
   SessionNavigation,
+  SessionState,
   type PendingSessionCreation,
   type SessionCategoryActions,
 } from './SessionNavigation'
@@ -192,29 +216,33 @@ import {
 } from './SessionCategoryDialogs'
 import { useSessionCategories } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
+import { ListeningStage } from './dictation/ListeningVisual'
+import { useListeningVisual } from './dictation/listening-visual-setting'
 import { sessionListCollisions } from './session-list-collisions'
 import {
   applySessionCategoryChange,
   newSessionCategoryId,
   sessionCategoryName,
   sessionCategoryOf,
+  type SessionCategory,
   type SessionCategoryChange,
 } from '../shared/session-categories'
 import {
   categoryNewSession,
+  forkAncestorOf,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
   type SessionFilter,
 } from './session-navigation-view'
 import {
-  computerTone,
   executionModeName,
   orderSessionLane,
   pendingSessionPlacements,
   providerName,
   retainedSessionNotice,
   sessionKey,
+  sessionPresentation,
   shortPath,
   taskSnapshot,
 } from './session-presentation'
@@ -303,6 +331,7 @@ import {
   deleteSession,
   closeSession,
   executeCommand,
+  forkSession,
   getProviderRuntimeOptions,
   getPushSettings,
   getSession,
@@ -321,6 +350,7 @@ import {
   listDirectories,
   validateSessionDirectory,
   listSessionListing,
+  type SessionListing,
   listWorkspace,
   moveSessionToTmux,
   removeQueuedPrompt,
@@ -347,6 +377,7 @@ import {
   searchWorkspace,
   setSessionNotificationsMuted,
   transcribeAudio,
+  getTranscriptionOwner,
   uploadSessionFile,
 } from './api'
 import {
@@ -354,7 +385,16 @@ import {
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
-import { isHubUnreachable } from './hub-reachability'
+import {
+  hubReadErrorMessage,
+  isHubReadTimeout,
+  isHubReadUnavailable,
+  isHubUnreachable,
+  preferredRefreshFailure,
+  withinHubSnapshotTimeout,
+} from './hub-reachability'
+import { EVENT_SOCKET_MAX_RECONNECT_MS, eventReconnectDelay, HUB_EVENT_KEEPALIVE } from '../shared/event-socket'
+import { watchHubEventSocket } from './hub-event-watchdog'
 import { SignInExpiredNotice } from './SignInExpiredNotice'
 import { innermostDialogFrame, subscribeDialogFrames } from './components/dialog-stack'
 import {
@@ -398,7 +438,7 @@ import {
   type KnowledgeFolders,
 } from './knowledge-tree'
 import { composerMaximumHeight } from './composer-sizing'
-import { appKeyboardOpen, appViewportGeometry } from './app-viewport'
+import { appKeyboardOpen, appViewportGeometry, appViewportSettleDelays, resetStandaloneDocumentScroll } from './app-viewport'
 import {
   activatePwaUpdate,
   clearSessionPushNotifications,
@@ -436,14 +476,15 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { BackgroundTasksStatus } from './features/background-tasks/BackgroundTasksStatus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
   StaleInteractionRecoveryCard,
   UserInputCard,
 } from './features/prompts/PromptCards'
-import { NewSessionDialog } from './session-setup/NewSessionDialog'
+import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewSessionDialog'
+import { ForkOrigin, ForkSessionDialog } from './session-setup/ForkSessionDialog'
+import type { ForkSessionInput } from '../shared/session-fork'
 import { RuntimeDialog } from './session-setup/RuntimeDialog'
 import {
   compactTokens,
@@ -467,6 +508,7 @@ import {
   resumeHeldDelivery,
   settleHeldDelivery,
   takeHeldMessage,
+  type CapturedPairing,
   type HeldDeliveryOutcome,
   type HeldMessage,
   type HeldQueues,
@@ -606,6 +648,7 @@ function newLaunchId(): string {
 
 /** A held message on its way to the session it was written for. */
 type HeldSubmission = { session: ManagedSession; message: HeldMessage }
+const retiredPairingMessage = 'The computer pairing changed. Start a new session to use the current pairing.'
 /** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 
@@ -636,14 +679,14 @@ function clampSidebarWidth(value: number): number {
   return Math.min(Math.max(Math.round(value), SIDEBAR_WIDTH_MIN), SIDEBAR_WIDTH_MAX)
 }
 
-function readStoredSidebarWidth(): number {
+function readStoredSidebarWidth(): number | undefined {
   try {
     const stored = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
     return Number.isFinite(stored) && stored > 0
       ? clampSidebarWidth(stored)
-      : SIDEBAR_WIDTH_DEFAULT
+      : undefined
   } catch {
-    return SIDEBAR_WIDTH_DEFAULT
+    return undefined
   }
 }
 
@@ -700,6 +743,8 @@ function clearStored(key: string): void {
   }
 }
 
+type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
+
 const settingNames: Record<SettingsProfileKey, string> = {
   appearance: 'Appearance',
   accent: 'Accent',
@@ -714,6 +759,8 @@ const settingNames: Record<SettingsProfileKey, string> = {
   previewFeatures: 'Preview features',
   schedulerAllowAllForOracle: 'Oracle schedule permissions',
   displayName: 'Display name',
+  transcriptionOwner: 'Dictation and transcription computer',
+  conversationOwner: 'Conversation computer',
 }
 
 /** Storage that may be blocked outright, as some private modes do. */
@@ -775,13 +822,14 @@ function settingsNotice(state: SettingsProfileState): string | undefined {
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
   if (typeof window === 'undefined') {
-    return { height: 800, offsetTop: 0 }
+    return { fillsWindow: false, fillsScreen: false, height: 800, offsetTop: 0 }
   }
   const viewport = window.visualViewport
   return appViewportGeometry({
     innerHeight: window.innerHeight,
     visualHeight: viewport?.height,
     visualOffsetTop: viewport?.offsetTop,
+    layoutWidth: document.documentElement.clientWidth || window.innerWidth,
     standalone: installedAsApp(),
     keyboardOpen,
   })
@@ -1361,6 +1409,7 @@ type VisibleKnowledgePanelMode = Exclude<KnowledgePanelMode, 'hidden'>
 type LocationSelection = {
   selection?: string
   file?: string
+  readLaterList?: boolean
 }
 
 /** Panel state when no session is selected, so roots stay browsable. */
@@ -1379,6 +1428,7 @@ function readSelectionFromLocation(): LocationSelection {
   return {
     selection,
     file: selection ? parameters.get('file') || undefined : undefined,
+    readLaterList: !selection && window.history.state?.readLaterList === true,
   }
 }
 
@@ -1810,17 +1860,22 @@ function sameMessage(left: ChatMessage, right: ChatMessage): boolean {
 
 const TranscriptMessage = memo(function TranscriptMessage({
   message,
+  provider,
+  uiV2,
 }: {
   message: ChatMessage
+  provider?: AgentProvider
+  uiV2: boolean
 }) {
+  const compactPrompt = uiV2 && message.role === 'user'
   const body = message.content ? (
     <ReactMarkdown
-      components={mermaidComponents}
-      remarkPlugins={[remarkGfm, remarkSafeBreaks]}
+      components={compactPrompt ? conversationPromptMarkdownComponents : mermaidComponents}
+      remarkPlugins={compactPrompt ? conversationPromptMarkdownPlugins : [remarkGfm, remarkSafeBreaks]}
     >
       {message.content}
     </ReactMarkdown>
-  ) : (
+  ) : uiV2 ? null : (
     <span className="typing-indicator">
       <i />
       <i />
@@ -1829,18 +1884,23 @@ const TranscriptMessage = memo(function TranscriptMessage({
   )
   return (
     <article className={`message message--${message.role}`} key={message.id}>
-      <div className="message__metadata">
-        <span className="message__label">
-          {message.role === 'user'
-            ? 'You'
-            : message.role === 'notice'
-              ? 'Command'
-              : 'Agent'}
-        </span>
+      <div className={compactPrompt ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
+        {uiV2 ? (
+          <ConversationByline role={message.role} provider={provider} />
+        ) : (
+          <span className="message__label">
+            {message.role === 'user'
+              ? 'You'
+              : message.role === 'notice'
+                ? 'Command'
+                : 'Agent'}
+          </span>
+        )}
         <MessageTime value={message.createdAt} />
+        {uiV2 && message.role === 'assistant' && message.streaming ? <ConversationResponding /> : null}
       </div>
       {message.role === 'user' ? (
-        <SentMessageContent className="message__content" content={message.content}>
+        <SentMessageContent className="message__content" content={message.content} compact={compactPrompt}>
           {body}
         </SentMessageContent>
       ) : (
@@ -1848,21 +1908,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
       )}
     </article>
   )
-}, (previous, next) => sameMessage(previous.message, next.message))
+}, (previous, next) => previous.uiV2 === next.uiV2 && previous.provider === next.provider &&
+  sameMessage(previous.message, next.message))
 
 /**
  * A message the terminal took that Copilot has not logged yet. Typed while it
  * is mid-response, Copilot holds it as pending and logs it only when the turn
  * reaches it, so it is shown here, sent, until the transcript has it.
  */
-function PendingEchoMessage({ content }: { content: string }) {
+const PendingEchoMessage = memo(function PendingEchoMessage({ content, uiV2 }: { content: string; uiV2: boolean }) {
   return (
     <article
       aria-label="Your message was sent to the terminal and is waiting for the agent"
       className="message message--user message--pending"
     >
-      <div className="message__metadata">
-        <span className="message__label">You</span>
+      <div className={uiV2 ? 'message__metadata message__metadata--compact' : 'message__metadata'}>
+        {uiV2 ? <ConversationByline role="user" /> : <span className="message__label">You</span>}
         <span
           className="message__pending"
           title="Sent to the terminal. Copilot takes it in when the current step finishes."
@@ -1870,12 +1931,17 @@ function PendingEchoMessage({ content }: { content: string }) {
           Pending in terminal
         </span>
       </div>
-      <SentMessageContent className="message__content message__content--plain" content={content}>
-        {content}
+      <SentMessageContent className={uiV2 ? 'message__content' : 'message__content message__content--plain'}
+        content={content} compact={uiV2}>
+        {uiV2 ? (
+          <ReactMarkdown components={conversationPromptMarkdownComponents} remarkPlugins={conversationPromptMarkdownPlugins}>
+            {content}
+          </ReactMarkdown>
+        ) : content}
       </SentMessageContent>
     </article>
   )
-}
+})
 
 /**
  * The transcript is the largest thing on screen and does not change while the
@@ -1919,6 +1985,21 @@ function releaseClosedActivityRows(
   return released
 }
 
+/** Release the pin, not the choice to close a fold around an open call. */
+function releasePinnedActivityFolds(
+  sessions: Record<string, ActivityFoldStates>,
+): Record<string, ActivityFoldStates> {
+  let released = sessions
+  for (const [key, folds] of Object.entries(sessions)) {
+    if (!Object.values(folds).includes('closed-pinned')) continue
+    if (released === sessions) released = { ...sessions }
+    released[key] = Object.fromEntries(
+      Object.entries(folds).map(([id, state]) => [id, state === 'closed-pinned' ? 'closed' : state]),
+    )
+  }
+  return released
+}
+
 const ConversationMessages = memo(function ConversationMessages({
   messages: allMessages,
   messagesStart = 0,
@@ -1934,6 +2015,10 @@ const ConversationMessages = memo(function ConversationMessages({
   sessionId,
   activityRows,
   onToggleActivity,
+  activityFolds,
+  onToggleActivityFold,
+  provider,
+  uiV2,
 }: {
   // The transcript held, which starts `messagesStart` rows into the whole one.
   messages: ChatMessage[]
@@ -1960,6 +2045,12 @@ const ConversationMessages = memo(function ConversationMessages({
   activityRows?: ActivityRowStates
   // Whether the row came along past the cut, so a closed one can be kept.
   onToggleActivity: (messageId: string, pastWindow: boolean) => void
+  // The folds the reader has opened or closed, held by the conversation for
+  // the same reason as `showAll`.
+  activityFolds?: ActivityFoldStates
+  onToggleActivityFold: (key: string, state: ActivityFoldState) => void
+  provider?: AgentProvider
+  uiV2: boolean
 }) {
   const cut = showAll
     ? 0
@@ -1973,34 +2064,57 @@ const ConversationMessages = memo(function ConversationMessages({
   // it can be brought back into view. The parent of a visible child is a
   // third, or the child is lifted out of the group it belongs to and read as
   // work of its own. Rows from before the held ones are looked for too, among
-  // those the hub carried with them.
+  // those the hub carried with them. A fold comes along whole whenever any of
+  // its rows does, so it is never drawn in part, and so does one wholly
+  // before the cut that the reader opened, or closed there, as a row is. How
+  // rows nest and fold is worked out over everything held, in order, so a row
+  // drawn without what stood between it and its neighbours still nests and
+  // folds as it did beside them.
   const before = carriedMessages?.length
     ? [...carriedMessages, ...allMessages.slice(0, cut)]
     : cut ? allMessages.slice(0, cut) : []
+  const layout = activityLayout(allMessages, { carried: carriedMessages, keys: activityFolds })
+  const pastWindowFolds = new Set<string>()
   const carried: ChatMessage[] = []
   if (before.length > 0) {
-    const wanted = new Set<string>()
-    for (const message of tail) {
-      if (message.role === 'activity' && message.activityGroupId) {
-        wanted.add(message.activityGroupId)
+    const earlier = new Set(before.map((message) => message.id))
+    const inOrder = new Set(tail.map((message) => message.id))
+    const drawn = new Set(inOrder)
+    for (const message of before) {
+      if (
+        message.role === 'activity' &&
+        (message.activityStatus === 'running' ||
+          (activityRows !== undefined && Object.hasOwn(activityRows, message.id)))
+      ) {
+        drawn.add(message.id)
       }
     }
-    for (let index = before.length - 1; index >= 0; index -= 1) {
-      const message = before[index]
-      if (message.role !== 'activity') {
-        continue
-      }
-      if (
-        message.activityStatus === 'running' ||
-        (activityRows !== undefined && Object.hasOwn(activityRows, message.id)) ||
-        wanted.has(message.id)
-      ) {
-        carried.unshift(message)
-        // Groups nest, so the parent's own parent is needed as well.
-        if (message.activityGroupId) {
-          wanted.add(message.activityGroupId)
+    for (let grew = true; grew;) {
+      grew = false
+      // Groups nest, so a row's parent comes with it, and that parent's own;
+      // the set's walk takes in each parent as it is added.
+      for (const id of drawn) {
+        const parent = layout.parents.get(id)
+        if (parent !== undefined && !drawn.has(parent)) {
+          drawn.add(parent)
+          grew = true
         }
       }
+      for (const [key, ids] of layout.members) {
+        if (!ids.some((id) => earlier.has(id))) continue
+        const state = activityFolds?.[key]
+        const kept = state === 'open' || state === 'closed-pinned'
+        if (!kept && !ids.some((id) => drawn.has(id))) continue
+        for (const id of ids) {
+          if (drawn.has(id)) continue
+          drawn.add(id)
+          grew = true
+        }
+        if (kept && !ids.some((id) => inOrder.has(id))) pastWindowFolds.add(key)
+      }
+    }
+    for (const message of before) {
+      if (message.role === 'activity' && drawn.has(message.id)) carried.push(message)
     }
   }
   // The rows that came along as last drawn, read when one is toggled. One
@@ -2009,21 +2123,49 @@ const ConversationMessages = memo(function ConversationMessages({
   useLayoutEffect(() => {
     carriedRef.current = carried
   })
+  // Folds the reader has not touched that are open only around a call they
+  // have open, by each call inside, as last drawn, outermost first. Toggling
+  // one of those calls keeps all of them open, so closing the call does not
+  // fold it from under the reader.
+  const heldOpenRef = useRef(new Map<string, string[]>())
+  // A fold closed past the cut stays pinned until the reader leaves.
+  const pastWindowFoldsRef = useRef(pastWindowFolds)
+  const toggleFold = useCallback(
+    (key: string, open: boolean) =>
+      onToggleActivityFold(key, open ? 'open' : pastWindowFoldsRef.current.has(key) ? 'closed-pinned' : 'closed'),
+    [onToggleActivityFold],
+  )
   const toggleActivity = useCallback(
-    (messageId: string) =>
+    (messageId: string) => {
+      for (const fold of heldOpenRef.current.get(messageId) ?? []) {
+        onToggleActivityFold(fold, 'open')
+      }
       onToggleActivity(
         messageId,
         carriedRef.current.some((message) => message.id === messageId),
-      ),
-    [onToggleActivity],
+      )
+    },
+    [onToggleActivity, onToggleActivityFold],
   )
+  // A line that had keyboard focus and is drawn anew in an update hands it to
+  // what stands for its call now; whatever is not taken goes with the update.
+  const focusHandoffRef = useRef<readonly string[] | undefined>(undefined)
+  useLayoutEffect(() => {
+    focusHandoffRef.current = undefined
+  })
   // Earlier rows go in above the reader, who stays on what they were reading:
   // the row they had at the top keeps its place on screen, however long the
   // rows above it turn out to be and however late a page arrives.
   const stackRef = useRef<HTMLDivElement>(null)
   const anchorIndexRef = useRef<number | undefined>(undefined)
+  const anchorRunKeyRef = useRef<string | undefined>(undefined)
+  // The first row drawn in order, and where each drawn row stands among what
+  // is drawn: a row may come to stand in a fold once earlier rows go in.
+  const anchorIdRef = useRef<string | undefined>(undefined)
+  const drawnAtRef = useRef<ReadonlyMap<string, number>>(new Map())
   const scrollAnchorRef = useRef<{
     element: Element
+    messageId?: string
     top: number
     start: number
     expanded: boolean
@@ -2044,7 +2186,7 @@ const ConversationMessages = memo(function ConversationMessages({
     if (timeline && element) {
       const viewTop = () => element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
       const remembered = {
-        element, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
+        element, messageId: anchorIdRef.current, top: viewTop(), start: messagesStart, expanded: showAll, loaded: false,
         release: () => timeline.removeEventListener('scroll', follow),
       }
       // The reader may scroll while a page loads; their place then is the one kept.
@@ -2052,70 +2194,25 @@ const ConversationMessages = memo(function ConversationMessages({
       timeline.addEventListener('scroll', follow, { passive: true })
       scrollAnchorRef.current = remembered
     }
-    if (revealsHeld) onShowAll()
-    else onLoadEarlier?.()
-  }
-  useLayoutEffect(() => {
-    const remembered = scrollAnchorRef.current
-    if (!remembered) return
-    const timeline = stackRef.current?.closest('.timeline')
-    if (!timeline || !remembered.element.isConnected) {
-      releaseScrollAnchor()
+    if (revealsHeld) {
+      onShowAll()
       return
     }
-    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
-      const top = remembered.element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
-      timeline.scrollTop += top - remembered.top
-      releaseScrollAnchor()
-    } else if (loadingEarlier) {
-      remembered.loaded = true
-    } else if (remembered.loaded) {
-      // The page did not land: nothing moved.
-      releaseScrollAnchor()
+    const key = anchorRunKeyRef.current
+    if (key && !(activityFolds && Object.hasOwn(activityFolds, key))) {
+      onToggleActivityFold(key, 'anchored')
     }
-  })
+    onLoadEarlier?.()
+  }
   // Everything from the start of the transcript up to the rows drawn in order,
   // less the ones that came along with them.
   const hidden = messagesStart + cut - carried.length
   const messages = carried.length ? [...carried, ...tail] : tail
-  const activityMessages = new Map(
-    messages
-      .filter((message) => message.role === 'activity')
-      .map((message) => [message.id, message]),
-  )
-  const activityIndexes = new Map(
-    messages
-      .map((message, index) => [message.id, index] as const)
-      .filter(([id]) => activityMessages.has(id)),
-  )
-  const activityChildren = new Map<string, ChatMessage[]>()
-  const groupedActivityIds = new Set<string>()
-  for (const [parentId, parentIndex] of activityIndexes) {
-    // A child can own activity of its own, and those entries are grouped under
-    // it rather than this parent. Walking over them keeps the parent's later
-    // tools in its group instead of stopping at the first nested one and
-    // leaving them at the top level.
-    const owned = new Set<string>([parentId])
-    for (let index = parentIndex + 1; index < messages.length; index += 1) {
-      const message = messages[index]
-      if (
-        !message ||
-        message.role !== 'activity' ||
-        !message.activityGroupId ||
-        !owned.has(message.activityGroupId)
-      ) {
-        break
-      }
-      owned.add(message.id)
-      if (message.activityGroupId !== parentId) {
-        continue
-      }
-      const children = activityChildren.get(parentId) || []
-      children.push(message)
-      activityChildren.set(parentId, children)
-      groupedActivityIds.add(message.id)
-    }
-  }
+  // Calls in a row fold into one line, and so do the calls inside an agent or
+  // a skill, under its row. Runs are found over the whole held transcript, so
+  // a row carried from before the cut folds only with the calls it ran beside.
+  const items = transcriptItems(messages, layout)
+  const heldOpen = new Map<string, string[]>()
   const activityRow = (message: ChatMessage, key?: string): ReactNode => (
     <ActivityRow
       computerId={computerId}
@@ -2125,27 +2222,56 @@ const ConversationMessages = memo(function ConversationMessages({
       message={message}
       onToggle={toggleActivity}
       sessionId={sessionId}
+      uiV2={uiV2}
     />
   )
-  const renderActivity = (message: ChatMessage): ReactNode => {
-    const children = activityChildren.get(message.id) || []
+  const activityFold = (
+    key: string,
+    nodes: readonly ActivityNode[],
+    label: string,
+    nested: boolean,
+  ): ReactNode => {
+    const summary = summarizeActivity(nodes)
+    const open = activityFoldOpen(key, summary.ids, activityFolds, activityRows)
+    const state = activityFolds?.[key]
+    if (open && (state === undefined || state === 'anchored')) {
+      for (const id of summary.ids) heldOpen.set(id, [...(heldOpen.get(id) ?? []), key])
+    }
+    return (
+      <ActivityFold
+        current={!open && currentToolId !== undefined && summary.ids.includes(currentToolId)}
+        foldKey={key}
+        key={key}
+        label={label}
+        nested={nested}
+        onToggle={toggleFold}
+        open={open}
+        summary={summary}
+        uiV2={uiV2}
+      >
+        {/* Folded calls are not drawn at all, however many there are. */}
+        {open ? nodes.map((node) => renderActivity(node)) : null}
+      </ActivityFold>
+    )
+  }
+  const renderActivity = (node: ActivityNode): ReactNode => {
+    const { message, children } = node
     if (children.length === 0) {
       return activityRow(message, message.id)
     }
     const kind = activityKindFromMessage(message)
     const groupLabel =
       kind === 'skill' ? 'Skill' : kind === 'agent' ? 'Agent' : 'Activity'
+    const name = activityPresentation(message).name
     return (
       <div
-        aria-label={`${groupLabel} ${
-          activityPresentation(message).name
-        } activity group`}
+        aria-label={`${groupLabel} ${name} activity group`}
         className="activity-group"
         key={message.id}
       >
         {activityRow(message)}
         <div className="activity-group__children">
-          {children.map((child) => renderActivity(child))}
+          {activityFold(message.id, children, `Activity in ${name}`, true)}
         </div>
       </div>
     )
@@ -2170,37 +2296,87 @@ const ConversationMessages = memo(function ConversationMessages({
       </button>,
     )
   }
-  // The first row drawn in order, rather than one carried along: it is where
-  // the reader is when earlier rows go in above it.
+  // What holds the first row drawn in order, rather than one carried along,
+  // a fold that started before it included: it is where the reader is when
+  // earlier rows go in above it.
+  const anchorItem = carried.length < messages.length ? itemCovering(items, carried.length) : undefined
   let anchor: number | undefined
-  for (const [index, message] of messages.entries()) {
-    if (message.role === 'activity') {
-      if (groupedActivityIds.has(message.id)) {
-        continue
+  let anchorRunKey: string | undefined
+  const drawnAt = new Map<string, number>()
+  const standsAt = (node: ActivityNode, at: number) => {
+    drawnAt.set(node.message.id, at)
+    for (const child of node.children) standsAt(child, at)
+  }
+  for (const [position, item] of items.entries()) {
+    if (position === anchorItem) anchor = rendered.length
+    if (item.kind === 'message') {
+      drawnAt.set(item.message.id, rendered.length)
+      rendered.push(
+        <TranscriptMessage key={item.message.id} message={item.message} provider={provider} uiV2={uiV2} />,
+      )
+    } else if (item.kind === 'call') {
+      standsAt(item.node, rendered.length)
+      rendered.push(renderActivity(item.node))
+    } else {
+      for (const node of item.nodes) standsAt(node, rendered.length)
+      rendered.push(activityFold(item.key, item.nodes, 'Activity', false))
+      // A run starting where the held messages do grows as earlier ones are
+      // read; keep its key, and so its place, without changing its disclosure.
+      if (position === anchorItem && layout.members.get(item.key)?.[0] === allMessages[0]?.id) {
+        anchorRunKey = item.key
       }
-      if (anchor === undefined && index >= carried.length) anchor = rendered.length
-      rendered.push(renderActivity(message))
-      continue
     }
-    if (anchor === undefined && index >= carried.length) anchor = rendered.length
-    rendered.push(
-      <TranscriptMessage key={message.id} message={message} />,
-    )
   }
   for (const echo of pendingEchoes) {
     rendered.push(
-      <PendingEchoMessage content={echo.content} key={echo.id} />,
+      <PendingEchoMessage content={echo.content} key={echo.id} uiV2={uiV2} />,
     )
   }
+  const anchorId = carried.length < messages.length ? messages[carried.length]!.id : undefined
   useLayoutEffect(() => {
     anchorIndexRef.current = anchor
+    anchorRunKeyRef.current = anchorRunKey
+    anchorIdRef.current = anchorId
+    drawnAtRef.current = drawnAt
+    heldOpenRef.current = heldOpen
+    pastWindowFoldsRef.current = pastWindowFolds
   })
-  return <div className="message-stack" ref={stackRef}>{rendered}</div>
+  // Once earlier rows are in, the row the reader was at goes back to where it
+  // stood on screen, or what stands for it now if it was drawn anew, as a
+  // call earlier calls fold into a run with is.
+  useLayoutEffect(() => {
+    const remembered = scrollAnchorRef.current
+    if (!remembered) return
+    const timeline = stackRef.current?.closest('.timeline')
+    const at = remembered.messageId === undefined ? undefined : drawnAtRef.current.get(remembered.messageId)
+    const element = remembered.element.isConnected
+      ? remembered.element
+      : at === undefined ? undefined : stackRef.current?.children[at]
+    if (!timeline || !element) {
+      releaseScrollAnchor()
+      return
+    }
+    if (messagesStart !== remembered.start || showAll !== remembered.expanded) {
+      const top = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top
+      timeline.scrollTop += top - remembered.top
+      releaseScrollAnchor()
+    } else if (loadingEarlier) {
+      remembered.loaded = true
+    } else if (remembered.loaded) {
+      // The page did not land: nothing moved.
+      releaseScrollAnchor()
+    }
+  })
+  return (
+    <ActivityFocusHandoff.Provider value={focusHandoffRef}>
+      <div className="message-stack" ref={stackRef}>{rendered}</div>
+    </ActivityFocusHandoff.Provider>
+  )
 })
 
 function EmptyConversation({ onCreate, onKnowledge }: {
   onCreate: () => void
-  onKnowledge: () => void
+  onKnowledge: (event: ReactMouseEvent<HTMLButtonElement>) => void
 }) {
   return (
     <div className="empty-state">
@@ -2796,6 +2972,9 @@ const mermaidComponents = {
     )
   }),
 }
+
+const conversationPromptMarkdownComponents = { ...mermaidComponents, p: ConversationAttachmentParagraph }
+const conversationPromptMarkdownPlugins = [remarkGfm, remarkConversationAttachmentLines, remarkSafeBreaks]
 
 /** The text of a fenced mermaid block, or nothing if that is not what it is. */
 function codeFenceProps(children: ReactNode) {
@@ -3786,6 +3965,17 @@ function fallbackSessionKey(
   return fallback ? sessionKey(fallback) : undefined
 }
 
+function canReadLater(session: ManagedSession | undefined): session is ManagedSession {
+  return Boolean(session && session.isOpen !== false && !session.archivedAt && !session.closedAt)
+}
+
+function findReadLaterFocusTarget(sidebar: HTMLElement | null, key: string | undefined) {
+  if (!sidebar || !key) return
+  const rows = sidebar.querySelectorAll<HTMLButtonElement>('.session-item__open[data-session-key]')
+  return Array.from(rows).find((button) => button.dataset.sessionKey === key) ??
+    sidebar.querySelector<HTMLElement>('.session-list__heading h2')
+}
+
 /** The session this browser last opened, as it remembered it. */
 function readStoredLastOpened(): string | undefined {
   const stored = readStoredOrder<unknown>(LAST_OPENED_STORAGE_KEY, undefined)
@@ -3826,10 +4016,13 @@ function startupSessionKey(
 // shown only if the hub stays unreachable this long after the page returned.
 const HUB_UNREACHABLE_GRACE_MS = 30_000
 const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
+const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
+  const uiV2 = usePreviewFeature('uiV2')
+  const listeningVisual = useListeningVisual(uiV2)
   const notificationPanel = usePreviewFeature('notificationPanel')
   const schedulerView = usePreviewFeature('schedulerView')
   const hostMonitorView = usePreviewFeature('hostMonitorView')
@@ -3850,6 +4043,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const managerListenersRef = useRef(new Set<(event: ManagerEvent) => void>())
   const [scheduleProposalEpoch, setScheduleProposalEpoch] = useState(0)
   const authoritativeRefreshRef = useRef<() => Promise<void>>(async () => undefined)
+  const pairingSnapshotRetry = useRef(false)
   const authoritativeRefreshGeneration = useRef(0)
   const [refreshState, setRefreshState] = useState<'fresh' | 'refreshing' | 'stale'>('fresh')
   const [refreshMessage, setRefreshMessage] = useState<string>()
@@ -3869,6 +4063,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [oracleFocusRequest, setOracleFocusRequest] = useState(0)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   const desktopLayout = viewportWidth > 960
+  const v2Desktop = uiV2 && desktopLayout
+  const v2Phone = uiV2 && !desktopLayout
+  const railWidth = desktopLayout ? (v2Desktop ? 56 : desktopRail ? 64 : 0) : 0
   // The open Oracle panel's width; the timeline dock moves beside it.
   const [oraclePanelWidth, setOraclePanelWidth] = useState<number>()
   const [oracleIndicator, setOracleIndicator] = useState<OracleIndicator>({
@@ -3877,6 +4074,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     unread: false,
     queued: 0,
   })
+  const phoneOracleOpen = v2Phone && oracleOpen && oracleIndicator.available
   const oracleControlRef = useRef<OracleControl | undefined>(undefined)
   const toggleOracle = useCallback(() => setOracleOpen((current) => !current), [])
   const changeOraclePlacement = useCallback((next: OraclePlacement) => {
@@ -3892,6 +4090,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     Record<string, BackgroundTaskSnapshot>
   >({})
   const [selectedKey, setSelectedKey] = useState<string>()
+  const [readLaterReveal, setReadLaterReveal] = useState<{
+    key: string
+    hidden: boolean
+    categoryId?: string
+    categoryCollapsed?: boolean
+  }>()
+  const readLaterFocusRef = useRef<string>(undefined)
+  const readLaterRequestRef = useRef<symbol>(undefined)
+  const stayInSessionListRef = useRef(Boolean(initialLocationSelection.current.readLaterList))
   const queuedDispatchInFlight = useRef(new Map<string, string>())
   const composerInitialReadFailure = useRef<string | undefined>(undefined)
   const initialComposerStorage = useRef<ComposerStorageSnapshot | undefined>(
@@ -3962,6 +4169,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [knowledgeMode, setKnowledgeModeState] = useState<KnowledgePanelMode>(
     () => readKnowledgeMode(initialLocationSelection.current.file),
   )
+  const knowledgePanelRef = useRef<HTMLElement>(null)
+  const knowledgeTriggerRef = useRef<HTMLButtonElement>(null)
+  const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
+  const knowledgeEntryRef = useRef<HTMLElement>(undefined)
+  const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -4097,13 +4309,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [activityRows, setActivityRows] = useState<
     Record<string, ActivityRowStates>
   >({})
-  // Another session opens at its end, so moving to one lets go of every
-  // closed row kept in place. Done while rendering, before anything is drawn
-  // with them.
+  // Which folded runs of calls the reader has opened or closed, by session.
+  const [activityFolds, setActivityFolds] = useState<
+    Record<string, ActivityFoldStates>
+  >({})
+  // Another session opens at its end, so moving to one releases the pins
+  // that kept older closed rows and folds visible. An explicit fold choice
+  // still wins over an open call inside it.
   const [activityRowsSession, setActivityRowsSession] = useState(selectedKey)
   if (activityRowsSession !== selectedKey) {
     setActivityRowsSession(selectedKey)
     setActivityRows((current) => releaseClosedActivityRows(current))
+    setActivityFolds(releasePinnedActivityFolds)
   }
   // Stable per session. A fresh closure on every render defeats the memo the
   // transcript relies on, so every keystroke in the composer would rebuild
@@ -4137,6 +4354,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         return { ...current, [selectedKey]: rows }
       })
+    },
+    [selectedKey],
+  )
+  const toggleSelectedActivityFold = useCallback(
+    (key: string, state: ActivityFoldState) => {
+      if (!selectedKey) {
+        return
+      }
+      setActivityFolds((current) => ({
+        ...current,
+        [selectedKey]: { ...current[selectedKey], [key]: state },
+      }))
     },
     [selectedKey],
   )
@@ -4252,6 +4481,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Whether the next selection change is the user navigating (a new history
   // entry) or the app resolving one for them (the same entry, corrected).
   const historyIntentRef = useRef<'push' | 'replace'>('replace')
+  const readerHistory = useRef<{ revision: number; steps: Array<{ computer: string; session: string }> }>({
+    revision: 0,
+    steps: [],
+  })
+  const [readerHistoryRevision, setReaderHistoryRevision] = useState(0)
   const appShortcutRef = useRef<(event: globalThis.KeyboardEvent) => void>(
     () => {},
   )
@@ -4354,11 +4588,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // with whole transcripts, and reading ahead there would bring long ones whole.
   const [windowedHub, setWindowedHub] = useState(false)
   const [eventSocketOpen, setEventSocketOpen] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(() => stayInSessionListRef.current && window.innerWidth <= 960)
   const [sidebarView, setSidebarView] = useState<'sessions' | 'knowledge'>('sessions')
-  const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarScrimRef = useRef<HTMLButtonElement>(null)
+  const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
+  const phoneSessionsFocusPending = useRef(false)
+  const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
+  const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
+  const sidebarWidth = savedSidebarWidth ?? sidebarWidthDefault
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
+  const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
+  const [forkPending, setForkPending] = useState(false)
+  const forkPendingRef = useRef(false)
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -4372,7 +4615,96 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const heldQueuesRef = useRef(heldQueues)
   const [sessionCreationError, setSessionCreationError] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const navigationWidth = sidebarWidth + (desktopRail && desktopLayout ? 64 : 0)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const settingsOpener = useRef<HTMLElement | (() => HTMLElement | null) | null>(null)
+  const settingsExitFocus = useRef<{ target: string; from: Element | null } | undefined>(undefined)
+  const settingsUsedV2 = useRef(false)
+  useLayoutEffect(() => {
+    if (settingsOpen) {
+      if (uiV2) settingsUsedV2.current = true
+      settingsExitFocus.current = undefined
+      return
+    }
+    settingsUsedV2.current = false
+    const request = settingsExitFocus.current
+    if (!request) return
+    const { target, from } = request
+    // Switching UI versions can remount Oracle's model button while Settings is open.
+    const source = settingsOpener.current
+    const getOpener = () => typeof source === 'function' ? source() : source
+    const opener = getOpener()
+    let frame = 0
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('focusin', onFocusIn)
+    }
+    const cancel = () => {
+      if (settingsExitFocus.current === request) settingsExitFocus.current = undefined
+      stop()
+    }
+    const focusMoved = () => document.activeElement !== from && document.activeElement !== document.body
+    const onFocusIn = () => {
+      if (focusMoved()) cancel()
+    }
+    document.addEventListener('focusin', onFocusIn)
+    if (target === 'opener' && v2Phone && keyboardOpen && opener?.closest('.v2-phone-nav')) {
+      return stop
+    }
+    const shell = opener?.closest('.app-shell') ?? document.querySelector('.app-shell')
+    const legacyKnowledgeFallback = !uiV2 && drawerIsOverlay()
+      ? '#knowledge-panel .knowledge-reader__back, #knowledge-panel .knowledge-panel__files'
+      : ''
+    const restoreFocus = () => {
+      if (settingsExitFocus.current !== request) return
+      if (focusMoved() || document.querySelector('[aria-modal="true"]')) {
+        cancel()
+        return
+      }
+      const candidates = target === 'opener'
+        ? [getOpener(), ...Array.from(shell?.querySelectorAll<HTMLButtonElement>(
+          [
+            '.v2-phone-nav__action, .mobile-menu, .sidebar-settings__button, .shell-rail__entry[title="App settings"]',
+            legacyKnowledgeFallback,
+          ].filter(Boolean).join(', '),
+        ) ?? []).filter((button) => !button.matches('.v2-phone-nav__action') || button.textContent?.trim() === 'Settings')]
+        : target === 'read-later'
+          ? [findReadLaterFocusTarget(sidebarRef.current, readLaterFocusRef.current)]
+          : [shell?.querySelector<HTMLElement>(target)]
+      for (const element of candidates) {
+        if (!element?.isConnected || !element.getClientRects().length || element.closest('[inert]') ||
+          (drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)'))) continue
+        if (getComputedStyle(element).visibility !== 'visible') {
+          frame = requestAnimationFrame(restoreFocus)
+          return
+        }
+        element.focus({ preventScroll: target !== 'read-later' })
+        if (document.activeElement === element) {
+          if (target === 'read-later') readLaterFocusRef.current = undefined
+          break
+        }
+      }
+      cancel()
+    }
+    // The opener can still have the Settings page's inherited visibility
+    // until the browser paints the exposed workspace.
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restoreFocus) })
+    return stop
+  }, [keyboardOpen, settingsOpen, uiV2, v2Phone])
+  function requestSettingsExitFocus(target: string) {
+    settingsExitFocus.current = { target, from: document.activeElement }
+  }
+  function requestSettingsSessionsFocus(fallback?: string) {
+    const target = uiV2 && readLaterFocusRef.current !== undefined ? 'read-later' : fallback
+    if (target) requestSettingsExitFocus(target)
+  }
+  function closeAppSettings() {
+    if (settingsUsedV2.current) {
+      if (sidebarView === 'sessions' && (!v2Phone || sidebarOpen)) requestSettingsSessionsFocus('opener')
+      else requestSettingsExitFocus('opener')
+    }
+    setSettingsOpen(false)
+  }
+  const navigationWidth = sidebarWidth + railWidth
   const oracleDockReservedLeft =
     navigationWidth + (knowledgeMode === 'docked' ? READER_WIDTH_MIN : 0)
   const oracleDockAvailable =
@@ -4434,7 +4766,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     useState<ServiceWorkerRegistration>()
   const [updatingApp, setUpdatingApp] = useState(false)
   const [updateToastDismissed, setUpdateToastDismissed] = useState(false)
-  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  useEffect(() => {
+    if (!v2Phone || sidebarOpen) {
+      phoneSessionsFocusPending.current = false
+    } else if (!keyboardOpen && phoneSessionsFocusPending.current) {
+      phoneSessionsFocusPending.current = false
+      if (document.activeElement === document.body) {
+        phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
+    }
+  }, [keyboardOpen, sidebarOpen, v2Phone])
   const keyboardOpenRef = useRef(false)
   const keyboardFocusGapUntilRef = useRef(0)
   // Escape put the command menu away. Kept until what is being typed changes,
@@ -4443,6 +4784,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [shortcutOverrides, setShortcutOverrides] = useState<
     Partial<Record<ShortcutId, ShortcutBinding>>
   >(() => readStoredShortcuts())
+  const [viewportFillsWindow, setViewportFillsWindow] = useState(() =>
+    currentAppViewportGeometry(false).fillsWindow,
+  )
+  const [viewportFillsScreen, setViewportFillsScreen] = useState(() =>
+    currentAppViewportGeometry(false).fillsScreen,
+  )
   const [viewportHeight, setViewportHeight] = useState(() =>
     currentAppViewportGeometry(false).height,
   )
@@ -4456,6 +4803,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           window.innerHeight,
           window.visualViewport?.height || 0,
         ),
+  )
+  // The layout width the baseline was taken at; turning the phone changes it.
+  const viewportBaselineWidthRef = useRef(
+    typeof document === 'undefined' ? 0 : document.documentElement.clientWidth,
   )
   // Preferences that follow you to every device on this hub. This device's
   // copy renders at once; the hub's profile and other devices' changes
@@ -4550,6 +4901,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const appearance: Appearance = resolveAppearance(profile.appearance, prefersLight)
   useLayoutEffect(() => {
     const root = document.documentElement
+    if (!uiV2) {
+      delete root.dataset.ui
+      return
+    }
+    root.dataset.ui = 'v2'
+    return () => { delete root.dataset.ui }
+  }, [uiV2])
+  useLayoutEffect(() => {
+    const root = document.documentElement
     const previous = root.dataset.appearance
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     const previousColor = themeColor?.content
@@ -4597,6 +4957,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [hiddenSessionKeys, setHiddenSessionKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
+  const acknowledgedHiddenKeysRef = useRef(hiddenSessionKeys)
   const [showHiddenSessions, setShowHiddenSessions] = useState(false)
   const [savingHiddenVisibility, setSavingHiddenVisibility] = useState(false)
   const savingHiddenVisibilityRef = useRef(false)
@@ -4648,18 +5009,36 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setSessionOrderRevision(snapshot.revision)
       setSessionOrder(snapshot.order)
       // A hub that predates hiding sends neither field.
-      setHiddenSessionKeys(new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : []))
+      const hidden = new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : [])
+      acknowledgedHiddenKeysRef.current = hidden
+      setHiddenSessionKeys(hidden)
       setShowHiddenSessions(snapshot.showHidden === true)
       // Nor unread: nothing is.
-      unreadSessionKeysRef.current = new Set(Array.isArray(snapshot.unread) ? snapshot.unread : [])
-      setUnreadSessionKeys(unreadSessionKeysRef.current)
+      const unread = new Set(Array.isArray(snapshot.unread) ? snapshot.unread : [])
+      unreadSessionKeysRef.current = unread
+      setUnreadSessionKeys(unread)
+      setReadLaterReveal((current) => current && unread.has(current.key) &&
+        hidden.has(current.key) === current.hidden ? current : undefined)
       // In the same update, so the session on screen never shows as unread.
       settleReadIntentRef.current()
     },
     [],
   )
   // Categories are hub-owned as well, in a revisioned snapshot of their own.
+  const sessionCategoryListRef = useRef<readonly SessionCategory[]>([])
+  const applyCategoryProjection = useCallback((categories: readonly SessionCategory[]) => {
+    sessionCategoryListRef.current = categories
+    // Retire the reveal on the first change, even if a later snapshot in
+    // the same render batch puts the category back into its original state.
+    setReadLaterReveal((current) => {
+      if (!current) return current
+      const category = sessionCategoryOf(categories, current.key)
+      return category?.id === current.categoryId && category?.collapsed === current.categoryCollapsed
+        ? current : undefined
+    })
+  }, [])
   const sessionCategories = useSessionCategories({
+    onCategoriesChange: applyCategoryProjection,
     onError: (message) => {
       // The report is in the conversation, which a phone's drawer covers.
       setSidebarOpen(false)
@@ -4712,6 +5091,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setFollowingLatest(false)
   }, [])
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const dictationMicRef = useRef<HTMLButtonElement>(null)
   const audioInputRef = useRef<HTMLInputElement>(null)
   const attachmentQueueRef = useRef<Promise<void> | undefined>(undefined)
   // Attachment work with no composer row yet: a file being fingerprinted or
@@ -4734,6 +5114,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     >(),
   )
   const mediaRecorderRef = useRef<MediaRecorder | undefined>(undefined)
+  const recordingStartupRef = useRef<{ cancelled: boolean } | undefined>(undefined)
   const recordingStreamRef = useRef<MediaStream | undefined>(undefined)
   const recordingChunksRef = useRef<Blob[]>([])
   const recordingSessionRef = useRef<ManagedSession | undefined>(undefined)
@@ -4751,6 +5132,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const dictationSendRef = useRef<DeferredDictationSend | undefined>(undefined)
   const [dictationSend, setDictationSend] = useState<DeferredDictationSend>()
   const liveDictation = useLiveDictation({
+    measureListeningLevel: uiV2,
     textarea: () => composerRef.current,
     getDraft: () => {
       const key = dictationTargetRef.current
@@ -4762,7 +5144,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const key = dictationTargetRef.current
       if (key) storeDictatedDraft(key, draft, selection)
     },
-    startFallback: () => void startRecording(),
+    startFallback: (owner) => void startRecording(owner),
     announce: (message) => announceCategory(message),
     onError: (message) => setError(message),
     onEnd: (outcome) => {
@@ -4797,8 +5179,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sessionCreationQueues = useRef(new Map<string, Promise<void>>())
   // What each session being started sends, and sends again on Try again.
   const sessionStartRequests = useRef(new Map<string, {
-    computerId: string
-    request: (launchId: string | undefined) => Promise<ManagedSession>
+    pairing: CapturedPairing
+    request: SessionStartRequest
     /** Every attempt's, so one whose answer was lost is found again rather than made twice. */
     launchId?: string
     /** What follows once it exists, such as putting it in a category. */
@@ -4806,9 +5188,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     /** What was open before it, for Discard to go back to. */
     previousKey?: string
     inFlight: boolean
+    retired?: boolean
   }>())
   const newSessionOpenRef = useRef(false)
-  const backgroundTaskRequestsRef = useRef(new Map<string, Promise<void>>())
+  const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
   const resumeRecoveringRef = useRef(false)
   const queuedBackgroundTaskRefreshesRef = useRef(new Set<string>())
@@ -4944,6 +5327,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   const applyInitialSelection = useCallback(
     (loaded: ManagedSession[], answeredFor?: Set<string>) => {
+      if (stayInSessionListRef.current) return
       const requestedKey = initialUrlSelection.current
         ? followReplacementsRef.current(initialUrlSelection.current)
         : undefined
@@ -5187,6 +5571,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // sessions. Ordinary status changes are tracked separately.
   const computerEventSequenceRef = useRef(new Map<string, number>())
   const computerRecordSequenceRef = useRef(new Map<string, number>())
+  const retiredPairings = useRef(new Map<string, Set<string>>())
   const upsertSession = useCallback((current: ManagedSession[], incoming: ManagedSession) => {
     const key = sessionKey(incoming)
     const startedAt = sessionResponseStartedAt(incoming)
@@ -5260,6 +5645,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     writeStored(SIDEBAR_WIDTH_KEY, String(next))
   }
 
+  function resetSidebarWidth() {
+    if (v2Desktop) {
+      setSidebarWidth(undefined)
+      clearStored(SIDEBAR_WIDTH_KEY)
+    } else {
+      commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
+    }
+  }
+
   function sidebarResizeStart(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault()
     sidebarResizeRef.current = {
@@ -5312,7 +5706,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       commitSidebarWidth(sidebarWidth + step)
     } else if (event.key === 'Home') {
       event.preventDefault()
-      commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)
+      resetSidebarWidth()
     }
   }
 
@@ -5386,6 +5780,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
+  const revealedReadLaterKey = !selectedKey && readLaterReveal &&
+    listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
+    ? readLaterReveal.key : undefined
   const navigationView = useMemo(
     () => sessionNavigationView(
       orderedComputers,
@@ -5395,7 +5792,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       sessionFilter,
       { keys: listedHiddenKeys, shown: showHiddenSessions },
       listedUnreadKeys,
-      { categories: categorizedSessions, selectedKey, collapsedShows: sessionCategories.collapsedShows },
+      {
+        categories: categorizedSessions,
+        selectedKey,
+        revealedKey: revealedReadLaterKey,
+        collapsedShows: sessionCategories.collapsedShows,
+      },
     ),
     [
       orderedComputers,
@@ -5408,6 +5810,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       listedUnreadKeys,
       categorizedSessions,
       selectedKey,
+      revealedReadLaterKey,
       sessionCategories.collapsedShows,
     ],
   )
@@ -5451,6 +5854,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     () => sessions.find((session) => sessionKey(session) === selectedKey),
     [selectedKey, sessions],
   )
+  const forkedFrom = selected?.forkedFrom
+  const forkComputerId = selected?.computerId
+  const forkParent = useMemo(() => forkedFrom && sessions.find((session) =>
+    session.id === forkedFrom.sessionId && session.computerId === forkComputerId && session.isOpen && !session.closedAt
+  ), [forkComputerId, forkedFrom, sessions])
   // A session still being started, open in its place until it exists.
   const selectedStart = isPendingSessionKey(selectedKey)
     ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
@@ -5502,6 +5910,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : [],
     [pendingEchoes, selected],
   )
+  const selectedMessages = selected?.messages
+  const lastUserIndex = useMemo(() => uiV2
+    ? selectedMessages?.findLastIndex((message) => message.role === 'user' && !message.appGenerated) ?? -1
+    : -1, [selectedMessages, uiV2])
   const acceptKnowledgeRoot = useCallback((binding: SessionKnowledgeBinding) => {
     if (!binding.rootId) return
     if (!binding.available) {
@@ -5709,6 +6121,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   notificationScopeRef.current = profile.notificationScope
   const oracleOnScreenRef = useRef(false)
   const eventSocketRef = useRef<WebSocket | undefined>(undefined)
+  const eventSocketPatchesRef = useRef<SessionPatchReceiver | undefined>(undefined)
   /** Tells the hub whether Oracle is on screen, so it holds Oracle's pushes. */
   const reportOraclePresenceRef = useRef(() => {})
   reportOraclePresenceRef.current = () => {
@@ -5845,6 +6258,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selectedKey === dictationTarget
   // What the text box shows: while dictating here, the draft with the words in it.
   const composerShown = dictationHere && liveDictation.draft !== undefined ? liveDictation.draft : composer
+  const sessionListeningVisual = listeningVisual && liveDictation.listeningLevel
+    ? { variant: listeningVisual, source: liveDictation.listeningLevel }
+    : undefined
 
   // Opening another session finishes dictation into the one it started in, and
   // drops a send waiting on its words, even if the reader comes back before
@@ -5928,6 +6344,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const hasBlockingUi =
     Boolean(shellView) ||
     newSessionOpen ||
+    Boolean(forkRequest) ||
     Boolean(closeRequestSession) ||
     recentlyClosedOpen ||
     statuslineOpen ||
@@ -6138,7 +6555,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   )
 
   const loadBackgroundTasks = useCallback(
-    async (session: ManagedSession, force = false): Promise<void> => {
+    async (session: ManagedSession, force = false, reportFailure = true): Promise<void> => {
       const key = sessionKey(session)
       if (
         !supportsBackgroundTasks(
@@ -6155,12 +6572,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (force) {
           queuedBackgroundTaskRefreshesRef.current.add(key)
         }
-        return active
+        active.reportFailure &&= reportFailure
+        return active.work
       }
       if (!force && backgroundTaskSnapshotsRef.current[key]) {
         return
       }
-      const request = (async () => {
+      const read = async (): Promise<void> => {
         const startedAtSequence = eventSequenceRef.current
         let failure: unknown
         if (
@@ -6180,7 +6598,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         } catch (caught) {
           failure = caught
           // While the page recovers from a return, unreachability is retried, not shown.
-          if (!(resumeRecoveringRef.current && isHubUnreachable(caught))) {
+          if (request.reportFailure && !(resumeRecoveringRef.current && isHubUnreachable(caught))) {
             setError(caught instanceof Error ? caught.message : String(caught))
           }
         } finally {
@@ -6192,13 +6610,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             setLoadingBackgroundTasks(false)
           }
         }
-        if (queuedBackgroundTaskRefreshesRef.current.delete(key)) {
-          return loadBackgroundTasks(session, true)
-        }
+        const queued = queuedBackgroundTaskRefreshesRef.current.delete(key)
+        if (queued && (!failure || request.reportFailure)) return loadBackgroundTasks(session, true, request.reportFailure)
         if (failure) throw failure
-      })()
+      }
+      const request = { work: Promise.resolve().then(read), reportFailure }
       backgroundTaskRequestsRef.current.set(key, request)
-      return request
+      return request.work
     },
     [applyBackgroundTaskSnapshot],
   )
@@ -6225,6 +6643,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         activeElement.matches('input, textarea, select, [contenteditable="true"]')
       const visibleHeight = viewport?.height || window.innerHeight
       const viewportOffsetTop = viewport?.offsetTop || 0
+      // A baseline from before the phone turned is the other orientation's
+      // height, which can be shorter than what the keyboard leaves now. The
+      // layout viewport does not give way to the keyboard, so it stands in
+      // until a baseline can be taken with no editor focused.
+      const layoutWidth = document.documentElement.clientWidth
+      if (layoutWidth !== viewportBaselineWidthRef.current) {
+        viewportBaselineWidthRef.current = layoutWidth
+        viewportBaselineHeightRef.current = Math.max(
+          window.innerHeight,
+          visibleHeight,
+          document.documentElement.clientHeight,
+        )
+      }
       const focusGapActive =
         !editorFocused &&
         Date.now() < keyboardFocusGapUntilRef.current
@@ -6244,13 +6675,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       keyboardOpenRef.current = open
       const geometry = currentAppViewportGeometry(open)
       setKeyboardOpen(open)
+      setViewportFillsWindow(geometry.fillsWindow)
+      setViewportFillsScreen(geometry.fillsScreen)
       setViewportHeight(geometry.height)
       setViewportOffsetTop(geometry.offsetTop)
+      resetStandaloneDocumentScroll(window, geometry.fillsScreen)
     }
     const timers = new Set<number>()
     const handleViewportChange = () => {
       updateViewport()
-      for (const delay of [50, 250, 500]) {
+      for (const delay of appViewportSettleDelays) {
         const timer = window.setTimeout(() => {
           timers.delete(timer)
           updateViewport()
@@ -6268,15 +6702,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : 0
       handleViewportChange()
     }
+    // Coming back to the app or turning the phone can change the window,
+    // or put the keyboard away, without a resize event.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleViewportChange()
+    }
     window.visualViewport?.addEventListener('resize', handleViewportChange)
     window.visualViewport?.addEventListener('scroll', handleViewportChange)
     window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('orientationchange', handleViewportChange)
+    window.addEventListener('pageshow', handleViewportChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
+    if (currentAppViewportGeometry(false).fillsScreen) handleViewportChange()
     return () => {
       window.visualViewport?.removeEventListener('resize', handleViewportChange)
       window.visualViewport?.removeEventListener('scroll', handleViewportChange)
       window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('orientationchange', handleViewportChange)
+      window.removeEventListener('pageshow', handleViewportChange)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
       for (const timer of timers) {
@@ -6284,6 +6730,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!viewportFillsScreen) return
+    // iOS can restore document scroll after the viewport retries have ended.
+    const resetScroll = () => resetStandaloneDocumentScroll(window, !keyboardOpenRef.current)
+    window.addEventListener('scroll', resetScroll, { passive: true })
+    return () => window.removeEventListener('scroll', resetScroll)
+  }, [viewportFillsScreen])
 
   useEffect(() => {
     let active = true
@@ -6340,8 +6794,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }, [knowledgeMode])
 
-  // The session and open Knowledge file live in the URL, so reloads, links,
-  // and browser history return to the same reading context.
+  const showReadLaterList = useCallback(() => {
+    stayInSessionListRef.current = true
+    readIntentRef.current = undefined
+    unreadHoldRef.current = undefined
+    selectedKeyStateRef.current = undefined
+    selectedRef.current = undefined
+    pendingOpen.current = undefined
+    readLaterRequestRef.current = undefined
+    readLaterFocusRef.current = undefined
+    setSelectedKey(undefined)
+    setLocationKnowledgeTarget(undefined)
+    setError(undefined)
+    setSidebarView('sessions')
+    setSidebarOpen(window.innerWidth <= 960)
+  }, [])
+
+  // The URL names a session and its Knowledge file. History state distinguishes
+  // a deliberate return to the list from a fresh page that should open a session.
   useEffect(() => {
     syncSelectionAddressRef.current = () => {
       // Rewriting while sessions are still loading would drop the deep link
@@ -6354,6 +6824,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (isPendingSessionKey(selectedKey)) {
         return
       }
+      const history = readerHistory.current
+      // An older render may synchronize before the click and shortcut commit.
+      // Wait for that selection before appending each of their entries.
+      if (history.steps.length && history.revision !== readerHistoryRevision) return
       const selectedSession = sessions.find(
         (session) => sessionKey(session) === selectedKey,
       )
@@ -6395,17 +6869,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             },
           ).toString()}`
         : window.location.pathname
+      for (const step of history.steps.splice(0)) {
+        const address = `${window.location.pathname}?${new URLSearchParams(step)}`
+        if (address !== `${window.location.pathname}${window.location.search}`) {
+          window.history.pushState({}, '', address)
+        }
+      }
       const intent = historyIntentRef.current
       historyIntentRef.current = 'replace'
-      if (next === `${window.location.pathname}${window.location.search}`) {
+      const readLaterList = !named && stayInSessionListRef.current
+      if (next === `${window.location.pathname}${window.location.search}` &&
+        readLaterList === (window.history.state?.readLaterList === true)) {
         return
       }
+      const state = readLaterList ? { readLaterList: true } : {}
       if (intent === 'push') {
-        window.history.pushState({}, '', next)
+        window.history.pushState(state, '', next)
       } else {
         // Auto-selection and stale links correct the address without leaving
         // a history entry the user never navigated to.
-        window.history.replaceState({}, '', next)
+        window.history.replaceState(state, '', next)
       }
     }
   })
@@ -6417,6 +6900,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeMode,
     loading,
     locationKnowledgeTarget,
+    readerHistoryRevision,
     selectedKey,
     sessions,
   ])
@@ -6424,13 +6908,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     const followHistory = () => {
       const target = readSelectionFromLocation()
+      readerHistory.current.steps.length = 0
       historyIntentRef.current = 'replace'
+      if (target.readLaterList) {
+        setReadLaterReveal(undefined)
+        showReadLaterList()
+        return
+      }
       if (!target.selection) {
         setLocationKnowledgeTarget(undefined)
         // An entry that names no session cannot select one, so the address is
         // brought back in step with what is actually open.
         syncSelectionAddressRef.current()
         return
+      }
+      if (stayInSessionListRef.current) {
+        stayInSessionListRef.current = false
+        setReadLaterReveal(undefined)
+        setSidebarOpen(false)
       }
       // Going back to a session that has since been cleared should open what
       // it became rather than nothing.
@@ -6502,7 +6997,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     window.addEventListener('popstate', followHistory)
     return () => window.removeEventListener('popstate', followHistory)
-  }, [rememberOpenedSession])
+  }, [rememberOpenedSession, showReadLaterList])
 
   // Refreshed after every render so the shortcut always sees current state.
   useEffect(() => {
@@ -6617,10 +7112,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           stepSession(-1)
           return
         case 'toggleKnowledge':
-          toggleKnowledgePanel()
+          toggleKnowledgePanel(true)
           return
         case 'expandKnowledge':
-          toggleKnowledgeExpanded()
+          toggleKnowledgeExpanded(true)
           return
         // The status line is the usual way in, but it is a display preference
         // and can be turned off while background tasks keep running, so the
@@ -7104,6 +7599,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   useEffect(
     () => () => {
+      if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
       discardRecordingRef.current = true
       if (recordingTimerRef.current !== undefined) {
         window.clearInterval(recordingTimerRef.current)
@@ -7232,7 +7728,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Opening another session ends the hold on the last one.
     unreadHoldRef.current = undefined
     readIntentRef.current = undefined
-    if (selectedKey) requestReadRef.current(selectedKey)
+    if (selectedKey) {
+      stayInSessionListRef.current = false
+      readLaterRequestRef.current = undefined
+      readLaterFocusRef.current = undefined
+      requestReadRef.current(selectedKey)
+    }
   }, [selectedKey])
   const selectedTurnRef = useRef<{ key?: string; status?: SessionStatus }>({})
   useEffect(() => {
@@ -7463,23 +7964,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           return
         }
         setSessionLoadError(undefined)
+        const whole = asked > snapshotApplied.current
+        const { accepts } = fenceSessionSnapshot(listing, loadedComputers, startedAtSequence, asked, whole)
+        const answeredIds = listing.answeredComputerIds.filter(accepts)
         // Overtaken as a whole is not overtaken for every computer. A refresh
         // that came back first without reaching a node has said nothing about
         // it, and discarding this answer threw away the only word anyone had
         // -- the returning client's own sessions, on first load.
-        const mine = listing.answeredComputerIds.filter(
+        const mine = answeredIds.filter(
           (id) => asked > (computerSnapshotApplied.current.get(id) || 0),
         )
-        if (asked <= snapshotApplied.current && !mine.length) {
+        if (!whole && !mine.length) {
           return
         }
-        const whole = asked > snapshotApplied.current
         if (whole) {
           snapshotApplied.current = asked
         }
-        const loadedSessions = listing.sessions
+        const loadedSessions = listing.sessions.filter((session) => accepts(session.computerId))
         latestListing.current = Math.max(latestListing.current, asked)
-        for (const id of listing.answeredComputerIds) {
+        for (const id of answeredIds) {
           if (asked > (authoritativeNow.current.get(id) || 0)) {
             authoritativeNow.current.set(id, asked)
           }
@@ -7534,7 +8037,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // without it a deep link to its ancestor has no way through.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(reconciled)
-        applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
         // A live removal can arrive before this list does, so the address may
         // name a session that has already been replaced, possibly more than
         // once. Falling through to `sessions[0]` would open something the
@@ -7545,7 +8047,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // list finds nothing and falls through to an unrelated conversation.
         applyInitialSelection(
           reconciled,
-          new Set(listing.answeredComputerIds),
+          new Set(answeredIds),
         )
       })
       .catch((caught: unknown) => {
@@ -7572,8 +8074,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // An upsert can settle the pending ref before this render's fallback runs.
     // Its session membership must come from the same latest snapshot.
     setSelectedKey((current) =>
-      // The first choice is waiting for the hub to say what was last opened.
-      !current && initialChoiceWaiting.current
+      // Respect an intentional return to the list as well as a pending startup choice.
+      !current && (stayInSessionListRef.current || initialChoiceWaiting.current)
         ? current
       // A session still starting is open until it exists or is discarded.
       : isPendingSessionKey(current)
@@ -7763,21 +8265,28 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   useEffect(() => {
     let socket: WebSocket | undefined
+    let watchdog: ReturnType<typeof watchHubEventSocket> | undefined
     let retry: number | undefined
     let stopped = false
+    const visible = () => document.visibilityState === 'visible'
+    let wasVisible = visible()
+    let restartedAt = Number.NEGATIVE_INFINITY
     // Set while reconnects wait for the sign-in to be renewed.
     let paused = false
     let reconnectDelay = 1_000
-    // From the page returning until a refresh gets through to the hub, refreshes
-    // that cannot reach it are retried with backoff, whoever started them.
+    // One recovery loop owns the retry and notice for the whole refresh.
     let resumeSince: number | undefined
     let resumeRetry: number | undefined
+    let resumeNotice: number | undefined
     let resumeDelay = 1_000
+    let resumeMayBeRestarting = false
     // The error this recovery showed; it only ever replaces nothing or itself.
     let resumeError: string | undefined
     const stopResumeRetry = () => {
       if (resumeRetry !== undefined) window.clearTimeout(resumeRetry)
+      if (resumeNotice !== undefined) window.clearTimeout(resumeNotice)
       resumeRetry = undefined
+      resumeNotice = undefined
       resumeDelay = 1_000
     }
     const showResumeError = (message: string) => {
@@ -7785,20 +8294,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       resumeError = message
       setError((current) => current === undefined || current === previous ? message : current)
     }
-    const endResume = () => {
-      stopResumeRetry()
-      resumeSince = undefined
-      resumeRecoveringRef.current = false
+    const armResumeNotice = () => {
+      if (resumeSince === undefined) return
+      const warn = () => {
+        if (resumeSince !== undefined && !stopped && document.visibilityState === 'visible') {
+          showResumeError(resumeMayBeRestarting ? HUB_RESTARTING_MESSAGE : HUB_UNREACHABLE_MESSAGE)
+        }
+      }
+      const remaining = HUB_UNREACHABLE_GRACE_MS - (Date.now() - resumeSince)
+      if (remaining <= 0) warn()
+      else if (resumeNotice === undefined) resumeNotice = window.setTimeout(warn, remaining)
+    }
+    const clearResumeError = () => {
       if (resumeError === undefined) return
       const shown = resumeError
       resumeError = undefined
       // Only its own message: anything shown since is newer news.
       setError((current) => current === shown ? undefined : current)
     }
+    const endResume = () => {
+      stopResumeRetry()
+      resumeSince = undefined
+      resumeMayBeRestarting = false
+      resumeRecoveringRef.current = false
+      clearResumeError()
+    }
 
     const refreshSnapshot = async (
-      onListingFailed?: (caught: unknown) => void,
-    ): Promise<ManagedSession[]> => {
+      retryable: (error: unknown) => boolean,
+      observeFailure: (caught: unknown) => void,
+      reportListing: (failure?: PromiseRejectedResult) => void,
+    ): Promise<void> => {
       // Refreshes overlap: a reconnect and a tab becoming visible can each
       // start one. Without a generation the slower response applies last and
       // reinstates whatever the newer one already replaced, including a
@@ -7834,26 +8360,43 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return { generation: asked, whole: false, speaksFor: new Set(mine) }
       }
       const startedAtSequence = eventSequenceRef.current
-      const startedAtMuteRevision = muteRevisionRef.current
-      const [listing, loadedComputers, pushSettings] = await Promise.all([
-        listSessionListing(),
-        listComputers(),
-        getPushSettings().catch((caught: unknown) => {
-          console.warn('Unable to refresh notification mute settings:', caught)
-          return undefined
-        }),
-      ]).catch((caught: unknown) => {
-        onListingFailed?.(caught)
+      const notice = <T,>(read: Promise<T>) => read.catch((caught: unknown) => {
+        observeFailure(caught)
+        reportListing({ status: 'rejected', reason: caught })
         throw caught
       })
-      setSessionLoadError(undefined)
-      const claim = claimGeneration(listing.answeredComputerIds)
+      const listings = await Promise.allSettled([notice(listSessionListing()), notice(listComputers())])
+      const [sessionListing, computerListing] = listings
+      if (sessionListing.status === 'rejected' || computerListing.status === 'rejected') {
+        const { reason } = preferredRefreshFailure(listings, retryable)!
+        throw reason
+      }
+      const listing = sessionListing.value
+      const loadedComputers = computerListing.value
+      reportListing()
+      const { accepts, retired, ambiguous } = fenceSessionSnapshot(
+        listing, loadedComputers, startedAtSequence, asked, asked > snapshotApplied.current,
+      )
+      // These follow-up reads route by computer ID, not pairing generation.
+      const canRead = (id: string) => accepts(id) && !unpairedSince(id, startedAtSequence)
+      const finish = async (sessions: ManagedSession[], detailFailure?: PromiseRejectedResult) => {
+        const results = await Promise.allSettled(sessions.filter(({ computerId }) => canRead(computerId)).map((session) =>
+          loadBackgroundTasks(session, true, false).catch((caught: unknown) => {
+            observeFailure(caught)
+            throw caught
+          })))
+        if (detailFailure) results.unshift(detailFailure)
+        const failed = preferredRefreshFailure(results, retryable)
+        if (failed) throw failed.reason
+      }
+      const answeredIds = listing.answeredComputerIds.filter(accepts)
+      const claim = claimGeneration(answeredIds)
       if (!claim.whole && !claim.speaksFor.size) {
         // Overtaken, and it reached nothing the newer answer did not.
-        return []
+        return
       }
       const generation = claim.generation
-      const loadedSessions = listing.sessions
+      const loadedSessions = listing.sessions.filter((session) => accepts(session.computerId))
       const snapshotSessions = loadedSessions.filter(
         (session) =>
           (sessionEventSequenceRef.current.get(sessionKey(session)) || 0) <=
@@ -7861,7 +8404,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           (computerEventSequenceRef.current.get(session.computerId) || 0) <=
             startedAtSequence,
       )
-      const answeredFor = new Set(listing.answeredComputerIds)
+      const answeredFor = new Set(answeredIds)
       // Archived records are not listed. Only the one being read stays, and
       // only until its detail is checked below: a deletion event this browser
       // missed would otherwise leave it forever.
@@ -7915,7 +8458,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // What these sessions say they replaced is true whoever else answered.
         recordReplacementLinks(loadedSessions)
         claimReplacedSessions(merged)
-        return merged
+        return finish(merged)
       }
       const reconcile = (existingSessions: ManagedSession[]) => {
         // Only rows from computers that were actually asked. A hub answers for
@@ -7990,15 +8533,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // As above: the links a rejected session carries are still the truth
       // about what it replaced, and they are what a deep link follows.
       recordReplacementLinks(loadedSessions)
-      // The silences this answer captured go in before the lineage is claimed.
-      // Claiming first meant migration read a list that did not yet hold the
-      // ancestor's mute, marked it adopted without moving it, and the settings
-      // were then installed under a session that had already been replaced --
-      // the replacement left unmuted, notifying on a conversation the reader
-      // had silenced.
-      if (pushSettings) {
-        applyMutedSessions(pushSettings.mutedSessions, startedAtMuteRevision)
-      }
       claimReplacedSessions(reconciledForClaim)
       // Whichever load arrives first is the one that has to answer the
       // address. The socket opening starts a refresh of its own, and when it
@@ -8008,7 +8542,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // first. Selection is only set when nothing has been chosen yet, so
       // this never moves a reader who is already somewhere.
       applyInitialSelection(reconciledForClaim, answeredFor)
-      applyComputerSnapshot(loadedComputers, startedAtSequence, asked)
       // A session that changed while the refresh was in flight is described
       // more recently by the event than by the snapshot, exactly as the two
       // reconciliations above assume. A clear moves the mute to a replacement
@@ -8017,14 +8550,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const changedSinceRefresh = (key: string) =>
         (sessionEventSequenceRef.current.get(key) || 0) > startedAtSequence
       const selectedAtRefresh = selectedRef.current
+      // An unscoped detail read could also come from the other pairing.
+      if (selectedAtRefresh && ambiguous.has(selectedAtRefresh.computerId) && !retired.has(selectedAtRefresh.computerId)) {
+        return finish(reconciledForClaim)
+      }
       // A replacement selected while the refresh was in flight is missing
       // from the snapshot by definition, and dropping it would jump the
       // reader to an unrelated session.
       // Removed while this refresh ran (for example, its computer was found
       // unpaired by the snapshot above): it is gone, not newly changed.
       const selectedRemovedSinceRefresh = Boolean(selectedAtRefresh &&
-        removedSessions.current.has(sessionKey(selectedAtRefresh)) &&
-        changedSinceRefresh(sessionKey(selectedAtRefresh)))
+        (retired.has(selectedAtRefresh.computerId) ||
+          (removedSessions.current.has(sessionKey(selectedAtRefresh)) && changedSinceRefresh(sessionKey(selectedAtRefresh)))))
       const selectedStillExists =
         selectedAtRefresh && !selectedRemovedSinceRefresh &&
         (snapshotSessions.some(
@@ -8053,30 +8590,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // already here. Falling through would look for a session that no
         // longer exists and then open an unrelated one.
         setSelectedKey(followedSelection)
-      } else if (selectedAtRefresh && selectedStillExists) {
+      } else if (selectedAtRefresh && selectedStillExists && canRead(selectedAtRefresh.computerId)) {
         const detailStartedAtSequence = eventSequenceRef.current
         let detail: ManagedSession
         try {
-          detail = await getSession(
+          detail = await withinHubSnapshotTimeout((signal) => getSession(
             selectedAtRefresh.computerId,
             selectedAtRefresh.id,
-            undefined,
+            signal,
             { passive: true },
-          )
+          ))
         } catch (caught) {
+          if (!canRead(selectedAtRefresh.computerId)) return finish(reconciledForClaim)
           const goneKey = sessionKey(selectedAtRefresh)
           if (
             !(caught instanceof SubmissionError && caught.statusCode === 404) ||
             !selectedAtRefresh.archivedAt ||
             snapshotSessions.some((session) => sessionKey(session) === goneKey)
           ) {
-            throw caught
+            observeFailure(caught)
+            return finish(reconciledForClaim, { status: 'rejected', reason: caught })
           }
           if (
             generation < snapshotApplied.current ||
             (sessionEventSequenceRef.current.get(goneKey) || 0) > detailStartedAtSequence
           ) {
-            return []
+            return
           }
           // The archived record was deleted and its removal event never
           // arrived here; the list and the detail now agree it is gone.
@@ -8088,22 +8627,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               fallbackSessionKey(snapshotSessions, closingSessionsRef.current),
             )
           }
-          return reconciledForClaim.filter((session) => sessionKey(session) !== goneKey)
+          return finish(reconciledForClaim.filter((session) => sessionKey(session) !== goneKey))
         }
         const detailKey = sessionKey(detail)
         if (generation < snapshotApplied.current) {
           // Checked again here, not only before the request: a newer refresh
           // starting while this was in flight has already spoken, and putting
           // this answer in would bring back a session it removed.
-          return []
+          return
         }
+        if (!canRead(selectedAtRefresh.computerId)) return finish(reconciledForClaim)
         if (
           (sessionEventSequenceRef.current.get(detailKey) || 0) >
           detailStartedAtSequence
         ) {
           // The socket has the newer selected-session detail, but this list is
           // still the authoritative set whose background tasks need refresh.
-          return reconciledForClaim
+          return finish(reconciledForClaim)
         }
         setSessions((current) => upsertSession(current, detail))
       } else if (
@@ -8124,67 +8664,116 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           fallbackSessionKey(snapshotSessions, closingSessionsRef.current),
         )
       }
-      return reconciledForClaim
+      return finish(reconciledForClaim)
     }
 
     // Only the listing failing is a failure to load sessions. The selected
-    // session's detail, Oracle and Dreamer only leave the data stale; Oracle
-    // and Dreamer also report their own failures.
+    // session's detail, Oracle and Dreamer only leave the data stale.
     const refreshAllAuthoritativeState = async (
-      onSessionListFailed?: (message: string, caught: unknown) => void,
+      onSessionListFailed?: (message: string) => void,
     ) => {
-      const generation = authoritativeRefreshGeneration.current + 1
-      authoritativeRefreshGeneration.current = generation
+      const generation = ++authoritativeRefreshGeneration.current
+      const isCurrent = () => !stopped && authoritativeRefreshGeneration.current === generation
+      const retryable = (caught: unknown) => isHubReadUnavailable(caught) || isHubReadTimeout(caught) ||
+        (resumeSince !== undefined && isHubUnreachable(caught))
+      let refused = false
+      const observeFailure = (caught: unknown) => {
+        if (!isCurrent() || refused || document.visibilityState !== 'visible') return
+        if (!retryable(caught)) {
+          if (!isHubUnreachable(caught)) {
+            refused = true
+            stopResumeRetry()
+            clearResumeError()
+          }
+          return
+        }
+        resumeSince ??= Date.now()
+        resumeMayBeRestarting ||= isHubReadUnavailable(caught) || isHubReadTimeout(caught)
+        resumeRecoveringRef.current = true
+        setRefreshState('stale')
+        setRefreshMessage(HUB_RECONNECTING_MESSAGE)
+        armResumeNotice()
+      }
+      if (resumeRetry !== undefined) {
+        window.clearTimeout(resumeRetry)
+        resumeRetry = undefined
+      }
       setRefreshState('refreshing')
       setRefreshMessage(undefined)
       // Beside the snapshot, not part of it: an unreadable list of closed
       // sessions must not mark the open ones stale.
       void recentlyClosedRef.current.refresh()
-      try {
-        const settled = await Promise.allSettled([
-          refreshSnapshot((caught) => {
-            if (authoritativeRefreshGeneration.current === generation) {
-              onSessionListFailed?.(
-                caught instanceof Error ? caught.message : String(caught),
-                caught,
-              )
-            }
-          }).then((refreshedSessions) =>
-            Promise.all(refreshedSessions.map((session) =>
-              loadBackgroundTasks(session, true)))),
-          dispatchAuthoritativeRefresh(),
-        ])
-        const failed = settled.find(
-          (result): result is PromiseRejectedResult =>
-            result.status === 'rejected',
-        )
-        if (failed) throw failed.reason
-        if (authoritativeRefreshGeneration.current === generation) {
-          setRefreshState('fresh')
-          endResume()
-        }
-      } catch (caught) {
-        if (authoritativeRefreshGeneration.current !== generation) return
-        const message = caught instanceof Error ? caught.message : String(caught)
-        const unreachable = isHubUnreachable(caught)
-        setRefreshState('stale')
-        if (unreachable && resumeSince !== undefined) {
-          setRefreshMessage(HUB_RECONNECTING_MESSAGE)
-          continueResume()
-        } else {
-          setRefreshMessage(message)
-          // The hub answered, so it is reachable again.
-          if (!unreachable) endResume()
-        }
-        throw caught
+      const startedAtMuteRevision = muteRevisionRef.current
+      const settled = await Promise.allSettled([
+        refreshSnapshot(retryable, observeFailure, (failure) => {
+          if (!isCurrent()) return
+          if (failure) {
+            if (retryable(failure.reason) && document.visibilityState === 'visible') return
+            onSessionListFailed?.(hubReadErrorMessage(failure.reason))
+          } else {
+            setSessionLoadError(undefined)
+          }
+        }),
+        dispatchAuthoritativeRefresh(retryable, observeFailure),
+        withinHubSnapshotTimeout(getPushSettings).then((settings) => {
+          if (settings && isCurrent()) {
+            // Mutes may arrive after this refresh has applied replacement links.
+            applyMutedSessions(settings.mutedSessions.map(followReplacements), startedAtMuteRevision)
+          }
+        }).catch((caught: unknown) => {
+          observeFailure(caught)
+          throw caught
+        }),
+      ])
+      if (!isCurrent()) return
+      const failed = preferredRefreshFailure(settled, retryable)
+      if (!failed) {
+        setRefreshState('fresh')
+        endResume()
+        return
       }
+      setRefreshState('stale')
+      if (retryable(failed.reason) && document.visibilityState === 'visible') {
+        observeFailure(failed.reason)
+        continueResume()
+        return
+      }
+      // A refusal ends the automatic loop; it is not a successful refresh.
+      endResume()
+      setRefreshMessage(hubReadErrorMessage(failed.reason))
+      throw failed.reason
     }
     authoritativeRefreshRef.current = refreshAllAuthoritativeState
-    const handleCoordinatedAuthoritativeRefresh = (event: Event) => {
-      waitUntilAuthoritativeRefresh(event, refreshAllAuthoritativeState())
-    }
 
+    const clearSocketRetry = () => {
+      if (retry !== undefined) window.clearTimeout(retry)
+      retry = undefined
+    }
+    const releaseSocket = (current: WebSocket) => {
+      if (socket !== current) return false
+      socket = undefined
+      watchdog?.stop()
+      watchdog = undefined
+      if (eventSocketRef.current === current) {
+        eventSocketRef.current = undefined
+        eventSocketPatchesRef.current = undefined
+      }
+      setEventSocketOpen(false)
+      return true
+    }
+    const onSocketClosed = (current: WebSocket) => {
+      if (!releaseSocket(current) || stopped) return
+      // A WebSocket the gateway refused fails without saying why.
+      void checkHubSignIn()
+      const delay = eventReconnectDelay(reconnectDelay)
+      reconnectDelay = Math.min(reconnectDelay * 2, EVENT_SOCKET_MAX_RECONNECT_MS)
+      retry = window.setTimeout(() => {
+        retry = undefined
+        connect()
+      }, delay)
+    }
     const connect = () => {
+      if (stopped || socket || retry !== undefined) return
       // The gateway would turn every attempt away until the sign-in is renewed.
       if (hubSignInExpired()) {
         paused = true
@@ -8198,14 +8787,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // one is never sent whole to a page that may not even show it. Task
       // lists arrive as summaries, then as the tasks that changed.
       const current = new WebSocket(
-        `${protocol}//${window.location.host}/api/events?patches=1&window=${TRANSCRIPT_WINDOW}&tasks=changes`,
+        `${protocol}//${window.location.host}/api/events?patches=1&window=${TRANSCRIPT_WINDOW}&tasks=changes&keepalive=1`,
       )
       socket = current
       eventSocketRef.current = current
+      let opened = false
+      let keepaliveConfirmed = false
+      // Older hubs ignore keepalive=1. Bound their opening handshake, but
+      // do not treat silence after opening as a failure without confirmation.
+      const liveness = watchHubEventSocket(() => {
+        onSocketClosed(current)
+        // A half-open socket may never complete the close handshake.
+        current.close(4000, 'Event stream silent')
+      }, visible, () => !opened || keepaliveConfirmed)
+      watchdog = liveness
+      liveness.activity()
       const patches = new SessionPatchReceiver((request) => {
         if (current.readyState === WebSocket.OPEN) current.send(JSON.stringify(request))
       })
-      socket.onopen = () => {
+      eventSocketPatchesRef.current = patches
+      current.onopen = () => {
+        if (socket !== current) return
+        opened = true
+        liveness.activity()
         setEventSocketOpen(true)
         publishFeatureEvent({ type: 'hub.connected' })
         reportOraclePresenceRef.current()
@@ -8219,13 +8823,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Settings events are not replayed either.
         void settingsClient.sync()
         setScheduleProposalEpoch((current) => current + 1)
-        void refreshAllAuthoritativeState((message, caught) => {
-          // While the page is recovering from a return, unreachability is retried, not shown.
-          if (resumeSince === undefined || !isHubUnreachable(caught)) setSessionLoadError(message)
-        }).catch(() => undefined)
+        void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
-      socket.onmessage = (message) => {
-        const event = patches.receive(JSON.parse(message.data as string) as HubWireEvent)
+      current.onmessage = (message) => {
+        if (socket !== current) return
+        const keepalive = message.data === HUB_EVENT_KEEPALIVE
+        keepaliveConfirmed ||= keepalive
+        liveness.activity()
+        if (keepalive) return
+        const wireEvent = JSON.parse(message.data as string) as HubWireEvent
+        if (wireEvent.type === 'computer.updated' && isRetiredPairing(wireEvent.computer.id, wireEvent.computer.lifecycleGeneration)) return
+        if (wireEvent.type === 'computer.removed') {
+          const { computerId, lifecycleGeneration } = wireEvent
+          if (isRetiredPairing(computerId, lifecycleGeneration)) return
+          const current = computersRef.current.find(({ id }) => id === computerId)
+          rememberRetiredPairing(computerId, lifecycleGeneration ?? current?.lifecycleGeneration)
+          // A snapshot or reply can install the new owner before this event lands.
+          // Don't invalidate that pairing's drafts or socket patch bases.
+          if (lifecycleGeneration !== undefined && current?.lifecycleGeneration !== undefined &&
+            current.lifecycleGeneration !== lifecycleGeneration) return
+        }
+        if ('lifecycleGeneration' in wireEvent && wireEvent.type !== 'computer.removed' &&
+          wireEvent.lifecycleGeneration !== undefined) {
+          const computerId = 'session' in wireEvent ? wireEvent.session.computerId : wireEvent.computerId
+          if (computerId === undefined) return
+          const current = computersRef.current.find(({ id }) => id === computerId)
+          // A frame serialized before Replace can arrive after its HTTP reply.
+          // Reject it before it can populate or invalidate the new patch base.
+          if ((current?.lifecycleGeneration !== undefined && current.lifecycleGeneration !== wireEvent.lifecycleGeneration) ||
+            (!current && forgottenComputers.current.has(computerId)) ||
+            isRetiredPairing(computerId, wireEvent.lifecycleGeneration)) return
+        }
+        const event = patches.receive(wireEvent)
         if (!event) return
         publishFeatureEvent(event)
         if (isManagerEvent(event)) {
@@ -8391,10 +9020,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             tasks: event.tasks,
             runningCount: event.runningCount,
             supported: event.supported,
+            hasRunningBackgroundAgent: event.hasRunningBackgroundAgent,
             ...(event.summary ? { summary: true as const } : {}),
           },
           }))
         } else if (event.type === 'computer.updated') {
+          if (pairingChanged(event.computer)) computerRemoved(event.computer.id)
           setResourcesView((view) => view?.computerId === event.computer.id &&
             view.registrationId !== event.computer.registrationId ? undefined : view)
           // The hub filters retired clients before publishing this event.
@@ -8412,33 +9043,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           computersRef.current = upsertComputer(computersRef.current, event.computer)
           setComputers(computersRef.current)
         } else if (event.type === 'computer.removed') {
-          eventSequenceRef.current = nextSessionEventSequence()
-          computerEventSequenceRef.current.set(
-            event.computerId,
-            eventSequenceRef.current,
-          )
-          discardComputerLocalState(event.computerId)
-          computersRef.current = computersRef.current.filter(
-            (computer) => computer.id !== event.computerId,
-          )
-          setComputers(computersRef.current)
-          // A root names a folder on a computer. The hub drops the roots of a
-          // computer that has been unpaired, so a tab still listing one would
-          // offer a document it can no longer fetch.
-          forgetComputerKnowledge(event.computerId)
-          for (const session of sessionsRef.current) {
-            if (session.computerId === event.computerId) tombstoneUnpairedSession(event.computerId, sessionKey(session))
-          }
-          setSessions((current) =>
-            current.filter((session) => session.computerId !== event.computerId),
-          )
-          setBackgroundTaskSnapshots((current) =>
-            Object.fromEntries(
-              Object.entries(current).filter(
-                ([key]) => !key.startsWith(`${event.computerId}:`),
-              ),
-            ),
-          )
+          computerRemoved(event.computerId)
         } else if (event.type === 'error') {
           // A prompt that was handed over and then failed to send is gone from
           // the queue and was never in the composer, so the text comes back
@@ -8456,41 +9061,46 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           setError(event.message)
         }
       }
-      socket.onclose = () => {
-        if (eventSocketRef.current === current) {
-          eventSocketRef.current = undefined
-          setEventSocketOpen(false)
-        }
-        if (!stopped) {
-          // A WebSocket the gateway refused fails without saying why.
-          void checkHubSignIn()
-          const delay = reconnectDelay
-          reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
-          retry = window.setTimeout(connect, delay)
-        }
+      current.onclose = () => onSocketClosed(current)
+    }
+    const reconnectNow = () => {
+      if (stopped) return
+      const now = performance.now()
+      // A wake can deliver both online and visibilitychange.
+      if (socket && now - restartedAt < 250) {
+        watchdog?.activity()
+        return
       }
+      restartedAt = now
+      clearSocketRetry()
+      reconnectDelay = 1_000
+      if (socket) {
+        const previous = socket
+        releaseSocket(previous)
+        previous.close()
+      }
+      connect()
     }
 
-    // Session-list failures the hub answered with still show at once, and so
-    // does any failure once the page hides again and recovery has stopped.
-    const reportResumeListingFailure = (message: string, caught: unknown) => {
-      if (resumeSince === undefined || !isHubUnreachable(caught)) setError(message)
-    }
     const refreshAfterResume = () => {
       resumeRetry = undefined
-      void refreshAllAuthoritativeState(reportResumeListingFailure).catch(() => undefined)
+      void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
     }
     // Called by any refresh that could not reach the hub during a resume episode.
     function continueResume() {
       if (resumeSince === undefined || stopped || document.visibilityState !== 'visible') return
-      if (Date.now() - resumeSince >= HUB_UNREACHABLE_GRACE_MS) showResumeError(HUB_UNREACHABLE_MESSAGE)
       if (resumeRetry !== undefined) return
       resumeRetry = window.setTimeout(refreshAfterResume, resumeDelay)
       resumeDelay = Math.min(resumeDelay * 2, 10_000)
     }
     const handleVisibility = () => {
       stopResumeRetry()
-      if (document.visibilityState === 'visible') {
+      const isVisible = visible()
+      const returning = isVisible && !wasVisible
+      wasVisible = isVisible
+      if (returning) reconnectNow()
+      else watchdog?.activity()
+      if (isVisible) {
         resumeSince = Date.now()
         resumeRecoveringRef.current = true
         refreshAfterResume()
@@ -8502,6 +9112,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // The browser reports its network back: retry now rather than after the backoff.
     const handleOnline = () => {
+      reconnectNow()
       if (resumeRetry === undefined) return
       window.clearTimeout(resumeRetry)
       refreshAfterResume()
@@ -8514,16 +9125,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         reconnectDelay = 1_000
         connect()
       } else {
-        void refreshAllAuthoritativeState(setError).catch(() => undefined)
+        void refreshAllAuthoritativeState(setSessionLoadError).catch(() => undefined)
       }
     }
     const unsubscribeSignIn = subscribeHubSignIn(handleSignIn)
 
     connect()
-    window.addEventListener(
-      coordinatedAuthoritativeRefresh,
-      handleCoordinatedAuthoritativeRefresh,
-    )
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('online', handleOnline)
     return () => {
@@ -8534,21 +9141,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (authoritativeRefreshRef.current === refreshAllAuthoritativeState) {
         authoritativeRefreshRef.current = async () => undefined
       }
-      window.removeEventListener(
-        coordinatedAuthoritativeRefresh,
-        handleCoordinatedAuthoritativeRefresh,
-      )
       document.removeEventListener('visibilitychange', handleVisibility)
       unsubscribeSignIn()
-      if (retry !== undefined) {
-        window.clearTimeout(retry)
+      clearSocketRetry()
+      if (socket) {
+        const previous = socket
+        releaseSocket(previous)
+        previous.close()
       }
-      socket?.close()
-      setEventSocketOpen(false)
     }
   }, [loadBackgroundTasks, settingsClient, upsertSession])
 
   const latestContent = selected?.messages.at(-1)?.content
+  /** Puts the timeline's end in view and remembers where that left it. */
+  const pinTimeline = useCallback(() => {
+    const timeline = timelineRef.current
+    if (!timeline) {
+      return
+    }
+    timeline.scrollTop = timeline.scrollHeight
+    pinnedScrollTopRef.current = timeline.scrollTop
+  }, [])
+  const pinTimelineIfFollowing = useCallback(() => {
+    if (autoScrollRef.current) pinTimeline()
+  }, [pinTimeline])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -8587,6 +9203,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selected?.messages.length,
     latestContent,
     pendingActionId,
+    pinTimeline,
   ])
 
   // Whatever changes the open session -- the agent's activity, a card, the
@@ -8594,10 +9211,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // keeps a reader who is following at the end. Done before the browser
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
-    if (autoScrollRef.current) {
-      pinTimeline()
-    }
-  }, [selected, selectedPendingEchoes])
+    pinTimelineIfFollowing()
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -8624,16 +9239,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const following = distanceFromBottom <= timelineBottomThreshold
     pinnedScrollTopRef.current = following ? timeline.scrollTop : undefined
     setFollowsLatest(following)
-  }
-
-  /** Puts the timeline's end in view and remembers where that left it. */
-  function pinTimeline() {
-    const timeline = timelineRef.current
-    if (!timeline) {
-      return
-    }
-    timeline.scrollTop = timeline.scrollHeight
-    pinnedScrollTopRef.current = timeline.scrollTop
   }
 
   function setFollowsLatest(following: boolean) {
@@ -10003,6 +10608,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  useLayoutEffect(() => {
+    const request = knowledgeFocusRequest.current
+    knowledgeFocusRequest.current = undefined
+    const panel = knowledgePanelRef.current
+    const active = document.activeElement
+    const previousEntry = knowledgeEntryRef.current
+    const opener = knowledgeOpenerRef.current
+    if (knowledgeMode === 'hidden') {
+      knowledgeEntryRef.current = undefined
+      knowledgeOpenerRef.current = null
+    }
+    if (desktopLayout || sidebarOpen || settingsOpen || shellView ||
+        (oracleOpen && oracleIndicator.available) ||
+        document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) {
+      knowledgeEntryRef.current = undefined
+      return
+    }
+
+    function focus(element: HTMLElement | null | undefined): boolean {
+      if (!element?.isConnected ||
+          element.closest('[hidden], [inert], .sidebar:not(.sidebar--open)') ||
+          element.checkVisibility?.({ checkVisibilityCSS: true }) === false) return false
+      element.focus({ preventScroll: true })
+      return document.activeElement === element
+    }
+
+    if (request && active !== request.origin && active !== document.body) return
+    if (knowledgeMode === 'hidden') {
+      if (request && !request.opening && !focus(opener)) focus(knowledgeTriggerRef.current)
+    } else if (panel) {
+      const entry = panel.querySelector<HTMLElement>(knowledgeFile ? '.knowledge-reader__back' : '.knowledge-panel__files')
+      // Loading the saved document replaces the phone panel's entry control.
+      const replacingFocusedEntry = previousEntry && entry !== previousEntry &&
+        (active === previousEntry || active === document.body)
+      if (request?.opening || replacingFocusedEntry) {
+        if (entry && focus(entry)) knowledgeEntryRef.current = entry
+        else if (focus(panel)) knowledgeEntryRef.current = panel
+      }
+    }
+  }, [desktopLayout, knowledgeFile, knowledgeMode, oracleIndicator.available, oracleOpen, settingsOpen, shellView, sidebarOpen])
+
   function setKnowledgeMode(mode: KnowledgePanelMode) {
     if (knowledgeMode === 'hidden' && mode !== 'hidden') {
       promptForEmptyKnowledgeRoot.current = true
@@ -10106,7 +10752,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       [Boolean(closeRequestSession), () => setCloseRequest(undefined)],
       [recentlyClosedOpen, () => setRecentlyClosedOpen(false)],
       [newSessionOpen, closeNewSession],
-      [settingsOpen, () => setSettingsOpen(false)],
+      [Boolean(forkRequest), closeForkSession],
+      [settingsOpen, closeAppSettings],
       [statuslineOpen, () => setStatuslineOpen(false)],
       [runtimeOpen, () => setRuntimeOpen(false)],
       [retentionOpen, () => setRetentionOpen(false)],
@@ -10121,12 +10768,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       open[1]()
       return true
     }
+    if (phoneOracleOpen) {
+      setOracleOpen(false)
+      return true
+    }
     // Before the knowledge panel, but only where it is actually an overlay.
     // Widening the window past the breakpoint leaves the drawer flag set while
     // the sidebar is simply part of the layout, and Escape then spent the
     // press on something invisible instead of closing what was in front.
     if (sidebarOpen && drawerIsOverlay()) {
-      setSidebarOpen(false)
+      dismissSidebar()
       return true
     }
     // The side-question dock belongs to the conversation, so it goes before
@@ -10138,7 +10789,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return true
     }
     if (knowledgeMode !== 'hidden') {
-      setKnowledgeMode('hidden')
+      closeKnowledgePanel()
       return true
     }
     if (askingAside) {
@@ -10148,16 +10799,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return false
   }
 
-  function toggleKnowledgePanel() {
-    setKnowledgeMode(
-      knowledgeMode === 'hidden' ? knowledgeOpenModeRef.current : 'hidden',
-    )
+  function openKnowledgePanel(mode: VisibleKnowledgePanelMode, keyboard: boolean, trigger?: HTMLElement) {
+    if (!desktopLayout && knowledgeMode === 'hidden') {
+      const origin = document.activeElement
+      knowledgeOpenerRef.current = trigger ?? (origin instanceof HTMLElement && origin !== document.body ? origin : null)
+      if (keyboard) knowledgeFocusRequest.current = { opening: true, origin }
+    }
+    setKnowledgeMode(mode)
   }
 
-  function toggleKnowledgeExpanded() {
+  function closeKnowledgePanel() {
+    const origin = document.activeElement
+    const inClosedFiles = !sidebarOpen && sidebarView === 'knowledge' && sidebarRef.current?.contains(origin)
+    if (!desktopLayout && (knowledgePanelRef.current?.contains(origin) ||
+        inClosedFiles || (origin === document.body && knowledgeOpenerRef.current))) {
+      knowledgeFocusRequest.current = { opening: false, origin }
+    }
+    setKnowledgeMode('hidden')
+  }
+
+  function toggleKnowledgePanel(keyboard = false, trigger?: HTMLElement) {
+    if (knowledgeMode === 'hidden') openKnowledgePanel(knowledgeOpenModeRef.current, keyboard, trigger)
+    else closeKnowledgePanel()
+  }
+
+  function toggleKnowledgeExpanded(keyboard = false) {
     // Expanding from a closed panel opens it directly at full width, so one
     // shortcut is enough to start reading.
-    setKnowledgeMode(knowledgeMode === 'expanded' ? 'docked' : 'expanded')
+    openKnowledgePanel(knowledgeMode === 'expanded' ? 'docked' : 'expanded', keyboard)
   }
 
   function openSidebar(view: 'sessions' | 'knowledge') {
@@ -10312,7 +10981,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function stepSession(direction: -1 | 1) {
-    const next = stepVisibleSession(navigationView.visible, selectedKey, direction)
+    const next = stepVisibleSession(navigationView.visible, selectedKeyStateRef.current, direction)
     if (next) {
       selectSession(next)
     }
@@ -10611,6 +11280,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     rootOverride?: string,
     fromRestore = false,
     fragment?: string,
+    keyboardSelection = false,
   ): Promise<boolean> {
     knowledgeHydrated.current = true
     const rootId = rootOverride || activeRootId
@@ -10645,6 +11315,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setKnowledgeFragment(fragment)
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
+      const origin = document.activeElement
+      if (!desktopLayout && keyboardSelection && drawerOwnsFocus(origin)) {
+        knowledgeFocusRequest.current = { opening: true, origin }
+      }
       setSidebarOpen(false)
       return true
     } catch (caught) {
@@ -10826,10 +11500,67 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  function fenceSessionSnapshot(
+    listing: SessionListing,
+    loaded: ComputerSummary[],
+    startedAtSequence: number,
+    generation: number,
+    whole: boolean,
+  ) {
+    const stamps = listing.pairingGenerations && new Map(Object.entries(listing.pairingGenerations))
+    const ambiguous = new Set<string>()
+    const preserve = new Set<string>()
+    if (stamps) {
+      const records = new Map(loaded.map((computer) => [computer.id, computer.lifecycleGeneration]))
+      const known = new Set(computersRef.current.map(({ id }) => id))
+      for (const id of new Set([...records.keys(), ...stamps.keys()])) {
+        if (records.get(id) === stamps.get(id)) continue
+        ambiguous.add(id)
+        if (known.has(id) || forgottenComputers.current.has(id)) preserve.add(id)
+      }
+      if (whole && ambiguous.size && !pairingSnapshotRetry.current) {
+        // The generations are opaque: either request may have been first.
+        // Retry once without applying rows or evicting an established owner.
+        pairingSnapshotRetry.current = true
+        queueMicrotask(() => {
+          void authoritativeRefreshRef.current().catch(() => undefined).finally(() => {
+            pairingSnapshotRetry.current = false
+          })
+        })
+      }
+    }
+    for (const { id, lifecycleGeneration } of loaded) {
+      if (isRetiredPairing(id, lifecycleGeneration)) ambiguous.add(id)
+    }
+    // On first load, keep the computer GET's generation as a baseline for
+    // saved browser state, but don't apply the mismatched roster. If the
+    // recheck confirms a new owner, normal retirement drops that saved state.
+    const retired = whole ? applyComputerSnapshot(loaded, startedAtSequence, generation, preserve) : new Set<string>()
+    // The computer and session requests can straddle a pairing swap. An
+    // overtaken roster can still speak for unaffected computers, but cannot
+    // contribute rows, lineage, or authority for a retired pairing.
+    for (const [id, changedAt] of computerEventSequenceRef.current) {
+      if (changedAt > startedAtSequence) retired.add(id)
+    }
+    // The winning snapshot may have been the first to learn this computer's
+    // generation, so it did not record a retirement.
+    for (const computer of loaded) {
+      if (!ambiguous.has(computer.id) && pairingChanged(computer)) retired.add(computer.id)
+    }
+    if (stamps) {
+      const current = new Map(computersRef.current.map((computer) => [computer.id, computer.lifecycleGeneration]))
+      for (const id of [...listing.answeredComputerIds, ...listing.sessions.map(({ computerId }) => computerId)]) {
+        if (!stamps.has(id) || stamps.get(id) !== current.get(id)) ambiguous.add(id)
+      }
+    }
+    return { retired, ambiguous, accepts: (id: string) => !retired.has(id) && !ambiguous.has(id) }
+  }
+
   function applyComputerSnapshot(
     loaded: ComputerSummary[],
     startedAtSequence: number,
     generation: number,
+    preserve?: ReadonlySet<string>,
   ) {
     const forgotten = new Set<string>()
     if (generation <= computerRecordsSnapshotApplied.current) return forgotten
@@ -10838,12 +11569,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       computerEventSequenceRef.current.get(id) || 0,
       computerRecordSequenceRef.current.get(id) || 0,
     )
+    const fenced = new Set(loaded.filter(({ id, lifecycleGeneration }) => isRetiredPairing(id, lifecycleGeneration)).map(({ id }) => id))
     const accepted = loaded.filter((computer) =>
-      changedAt(computer.id) <= startedAtSequence,
+      !preserve?.has(computer.id) && !fenced.has(computer.id) && changedAt(computer.id) <= startedAtSequence,
     )
-    for (const computer of accepted) {
-      forgottenComputers.current.delete(computer.id)
-      liftUnpairedTombstones(computer.id)
+    const replaced = new Set(accepted.filter(pairingChanged).map(({ id }) => id))
+    for (const id of replaced) {
+      forgotten.add(id)
+      rememberRetiredPairing(id)
+      forgetComputerKnowledge(id)
     }
     const listedIds = new Set(loaded.map((computer) => computer.id))
     const knownIds = new Set([
@@ -10853,22 +11587,33 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ])
     for (const id of knownIds) {
       if (
+        !preserve?.has(id) &&
         !listedIds.has(id) &&
         changedAt(id) <= startedAtSequence
       ) {
         forgotten.add(id)
+        rememberRetiredPairing(id)
         if (!forgottenComputers.current.has(id)) forgetComputerKnowledge(id)
       }
     }
     let reconciled = accepted
     for (const computer of computersRef.current) {
-      if (changedAt(computer.id) > startedAtSequence) {
+      if (!replaced.has(computer.id) && (preserve?.has(computer.id) || fenced.has(computer.id) || changedAt(computer.id) > startedAtSequence)) {
         reconciled = upsertComputer(reconciled, computer)
       }
     }
     computersRef.current = reconciled
     setComputers(reconciled)
     discardUnpairedComputers(forgotten)
+    for (const computer of accepted) {
+      forgottenComputers.current.delete(computer.id)
+      liftUnpairedTombstones(computer.id)
+    }
+    if (replaced.size) {
+      // The concurrent roster could have come from either pairing. Read it
+      // again now that the new generation owns the browser's computer state.
+      queueMicrotask(() => { void authoritativeRefreshRef.current().catch(() => undefined) })
+    }
     return forgotten
   }
 
@@ -10927,19 +11672,56 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Shows a session; `opened` says the reader asked for it, not the app. */
   function selectSession(session: ManagedSession, opened = true) {
-    historyIntentRef.current = 'push'
-    setLocationKnowledgeTarget(undefined)
-    if (sessionKey(session) === selectedKey) {
-      // Opening the open session again reads it, even one you marked unread.
-      unreadHoldRef.current = undefined
-      requestReadRef.current(selectedKey)
+    readLaterRequestRef.current = undefined
+    stayInSessionListRef.current = false
+    setReadLaterReveal(undefined)
+    const key = sessionKey(session)
+    const alreadyChosen = key === selectedKeyStateRef.current
+    historyIntentRef.current = opened && !alreadyChosen ? 'replace' : 'push'
+    if (opened && !alreadyChosen) {
+      const history = readerHistory.current
+      history.steps.push({ computer: session.computerId, session: session.id })
+      setReaderHistoryRevision(++history.revision)
     }
-    setSelectedKey(sessionKey(session))
+    setLocationKnowledgeTarget(undefined)
+    if (key === selectedKey) {
+      // Reopening the rendered session reads it even if another choice has not painted yet.
+      unreadHoldRef.current = undefined
+      requestReadRef.current(key)
+    }
+    selectedKeyStateRef.current = key
+    setSelectedKey(key)
     if (opened) {
-      rememberOpenedSession(sessionKey(session))
+      rememberOpenedSession(key)
     }
     setSidebarOpen(false)
     setError(undefined)
+  }
+
+  function closeForkSession() {
+    if (!forkPendingRef.current) setForkRequest(undefined)
+  }
+
+  async function submitSessionFork(input: ForkSessionInput) {
+    if (!forkRequest || forkPendingRef.current) return
+    const { parent, computer } = forkRequest
+    const isCurrentComputer = () => computersRef.current.some((current) =>
+      current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
+      current.registrationId === computer.registrationId)
+    if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
+    forkPendingRef.current = true
+    setForkPending(true)
+    try {
+      const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
+      if (!isCurrentComputer()) throw new Error('The computer changed during the fork. Reload sessions before retrying.')
+      sessionsRef.current = upsertSession(sessionsRef.current, child)
+      setSessions((current) => upsertSession(current, child))
+      setForkRequest(undefined)
+      selectSession(child)
+    } finally {
+      forkPendingRef.current = false
+      setForkPending(false)
+    }
   }
 
   function updateSideThread(key: string, change: (thread: SideThread) => SideThread) {
@@ -11131,7 +11913,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function sidebarTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
-    if (event.touches.length !== 1) {
+    if (event.touches.length !== 1 || (v2Phone && !sidebarOpen)) {
       sidebarGestureRef.current = undefined
       return
     }
@@ -11170,10 +11952,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (vertical > 60 || Math.abs(horizontal) < 72) {
       return
     }
-    if (gesture.action === 'open' && horizontal > 0) {
+    if (gesture.action === 'open' && horizontal > 0 && !v2Phone) {
       openSidebar(knowledgeMode === 'hidden' ? 'sessions' : 'knowledge')
     } else if (gesture.action === 'close' && horizontal < 0) {
-      setSidebarOpen(false)
+      dismissSidebar()
     }
   }
 
@@ -11215,8 +11997,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * session's once it exists, wherever the reader has gone by then.
    */
   function startSessionCreation(
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'>,
-    request: (launchId: string | undefined) => Promise<ManagedSession>,
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
+    request: SessionStartRequest,
     started?: (session: ManagedSession) => void,
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
@@ -11225,7 +12007,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const launchId = computerProviders(computer).find((entry) => entry.id === creation.provider)
       ?.supportsLaunchIdentity === true ? newLaunchId() : undefined
     sessionStartRequests.current.set(id, {
-      computerId: creation.computerId,
+      pairing: {
+        computerId: creation.computerId,
+        lifecycleGeneration: creation.lifecycleGeneration,
+        intakeSequence: eventSequenceRef.current,
+      },
       request,
       launchId,
       started,
@@ -11245,9 +12031,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   async function sendSessionCreation(id: string) {
     const entry = sessionStartRequests.current.get(id)
-    if (!entry || entry.inFlight) return
+    if (!entry || entry.inFlight || entry.retired) return
     entry.inFlight = true
-    const { computerId } = entry
+    const { computerId, lifecycleGeneration } = entry.pairing
     const turn =
       sessionCreationQueues.current.get(computerId) ?? Promise.resolve()
     let finish = () => {}
@@ -11261,23 +12047,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         sessionCreationQueues.current.delete(computerId)
       }
     })
-    let session: ManagedSession
+    const assertPairingCurrent = () => {
+      if (entry.retired || sessionStartRequests.current.get(id) !== entry || !isCurrentPairing(entry.pairing)) {
+        throw new Error(retiredPairingMessage)
+      }
+    }
     try {
       await turn
-      session = await entry.request(entry.launchId)
+      assertPairingCurrent()
+      const session = await entry.request({
+        launchId: entry.launchId, expectedLifecycleGeneration: lifecycleGeneration, assertPairingCurrent,
+      })
+      assertPairingCurrent()
+      if (session.computerId !== computerId) throw new Error('The session did not start on the requested computer.')
+      sessionCreated(id, session)
+      entry.started?.(session)
     } catch (caught) {
+      if (sessionStartRequests.current.get(id) !== entry || entry.retired) return
+      if (!isCurrentPairing(entry.pairing)) retireSessionCreation(id)
+      else sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
+    } finally {
       entry.inFlight = false
       finish()
-      sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
-      return
     }
-    entry.inFlight = false
-    try {
-      sessionCreated(id, session)
-    } finally {
-      finish()
-    }
-    entry.started?.(session)
   }
 
   function sessionCreated(id: string, session: ManagedSession) {
@@ -11302,10 +12094,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  function sessionCreationFailed(id: string, message: string) {
+  function sessionCreationFailed(id: string, message: string, pairingRetired = false) {
     setPendingSessionCreations((current) =>
       current.map((pending) =>
-        pending.id === id ? { ...pending, failure: message } : pending,
+        pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
     // Its own view says why; anywhere else it is said where the reader is.
@@ -11317,10 +12109,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  function retireSessionCreation(id: string) {
+    const entry = sessionStartRequests.current.get(id)
+    if (!entry || entry.retired) return
+    entry.retired = true
+    entry.inFlight = false
+    updateHeldQueues((current) =>
+      current[id] ? { ...current, [id]: { ...current[id], parked: true } } : current)
+    sessionCreationFailed(id, retiredPairingMessage, true)
+  }
+
   /** Sends the same request again, with what is written and held for it kept. */
   function retrySessionCreation(id: string) {
     const entry = sessionStartRequests.current.get(id)
-    if (!entry || entry.inFlight) return
+    if (!entry || entry.inFlight || entry.retired) return
     setPendingSessionCreations((current) =>
       current.map((pending) =>
         pending.id === id
@@ -11420,6 +12222,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : undefined
     const text = draft?.text ?? ''
     if (!text.trim()) return
+    const pending = sessionStartRequests.current.get(key)
+    const session = pending ? undefined : sessionsRef.current.find((entry) => sessionKey(entry) === key)
+    const computer = session && computersRef.current.find(({ id }) => id === session.computerId)
+    const pairing = pending?.pairing ?? (computer && {
+      computerId: computer.id, lifecycleGeneration: computer.lifecycleGeneration, intakeSequence: eventSequenceRef.current,
+    })
+    if (!pairing || pending?.retired || !isCurrentPairing(pairing)) {
+      setError(retiredPairingMessage)
+      return
+    }
     const pastes = activeComposerPastes(text, draft?.pastes || [])
     const refusal = heldMessageRefusal(
       expandComposerPastes(text, pastes),
@@ -11430,7 +12242,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return
     }
     retireAttachments(attachmentsInContent(key, text))
-    const message: HeldMessage = { id: newCollapsedPasteKey(), text, pastes, enqueue }
+    const message: HeldMessage = { id: newCollapsedPasteKey(), text, pastes, enqueue, pairing }
     updateHeldQueues((current) => holdMessage(current, key, message))
     updateComposerDrafts([key], (current) =>
       writeComposerContent(
@@ -11468,7 +12280,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Held messages go to their session one at a time, in order, through the
   // same send as the composer's: one at the head that the session refuses
   // stays there, with those behind it, until it is tried again.
-  const heldDeliveryRef = useRef<string | undefined>(undefined)
+  const heldDeliveryRef = useRef<{ key: string; message: HeldMessage } | undefined>(undefined)
   const [heldDeliveryTurn, setHeldDeliveryTurn] = useState(0)
   const submitMessageRef = useRef(submitMessage)
   useEffect(() => {
@@ -11494,11 +12306,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const message = nextHeldMessage(queue)
       const session = message
-        ? sessions.find((entry) => sessionKey(entry) === key)
+        ? sessionsRef.current.find((entry) => sessionKey(entry) === key)
         : undefined
       // Never beside another send to the same session; it goes once that settles.
-      if (!message || !session || submissionInFlight(key)) continue
-      heldDeliveryRef.current = key
+      if (!message || !session) continue
+      if (message.pairing.computerId !== session.computerId || !isCurrentPairing(message.pairing)) {
+        updateHeldQueues((current) => dropHeldQueue(current, key))
+        return
+      }
+      if (submissionInFlight(key)) continue
+      const delivery = { key, message }
+      heldDeliveryRef.current = delivery
       updateHeldQueues((current) => beginHeldDelivery(current, key, message.id))
       // Only the first goes as it was sent. Later ones, and any to a session
       // already busy, wait behind the turn it started rather than steering it.
@@ -11514,16 +12332,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }),
         )
         .then((outcome) => {
+          if (!isCurrentPairing(message.pairing)) return
           const liveKey = followReplacementsRef.current(key)
           updateHeldQueues((current) => settleHeldDelivery(current, liveKey, message.id, outcome))
         })
         .finally(() => {
+          if (heldDeliveryRef.current !== delivery) return
           heldDeliveryRef.current = undefined
           setHeldDeliveryTurn((turn) => turn + 1)
         })
       return
     }
-  }, [heldQueues, heldDeliveryTurn, loading, sending, sessions])
+  }, [computers, heldQueues, heldDeliveryTurn, loading, sending, sessions])
 
   async function submitMessage(
     enqueue = false,
@@ -11556,6 +12376,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const targetKey = sessionKey(target)
+    const heldPairingIsCurrent = () => !held || (
+      held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
+    )
+    if (!heldPairingIsCurrent()) return
     const viewing = Boolean(
       selectedRef.current && sessionKey(selectedRef.current) === targetKey,
     )
@@ -11789,6 +12613,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         enqueue: shouldEnqueue,
         appLocalCommand,
       })
+      if (!heldPairingIsCurrent()) return
+      const generation = held?.message.pairing.lifecycleGeneration
+      const pairingArgument: [generation?: string] = generation === undefined ? [] : [generation]
       const response = await (isCommand
         ? executeCommand(target.computerId, target.id, {
             // A restored prompt can be a slash command, and it answers the
@@ -11796,14 +12623,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             acknowledgesFailure: acknowledgedFailure,
             command: content,
             ...sendOptions,
-          })
+          }, ...pairingArgument)
         : sendMessage(target.computerId, target.id, {
             // Whatever they were handed back is answered by this, whether
             // they sent it as it was, edited it, or replaced it outright.
             acknowledgesFailure: acknowledgedFailure,
             content,
             ...sendOptions,
-          }))
+          }, ...pairingArgument))
+      if (!heldPairingIsCurrent()) return
+      if (held && response.computerId !== target.computerId) throw new Error('The reply belongs to a different computer.')
       const updated = currentSessionResponse(response)
       if (!composerMounted.current) {
         return
@@ -11878,7 +12707,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       outcome = { accepted: true }
     } catch (caught) {
-      if (!composerMounted.current) {
+      if (!composerMounted.current || !heldPairingIsCurrent()) {
         return
       }
       // The open session's hand-off, which a held message to another is not.
@@ -11979,7 +12808,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         outcome = refusal
       }
     } finally {
-      if (composerMounted.current) {
+      if (composerMounted.current && heldPairingIsCurrent()) {
         const liveKey = followReplacementsRef.current(targetKey)
         settleSubmission()
         if (!held) setSending(false)
@@ -12014,10 +12843,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return (computerEventSequenceRef.current.get(computerId) || 0) > intakeSequence
   }
 
+  function isCurrentPairing(pairing: CapturedPairing) {
+    const computer = computersRef.current.find(({ id }) => id === pairing.computerId)
+    return computer !== undefined && computer.lifecycleGeneration === pairing.lifecycleGeneration &&
+      !unpairedSince(pairing.computerId, pairing.intakeSequence)
+  }
+
   async function transcribeFile(
     file: File,
-    targetSession: ManagedSession | undefined = selected,
-    intakeSequence = eventSequenceRef.current,
+    targetSession: ManagedSession | undefined,
+    intakeSequence: number,
+    capturedOwner: CapturedTranscriptionOwner | Promise<CapturedTranscriptionOwner>,
     reportBatchError?: (message: string) => void,
   ) {
     if (!targetSession || unpairedSince(targetSession.computerId, intakeSequence)) {
@@ -12027,7 +12863,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setTranscribing(true)
     if (!reportBatchError) setError(undefined)
     try {
-      const result = await transcribeAudio(file)
+      const capture = await capturedOwner
+      if (unpairedSince(targetSession.computerId, intakeSequence)) return
+      if ('error' in capture) throw capture.error
+      const { owner } = capture
+      const result = await (owner ? transcribeAudio(file, owner) : transcribeAudio(file))
       if (unpairedSince(targetSession.computerId, intakeSequence)) return
       appendComposerForKey(targetKey, result.transcript)
       if (
@@ -12063,7 +12903,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Live dictation into the selected session, or recording when it cannot run. */
   function startDictation() {
-    if (!selected || !selectedKey || recording || transcribing || uploadingFile ||
+    if (!selected || !selectedKey || recordingStartupRef.current || mediaRecorderRef.current ||
+        recording || transcribing || uploadingFile ||
         liveDictation.status !== 'idle') {
       return
     }
@@ -12101,9 +12942,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
-  async function startRecording() {
+  async function startRecording(owner: AudioOwnerPin | undefined) {
     if (
       !selected ||
+      recordingStartupRef.current ||
+      mediaRecorderRef.current ||
       recording ||
       transcribing ||
       uploadingFile ||
@@ -12118,9 +12961,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       return
     }
+    const startup = { cancelled: false }
+    recordingStartupRef.current = startup
     setError(undefined)
     try {
+      const current = await getTranscriptionOwner()
+      if (startup.cancelled) return
+      if (!sameAudioOwnerPin(owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (startup.cancelled) {
+        for (const track of stream.getTracks()) track.stop()
+        return
+      }
+      recordingStreamRef.current = stream
       const preferredType = [
         'audio/mp4',
         'audio/webm;codecs=opus',
@@ -12130,7 +12983,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         stream,
         preferredType ? { mimeType: preferredType } : undefined,
       )
-      recordingStreamRef.current = stream
       mediaRecorderRef.current = recorder
       recordingChunksRef.current = []
       recordingSessionRef.current = selected
@@ -12158,7 +13010,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
-        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence))
+        void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
           .then(releaseIntake, releaseIntake)
       })
       recorder.addEventListener('error', () => {
@@ -12179,6 +13031,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }, 250)
     } catch (caught) {
+      if (startup.cancelled) return
       releaseRecording()
       setError(
         caught instanceof DOMException && caught.name === 'NotAllowedError'
@@ -12187,10 +13040,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ? caught.message
             : String(caught),
       )
+    } finally {
+      if (recordingStartupRef.current === startup) recordingStartupRef.current = undefined
     }
   }
 
   function stopRecording(discard = false) {
+    if (recordingStartupRef.current) recordingStartupRef.current.cancelled = true
     const recorder = mediaRecorderRef.current
     if (!recorder || recorder.state === 'inactive') {
       releaseRecording()
@@ -12266,6 +13122,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   async function processAttachedFiles(
     files: File[],
     targetSession: ManagedSession,
+    capturedOwner: Promise<CapturedTranscriptionOwner> | undefined,
     preflightErrors = new Map<
       File,
       { message: string; retryable: boolean }
@@ -12351,11 +13208,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     for (const item of work) {
       if (item.audio) {
         try {
-          if (
+          if (capturedOwner && (
             !removedSessions.current.has(targetKey) ||
             followReplacementsRef.current(targetKey) !== targetKey
-          ) {
-            await transcribeFile(item.file, targetSession, intakeSequence, reportBatchError)
+          )) {
+            await transcribeFile(item.file, targetSession, intakeSequence, capturedOwner, reportBatchError)
           }
         } finally {
           for (const key of new Set([
@@ -12415,6 +13272,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return Promise.resolve()
     }
     const intakeSequence = eventSequenceRef.current
+    // Capture before the batch can wait behind another upload or clipboard preflight.
+    const capturedOwner = files.some(isAudioFile)
+      ? getTranscriptionOwner().then((owner) => ({ owner }), (error: unknown) => ({ error }))
+      : undefined
     if (deduplicateClipboard) {
       const ownerKey = followReplacementsRef.current(sessionKey(targetSession))
       const now = Date.now()
@@ -12482,6 +13343,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             await processAttachedFiles(
               queuedFiles,
               targetSession,
+              capturedOwner,
               preflightErrors,
               releaseIntake,
               intakeSequence,
@@ -12499,7 +13361,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const releaseIntake = holdAttachmentIntake()
     const work = queueAttachmentWork(() =>
-      processAttachedFiles(files, targetSession, undefined, releaseIntake, intakeSequence),
+      processAttachedFiles(files, targetSession, capturedOwner, undefined, releaseIntake, intakeSequence),
     )
     void work.then(releaseIntake, releaseIntake)
     return work
@@ -13760,9 +14622,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   async function replyToPermission(optionId: string) {
-    if (!selected?.pendingPermission) {
-      return
-    }
+    const permission = selected?.pendingPermission
+    if (!selected || !permission) return false
 
     setPermissionBusy(true)
     setError(undefined)
@@ -13770,12 +14631,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const updated = await replyPermission(
         selected.computerId,
         selected.id,
-        selected.pendingPermission.requestId,
+        permission.requestId,
         { optionId },
       )
       setSessions((current) => upsertSession(current, updated))
+      return updated.pendingPermission?.requestId !== permission.requestId
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
+      return false
     } finally {
       setPermissionBusy(false)
     }
@@ -13991,13 +14854,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const activeSession = sessions.find(
       (session) => sessionKey(session) === activeKey,
     )
-    if (!activeSession || dropSessionInCategory(event, activeSession)) {
+    if (!activeSession) return
+    const overKey = overId.startsWith('session:') ? overId.slice('session:'.length) : undefined
+    if (overKey) {
+      const section = navigationView.categories.find(({ sessions }) =>
+        sessions.some((session) => sessionKey(session) === activeKey)) ??
+        navigationView.groups.find(({ computer }) => computer.id === activeSession.computerId)
+      if (section && (
+        forkAncestorOf(section.sessions, activeKey, overKey) ||
+        forkAncestorOf(section.sessions, overKey, activeKey)
+      )) return
+    }
+    if (dropSessionInCategory(event, activeSession)) {
       return
     }
-    if (!overId.startsWith('session:')) {
+    if (!overKey) {
       return
     }
-    const overKey = overId.slice('session:'.length)
     const overSession = sessions.find(
       (session) => sessionKey(session) === overKey,
     )
@@ -14143,13 +15016,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         cwd,
         executionMode: terminalBacked ? 'tmux' : 'sdk',
         provider,
+        lifecycleGeneration: computer.lifecycleGeneration,
       },
-      async (launchId) => {
+      async ({ launchId, expectedLifecycleGeneration, assertPairingCurrent }) => {
         // As in New session, a configured model is checked against the ones
         // the provider offers on that computer.
         const models = runtime.model.trim()
           ? (await getProviderRuntimeOptions(computer.id, provider)).models
           : undefined
+        assertPairingCurrent()
+        const pairingArgument: [generation?: string] = expectedLifecycleGeneration === undefined ? [] : [expectedLifecycleGeneration]
         return createSession(computer.id, {
           cwd,
           provider,
@@ -14157,7 +15033,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           allowAllPermissions: true,
           ...newSessionRuntimeInput(runtime, models),
           ...(launchId ? { launchId } : {}),
-        })
+        }, ...pairingArgument)
       },
       (session) => changeCategories(
         { type: 'move', sessions: [sessionKey(session)], categoryId },
@@ -14310,7 +15186,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // change you asked for reports one: a read that fails on its own just
   // leaves the session unread.
   /** Answers whether the hub took the change; one already on its way is not sent again. */
-  function changeSessionUnread(session: ManagedSession, unread: boolean, requested: boolean): Promise<boolean> {
+  function changeSessionUnread(
+    session: ManagedSession, unread: boolean, requested: boolean, onSaved?: () => void,
+  ): Promise<boolean> {
     const key = sessionKey(session)
     if (unreadSavesRef.current.has(key)) return Promise.resolve(false)
     unreadSavesRef.current.set(key, unread)
@@ -14318,6 +15196,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return (async () => {
       try {
         applySessionOrderSnapshot(await saveSessionUnread(session.computerId, session.id, unread))
+        onSaved?.()
         return true
       } catch (caught) {
         void syncSessionOrderRef.current()
@@ -14353,15 +15232,141 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     changeSessionUnread(session, unread, true)
   }
 
+  function readSessionLater(session: ManagedSession) {
+    const key = sessionKey(session)
+    if (!canReadLater(session) || unreadSavesRef.current.has(key)) return
+    const request = Symbol()
+    readLaterRequestRef.current = request
+    if (readIntentRef.current?.key === key) readIntentRef.current = undefined
+    void changeSessionUnread(session, true, true, () => {
+      if (readLaterRequestRef.current !== request || selectedKeyStateRef.current !== key ||
+        !canReadLater(selectedRef.current)) return
+      // Release the reader before the save settles a turn-end or visibility read.
+      historyIntentRef.current = 'push'
+      showReadLaterList()
+      const category = sessionCategoryOf(sessionCategoryListRef.current, key)
+      setReadLaterReveal(unreadSessionKeysRef.current.has(key) ? {
+        key,
+        hidden: acknowledgedHiddenKeysRef.current.has(key),
+        categoryId: category?.id,
+        categoryCollapsed: category?.collapsed,
+      } : undefined)
+      readLaterFocusRef.current = key
+    }).then(() => {
+      if (readLaterRequestRef.current === request) readLaterRequestRef.current = undefined
+    })
+  }
+
+  useEffect(() => {
+    const key = readLaterFocusRef.current
+    const sidebar = sidebarRef.current
+    if (!uiV2 || !key || selectedKey || modalOpen || settingsOpen || sidebarView !== 'sessions' || !sidebar || sidebar.inert ||
+      (v2Phone && (!sidebarOpen || phoneOracleOpen))) return
+    const target = findReadLaterFocusTarget(sidebar, key)
+    target?.focus()
+    if (target === document.activeElement) readLaterFocusRef.current = undefined
+  }, [modalOpen, phoneOracleOpen, readLaterReveal, selectedKey, settingsOpen, sidebarOpen, sidebarView, uiV2, v2Phone])
+
   function closeShellView() {
     setShellView(undefined)
     if (!desktopLayout) setSidebarOpen(true)
   }
-  const shellNavigation = <ShellNavigation displayName={profile.displayName} onNewSession={openNewSession}
+  function leaveSettingsForRail(destination: 'sessions' | 'knowledge' | 'oracle') {
+    setSettingsOpen(false)
+    if (destination === 'sessions') {
+      setSidebarView('sessions')
+      requestSettingsSessionsFocus('.session-search input')
+    } else if (destination === 'knowledge') {
+      if (knowledgeMode === 'hidden') setKnowledgeMode(knowledgeOpenModeRef.current)
+      requestSettingsExitFocus('#knowledge-panel [aria-label="New knowledge root"]')
+    } else {
+      setOracleFocusRequest((request) => request + 1)
+      setOracleOpen(true)
+    }
+  }
+  function drawerOwnsFocus(origin: Element | null): boolean {
+    const drawer = sidebarRef.current
+    // An open drawer can already have lost focus when one of its controls becomes disabled.
+    return Boolean(drawer?.classList.contains('sidebar--open') &&
+      (origin === document.body || drawer.contains(origin) || origin === sidebarScrimRef.current))
+  }
+  function dismissSidebar() {
+    const origin = document.activeElement
+    if (!desktopLayout) {
+      if (sidebarView === 'knowledge' && knowledgeMode !== 'hidden' && drawerOwnsFocus(origin)) {
+        knowledgeFocusRequest.current = { opening: true, origin }
+      } else if (v2Phone && sidebarRef.current?.contains(origin)) {
+        if (keyboardOpen) phoneSessionsFocusPending.current = true
+        else phoneSessionsButtonRef.current?.focus({ preventScroll: true })
+      }
+    }
+    setSidebarOpen(false)
+  }
+  function togglePhoneSessions(keyboard: boolean) {
+    if (!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions') {
+      dismissSidebar()
+      return
+    }
+    setOracleOpen(false)
+    openSidebar('sessions')
+    if (keyboard) window.requestAnimationFrame(() => {
+      if (document.activeElement === phoneSessionsButtonRef.current && !sidebarRef.current?.inert) {
+        sidebarRef.current?.querySelector<HTMLElement>('.session-list__heading h2')?.focus({ preventScroll: true })
+      }
+    })
+  }
+  function togglePhoneOracle(keyboard: boolean) {
+    setSidebarOpen(false)
+    toggleOracle()
+    if (!oracleOpen && keyboard) {
+      const opener = document.activeElement
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === opener) {
+          document.querySelector<HTMLButtonElement>('#oracle-panel button[aria-label="Close Oracle"]')?.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
+  function restoreSessionFocusFromOracle() {
+    const drawer = sidebarRef.current
+    if (v2Phone && drawer && !drawer.hasAttribute('inert')) {
+      if (!drawer.contains(document.activeElement)) {
+        const trigger = phoneSessionsButtonRef.current
+        const destination = trigger?.getClientRects().length
+          ? trigger
+          : drawer.querySelector<HTMLElement>(sidebarView === 'knowledge'
+              ? '.mobile-knowledge-heading button'
+              : '.session-list__heading h2')
+        destination?.focus({ preventScroll: true })
+      }
+      return true
+    }
+    return focusActiveSessionComposer()
+  }
+  function openShellSettings(opener: HTMLButtonElement) {
+    if (!settingsOpen) settingsOpener.current = opener
+    setSidebarOpen(false)
+    setSettingsSection(undefined)
+    setSettingsOpen(true)
+  }
+  function openManageComputers(opener: HTMLButtonElement) {
+    if (!settingsOpen) {
+      settingsOpener.current = opener.closest('.v2-sessions-actions')
+        ?.querySelector<HTMLButtonElement>(':scope > button') ?? opener
+    }
+    setSettingsSection('settings-computers')
+    setSettingsOpen(true)
+  }
+  function openShellFeature(id: string) {
+    if (id === 'scheduler') setScheduleLink(undefined)
+    setSidebarOpen(false)
+    setShellView(id)
+  }
+  const shellNavigation = <ShellNavigation displayName={profile.displayName} layout={v2Phone ? 'v2-inline' : 'legacy'} onNewSession={openNewSession}
     oracleAvailable={oracleIndicator.available}
     unreadCount={notifications.unreadCount} offscreen={!desktopLayout && !sidebarOpen}
-    onSettings={() => { setSidebarOpen(false); setSettingsSection(undefined); setSettingsOpen(true) }}
-    onOpen={(id) => { if (id === 'scheduler') setScheduleLink(undefined); setSidebarOpen(false); setShellView(id) }}
+    onSettings={openShellSettings}
+    onOpen={openShellFeature}
     onOracle={() => { setSidebarOpen(false); setOracleFocusRequest((request) => request + 1); setOracleOpen(true) }} />
 
   function computerAdded(computer: ComputerSummary) {
@@ -14373,7 +15378,73 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setComputers(computersRef.current)
   }
 
+  // The pending settings actions retain the callbacks from submission.
+  const pairingReplySequence = eventSequenceRef.current
+
+  function reconcileUnseenPairingReply(computerId: string) {
+    // The mutation succeeded, but its destination may already have retired
+    // without this tab seeing it. Only a fresh roster can install it.
+    void checkComputerConnections()
+      .catch((error: unknown) => {
+        if (isHubReadTimeout(error) || isHubReadUnavailable(error)) return checkComputerConnections()
+        throw error
+      })
+      .then((roster) => {
+        // The socket may have missed this pairing's existing sessions too.
+        // Fetch them separately so failure cannot hide a confirmed pairing.
+        if (roster.some(({ id }) => id === computerId)) return authoritativeRefreshRef.current()
+      })
+      .catch(() => undefined)
+  }
+
+  function applyComputerAddReply(computer: ComputerSummary) {
+    if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
+    const current = computersRef.current.find(({ id }) => id === computer.id)
+    if (!current) {
+      reconcileUnseenPairingReply(computer.id)
+      return
+    }
+    // Add can reuse an ID when this tab missed Remove. Replace only the
+    // generation from submission, never a pairing already installed live.
+    const submitted = computers.find(({ id }) => id === computer.id)
+    if (!submitted?.lifecycleGeneration || current.lifecycleGeneration !== submitted.lifecycleGeneration ||
+      unpairedSince(computer.id, pairingReplySequence) || !pairingChanged(computer)) return
+    computerRemoved(computer.id)
+    computerAdded(computer)
+  }
+
+  function applyComputerReconnectReply(computer: ComputerSummary) {
+    const submitted = computers.find(({ id }) => id === computer.id)
+    const current = computersRef.current.find(({ id }) => id === computer.id)
+    // Reconnect is not permission to change the pairing. Keep a newer
+    // computer record (even of the same generation) or its removal.
+    if (!submitted || submitted !== current || submitted.lifecycleGeneration !== computer.lifecycleGeneration) return
+    computerAdded(computer)
+  }
+
+  function applyComputerRemoveReply(computerId: string, generation?: string) {
+    const current = computersRef.current.find(({ id }) => id === computerId)
+    if (generation !== undefined) {
+      rememberRetiredPairing(computerId, generation)
+    } else {
+      const submitted = computers.find(({ id }) => id === computerId)
+      if (current === submitted && current) {
+        computerRemoved(computerId)
+        return
+      }
+    }
+    if (!current) return
+    if (generation === undefined || current.lifecycleGeneration !== generation) {
+      // Older hubs can remove by ID alone. Reconcile from the roster rather
+      // than applying their acknowledgment to a pairing we didn't submit.
+      void checkComputerConnections().catch(() => undefined)
+      return
+    }
+    computerRemoved(computerId)
+  }
+
   function computerRemoved(computerId: string) {
+    rememberRetiredPairing(computerId)
     eventSequenceRef.current = nextSessionEventSequence()
     computerEventSequenceRef.current.set(computerId, eventSequenceRef.current)
     computersRef.current = computersRef.current.filter((computer) => computer.id !== computerId)
@@ -14382,6 +15453,60 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The removal event may never arrive (socket down), so fence late responses
     // and drop browser-held state here exactly as a snapshot removal does.
     discardUnpairedComputers(new Set([computerId]))
+  }
+
+  function computerReplaced(previousComputerId: string, computer: ComputerSummary) {
+    // Replace checks the displayed generation before submitting and keeps this
+    // render's callback. Compare it with the live records, even before React
+    // has rendered a pairing change received on the socket.
+    const submitted = computers.find(({ id }) => id === previousComputerId)
+    const previous = computersRef.current.find(({ id }) => id === previousComputerId)
+    const destination = computersRef.current.find(({ id }) => id === computer.id)
+    if (!computer.lifecycleGeneration) return
+    const submittedGeneration = submitted?.lifecycleGeneration
+    const sourceMatches = submittedGeneration !== undefined && previous?.lifecycleGeneration === submittedGeneration
+    if (submittedGeneration !== undefined &&
+      (previousComputerId !== computer.id || submittedGeneration !== computer.lifecycleGeneration)) {
+      rememberRetiredPairing(previousComputerId, submittedGeneration)
+    }
+    // The reply proves that the original source generation retired even if
+    // only the destination's event arrived. Leave a re-paired source alone.
+    if (computer.id !== previousComputerId && sourceMatches) computerRemoved(previousComputerId)
+    if (isRetiredPairing(computer.id, computer.lifecycleGeneration)) return
+    if (!destination) {
+      reconcileUnseenPairingReply(computer.id)
+      return
+    }
+    if (destination.lifecycleGeneration === computer.lifecycleGeneration) return
+    // Legacy Replace can reuse only the still-displayed source pairing.
+    if (computer.id !== previousComputerId || !sourceMatches || unpairedSince(computer.id, pairingReplySequence)) return
+    computerRemoved(previousComputerId)
+    computerAdded(computer)
+  }
+
+  function isRetiredPairing(id: string, generation: string | undefined) {
+    return generation !== undefined && retiredPairings.current.get(id)?.has(generation)
+  }
+
+  function rememberRetiredPairing(
+    id: string,
+    generation = computersRef.current.find((computer) => computer.id === id)?.lifecycleGeneration,
+  ) {
+    if (generation === undefined) return
+    // A buffered removal is not the end of the fence. The hub can reuse the
+    // ID after Remove/Add, but the retired generation never owns it again.
+    const retired = retiredPairings.current.get(id) ?? new Set<string>()
+    if (retired.has(generation)) return
+    // The HTTP reply or roster can retire this pairing before its event.
+    eventSocketPatchesRef.current?.forgetComputer(id, generation)
+    retired.add(generation)
+    retiredPairings.current.set(id, retired)
+  }
+
+  function pairingChanged(computer: ComputerSummary): boolean {
+    const previous = computersRef.current.find(({ id }) => id === computer.id)
+    return !computer.isLocal && previous?.lifecycleGeneration !== undefined && computer.lifecycleGeneration !== undefined &&
+      previous.lifecycleGeneration !== computer.lifecycleGeneration
   }
 
 
@@ -14394,6 +15519,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function discardComputerLocalState(computerId: string) {
     const owned = (key: string) => key.startsWith(`${computerId}:`)
+    for (const [id, entry] of sessionStartRequests.current) {
+      if (entry.pairing.computerId === computerId) retireSessionCreation(id)
+    }
+    sessionCreationQueues.current.delete(computerId)
+    updateHeldQueues((current) =>
+      Object.keys(current).filter(owned).reduce((queues, key) => dropHeldQueue(queues, key), current))
+    const delivery = heldDeliveryRef.current
+    if (delivery?.message.pairing.computerId === computerId) {
+      heldDeliveryRef.current = undefined
+      submissionsInFlight.current.delete(delivery.key)
+      submissionAnchors.current.delete(delivery.key)
+    }
     for (const key of Object.keys(restoredDraftStamps.current)) {
       if (owned(key)) {
         forgetRestoredDraft(key)
@@ -14404,6 +15541,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (const key of acceptedSubmissionTokens.current.keys()) {
       if (owned(key)) acceptedSubmissionTokens.current.delete(key)
+    }
+    for (const key of replacedInto.current.keys()) {
+      if (owned(key)) replacedInto.current.delete(key)
+    }
+    for (const key of adoptedReplacements.current) {
+      if (owned(key)) adoptedReplacements.current.delete(key)
     }
     setSideQuestions(withoutSideQuestions(owned))
     // Nothing on a computer that has gone is still on its way.
@@ -14452,7 +15595,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!forgotten.size) return
     // Only a newer computer event can keep a computer; a newer session event does not re-pair its owner.
     const keepSession = (session: ManagedSession) => !forgotten.has(session.computerId)
-    const keepTasks = (key: string) => !forgotten.has(key.slice(0, key.indexOf(':')))
+    const keepSessionKey = (key: string) => !forgotten.has(key.slice(0, key.indexOf(':')))
     // Fence older responses even if the same computer is paired again before they finish.
     const removedAtSequence = nextSessionEventSequence()
     eventSequenceRef.current = removedAtSequence
@@ -14469,15 +15612,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ...Object.keys(backgroundTaskSnapshotsRef.current),
       ...backgroundTaskRequestsRef.current.keys(),
     ])) {
-      if (!keepTasks(key)) {
+      if (!keepSessionKey(key)) {
         backgroundTaskEventSequenceRef.current.set(key, removedAtSequence)
         if (backgroundTaskRequestsRef.current.has(key)) queuedBackgroundTaskRefreshesRef.current.add(key)
       }
     }
     sessionsRef.current = sessionsRef.current.filter(keepSession)
     setSessions((current) => current.filter(keepSession))
+    if (selectedRef.current && !keepSession(selectedRef.current)) selectedRef.current = undefined
+    const selectedKey = selectedKeyStateRef.current
+    if (selectedKey && !keepSessionKey(selectedKey)) {
+      // Same-ID replacement immediately lifts old tombstones. Do not leave
+      // an old selection around for the new pairing's first detail refresh.
+      const fallback = fallbackSessionKey(sessionsRef.current, closingSessionsRef.current)
+      selectedKeyStateRef.current = fallback
+      setSelectedKey((current) => current && !keepSessionKey(current) ? fallback : current)
+    }
     const tasks = (current: Record<string, BackgroundTaskSnapshot>) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => keepTasks(key)))
+      Object.fromEntries(Object.entries(current).filter(([key]) => keepSessionKey(key)))
     backgroundTaskSnapshotsRef.current = tasks(backgroundTaskSnapshotsRef.current)
     setBackgroundTaskSnapshots(tasks)
   }
@@ -14490,11 +15642,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return computersRef.current
   }
 
+  const headerSession = uiV2 ? selected ?? selectedStart : undefined
+  const headerMode = executionModeName(headerSession?.executionMode)
+  const headerIdentity = headerSession ? (
+    <span className="conversation-header__identity">
+      <span className="conversation-header__provider">
+        {headerSession.provider === 'claude' ? 'Claude' : 'Copilot'}
+        {headerMode ? <> <i aria-hidden="true">|</i> {headerMode}</> : null}
+      </span>
+      <span className="conversation-header__computer" title={headerSession.computerName}>
+        on {headerSession.computerName}
+      </span>
+    </span>
+  ) : null
+  const headerState = headerSession ? (
+    <span className="conversation-header__state">
+      {selected?.archivedAt && selectedComputerOnline ? (
+        <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
+          <span aria-hidden="true" className="status-dot" />
+          Archived
+        </span>
+      ) : selected ? (
+        <SessionState presentation={sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)} />
+      ) : (
+        <span className={`session-state session-state--${selectedStart?.failure ? 'error' : 'running'}`}>
+          <span aria-hidden="true" className="status-dot" />
+          {selectedStart?.failure ? 'Failed' : 'Creating'}
+        </span>
+      )}
+    </span>
+  ) : null
+
   return (
+    <SettingsPageNavigationContext.Provider value={uiV2 && settingsOpen}>
     <div
-      className={`app-shell ${desktopRail ? 'app-shell--rail' : ''} ${
+      className={`app-shell ${v2Desktop || (desktopRail && !v2Phone) ? 'app-shell--rail' : ''} ${
         keyboardOpen ? 'app-shell--keyboard-open' : ''
-      } ${signInExpired ? 'app-shell--signed-out' : ''} ${
+      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        viewportFillsScreen ? 'app-shell--fills-screen' : ''
+      } ${
+        signInExpired ? 'app-shell--signed-out' : ''
+      } ${
         oracleOpen &&
         oracleIndicator.available &&
         effectiveOraclePlacement === 'docked'
@@ -14503,6 +15691,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }`}
       data-accent-theme={accentTheme}
       data-appearance={appearance}
+      data-ui={uiV2 ? 'v2' : undefined}
+      data-settings-page={uiV2 && settingsOpen ? '' : undefined}
       data-sidebar-view={sidebarView}
       onKeyDown={appKeyDown}
       onTouchCancel={() => {
@@ -14512,9 +15702,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       onTouchStart={sidebarTouchStart}
       style={
         {
-          '--visual-viewport-height': `${viewportHeight}px`,
-          '--visual-viewport-top': `${viewportOffsetTop}px`,
+          // Closed installed layouts use CSS geometry, not reported pixels.
+          ...(viewportFillsWindow
+            ? {}
+            : {
+                '--visual-viewport-height': `${viewportHeight}px`,
+                '--visual-viewport-top': `${viewportOffsetTop}px`,
+              }),
           '--sidebar-width': `${sidebarWidth}px`,
+          ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
         } as CSSProperties
       }
@@ -14527,7 +15723,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         aria-valuenow={sidebarWidth}
         className="sidebar-resizer"
         data-resizing={resizingSidebar ? 'true' : 'false'}
-        onDoubleClick={() => commitSidebarWidth(SIDEBAR_WIDTH_DEFAULT)}
+        onDoubleClick={resetSidebarWidth}
         onKeyDown={sidebarResizeKeyDown}
         onLostPointerCapture={sidebarResizeEnd}
         onPointerDown={sidebarResizeStart}
@@ -14536,8 +15732,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         role="separator"
         tabIndex={0}
       />
-      <aside className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}>
-        {desktopRail && desktopLayout ? shellNavigation : null}
+      <aside
+        className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
+        id={v2Phone ? phoneSessionsId : undefined}
+        inert={phoneOracleOpen || (v2Phone && !sidebarOpen)}
+        ref={sidebarRef}
+      >
+        {v2Desktop ? (
+          <DesktopRail
+            brandIcon={brandIcon}
+            knowledgeOpen={knowledgeMode !== 'hidden'}
+            oracle={oracleIndicator}
+            oracleOpen={oracleOpen}
+            unreadCount={notifications.unreadCount}
+            onKnowledge={() => settingsOpen ? leaveSettingsForRail('knowledge') : toggleKnowledgePanel()}
+            onManageComputers={openManageComputers}
+            onNewSession={() => { setSettingsOpen(false); openNewSession() }}
+            onOpen={(id) => { setSettingsOpen(false); openShellFeature(id) }}
+            onOracle={() => settingsOpen ? leaveSettingsForRail('oracle') : toggleOracle()}
+            onRecentlyClosed={() => { setSettingsOpen(false); openRecentlyClosed() }}
+            onSessions={() => settingsOpen ? leaveSettingsForRail('sessions')
+              : sidebarRef.current?.querySelector<HTMLInputElement>('.session-search input')?.focus()}
+            onSettings={openShellSettings}
+          />
+        ) : desktopRail && desktopLayout ? shellNavigation : null}
         <div className="mobile-knowledge-heading" hidden={sidebarView !== 'knowledge'}>
           <button
             aria-label="Back to sessions"
@@ -14562,7 +15780,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close files"
             className="icon-button"
-            onClick={() => setSidebarOpen(false)}
+            onClick={dismissSidebar}
             type="button"
           >
             <X aria-hidden="true" size={19} />
@@ -14583,7 +15801,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close sessions"
             className="icon-button sidebar__close"
-            onClick={() => setSidebarOpen(false)}
+            onClick={dismissSidebar}
             type="button"
           >
             <X size={20} />
@@ -14606,6 +15824,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               sensors={sessionListSensors}
             >
               <SessionNavigation
+                compactHeading={uiV2}
+                onBackToWorkspace={v2Phone ? dismissSidebar : undefined}
+                onManageComputers={v2Phone ? openManageComputers : undefined}
                 onOpenScheduleRun={(target) => {
                   setScheduleLink(target); setSidebarOpen(false); setShellView('scheduler')
                 }}
@@ -14615,8 +15836,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 filter={sessionFilter}
                 showHidden={showHiddenSessions}
                 showHiddenSaving={savingHiddenVisibility}
-                onQueryChange={setSessionQuery}
-                onFilterChange={setSessionFilter}
+                onQueryChange={(query) => {
+                  setReadLaterReveal(undefined)
+                  setSessionQuery(query)
+                }}
+                onFilterChange={(filter) => {
+                  setReadLaterReveal(undefined)
+                  setSessionFilter(filter)
+                }}
                 onShowHiddenChange={changeShowHiddenSessions}
                 onRefresh={refreshAuthoritative}
                 refreshMessage={refreshMessage}
@@ -14801,10 +16028,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                           }`}
                           data-knowledge-path={row.path}
                           key={row.path}
-                          onClick={() =>
+                          onClick={(event) =>
                             row.expandable
                               ? void toggleKnowledgeFolder(row.path)
-                              : void openKnowledgeFile(row.path)
+                              : void openKnowledgeFile(row.path, undefined, false, undefined, event.detail === 0)
                           }
                           role="treeitem"
                           title={row.path}
@@ -14871,14 +16098,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
         ) : null}
         <div className="sidebar-settings">
-          {!desktopRail && <button
+          {!desktopRail && !uiV2 && <button
             aria-label="App settings"
             className="sidebar-settings__button"
-            onClick={() => {
-              setSidebarOpen(false)
-              setSettingsSection(undefined)
-              setSettingsOpen(true)
-            }}
+            onClick={(event) => openShellSettings(event.currentTarget)}
             title="App settings"
             type="button"
           >
@@ -14889,7 +16112,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </span>
           </button>}
           {/* Without the rail, feature views open from icons beside App settings. */}
-          {!desktopRail ? shellNavigation : null}
+          {v2Phone || (!desktopRail && !v2Desktop) ? shellNavigation : null}
           {/* On a phone the session list covers the conversation and its
               Oracle bubble, so Oracle is offered here too; CSS shows this
               copy only there. */}
@@ -14902,19 +16125,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             open={oracleOpen}
             shortcutLabel={shortcutKeys('toggleOracle')}
           />
-          <button
+          {!uiV2 && <button
             aria-label="Manage computers"
             className="icon-button manage-computers-button"
-            onClick={() => {
-              setSettingsSection('settings-computers')
-              setSettingsOpen(true)
-            }}
+            onClick={(event) => openManageComputers(event.currentTarget)}
             type="button"
           >
             <MonitorCog aria-hidden="true" size={18} />
-          </button>
+          </button>}
         </div>
-        {desktopRail && !desktopLayout ? shellNavigation : null}
+        {desktopRail && !desktopLayout && !v2Phone ? shellNavigation : null}
       </aside>
 
       {/* Outside the sidebar, which a phone hides while its drawer shows
@@ -14925,15 +16145,44 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {sidebarOpen ? (
         <button
+          aria-hidden={v2Phone || undefined}
           aria-label="Close sessions"
           className="sidebar-scrim"
-          onClick={() => setSidebarOpen(false)}
+          onClick={dismissSidebar}
+          ref={sidebarScrimRef}
+          tabIndex={v2Phone ? -1 : undefined}
           type="button"
         />
       ) : null}
 
 
-      <ReaderWorkspace mode={knowledgeMode}>
+      {v2Phone ? (
+        <PhoneNavBar
+          needsCount={navigationView.counts.attention}
+          oracle={oracleIndicator}
+          oracleOpen={oracleOpen}
+          sessionsOpen={!phoneOracleOpen && sidebarOpen && sidebarView === 'sessions'}
+          sessionsButtonRef={phoneSessionsButtonRef}
+          onNewSession={openNewSession}
+          onOracle={(keyboard) => {
+            if (!settingsOpen) return togglePhoneOracle(keyboard)
+            setSettingsOpen(false)
+            setSidebarOpen(false)
+            setOracleOpen(true)
+            if (keyboard) requestSettingsExitFocus('#oracle-panel button[aria-label="Close Oracle"]')
+          }}
+          onSessions={(keyboard) => {
+            if (!settingsOpen) return togglePhoneSessions(keyboard)
+            setSettingsOpen(false)
+            setOracleOpen(false)
+            openSidebar('sessions')
+            requestSettingsSessionsFocus(keyboard ? '.session-list__heading h2' : undefined)
+          }}
+          onSettings={openShellSettings}
+        />
+      ) : null}
+
+      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen)} mode={knowledgeMode}>
       <main className="conversation" hidden={knowledgeMode === 'expanded'}>
         <header className="conversation-header">
           <button
@@ -14962,13 +16211,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                     the icons leave little room, and letting this prefix take
                     what it likes clipped the folder away entirely -- which is
                     the only way into the workspace by touch. */}
-                <span className="conversation-header__describes">
+                {headerIdentity ?? <span className="conversation-header__describes">
                   {`${providerName(selected.provider)}${
                     executionModeName(selected.executionMode)
                       ? ` · ${executionModeName(selected.executionMode)}`
                       : ''
                   } · ${selected.computerName} · `}
-                </span>
+                </span>}
                 {/* The folder the session is in is also the way into it, so it
                     does not need a button of its own in the header. */}
                 <button
@@ -14987,13 +16236,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               </span>
             ) : selectedStart ? (
               <span className="conversation-header__meta">
-                <span className="conversation-header__describes">
+                {headerIdentity ?? <span className="conversation-header__describes">
                   {`${providerName(selectedStart.provider)}${
                     executionModeName(selectedStart.executionMode)
                       ? ` · ${executionModeName(selectedStart.executionMode)}`
                       : ''
                   } · ${selectedStart.computerName} · `}
-                </span>
+                </span>}
                 {/* Its folder opens once it is a session. */}
                 <span className="conversation-header__cwd conversation-header__cwd--pending">
                   {shortPath(selectedStart.cwd)}
@@ -15003,13 +16252,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Ready when you are</span>
             )}
           </div>
+          {headerState}
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}
             className={`icon-button knowledge-toggle ${
               knowledgeMode !== 'hidden' ? 'icon-button--active' : ''
             }`}
-            onClick={toggleKnowledgePanel}
+            onClick={(event) => toggleKnowledgePanel(event.detail === 0, event.currentTarget)}
+            ref={knowledgeTriggerRef}
             title={
               selected
                 ? `Knowledge for this session (${shortcutKeys('toggleKnowledge')})`
@@ -15038,16 +16289,55 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span className="header-action-label">Ask</span>
             </button>
           ) : null}
-          <button
-            aria-label="New session"
-            className="icon-button"
-            onClick={openNewSession}
-            type="button"
-          >
-            <Plus size={21} />
-          </button>
+          {uiV2 && canReadLater(selected) ? (
+            <div className="conversation-header__session-entry">
+              <button
+                aria-busy={unreadSaves.has(sessionKey(selected)) || undefined}
+                aria-disabled={unreadSaves.has(sessionKey(selected)) || undefined}
+                aria-label={`Read later: mark ${selected.title} unread and go back to sessions`}
+                className="icon-button read-later"
+                onClick={() => readSessionLater(selected)}
+                title="Read later"
+                type="button"
+              >
+                <Bookmark aria-hidden="true" size={18} />
+                <span className="header-action-label">Read later</span>
+              </button>
+              {v2Phone ? null : (
+                <button aria-label="New session" className="icon-button" onClick={openNewSession} type="button">
+                  <Plus size={21} />
+                </button>
+              )}
+            </div>
+          ) : (
+            <button aria-label="New session" className="icon-button" onClick={openNewSession} type="button">
+              <Plus size={21} />
+            </button>
+          )}
           {selected ? (
             <SessionActions key={selectedKey}>
+              {(selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork ? (
+                <button className="session-action"
+                  disabled={!selectedComputerOnline || selectedClosing || !selected.isOpen || Boolean(selected.archivedAt || selected.interruption)}
+                  onClick={() => {
+                    const computer = computers.find(({ id }) => id === selected.computerId)
+                    if (computer) setForkRequest({ parent: selected, computer })
+                  }}
+                  type="button">
+                  <GitFork aria-hidden="true" size={17} />
+                  <span>Fork session…</span>
+                </button>
+              ) : null}
+              {uiV2 && selectedSupportsBackgroundTasks ? (
+                <button
+                  className="session-action"
+                  onClick={openBackgroundTasks}
+                  type="button"
+                >
+                  <ListTodo aria-hidden="true" size={17} />
+                  <span>Background tasks</span>
+                </button>
+              ) : null}
               {selectedProviderCapability?.supportsSessionRetention ? (
                 <button
                   className="session-action"
@@ -15197,6 +16487,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </SessionActions>
           ) : null}
         </header>
+        {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
 
         {sessionLoadError && !signInExpired ? (
           <div className="error-banner" role="alert">
@@ -15271,7 +16562,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : !selected ? (
             <EmptyConversation
               onCreate={openNewSession}
-              onKnowledge={() => setKnowledgeMode('docked')}
+              onKnowledge={(event) => openKnowledgePanel('docked', event.detail === 0, event.currentTarget)}
             />
           ) : loadingTranscript &&
           // An empty window is an answer: a session read ahead, or opened
@@ -15300,6 +16591,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ) : (
             <PauseFollowingContext.Provider value={pauseFollowing}>
               <ConversationMessages
+                activityFolds={activityFolds[sessionKey(selected)]}
                 activityRows={activityRows[sessionKey(selected)]}
                 carriedMessages={selected.carriedMessages}
                 computerId={selected.computerId}
@@ -15310,6 +16602,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadEarlier={loadEarlierMessages}
                 onShowAll={expandSelectedTranscript}
                 onToggleActivity={toggleSelectedActivity}
+                onToggleActivityFold={toggleSelectedActivityFold}
                 sessionId={selected.id}
                 showAll={expandedTranscripts[sessionKey(selected)] === true}
                 // Identity is the computer and the session together: two
@@ -15319,6 +16612,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 key={sessionKey(selected)}
                 messages={selected.messages}
                 pendingEchoes={selectedPendingEchoes}
+                provider={uiV2 ? selected.provider : undefined}
+                uiV2={uiV2}
               />
             </PauseFollowingContext.Provider>
           )}
@@ -15338,7 +16633,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Previous request expired: {selected?.pendingPermission?.title || selected?.pendingUserInput?.question}. Reopen the session, then send a new prompt to continue. Queued work remains retained.</span>
             </div>
           ) : null}
-          {selected?.pendingPermission && !selected.pendingPermission.stale ? (
+          {uiV2 && selected ? (
+            <ConversationPermission
+              disabled={permissionBusy || selectedRetained}
+              key={sessionKey(selected)}
+              onReceiptVisible={pinTimelineIfFollowing}
+              onReply={replyToPermission}
+              permission={selected.pendingPermission}
+              lastUserPosition={lastUserIndex < 0 ? undefined : (selected.messagesStart ?? 0) + lastUserIndex}
+              transcriptEnd={holdsTranscript(selected) ? (selected.messagesStart ?? 0) + selected.messages.length : undefined}
+            />
+          ) : selected?.pendingPermission && !selected.pendingPermission.stale ? (
             <PermissionCard
               disabled={permissionBusy || selectedRetained}
               onReply={(optionId) => void replyToPermission(optionId)}
@@ -15399,70 +16704,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <ChevronDown size={18} />
             </button>
           ) : null}
-          <OracleButton
+          {v2Phone ? null : <OracleButton
             floating
             indicator={oracleIndicator}
             onToggle={toggleOracle}
             open={oracleOpen}
             shortcutLabel={shortcutKeys('toggleOracle')}
-          />
+          />}
         </div>
 
+        {sessionListeningVisual?.variant === 'center' && dictationHere &&
+          !settingsOpen && !phoneOracleOpen && !(v2Phone && sidebarOpen) ? (
+            <ListeningStage source={sessionListeningVisual.source} seconds={liveDictation.seconds}
+              onStop={liveDictation.stop} microphone={dictationMicRef} phone={phoneEnterCreatesNewline()}
+              yieldToRequest={pendingActionId !== undefined}
+              oracleOverlay={oraclePanelWidth !== undefined && effectiveOraclePlacement === 'overlay'} />
+          ) : null}
         {selected && statusline.enabled ? (
-          <div className="web-statusline" data-testid="web-statusline">
-            {statusline.computer ? (
-              <span className={`web-statusline__computer session-item--tone-${computerTone(
-                selected.computerId,
-              )}`}>
-                {selected.computerName}
-              </span>
-            ) : null}
-            {statusline.provider ? (
-              <span className="web-statusline__provider">
-                {providerName(selected.provider)}
-                {executionModeName(selected.executionMode)
-                  ? ` · ${executionModeName(selected.executionMode)}`
-                  : ''}
-              </span>
-            ) : null}
-            {statusline.path ? <span>{shortPath(selected.cwd)}</span> : null}
-            {statusline.status ? (
-              <span
-                className={`web-statusline__status web-statusline__status--${selected.status}`}
-              >
-                {selected.status}
-              </span>
-            ) : null}
-            {statusline.queue ? (
-              <span>{selected.queuedCount || 0} queued</span>
-            ) : null}
-            {statusline.backgroundTasks && selectedSupportsBackgroundTasks ? (
-              <BackgroundTasksStatus
-                onOpen={openBackgroundTasks}
-                snapshot={selectedBackgroundTasks}
-              />
-            ) : null}
-            {statusline.sessionId ? (
-              <span>{selected.id.slice(0, 8)}</span>
-            ) : null}
-            {statusline.mode && selected.runtime?.mode ? (
-              <span>{selected.runtime.mode}</span>
-            ) : null}
-            {statusline.permissions &&
-            selected.runtime?.allowAllPermissions !== undefined ? (
-              <span>
-                {selected.runtime.allowAllPermissions ? 'allow all' : 'ask'}
-              </span>
-            ) : null}
-            {statusline.update && selected.runtime?.updateAvailable ? (
-              <span
-                className="web-statusline__update"
-                data-testid="web-statusline-update"
-              >
-                v{selected.runtime.updateAvailable} available · run /update
-              </span>
-            ) : null}
-          </div>
+          <SessionStatusline
+            session={selected}
+            settings={statusline}
+            phone={v2Phone}
+            tasks={statusline.backgroundTasks && selectedSupportsBackgroundTasks ? { snapshot: selectedBackgroundTasks } : undefined}
+            onOpenTasks={openBackgroundTasks}
+          />
         ) : null}
 
         {selected || startingComposerSession ? (
@@ -15528,8 +16793,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             selectedAttachments={selectedAttachments}
             recording={recording}
             recordingSeconds={recordingSeconds}
+            dictationMicRef={dictationMicRef}
             dictation={dictationHere && liveDictation.status !== 'idle'
-              ? { status: liveDictation.status, seconds: liveDictation.seconds }
+              ? { status: liveDictation.status, seconds: liveDictation.seconds,
+                visual: sessionListeningVisual }
               : undefined}
             cancelling={cancelling}
             readonlyResourceCommand={selected ? readonlyResourceCommand : undefined}
@@ -15639,6 +16906,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         data-document-open={Boolean(knowledgeFile)}
         hidden={knowledgeMode === 'hidden'}
         id="knowledge-panel"
+        ref={knowledgePanelRef}
+        tabIndex={-1}
       >
         <header className="knowledge-panel__header">
           <BookOpen aria-hidden="true" size={16} />
@@ -15677,7 +16946,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             className={`icon-button ${
               knowledgeMode === 'expanded' ? 'icon-button--active' : ''
             }`}
-            onClick={toggleKnowledgeExpanded}
+            onClick={() => toggleKnowledgeExpanded()}
             title={shortcutKeys('expandKnowledge')}
             type="button"
           >
@@ -15701,7 +16970,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           <button
             aria-label="Close knowledge panel"
             className="icon-button"
-            onClick={() => setKnowledgeMode('hidden')}
+            onClick={closeKnowledgePanel}
             title={shortcutKeys('toggleKnowledge')}
             type="button"
           >
@@ -15760,7 +17029,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onLoadAsset={loadKnowledgeAsset}
                 onAsk={askAboutKnowledgeFile}
                 onShowFiles={() => openSidebar('knowledge')}
-                onClose={() => setKnowledgeMode('hidden')}
+                onClose={closeKnowledgePanel}
                 oracle={
                   <OracleButton
                     className="knowledge-reader__oracle"
@@ -15915,6 +17184,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       {closeRequestSession ? (
         <CloseSessionDialog
+          openForks={sessions.filter((session) => session.isOpen && !session.closedAt &&
+            session.computerId === closeRequestSession.computerId && session.forkedFrom?.sessionId === closeRequestSession.id).length}
           onCancel={() => setCloseRequest(undefined)}
           onCloseSession={() => {
             setCloseRequest(undefined)
@@ -15948,10 +17219,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         defaultSessionFolders={defaultSessionFolders}
         defaultBackend={newSessionBackend}
         onClose={closeNewSession}
-        onCreating={startSessionCreation}
-        onCreated={sessionReopened}
+        onCreating={v2Phone ? (creation, request) => {
+          setSettingsOpen(false)
+          setOracleOpen(false)
+          startSessionCreation(creation, request)
+        } : startSessionCreation}
+        onCreated={v2Phone ? (session) => {
+          setSettingsOpen(false)
+          setOracleOpen(false)
+          sessionReopened(session)
+        } : sessionReopened}
         open={newSessionOpen}
       />
+      {forkRequest ? (
+        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
+      ) : null}
       <StatuslineDialog
         onChange={setStatusline}
         onClose={() => setStatuslineOpen(false)}
@@ -15986,8 +17268,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ) : null}
       <AppSettingsDialog
         onDisplayNameChange={(name) => saveSetting('displayName', name)}
-        onComputerAdded={computerAdded}
-        onComputerRemoved={computerRemoved}
+        onComputerAdded={applyComputerAddReply}
+        onComputerReconnected={applyComputerReconnectReply}
+        onComputerReplaced={computerReplaced}
+        onComputerRemoved={applyComputerRemoveReply}
         onCheckComputerConnections={checkComputerConnections}
         onOpenHostMonitor={hostMonitorView ? () => {
           setSettingsOpen(false)
@@ -16005,9 +17289,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}
         onNotificationScopeChange={(next) => saveSetting('notificationScope', next)}
+        transcriptionOwner={profile.transcriptionOwner}
+        onTranscriptionOwnerChange={(next) => saveSetting('transcriptionOwner', next)}
+        conversationOwner={profile.conversationOwner}
+        onConversationOwnerChange={(next) => saveSetting('conversationOwner', next)}
         schedulerAllowAllForOracle={profile.schedulerAllowAllForOracle === true}
         onSchedulerAllowAllForOracleChange={(next) => saveSetting('schedulerAllowAllForOracle', next)}
-        onClose={() => setSettingsOpen(false)}
+        onClose={closeAppSettings}
         computers={computers}
         defaultRuntimes={defaultRuntimes}
         defaultSessionFolders={defaultSessionFolders}
@@ -16070,7 +17358,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           />
         </DialogFrame>
       ) : null}
-      {signInExpired && !modalOpen ? (
+      {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}
@@ -16179,14 +17467,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         onIndicatorChange={setOracleIndicator}
         onOpenChange={setOracleOpen}
         onOpenSession={openManagedSession}
-        onOpenSettings={() => {
+        onOpenSettings={(getOpener) => {
+          settingsOpener.current = getOpener
           setSettingsSection('settings-oracle-model')
           setSettingsOpen(true)
         }}
         onWidthChange={setOraclePanelWidth}
         open={oracleOpen}
         focusRequest={oracleFocusRequest}
-        onRequestSessionFocus={focusActiveSessionComposer}
+        onRequestSessionFocus={v2Phone ? restoreSessionFocusFromOracle : focusActiveSessionComposer}
         onPlacementChange={changeOraclePlacement}
         placement={effectiveOraclePlacement}
         placementShortcutLabel={shortcutKeys('toggleOracleDock')}
@@ -16201,6 +17490,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       />
       <DreamerRefreshOwner />
     </div>
+    </SettingsPageNavigationContext.Provider>
   )
 }
 

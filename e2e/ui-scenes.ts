@@ -4,12 +4,18 @@ import type { BackgroundTask, BackgroundTaskSnapshot, ChatMessage, ManagedSessio
 import { oracleHostStatusFixture } from './oracle-host-status-fixture'
 import { fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules } from './shell-fixtures'
 import {
+  ACTIVITY_RUNS_REPLY,
+  FIXTURE_ACTIVITY_RUN,
   FIXTURE_NOW,
+  IDLE_SESSION_ID,
   KNOWLEDGE_DOCUMENT_TITLE,
+  PERMISSION_SESSION_ID,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
   fixtureActivityMessages,
+  fixtureActivityRunConversation,
+  fixtureActivityRunDetails,
   fixtureBaseUrl,
   fixtureSchedules as provenanceSchedules,
   fixtureScheduleRuns as provenanceRuns,
@@ -36,8 +42,18 @@ export const uiContextOptions = {
 export const uiSceneNames = [
   'conversation',
   'conversation-tool-rows',
+  'v2-conversation',
+  'v2-conversation-light',
+  'v2-conversation-density',
+  'v2-conversation-permission',
+  'v2-conversation-approved',
+  'activity-runs',
+  'activity-runs-open',
   'composer-busy-queue',
   'composer-busy-queue-light',
+  'v2-composer',
+  'v2-composer-light',
+  'v2-composer-queue',
   'composer-family-claude',
   'composer-family-openai',
   'composer-status-busy',
@@ -58,9 +74,23 @@ export const uiSceneNames = [
   'background-tasks-sheet-light',
   'background-tasks-expanded',
   'session-list',
+  'v2-baseline',
+  'v2-baseline-light',
+  'v2-sessions-list',
+  'v2-sessions-list-light',
+  'v2-sessions-header',
+  'v2-shell-sessions',
+  'v2-shell-sessions-light',
+  'v2-oracle-panel',
+  'v2-oracle-launcher-light',
+  'v2-dialogs-new-session',
+  'v2-dialogs-close-session-light',
   'session-categories',
   'session-actions',
   'app-settings',
+  'v2-settings',
+  'v2-settings-categories',
+  'v2-settings-light',
   'preview-features',
   'settings-navigation',
   'settings-search',
@@ -68,7 +98,9 @@ export const uiSceneNames = [
   'settings-remote-machines',
   'settings-health',
   'settings-speech-models',
-  'settings-speech-models-measuring',
+  'settings-speech-models-list',
+  'settings-speech-models-manage',
+  'settings-speech-models-delete',
   'settings-skills',
   'settings-skill-confirmation',
   'settings-invalid-skill',
@@ -98,8 +130,15 @@ export interface UIScene {
   setup: (page: Page) => Promise<UISceneHandle>
 }
 
+export function oracleLauncher(page: Page) {
+  return page.locator('.oracle-bubble:visible, .v2-phone-nav__action[aria-controls="oracle-panel"]:visible')
+}
+
 async function openSessions(page: Page) {
-  const toggle = page.getByRole('button', { name: 'Open sessions', exact: true })
+  const phoneNav = page.getByRole('navigation', { name: 'Phone navigation', exact: true })
+  const toggle = await phoneNav.isVisible()
+    ? phoneNav.getByRole('button', { name: 'Sessions', exact: true })
+    : page.getByRole('button', { name: 'Open sessions', exact: true })
   if (await toggle.isVisible()) await toggle.click()
   await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
 }
@@ -205,23 +244,110 @@ export function recentlyClosedFixture(): ManagedSession[] {
 /** The same fixed-clock, fail-closed scenes drive both locks and PR captures. */
 export function createUIScenes(
   baseUrl = 'http://127.0.0.1:4395',
-  options: { oracleHostStatus?: boolean } = {},
+  options: { oracleHostStatus?: boolean; uiV2?: boolean } = {},
 ): UIScene[] {
   const origin = fixtureBaseUrl(baseUrl).origin
   return uiSceneNames.map((name) => ({
     name,
     async setup(page) {
       const state = createWorkspaceFixtureState()
+      const v2Baseline = name === 'v2-baseline' || name === 'v2-baseline-light'
+      const v2SessionsList = name === 'v2-sessions-list' || name === 'v2-sessions-list-light'
+      const v2SessionsHeader = name === 'v2-sessions-header'
+      const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
+      const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
+      const v2ConversationDensity = name === 'v2-conversation-density'
+      const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
+      const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
+      const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
+      const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
+      if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell || v2Settings || v2Oracle ||
+          name.startsWith('v2-dialogs-') || v2Conversation || v2ConversationDensity || v2Permission || v2Composer) {
+        state.settings = {
+          revision: 1,
+          values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
+          keyRevisions: { previewFeatures: 1 },
+        }
+      }
+      if (v2SessionsList) {
+        const unread = `fixture-studio:${IDLE_SESSION_ID}`
+        state.sessionOrder.unread = [unread]
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: false, sessions: [unread] }],
+        }
+      }
+      if (v2SessionsHeader) {
+        const selected = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        selected.pendingPermission = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!.pendingPermission
+      }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus
         ? await oracleHostStatusFixture() : undefined
       const originTasks = name === 'session-origin-tasks' || name === 'session-origin-tasks-short'
       const origins = name === 'session-origins' || originTasks || name === 'session-origin-run' || name === 'session-subagents'
       // Tool rows are the most numerous rows in a real transcript; this scene
-      // keeps their collapsed density locked on every viewport.
-      const toolRows = name === 'conversation-tool-rows'
+      // opens the run they fold into and keeps their collapsed density locked
+      // on every viewport.
+      const toolRows = name === 'conversation-tool-rows' || v2Conversation
+      const deferToolRowsPaint = name === 'conversation-tool-rows' &&
+        page.viewportSize()?.width === uiViewports.find((viewport) => viewport.name === 'foldable')?.viewport.width
+      if (deferToolRowsPaint) {
+        // Keep Chromium from rasterizing the folded timeline. Its text edges
+        // can otherwise survive in the gutter when opening the run moves them.
+        await page.addInitScript(() => {
+          const beforeCapture = new CSSStyleSheet()
+          beforeCapture.replaceSync('.timeline { opacity: 0; }')
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, beforeCapture]
+          document.addEventListener('fixture:tool-rows-expanded', () => {
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== beforeCapture)
+          }, { once: true })
+        })
+      }
       if (toolRows) {
-        state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
-          .messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        if (v2Conversation) {
+          const reply = session.messages[1]!
+          reply.content = 'Group sessions by computer.'
+          reply.streaming = true
+        }
+        session.messages.splice(1, 0, ...structuredClone(fixtureActivityMessages))
+      }
+      if (v2ConversationDensity) {
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        const prompt = session.messages[0]!
+        const reply = session.messages[1]!
+        session.messages = [
+          { ...prompt, content: 'Check the field guide.' },
+          {
+            ...prompt,
+            id: 'fixture-density-long-prompt',
+            content: [
+              'Compare the recovery checklist with the field guide and flag unclear steps.',
+              'Attached file: `/home/demo/uploads/fixture-session/field-guide.md`\n' +
+                Array.from({ length: 31 }, (_, i) => `Checkpoint ${i + 1}: compare the recovery notes.`).join('\n'),
+              'Attached file: `/home/demo/uploads/fixture-session/checklist.md`',
+            ].join('\n\n'),
+          },
+          {
+            ...structuredClone(fixtureActivityMessages[1]!),
+            content: 'Bash · Check the field guide links\nReviewed local links against the recovery checklist and checked that the referenced documents are available in the shared workspace. No source documents were changed during the review.',
+          },
+          {
+            ...reply,
+            content: 'The recovery checklist follows the field guide. Confirm the workspace, verify the backup, and restore a sample document. The handoff should name the owning computer before the next operator resumes.',
+          },
+        ]
+      }
+      // Calls in runs and inside an agent, the last run still going: what a
+      // busy session looks like, folded.
+      const activityRuns = name === 'activity-runs' || name === 'activity-runs-open'
+      if (activityRuns) {
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        session.status = 'running'
+        session.messages[0]!.createdAt = '2026-09-04T16:05:00.000Z'
+        session.messages[1]!.createdAt = '2026-09-04T16:06:00.000Z'
+        session.messages.push(...fixtureActivityRunConversation())
+        session.updatedAt = '2026-09-04T16:19:31.000Z'
       }
       if (origins) {
         state.settings = {
@@ -312,6 +438,21 @@ export function createUIScenes(
         state.settings.values = { displayName: 'Alex Morgan' }
         state.dictationCapabilities = { live: true, computerName: 'Studio' }
       }
+      if (name === 'settings-speech-models-manage' || name === 'settings-speech-models-delete') {
+        // Zipformer downloaded in Settings and in use, Nemotron a third of the way down.
+        const speech = state.speechModels
+        state.speechModels = {
+          ...speech,
+          engine: { name: 'parakeet', threads: 4, model: 'zipformer-en' },
+          download: {
+            modelId: 'nemotron-streaming', phase: 'downloading', receivedBytes: 158_424_454, totalBytes: 475_273_363, startedAt: FIXTURE_NOW,
+          },
+          models: speech.models.map((model) => model.id === 'zipformer-en'
+            ? { ...model, state: name === 'settings-speech-models-delete' ? 'installed' : 'in-use', installedBy: 'settings', usedBytes: 136_398_588, removable: name === 'settings-speech-models-delete' }
+            : model.id === 'parakeet-ultra' && name === 'settings-speech-models-manage' ? { ...model, state: 'installed' } : model),
+        }
+        if (name === 'settings-speech-models-delete') state.speechModels.engine = { name: 'parakeet', threads: 4, model: 'parakeet-ultra' }
+      }
       if (name === 'settings-health') {
         state.settings.values = {
           previewFeatures: { desktopRail: true, hostMonitorView: true, schedulerView: true },
@@ -370,7 +511,7 @@ export function createUIScenes(
           }],
         }
       }
-      const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light'
+      const busyQueue = name === 'composer-busy-queue' || name === 'composer-busy-queue-light' || name === 'v2-composer-queue'
       if (busyQueue) {
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         session.status = 'running'
@@ -381,17 +522,22 @@ export function createUIScenes(
         ]
         session.queuedCount = session.queuedPrompts.length
       }
+      if (options.uiV2) {
+        state.settings.values.previewFeatures = { ...state.settings.values.previewFeatures, uiV2: true }
+      }
       // Knowledge docks beside the conversation only where both fit.
       const docked = name === 'workspace-overview' && page.viewportSize()!.width > 960
       const fixture = await setupWorkspaceFixture(page, {
         baseUrl: origin,
         knowledgeMode: docked ? 'docked' : 'hidden',
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
+        selectedSessionId: v2Permission ? PERMISSION_SESSION_ID : undefined,
         state,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
-        activityDetails: toolRows ? fixtureActivityDetails : undefined,
+        activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
         hostMonitor: Boolean(hostStatus) || name === 'host-monitor' || name === 'host-processes' || name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-health' || name === 'settings-skills' || name === 'settings-skill-confirmation',
         hostMonitorWsl: name === 'host-monitor' || name === 'host-processes',
+        holdSpeechModelProgress: name === 'settings-speech-models-manage' || name === 'settings-speech-models-delete',
         scheduler: name === 'oracle-schedule-approval' ? {
           schedules: [], runs: [], proposals: fixtureScheduleProposals,
         } : name.startsWith('scheduler') || name === 'notification-panel'
@@ -401,7 +547,7 @@ export function createUIScenes(
             runs: fixtureScheduleRuns, proposals: name === 'notification-panel' ? [] : fixtureScheduleProposals,
           }
           : origins ? { schedules: structuredClone(provenanceSchedules), runs: structuredClone(provenanceRuns) } : undefined,
-        taskSnapshots: backgroundTasks ? {
+        taskSnapshots: backgroundTasks || v2Composer ? {
           [`fixture-studio:${SELECTED_SESSION_ID}`]: backgroundTasksFixture(name === 'background-tasks-expanded'),
         } : name === 'session-subagents' || originTasks ? {
           [`fixture-studio:${SELECTED_SESSION_ID}`]: {
@@ -411,9 +557,11 @@ export function createUIScenes(
             ],
           },
         } : undefined,
-        manager: hostStatus?.manager ?? (['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
+        manager: hostStatus?.manager ?? (v2Shell || v2Settings ? {
+          available: true, status: 'idle', queued: 0, managedSessions: [], messages: [],
+        } : v2Oracle || ['oracle-panel', 'oracle-schedule-approval'].includes(name) || name.startsWith('scheduler') ? {
           available: true,
-          status: 'idle',
+          status: name === 'v2-oracle-launcher-light' ? 'working' : 'idle',
           queued: 0,
           managedSessions: [],
           messages: [
@@ -422,14 +570,86 @@ export function createUIScenes(
           ],
         } : undefined),
       })
+      if (name === 'v2-conversation-approved') {
+        const session = state.sessions.find((item) => item.id === PERMISSION_SESSION_ID)!
+        const permission = session.pendingPermission!
+        await page.route(`**/sessions/${session.id}/permissions/${permission.requestId}`, async (route) => {
+          expect(route.request().method()).toBe('POST')
+          expect(route.request().postDataJSON()).toEqual({ optionId: 'allow-once' })
+          session.pendingPermission = undefined
+          session.status = 'idle'
+          session.revision = (session.revision ?? 0) + 1
+          await route.fulfill({ json: { session } })
+        })
+      }
       await page.goto(fixture.url)
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
-      await expect(page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+      if (v2Permission) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
+      } else {
+        await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+        await expect(v2Conversation || v2ConversationDensity
+          ? page.locator('.message--assistant .message__content')
+          : page.getByText('I suggest three small changes:', { exact: true })).toBeVisible()
+      }
       await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
       await expect.poll(() => state.settings.revision).toBeGreaterThan(0)
-      if (busyQueue) {
+      if (v2Composer) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+        await editor.fill('Check the recovery notes before the next review.')
+        if (!busyQueue) {
+          const files = page.waitForEvent('filechooser')
+          await page.getByRole('button', { name: 'Attach file or audio recording' }).click()
+          await (await files).setFiles({
+            name: 'fixture-notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Fictional review notes'),
+          })
+          await expect(page.getByRole('listitem', { name: 'fixture-notes.md attachment' })).toContainText('Attached')
+          await expect(editor).toBeFocused()
+        }
+        await editor.blur()
+      }
+      if (name === 'v2-conversation-approved') {
+        await page.getByRole('button', { name: 'Allow once' }).click()
+        await expect(page.locator('.conversation-approval')).toContainText('Approved by you')
+      } else if (busyQueue) {
         await expect(page.getByRole('region', { name: 'Queued prompts' })).toContainText('Check the release notes next.')
+      } else if (activityRuns) {
+        await expect(page.getByText(ACTIVITY_RUNS_REPLY, { exact: true })).toBeVisible()
+        if (name === 'activity-runs-open') {
+          // Clicked in the page, which scrolls nothing: Playwright's clicks
+          // scroll fixed-height ancestors too, and rows painted while those
+          // moved leave stray pixels in the capture.
+          const run = page.getByRole('button', { name: /^Activity: ran 4 commands, read 3 files, and edited 2 files/ })
+          await run.evaluate((element: HTMLElement) => element.click())
+          const links = page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+          await links.evaluate((element: HTMLElement) => element.click())
+          await expect(page.locator(`[id="${await links.getAttribute('aria-controls')}"]`))
+            .toContainText('Checked 18 links: 17 ok, 1 redirected')
+          // The run at the top of the timeline, to a whole pixel, once the fonts are in.
+          await page.evaluate(() => document.fonts.ready)
+          await run.evaluate((element) => {
+            const timeline = element.closest('.timeline')!
+            timeline.scrollTop = Math.round(
+              timeline.scrollTop + element.getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12,
+            )
+          })
+          // Rows painted while the timeline moved can leave a stray pixel behind;
+          // painting everything afresh where it settled leaves none.
+          await page.evaluate(async () => {
+            document.documentElement.style.visibility = 'hidden'
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            document.documentElement.style.visibility = ''
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          })
+        }
       } else if (toolRows) {
+        const run = page.getByRole('button', { name: FIXTURE_ACTIVITY_RUN })
+        await expect(run).toHaveAttribute('aria-expanded', 'false')
+        // Opening stops following the end, as a row's opening does, so Scroll
+        // to latest shows; clicked in the page, so nothing scrolls under it.
+        await run.evaluate((element: HTMLElement) => element.click())
+        await expect(run).toHaveAttribute('aria-expanded', 'true')
         const rows = page.getByRole('button', { name: /^(Completed|Failed): / })
         await expect(rows).toHaveCount(fixtureActivityMessages.length)
         for (const row of await rows.all()) await expect(row).toHaveAttribute('aria-expanded', 'false')
@@ -502,7 +722,7 @@ export function createUIScenes(
           await more.click()
           await expect(more).toHaveAttribute('aria-expanded', 'true')
         }
-      } else if (name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
+      } else if (v2Baseline || v2SessionsList || v2Shell || name === 'session-list' || name === 'desktop-rail' || name === 'session-categories') {
         await openSessions(page)
       } else if (name === 'workspace-overview') {
         if (docked) {
@@ -517,6 +737,13 @@ export function createUIScenes(
         await page.getByRole('button', { name: 'Session actions', exact: true }).click()
         const actions = page.getByRole('group', { name: 'Session actions', exact: true })
         await expect(actions.getByRole('button', { name: 'Restart session', exact: true })).toBeVisible()
+      } else if (name === 'v2-dialogs-close-session-light') {
+        await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+        await page.getByRole('group', { name: 'Session actions', exact: true })
+          .getByRole('button', { name: 'Close session', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: /^Close “/ })
+        await expect(dialog.getByRole('button', { name: 'Close session', exact: true })).toBeFocused()
+        await expect(dialog.getByRole('button', { name: 'Delete permanently', exact: true })).toBeVisible()
       } else if (name === 'settings-skills' || name === 'settings-skill-confirmation' || name === 'settings-invalid-skill') {
         await openSessions(page)
         await page.getByRole('button', { name: 'App settings', exact: true }).click()
@@ -544,14 +771,21 @@ export function createUIScenes(
         const dialog = page.getByRole('dialog', { name: 'App settings', exact: true })
         if (page.viewportSize()!.width < 600) await dialog.getByRole('button', { name: /^Models/ }).click()
         const speech = dialog.getByRole('region', { name: 'Speech to text', exact: true })
-        const parakeet = speech.getByRole('listitem', { name: 'Parakeet Ultra', exact: true })
-        await expect(parakeet.getByRole('img', { name: /^Speed 5 of 5: 0\.07× real time/ })).toBeVisible()
+        await expect(speech.getByRole('group', { name: 'Published benchmarks for Parakeet Ultra', exact: true }))
+          .toContainText('9,743× real time')
         await expect(speech.getByRole('group', { name: 'Transcribing computer' })).toContainText('Available')
-        let shown = speech
-        if (name === 'settings-speech-models-measuring') {
-          await parakeet.getByRole('button', { name: 'Measure on Studio', exact: true }).click()
-          await expect(parakeet).toContainText('Measuring clip 4 of 9 on Studio')
-          shown = parakeet
+        let shown = name === 'settings-speech-models' ? speech : speech.locator('.speech-model-list')
+        if (name === 'settings-speech-models-manage') {
+          // Nemotron downloading above Zipformer in use.
+          const nemotron = speech.getByRole('listitem', { name: 'Nemotron 3.5 streaming', exact: true })
+          await expect(nemotron.getByRole('progressbar', { name: 'Downloading Nemotron 3.5 streaming', exact: true })).toBeVisible()
+          shown = nemotron
+        }
+        if (name === 'settings-speech-models-delete') {
+          const zipformer = speech.getByRole('listitem', { name: 'Zipformer English', exact: true })
+          await zipformer.getByRole('button', { name: 'Delete Zipformer English', exact: true }).click()
+          await expect(zipformer.getByRole('button', { name: 'Keep', exact: true })).toBeFocused()
+          shown = zipformer
         }
         // Scrolls only the settings pane, so the dialog stays where it opened.
         await shown.evaluate((element, margin) => {
@@ -569,6 +803,20 @@ export function createUIScenes(
         const health = dialog.getByRole('region', { name: 'Health', exact: true })
         await expect(health).toContainText('fixture-release-2026-09-04')
         await health.scrollIntoViewIfNeeded()
+      } else if (v2Settings) {
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        const settingsButton = page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Settings', exact: true })
+          .or(page.getByRole('navigation', { name: 'App navigation' }).getByRole('button', { name: 'App settings', exact: true }))
+        await settingsButton.press('Enter')
+        const settings = page.getByRole('main', { name: 'App settings' })
+        await expect(settings).toBeVisible()
+        if (name !== 'v2-settings-categories') {
+          await settings.getByRole('button', { name: name.endsWith('-light') ? /^Interface/ : /^Models/ }).click()
+          await expect(name.endsWith('-light')
+            ? settings.getByRole('radiogroup', { name: 'Accent color' })
+            : settings.getByRole('combobox', { name: 'GitHub Copilot default model' })).toBeVisible()
+        }
       } else if (name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-search' || name === 'settings-health-search') {
         await openSessions(page)
         await page.getByRole('button', { name: name === 'settings-remote-machines' ? 'Manage computers' : 'App settings', exact: true }).click()
@@ -668,11 +916,27 @@ export function createUIScenes(
       } else if (name === 'runtime-dialog' || name === 'composer-session-setup') {
         await page.getByRole('button', { name: 'Configure model, effort, and context', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
-      } else if (name === 'new-session-dialog') {
-        await page.getByRole('main').getByRole('button', { name: 'New session', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: 'Choose a folder' })
+      } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
+        const surface = name === 'v2-dialogs-new-session' && page.viewportSize()!.width <= 960
+          ? page.locator('.v2-phone-nav')
+          : page.getByRole('main')
+        await surface.getByRole('button', { name: 'New session', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: name === 'v2-dialogs-new-session' ? 'New session' : 'Choose a folder', exact: true })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
+      } else if (name === 'v2-oracle-launcher-light') {
+        const launcher = oracleLauncher(page)
+        await expect(launcher).toHaveAccessibleName('Oracle, working')
+        await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
+        fixture.emit({ type: 'manager.message', message: {
+          id: 'fixture-oracle-latest-reply', role: 'assistant',
+          content: 'The fictional build review is ready.', createdAt: FIXTURE_NOW,
+        } })
+        await expect(launcher).toHaveAccessibleName('Oracle, working, new reply')
+      } else if (name === 'v2-oracle-panel') {
+        await oracleLauncher(page).click()
+        await expect(page.getByRole('dialog', { name: 'Oracle', exact: true }))
+          .toContainText('Review the recovery checklist on Studio')
       } else if (name === 'oracle-panel' || name === 'oracle-schedule-approval') {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
         await expect(page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle', exact: true })).toBeVisible()
@@ -690,6 +954,15 @@ export function createUIScenes(
       }
       await page.evaluate(() => document.fonts.ready)
       await page.mouse.move(0, 0)
+      if (deferToolRowsPaint) {
+        await page.evaluate(async () => {
+          document.dispatchEvent(new Event('fixture:tool-rows-expanded'))
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          )
+        })
+        await expect(page.locator('.timeline')).toHaveCSS('opacity', '1')
+      }
       fixture.assertHealthy()
       return { ...fixture, state }
     },

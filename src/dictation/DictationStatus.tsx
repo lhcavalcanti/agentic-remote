@@ -1,5 +1,7 @@
 import { recordingDuration } from '../voice-recorder'
 import type { LiveDictationStatus } from './use-live-dictation'
+import type { ListeningLevelSource } from './level'
+import { ListeningVisual } from './ListeningVisual'
 
 export type ActiveDictationStatus = Exclude<LiveDictationStatus, 'idle'>
 
@@ -19,14 +21,18 @@ export function DictationStatus({
   status,
   seconds,
   className = '',
+  bars,
 }: {
   status: ActiveDictationStatus
   seconds: number
   className?: string
+  bars?: ListeningLevelSource
 }) {
   return (
     <span className={`dictation-status dictation-status--${status} ${className}`.trim()}>
-      <i aria-hidden="true" />
+      {status === 'listening' && bars
+        ? <ListeningVisual source={bars} variant="bars" />
+        : <i aria-hidden="true" />}
       {dictationStatusLabel(status, seconds)}
     </span>
   )

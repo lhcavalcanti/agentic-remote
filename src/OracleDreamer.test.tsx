@@ -3,28 +3,18 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  authoritativeRefresh,
   dispatchAuthoritativeRefresh,
-  DreamerMorningPlan,
   DreamerRefreshOwner,
   DreamerSettings,
+  waitUntilAuthoritativeRefresh,
 } from './OracleDreamer'
-import {
-  completeDreamerTask,
-  dispatchDreamerTask,
-  DreamerApiError,
-  getDreamer,
-  resolveDreamerTask,
-  saveDreamerSettings,
-  updateDreamerPlan,
-} from './dreamer-api'
+import { HUB_SNAPSHOT_TIMEOUT_MS, isHubReadTimeout, isHubReadUnavailable } from './hub-reachability'
+import { DreamerApiError, getDreamer, saveDreamerSettings } from './dreamer-api'
 
 vi.mock('./dreamer-api', () => ({
   getDreamer: vi.fn(),
-  resolveDreamerTask: vi.fn(),
-  completeDreamerTask: vi.fn(),
-  dispatchDreamerTask: vi.fn(),
   saveDreamerSettings: vi.fn(),
-  updateDreamerPlan: vi.fn(),
   DreamerApiError: class extends Error {
     readonly status: number
     constructor(message: string, status: number) {
@@ -39,215 +29,14 @@ const initial = {
   revision: 3,
   settings: { enabled: false, timeZone: 'Europe/Berlin' },
 }
-const plan = {
-  id: 'daily-plan',
-  localDate: '2026-10-29',
-  timeZone: 'Europe/Berlin',
-  createdAt: '2026-10-29T01:00:00.000Z',
-  coverage: ['Session journal metadata only.', 'Durable todos unavailable.'],
-  omitted: 2,
-  items: [
-    { id: 'a', label: 'Review failed session', reason: 'Last observed status was error.', source: 'session' as const, status: 'pending' as const },
-    { id: 'b', label: 'Review remembered decision', reason: 'Active memory metadata.', source: 'memory' as const, status: 'pending' as const },
-  ],
-}
-const ready = { ...initial, settings: { ...initial.settings, enabled: true }, plan }
-const completionCandidate = {
-  source: 'root-task-complete' as const,
-  computerId: 'computer-a',
-  sessionId: 'session-a',
-  sessionRevision: 7,
-  messageId: 'completion-message',
-  toolCallId: 'task-complete-call',
-  completedAt: '2026-10-29T03:20:00.000Z',
-  resultDigest: 'a'.repeat(64),
-  summary: '**Done.** The requested change passed its focused checks.',
-}
+const ready = { ...initial, settings: { ...initial.settings, enabled: true } }
 
-async function openMorningPlan() {
-  fireEvent.click(await screen.findByText('Morning plan'))
-  await screen.findByRole('list', { name: 'Dreamer priorities' })
-}
-
-describe('Dreamer settings and morning review', () => {
+describe('Dreamer settings and authoritative refresh', () => {
   beforeEach(() => {
     vi.mocked(getDreamer).mockReset().mockResolvedValue(initial)
-    vi.mocked(resolveDreamerTask).mockReset()
-    vi.mocked(completeDreamerTask).mockReset()
-    vi.mocked(dispatchDreamerTask).mockReset()
     vi.mocked(saveDreamerSettings).mockReset()
-    vi.mocked(updateDreamerPlan).mockReset()
   })
 
-  it('distinguishes journal suggestions from durable follow-up work', async () => {
-    const journalPlan = {
-      ...plan,
-      items: [{
-        ...plan.items[0],
-        computerId: 'computer-a',
-        sessionId: 'session-a',
-      }],
-    }
-    const investigated = {
-      ...ready,
-      revision: 4,
-      plan: {
-        ...journalPlan,
-        items: [{ ...journalPlan.items[0], status: 'skipped' as const }],
-      },
-      tasks: [{
-        id: 'oracle-task-a',
-        revision: 1,
-        title: 'Review failed session',
-        summary: 'Last observed status was error.',
-        nextAction: 'Oracle will reproduce the failure.',
-        owner: 'oracle' as const,
-        status: 'queued' as const,
-        sourceEventIds: ['a'.repeat(64)],
-        attempts: [{
-          id: 'attempt-a',
-          requestId: 'request-a',
-          managerMessageId: 'manager-a',
-          status: 'queued' as const,
-          sessionRefs: [],
-        }],
-        createdAt: '2026-10-29T04:00:00.000Z',
-        updatedAt: '2026-10-29T04:00:00.000Z',
-      }],
-    }
-    vi.mocked(getDreamer).mockResolvedValue({ ...ready, plan: journalPlan })
-    vi.mocked(updateDreamerPlan).mockResolvedValue(investigated)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    expect(screen.getByText('Oracle has not investigated or assigned this work.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Ask Oracle to investigate' }))
-    await screen.findByText('Follow-up work')
-    expect(updateDreamerPlan).toHaveBeenCalledWith({
-      revision: 3,
-      planId: 'daily-plan',
-      investigate: {
-        itemId: 'a',
-        requestId: expect.any(String),
-      },
-    })
-    expect(screen.getByText('queued · Oracle')).toBeInTheDocument()
-    expect(screen.queryByText('Plan saved.')).toBeInTheDocument()
-  })
-
-  it('shows blocked evidence and retries a durable task without claiming completion', async () => {
-    const blockedTask = {
-      id: 'oracle-task-a',
-      revision: 4,
-      title: 'Run the focused queue test',
-      summary: 'The queue regression needs execution.',
-      nextAction: 'Reconnect the execution session, then retry.',
-      owner: 'oracle' as const,
-      status: 'blocked' as const,
-      blockedReason: 'Execution stopped without verified completion.',
-      sourceEventIds: ['a'.repeat(64)],
-      attempts: [{
-        id: 'attempt-old',
-        requestId: 'request-old',
-        managerMessageId: 'manager-old',
-        status: 'failed' as const,
-        sessionRefs: [],
-        error: 'Execution backend unavailable.',
-      }, {
-        id: 'attempt-a',
-        requestId: 'request-a',
-        managerMessageId: 'manager-a',
-        status: 'blocked' as const,
-        sessionRefs: [{ computerId: 'computer-a', sessionId: 'execution-a' }],
-        error: 'Execution stopped without verified completion.',
-      }],
-      evidence: [{
-        id: 'evidence-a',
-        kind: 'test' as const,
-        label: 'pnpm vitest run queue',
-        status: 'failed' as const,
-        result: '1 test failed',
-      }],
-      createdAt: '2026-10-29T04:00:00.000Z',
-      updatedAt: '2026-10-29T04:10:00.000Z',
-    }
-    vi.mocked(getDreamer).mockResolvedValue({ ...ready, tasks: [blockedTask] })
-    vi.mocked(dispatchDreamerTask).mockResolvedValue({
-      ...ready,
-      tasks: [{ ...blockedTask, revision: 5, status: 'queued' as const }],
-    })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    expect(screen.getByText(blockedTask.blockedReason)).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Execution evidence (1)'))
-    expect(screen.getByText('1 test failed')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Attempt history (2)'))
-    expect(screen.getByText(/Attempt 1: failed/)).toHaveTextContent('Execution backend unavailable.')
-    expect(screen.getByRole('link', { name: 'Open session' })).toHaveAttribute(
-      'href',
-      '/?computer=computer-a&session=execution-a',
-    )
-    expect(screen.queryByRole('button', { name: 'Confirm completed' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(dispatchDreamerTask).toHaveBeenCalledWith(
-      'oracle-task-a',
-      { revision: 4, requestId: expect.any(String) },
-    ))
-    expect(await screen.findByText('queued · Oracle')).toBeInTheDocument()
-  })
-
-  it('reviews and confirms only trusted task completion evidence', async () => {
-    const task = {
-      id: 'oracle-task-a',
-      revision: 6,
-      title: 'Run the focused queue test',
-      summary: 'The queue regression needs execution.',
-      nextAction: 'Review the verified result.',
-      owner: 'oracle' as const,
-      status: 'review' as const,
-      sourceEventIds: ['a'.repeat(64)],
-      attempts: [{
-        id: 'attempt-a',
-        requestId: 'request-a',
-        managerMessageId: 'manager-a',
-        status: 'review' as const,
-        sessionRefs: [{ computerId: 'computer-a', sessionId: 'execution-a' }],
-      }],
-      completionCandidate: {
-        ...completionCandidate,
-        attemptId: 'attempt-a',
-        sessionId: 'execution-a',
-      },
-      createdAt: '2026-10-29T04:00:00.000Z',
-      updatedAt: '2026-10-29T04:10:00.000Z',
-    }
-    vi.mocked(getDreamer).mockResolvedValue({ ...initial, tasks: [task] })
-    vi.mocked(completeDreamerTask).mockResolvedValue({
-      ...ready,
-      tasks: [{ ...task, revision: 7, status: 'completed' as const }],
-    })
-    render(<DreamerMorningPlan />)
-    fireEvent.click(await screen.findByText('Morning plan'))
-    await screen.findByText('Follow-up work')
-    expect(screen.getByText('No morning suggestions yet.')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Review result' }))
-    expect(screen.getByText('Verified execution result')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm completed' }))
-    await waitFor(() => expect(completeDreamerTask).toHaveBeenCalledWith(
-      'oracle-task-a',
-      {
-        revision: 6,
-        attemptId: 'attempt-a',
-        computerId: 'computer-a',
-        sessionId: 'execution-a',
-        sessionRevision: 7,
-        messageId: 'completion-message',
-        resultDigest: 'a'.repeat(64),
-      },
-    ))
-  })
   afterEach(() => {
     cleanup()
     vi.useRealTimers()
@@ -274,57 +63,6 @@ describe('Dreamer settings and morning review', () => {
     expect(await screen.findByText(/Oracle may use the selected model/i))
       .toBeInTheDocument()
     expect(screen.queryByText(/No model calls/i)).not.toBeInTheDocument()
-  })
-
-  it('lets the user complete or dismiss user-owned follow-up work', async () => {
-    const userTask = {
-      id: 'oracle-task-user',
-      revision: 2,
-      title: 'Choose the production window',
-      summary: 'Oracle needs an explicit decision.',
-      nextAction: 'Choose the rollout window.',
-      owner: 'user' as const,
-      status: 'ready' as const,
-      sourceEventIds: ['d'.repeat(64)],
-      attempts: [],
-      createdAt: '2026-10-29T04:00:00.000Z',
-      updatedAt: '2026-10-29T04:00:00.000Z',
-    }
-    vi.mocked(getDreamer).mockResolvedValue({
-      ...ready,
-      tasks: [userTask],
-    })
-    vi.mocked(resolveDreamerTask)
-      .mockResolvedValueOnce({
-        ...ready,
-        tasks: [{ ...userTask, revision: 3, status: 'completed' as const }],
-      })
-      .mockResolvedValueOnce({
-        ...ready,
-        tasks: [{ ...userTask, revision: 3, status: 'dismissed' as const }],
-      })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mark complete' }))
-    await waitFor(() => expect(resolveDreamerTask).toHaveBeenCalledWith(
-      userTask.id,
-      { revision: userTask.revision, status: 'completed' },
-    ))
-    expect(await screen.findByText('completed · Needs you')).toBeInTheDocument()
-
-    vi.mocked(getDreamer).mockResolvedValue({
-      ...ready,
-      tasks: [userTask],
-    })
-    await act(async () => {
-      window.dispatchEvent(new Event('agentic-remote:authoritative-refresh'))
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(resolveDreamerTask).toHaveBeenLastCalledWith(
-      userTask.id,
-      { revision: userTask.revision, status: 'dismissed' },
-    ))
   })
 
   it('retains the input and shows a save failure instead of claiming success', async () => {
@@ -393,322 +131,6 @@ describe('Dreamer settings and morning review', () => {
     })
   })
 
-  it('shows a dated priority list and honest coverage without claiming task completion', async () => {
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    expect(screen.getByText(/2026-10-29/)).toBeInTheDocument()
-    expect(screen.getByText('Durable todos unavailable.')).toBeInTheDocument()
-    expect(screen.getByText(/2 additional candidates/)).toBeInTheDocument()
-    expect(screen.getByText(/Suggestions are observations, not proof that work ran/)).toBeInTheDocument()
-    const items = within(screen.getByRole('list', { name: 'Dreamer priorities' })).getAllByRole('listitem')
-    expect(items[0]).toHaveTextContent('Review failed session')
-    expect(items[1]).toHaveTextContent('Review remembered decision')
-  })
-
-  it('requires explicit confirmation before applying authoritative session completion evidence', async () => {
-    const proposed = {
-      ...ready,
-      plan: {
-        ...plan,
-        items: [{
-          ...plan.items[0],
-          source: 'carry' as const,
-          computerId: 'computer-a',
-          sessionId: 'session-a',
-          completionCandidate,
-        }, plan.items[1]],
-      },
-    }
-    const completed = {
-      ...proposed,
-      revision: 4,
-      plan: {
-        ...proposed.plan,
-        items: [{
-          ...proposed.plan.items[0],
-          status: 'done' as const,
-          completionCandidate: undefined,
-          completion: {
-            ...completionCandidate,
-            summary: undefined,
-            confirmedAt: '2026-10-29T04:00:00.000Z',
-          },
-        }, plan.items[1]],
-      },
-    }
-    vi.mocked(getDreamer).mockResolvedValue(proposed)
-    vi.mocked(updateDreamerPlan).mockResolvedValue(completed)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    const sessionItem = within(screen.getByRole('list', {
-      name: 'Dreamer priorities',
-    })).getAllByRole('listitem')[0]
-
-    expect(within(sessionItem).queryByRole('button', { name: 'Done' })).toBeNull()
-    fireEvent.click(within(sessionItem).getByRole('button', {
-      name: 'Review completion evidence for Review failed session',
-    }))
-    expect(within(sessionItem).getByText(/requested change passed/)).toBeInTheDocument()
-    expect(sessionItem).toHaveTextContent('computer-a / session-a · revision 7')
-    fireEvent.click(within(sessionItem).getByRole('button', {
-      name: 'Confirm Review failed session completed',
-    }))
-
-    await screen.findByRole('button', { name: 'Restore Review failed session' })
-    expect(updateDreamerPlan).toHaveBeenCalledWith({
-      revision: 3,
-      planId: 'daily-plan',
-      completion: {
-        itemId: 'a',
-        computerId: 'computer-a',
-        sessionId: 'session-a',
-        sessionRevision: 7,
-        messageId: 'completion-message',
-        resultDigest: 'a'.repeat(64),
-      },
-    })
-  })
-
-  it('does not offer completion for unverified session text', async () => {
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    const items = within(screen.getByRole('list', {
-      name: 'Dreamer priorities',
-    })).getAllByRole('listitem')
-    expect(within(items[0]).queryByRole('button', { name: 'Done' })).toBeNull()
-    expect(within(items[0]).queryByRole('button', {
-      name: /completion evidence/i,
-    })).toBeNull()
-    expect(within(items[1]).getByRole('button', { name: 'Done' })).toBeEnabled()
-  })
-
-  it('distinguishes an unavailable completion source from unverified text', async () => {
-    vi.mocked(getDreamer).mockResolvedValue({
-      ...ready,
-      plan: {
-        ...plan,
-        items: [{
-          ...plan.items[0],
-          computerId: 'computer-a',
-          sessionId: '51a9d338-ec8f-4f3f-9f56-2de6c43519f7',
-          completionSourceUnavailable: true,
-          sourceState: 'unavailable' as const,
-          sourceStateReason: 'The owning session is offline or unavailable. Reconnect it, then refresh.',
-        }],
-      },
-    })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    expect(screen.getByText(/owning session is offline or unavailable/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Retry evidence for Review failed session' }))
-      .toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Refresh morning plan' })).toBeEnabled()
-  })
-
-  it.each([
-    ['desktop', 1440],
-    ['phone', 390],
-  ])('renders one authoritative review card with its full identity on %s', async (_layout, width) => {
-    const previousWidth = window.innerWidth
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
-    vi.mocked(getDreamer).mockResolvedValue({
-      ...ready,
-      plan: {
-        ...plan,
-        items: [{
-          ...plan.items[0],
-          label: 'Session is waiting',
-          reason: 'Authoritative session state reports that input is required.',
-          computerId: 'computer-a',
-          sessionId: '5932eac7-7370-4b17-a539-0cadf719f34b',
-          sourceState: 'pending' as const,
-          sourceStateReason: 'No verified root task completion is available. Resolve the session, then refresh.',
-        }],
-      },
-    })
-    try {
-      render(<DreamerMorningPlan />)
-      await openMorningPlan()
-      const items = within(screen.getByRole('list', {
-        name: 'Dreamer priorities',
-      })).getAllByRole('listitem')
-      expect(items).toHaveLength(1)
-      expect(items[0]).toHaveTextContent(
-        'computer-a / 5932eac7-7370-4b17-a539-0cadf719f34b',
-      )
-      expect(items[0]).toHaveTextContent(/No verified root task completion/)
-      expect(items[0]).not.toHaveTextContent('Open session review')
-      expect(items[0]).not.toHaveTextContent('Journal metadata reports an open session')
-    } finally {
-      Object.defineProperty(window, 'innerWidth', {
-        configurable: true,
-        value: previousWidth,
-      })
-    }
-  })
-
-  it('retries authoritative evidence without duplicating the review card or replaying an edit', async () => {
-    const sessionId = '1b31e2dd-8810-46fc-884a-a3532b5b9148'
-    vi.mocked(getDreamer)
-      .mockResolvedValueOnce({
-        ...ready,
-        plan: {
-          ...plan,
-          items: [{
-            ...plan.items[0],
-            computerId: 'computer-a',
-            sessionId,
-            completionSourceUnavailable: true,
-            sourceState: 'unavailable' as const,
-            sourceStateReason: 'The owning session is offline or unavailable. Reconnect it, then refresh.',
-          }],
-        },
-      })
-      .mockResolvedValueOnce({
-        ...ready,
-        revision: 4,
-        plan: {
-          ...plan,
-          items: [{
-            ...plan.items[0],
-            computerId: 'computer-a',
-            sessionId,
-            completionCandidate: {
-              ...completionCandidate,
-              sessionId,
-            },
-            sourceState: 'verified-completion' as const,
-            sourceStateReason: 'Review the verified result before confirming completion.',
-          }],
-        },
-      })
-
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    fireEvent.click(screen.getByRole('button', {
-      name: 'Retry evidence for Review failed session',
-    }))
-
-    expect(await screen.findByRole('button', {
-      name: 'Review completion evidence for Review failed session',
-    })).toBeEnabled()
-    expect(within(screen.getByRole('list', {
-      name: 'Dreamer priorities',
-    })).getAllByRole('listitem')).toHaveLength(1)
-    expect(updateDreamerPlan).not.toHaveBeenCalled()
-  })
-
-  it('persists exact reordered IDs using the current plan and revision', async () => {
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    vi.mocked(updateDreamerPlan).mockResolvedValue({
-      ...ready, revision: 4, plan: { ...plan, items: [plan.items[1], plan.items[0]] },
-    })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    fireEvent.click(screen.getByRole('button', { name: 'Move Review remembered decision up' }))
-    await waitFor(() => {
-      expect(within(screen.getByRole('list', { name: 'Dreamer priorities' })).getAllByRole('listitem')[0])
-        .toHaveTextContent('Review remembered decision')
-    })
-    expect(updateDreamerPlan).toHaveBeenCalledWith({ revision: 3, planId: 'daily-plan', order: ['b', 'a'] })
-  })
-
-  it.each(['done', 'skipped'] as const)('persists %s only in the plan and offers restore', async (status) => {
-    const targetIndex = status === 'done' ? 1 : 0
-    const target = plan.items[targetIndex]
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    vi.mocked(updateDreamerPlan).mockResolvedValue({
-      ...ready,
-      revision: 4,
-      plan: {
-        ...plan,
-        items: plan.items.map((item, index) =>
-          index === targetIndex ? { ...item, status } : item),
-      },
-    })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    const item = within(screen.getByRole('list', { name: 'Dreamer priorities' }))
-      .getAllByRole('listitem')[targetIndex]
-    fireEvent.click(within(item).getByRole('button', { name: status === 'done' ? 'Done' : 'Skip' }))
-    await screen.findByRole('button', { name: `Restore ${target.label}` })
-    expect(updateDreamerPlan).toHaveBeenCalledWith({
-      revision: 3, planId: 'daily-plan', item: { id: target.id, status },
-    })
-    vi.mocked(updateDreamerPlan).mockResolvedValue({ ...ready, revision: 5 })
-    fireEvent.click(screen.getByRole('button', { name: `Restore ${target.label}` }))
-    await waitFor(() => expect(updateDreamerPlan).toHaveBeenLastCalledWith({
-      revision: 4, planId: 'daily-plan', item: { id: target.id, status: 'pending' },
-    }))
-  })
-
-  it('can investigate a restored session suggestion with a fresh task identity', async () => {
-    const investigatedItem = {
-      ...plan.items[0],
-      status: 'skipped' as const,
-      computerId: 'computer-a',
-      sessionId: 'session-a',
-      taskId: 'oracle-task-old',
-    }
-    const investigated = {
-      ...ready,
-      revision: 4,
-      plan: { ...plan, items: [investigatedItem, plan.items[1]] },
-    }
-    const restored = {
-      ...investigated,
-      revision: 5,
-      plan: {
-        ...investigated.plan,
-        items: [{ ...investigatedItem, status: 'pending' as const, taskId: undefined }, plan.items[1]],
-      },
-    }
-    vi.mocked(getDreamer).mockResolvedValue(investigated)
-    vi.mocked(updateDreamerPlan)
-      .mockResolvedValueOnce(restored)
-      .mockResolvedValueOnce({
-        ...restored,
-        revision: 6,
-        plan: {
-          ...restored.plan,
-          items: [{
-            ...investigatedItem,
-            taskId: 'oracle-task-new',
-          }, plan.items[1]],
-        },
-      })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Restore Review failed session' }))
-    const investigate = await screen.findByRole('button', { name: 'Ask Oracle to investigate' })
-    fireEvent.click(investigate)
-
-    await waitFor(() => expect(updateDreamerPlan).toHaveBeenLastCalledWith({
-      revision: 5,
-      planId: 'daily-plan',
-      investigate: {
-        itemId: 'a',
-        requestId: expect.any(String),
-      },
-    }))
-  })
-
-  it('refreshes stale plans and does not replay a conflicting action', async () => {
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    vi.mocked(updateDreamerPlan).mockRejectedValue(new DreamerApiError('Stale plan.', 409))
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    vi.mocked(getDreamer).mockResolvedValue({ ...ready, revision: 8, plan: { ...plan, items: [plan.items[1]] } })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0])
-    expect(await screen.findByRole('alert')).toHaveTextContent(/changed elsewhere/)
-    expect(screen.queryByText('Review failed session')).not.toBeInTheDocument()
-    expect(updateDreamerPlan).toHaveBeenCalledTimes(1)
-  })
-
   it('shows unavailable and failed-run states explicitly', async () => {
     vi.mocked(getDreamer).mockResolvedValue({ ...ready, available: false, lastError: 'Dreamer storage is unavailable.' })
     render(<DreamerSettings />)
@@ -716,51 +138,33 @@ describe('Dreamer settings and morning review', () => {
     expect(screen.queryByRole('button', { name: 'Save Dreamer' })).not.toBeInTheDocument()
   })
 
-  it('keeps a retained plan read-only when storage becomes unavailable', async () => {
-    vi.mocked(getDreamer).mockResolvedValue({ ...ready, available: false, lastError: 'Dreamer storage is unavailable.' })
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    expect(screen.getAllByRole('button', { name: 'Done' })[0]).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move Review failed session down' })).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Dreamer storage is unavailable.')
-  })
-
-  it('updates an already open morning view after settings enable Dreamer', async () => {
-    render(<><DreamerSettings /><DreamerMorningPlan /></>)
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Enable Dreamer' }))
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    vi.mocked(saveDreamerSettings).mockResolvedValue(ready)
-    fireEvent.click(screen.getByRole('button', { name: 'Save Dreamer' }))
-    fireEvent.click(await screen.findByText('Morning plan'))
-    expect(await screen.findByText('Review failed session')).toBeInTheDocument()
-  })
-
-  it('refreshes overnight plans while Oracle stays open without executing an action', async () => {
-    vi.useFakeTimers()
-    vi.mocked(getDreamer).mockResolvedValue({ ...ready, plan: undefined })
-    render(<DreamerMorningPlan />)
-    await act(async () => undefined)
-    vi.mocked(getDreamer).mockResolvedValue({ ...ready, revision: 4 })
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
-    expect(screen.getByText('Review failed session')).toBeInTheDocument()
-    expect(updateDreamerPlan).not.toHaveBeenCalled()
-  })
-
-  it('refreshes on the authoritative app signal and keeps stale plan data visible on failure', async () => {
-    vi.mocked(getDreamer).mockResolvedValueOnce(ready)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    vi.mocked(getDreamer).mockRejectedValueOnce(new Error('Hub offline.'))
-    await act(async () => {
-      window.dispatchEvent(new Event('agentic-remote:authoritative-refresh'))
+  it('bounds a stalled Dreamer participant in a coordinated snapshot', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let readSignal: AbortSignal | undefined
+    vi.mocked(getDreamer).mockImplementationOnce((signal) => {
+      readSignal = signal
+      return new Promise(() => undefined)
     })
+    render(<DreamerRefreshOwner />)
+    const snapshot = dispatchAuthoritativeRefresh(isHubReadTimeout).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(HUB_SNAPSHOT_TIMEOUT_MS)
+    expect(readSignal?.aborted).toBe(true)
+    expect(await snapshot).toMatchObject({ hubUnreachable: true })
+  })
 
-    expect(getDreamer).toHaveBeenCalledTimes(2)
-    expect(screen.getByText('Review failed session')).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'Dreamer data freshness' }))
-      .toHaveTextContent('Data may be stale')
-    expect(screen.getByRole('alert')).toHaveTextContent('Hub offline.')
+  it('returns an actionable refusal ahead of a sibling gateway error in a snapshot', async () => {
+    vi.mocked(getDreamer).mockRejectedValueOnce(
+      Object.assign(new DreamerApiError('Gateway unavailable', 502), { hubReadUnavailable: true }),
+    )
+    render(<DreamerRefreshOwner />)
+    const refusal = new DreamerApiError('The hub refused refresh', 403)
+    const refuse = (event: Event) => waitUntilAuthoritativeRefresh(event, Promise.reject(refusal))
+    window.addEventListener(authoritativeRefresh, refuse)
+    try {
+      await expect(dispatchAuthoritativeRefresh(isHubReadUnavailable)).rejects.toBe(refusal)
+    } finally {
+      window.removeEventListener(authoritativeRefresh, refuse)
+    }
   })
 
   it('settles the authoritative refresh for a hub without Dreamer but not for a failing one', async () => {
@@ -776,25 +180,6 @@ describe('Dreamer settings and morning review', () => {
     )
     await expect(dispatchAuthoritativeRefresh())
       .rejects.toThrow('Dreamer is unavailable. Try refreshing later.')
-  })
-
-  it('settles the authoritative refresh while an open view still shows Dreamer unavailable', async () => {
-    vi.mocked(getDreamer).mockResolvedValueOnce(ready)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-
-    vi.mocked(getDreamer).mockRejectedValueOnce(
-      new DreamerApiError('Dreamer is unavailable. Try refreshing later.', 503),
-    )
-    await act(async () => {
-      await expect(dispatchAuthoritativeRefresh()).resolves.toBeUndefined()
-    })
-
-    expect(screen.getByText('Review failed session')).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'Dreamer data freshness' }))
-      .toHaveTextContent('Data may be stale')
-    expect(screen.getByRole('alert'))
-      .toHaveTextContent('Dreamer is unavailable. Try refreshing later.')
   })
 
   it('keeps the original settings revision on a draft across background refresh', async () => {
@@ -840,53 +225,6 @@ describe('Dreamer settings and morning review', () => {
       enabled: false,
       timeZone: 'Asia/Kathmandu',
     })
-  })
-
-  it('does not replace a saved edit with an older delayed refresh response', async () => {
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    let release!: (snapshot: typeof ready) => void
-    vi.mocked(getDreamer).mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
-    vi.mocked(updateDreamerPlan).mockResolvedValue({
-      ...ready, revision: 4, plan: { ...plan, items: [{ ...plan.items[0], status: 'done' }, plan.items[1]] },
-    })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0])
-    await screen.findByRole('button', { name: 'Restore Review failed session' })
-    await act(async () => { release(ready) })
-    expect(screen.getByRole('button', { name: 'Restore Review failed session' })).toBeInTheDocument()
-  })
-
-  it('locks stale edits after 503 and clears the error only after successful refresh', async () => {
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    vi.mocked(updateDreamerPlan).mockRejectedValue(new DreamerApiError('Storage offline.', 503))
-    render(<DreamerMorningPlan />)
-    await openMorningPlan()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0])
-    expect(await screen.findByRole('alert')).toHaveTextContent('Storage offline.')
-    expect(screen.getAllByRole('button', { name: 'Done' })[0]).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh morning plan' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
-    expect(screen.getAllByRole('button', { name: 'Done' })[0]).toBeEnabled()
-  })
-
-  it.each(['timer', 'focus'])('clears a recovered action error after %s refresh', async (trigger) => {
-    vi.useFakeTimers()
-    vi.mocked(getDreamer).mockResolvedValue(ready)
-    vi.mocked(updateDreamerPlan).mockRejectedValue(new DreamerApiError('Storage offline.', 503))
-    render(<DreamerMorningPlan />)
-    await act(async () => undefined)
-    fireEvent.click(screen.getByText('Morning plan'))
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0]) })
-    expect(screen.getByRole('alert')).toHaveTextContent('Storage offline.')
-    await act(async () => {
-      if (trigger === 'timer') await vi.advanceTimersByTimeAsync(30_000)
-      else window.dispatchEvent(new Event('focus'))
-    })
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Done' })[0]).toBeEnabled()
-    expect(updateDreamerPlan).toHaveBeenCalledTimes(1)
   })
 
   describe('session progress', () => {
@@ -939,35 +277,6 @@ describe('Dreamer settings and morning review', () => {
       )
       expect(screen.queryByText(/unreachable/)).not.toBeInTheDocument()
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    })
-
-    it('shows in the morning plan when session progress was updated', async () => {
-      vi.mocked(getDreamer).mockResolvedValue({
-        ...ready,
-        progress: {
-          refreshedAt: '2026-10-28T09:00:00.000Z',
-          nextRefreshAt,
-          staleComputers: ['prod-node'],
-          error: 'Dreamer could not refresh session progress.',
-        },
-      })
-      render(<DreamerMorningPlan />)
-      await openMorningPlan()
-
-      expect(screen.getByText(/Session progress updated/)).toHaveTextContent(
-        `Session progress updated ${local('2026-10-28T09:00:00.000Z', { month: 'short', day: 'numeric' })}.`,
-      )
-      expect(screen.queryByText(/next refresh/)).not.toBeInTheDocument()
-      expect(screen.getByText(/unreachable computers: prod-node\./)).toBeInTheDocument()
-      expect(screen.getByText('Dreamer could not refresh session progress.')).toBeInTheDocument()
-    })
-
-    it('shows no session progress in the morning plan while it is absent', async () => {
-      vi.mocked(getDreamer).mockResolvedValue(ready)
-      render(<DreamerMorningPlan />)
-      await openMorningPlan()
-
-      expect(screen.queryByText(/session progress/i)).not.toBeInTheDocument()
     })
   })
 })

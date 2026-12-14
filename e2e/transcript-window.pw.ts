@@ -1,8 +1,11 @@
 import { expect, test, type Locator } from '@playwright/test'
 import {
   FIXTURE_NOW,
+  IDLE_SESSION_ID,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
+  fixtureActivityRunConversation,
+  fixtureActivityRunDetails,
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 
@@ -85,5 +88,34 @@ test('Show earlier reveals what is held, then pages earlier messages in without 
   expect(texts.map((text) => text.trim())).toEqual(
     session.messages.map((message) => message.content),
   )
+  fixture.assertHealthy()
+})
+
+test('a closed activity fold stays closed on return to its session', async ({ page, baseURL }) => {
+  const state = createWorkspaceFixtureState()
+  const first = state.sessions.find((session) => session.id === SELECTED_SESSION_ID)!
+  const second = state.sessions.find((session) => session.id === IDLE_SESSION_ID)!
+  first.messages = fixtureActivityRunConversation()
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: baseURL!,
+    knowledgeMode: 'hidden',
+    state,
+    activityDetails: fixtureActivityRunDetails,
+  })
+  await page.goto(fixture.url)
+  const run = page.getByRole('button', { name: /^Activity: ran 4 commands, read 3 files, and edited 2 files/ })
+  const call = page.getByRole('button', { name: /^Completed: Bash · Check the field guide links/ })
+  await run.click()
+  await call.click()
+  await expect(page.getByText('Checked 18 links: 17 ok, 1 redirected')).toBeVisible()
+  await run.click()
+  await expect(run).toHaveAttribute('aria-expanded', 'false')
+
+  for (const session of [second, first]) {
+    await page.locator('.session-item__open').filter({ hasText: session.title }).click()
+    await expect(page).toHaveURL(new RegExp(`session=${session.id}`))
+  }
+  await expect(run).toHaveAttribute('aria-expanded', 'false')
+  await expect(call).toHaveCount(0)
   fixture.assertHealthy()
 })

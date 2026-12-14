@@ -612,6 +612,7 @@ log_refusal_counts() {
 
 recover_pending_promotion() {
   local mode="${1:-interrupted}" current_release failed_release="" runtime_restored=0 failure source_commit
+  local release_config="$USER_HOME/.config/agentic-remote" release_lock_fd
   load_pending_promotion
   source_commit="$(git -C "$PROD_ROOT" rev-parse HEAD)"
   [[ "$source_commit" == "$PENDING_COMMIT" || "$source_commit" == "$PENDING_PREVIOUS_COMMIT" ]] ||
@@ -644,6 +645,15 @@ recover_pending_promotion() {
     fi
     log "ERROR: $failure"
   fi
+  # Failure recovery ends this run. Hold the CLI's inventory lock through
+  # pointer restore, restart, quarantine, and journal cleanup.
+  mkdir -p -- "$release_config" ||
+    die "could not prepare the release inventory lock; the journal was retained"
+  exec {release_lock_fd}>"$release_config/.releases.lock" ||
+    die "could not open the release inventory lock; the journal was retained"
+  flock -w "${AGENTIC_REMOTE_RELEASE_LOCK_TIMEOUT:-900}" "$release_lock_fd" ||
+    die "timed out waiting for the release inventory lock; the journal was retained"
+  current_release="$(read_current_release)" || die "could not resolve the current release"
   if [[ -d "$PENDING_RELEASE" && ! -L "$PENDING_RELEASE" ]]; then
     failed_release="$PENDING_RELEASE"
     mark_pending_candidate_failed ||
@@ -1342,7 +1352,9 @@ run() {
     touch -- "$previous_release"
   git -C "$PROD_ROOT" switch --detach "$candidate_commit"
 
-  local setup_environment=()
+  # Publication re-checks this under its release lock and refuses to prune if
+  # a rollback moved current since the journal recorded the recovery target.
+  local setup_environment=("AGENTIC_REMOTE_EXPECTED_CURRENT=$previous_release")
   [[ -z "$DATA_DIR" ]] || setup_environment+=("AGENTIC_REMOTE_DATA_DIR=$DATA_DIR")
   [[ -z "$ALLOWED_ROOTS" ]] || setup_environment+=("AGENTIC_REMOTE_ALLOWED_ROOTS=$ALLOWED_ROOTS")
   [[ -z "$ALLOWED_ORIGINS" ]] || setup_environment+=("AGENTIC_REMOTE_ALLOWED_ORIGINS=$ALLOWED_ORIGINS")

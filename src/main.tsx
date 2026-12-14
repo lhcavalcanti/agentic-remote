@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './ui/tokens/tokens.css'
+import './ui/v2/index.css'
 import App from './App.tsx'
 import { registerPwa } from './pwa'
 

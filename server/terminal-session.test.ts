@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -39,14 +39,16 @@ import {
 import {
   createIsolatedTmuxRoot,
   isolatedTmuxEnv,
+  isolatedTmuxSocket,
   eventually,
   readAfterPaneInput,
   stopIsolatedTmuxServer,
   waitForProcessCommand,
 } from './tmux-test-helpers.js'
 import * as tmuxErrors from './tmux-errors.js'
+import * as tmuxRouting from './tmux-socket-routing.js'
 import { sessionScopeAvailable } from './session-scope.js'
-import { fixtureReceiptWriter, readyComposer } from './terminal-test-fixtures.js'
+import { clippedFolderTrustPane, fixtureReceiptWriter, readyComposer, scrolledFolderTrustPane } from './terminal-test-fixtures.js'
 
 const execFileAsync = promisify(execFile)
 const directories: string[] = []
@@ -288,16 +290,25 @@ draw(composer(${JSON.stringify(initialText)}, ${working}))
   return { controller, sessionId, output, directory, tmuxSession, panePid }
 }
 
-async function ownedStartupFixture(initialPane?: string, footer = '') {
+async function ownedStartupFixture(
+  initialPane?: string,
+  footer = '',
+  options: { copilotHome?: string; reuseSession?: string } = {},
+) {
   const directory = await mkdtemp(path.join(tmpdir(), 'terminal-startup-consent-'))
   directories.push(directory)
   const executable = path.join(directory, 'copilot-startup.mjs')
   const output = path.join(directory, 'received.json')
   const replacementPath = path.join(directory, 'replacement-pane.txt')
+  const environment = path.join(directory, 'environment.json')
   await writeFile(output, JSON.stringify({ keys: '', pastes: [], submits: 0 }))
   await writeFile(executable, `#!/usr/bin/env node
 ${fixtureReceiptWriter(output)}
 import { readFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(environment)}, JSON.stringify({
+  tmux: process.env.TMUX ?? null,
+  pane: process.env.TMUX_PANE ?? null,
+}))
 const state = { keys: '', pastes: [], submits: 0 }
 const save = () => writeReceipt(state)
 const makeComposer = ${readyComposer.toString()}
@@ -361,20 +372,22 @@ process.stdin.on('data', (data) => {
 draw(${JSON.stringify(initialPane)} ?? composer())
 `)
   await chmod(executable, 0o755)
-  vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', '')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', options.reuseSession ?? '')
   vi.stubEnv('COPILOT_BIN', executable)
-  vi.stubEnv('COPILOT_HOME', path.join(directory, 'copilot-home'))
+  vi.stubEnv('COPILOT_HOME', options.copilotHome ?? path.join(directory, 'copilot-home'))
   // Consent/owner tests need a live isolated server, not a host-wide cold
   // absence verdict that can be indeterminate while unrelated processes exit.
-  const tmuxSession = `agentic-startup-${process.pid}`
-  tmuxSessions.push(tmuxSession)
-  await execFileAsync('tmux', [
-    'new-session', '-d', '-s', tmuxSession, 'sleep', '60',
-  ], { env: isolatedTmuxEnv(tmuxRoot) })
+  if (!options.reuseSession) {
+    const tmuxSession = `agentic-startup-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    await execFileAsync('tmux', [
+      'new-session', '-d', '-s', tmuxSession, 'sleep', '60',
+    ], { env: isolatedTmuxEnv(tmuxRoot) })
+  }
   const controller = new TmuxTerminalSessionController()
   const sessionId = randomUUID()
-  await controller.create(sessionId, directory, 'Owned startup', false)
-  return { controller, sessionId, output, replacementPath }
+  const { windowId } = await controller.create(sessionId, directory, 'Owned startup', false)
+  return { controller, sessionId, output, replacementPath, environment, windowId }
 }
 
 beforeEach(async () => {
@@ -391,8 +404,9 @@ beforeEach(async () => {
 afterEach(async () => {
   tmuxSessions.splice(0)
   try {
-    await stopIsolatedTmuxServer(tmuxRoot)
+    if (tmuxRoot) await stopIsolatedTmuxServer(tmuxRoot)
   } finally {
+    tmuxRoot = ''
     vi.unstubAllEnvs()
     await Promise.all(
       directories.splice(0).map((directory) =>
@@ -408,8 +422,8 @@ describe('tmux test isolation', () => {
     // developer's own server, because a client reads its socket out of `TMUX`
     // before it looks at the temporary directory. The teardown kills whatever
     // it reaches, so that was every session they had open.
-    const env = isolatedTmuxEnv('/tmp/example-root')
-    expect(env.TMUX_TMPDIR).toBe('/tmp/example-root')
+    const env = isolatedTmuxEnv(tmuxRoot)
+    expect(env.TMUX_TMPDIR).toBe(tmuxRoot)
     expect(env.TMUX).toBe('')
   })
 
@@ -426,6 +440,47 @@ describe('tmux test isolation', () => {
 })
 
 describe('TmuxTerminalSessionController', () => {
+  it('starts a clean managed pane and sends to it beside a legacy pane with the same ID', async () => {
+    const legacy = await ownedStartupFixture()
+    const label = 'managed'
+    const sessionName = 'socket-routing-fixture'
+    const managedRoot = await createIsolatedTmuxRoot(label)
+    try {
+      const socket = isolatedTmuxSocket(managedRoot)
+      const legacySocket = isolatedTmuxSocket(tmuxRoot)
+      const run = (args: string[]) => execFileAsync('tmux', ['-S', socket, ...args], {
+        env: isolatedTmuxEnv(managedRoot),
+      })
+      await run(['new-session', '-d', '-s', sessionName, 'sleep', '60'])
+      // Share a client namespace without sharing teardown: each server has
+      // its own registered root and watchdog.
+      await symlink(legacySocket, path.join(path.dirname(socket), 'default'))
+      vi.stubEnv('TMUX_TMPDIR', managedRoot)
+      vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', label)
+      vi.stubEnv('TMUX', `${legacySocket},123,0`)
+      vi.stubEnv('TMUX_PANE', '%0')
+      const managed = await ownedStartupFixture(undefined, '', {
+        copilotHome: process.env.COPILOT_HOME,
+        reuseSession: sessionName,
+      })
+      expect(JSON.parse(await readFile(managed.environment, 'utf8'))).toEqual({ tmux: null, pane: null })
+      const namedPane = (await run(['display-message', '-p', '-t', managed.windowId, '#{pane_id}'])).stdout.trim()
+      const defaultPane = (await execFileAsync('tmux', [
+        '-S', legacySocket, 'display-message', '-p', '-t', legacy.windowId, '#{pane_id}',
+      ], { env: isolatedTmuxEnv(tmuxRoot) })).stdout.trim()
+      expect(namedPane).toMatch(/^%\d+$/u)
+      expect(namedPane).toBe(defaultPane)
+      const restarted = new TmuxTerminalSessionController()
+      expect(await restarted.has(legacy.sessionId)).toBe(true)
+      expect(await restarted.send(managed.sessionId, 'Only the managed socket', false)).toBe(true)
+      await eventually(() => readFile(managed.output, 'utf8'), (receipt) => JSON.parse(receipt).submits === 1)
+      expect(JSON.parse(await readFile(managed.output, 'utf8')).pastes).toEqual(['Only the managed socket'])
+      expect(JSON.parse(await readFile(legacy.output, 'utf8')).pastes).toEqual([])
+    } finally {
+      await stopIsolatedTmuxServer(managedRoot)
+    }
+  }, 30_000)
+
   it("runs a session's Copilot as its pane's own process, in a scope an out-of-memory kill does not stop", async ({ skip }) => {
     skip(!(await sessionScopeAvailable()), 'This host cannot start a user systemd scope')
     const { controller, sessionId } = await ownedStartupFixture()
@@ -690,7 +745,7 @@ ${script}
   it('probes startup at 80 columns through folder trust, then removes its tmux session', async () => {
     const { controller, receipt, workspace } = await probeFixture(`
 const makeComposer = ${readyComposer.toString()}
-draw(${JSON.stringify(folderTrustPane)})
+draw(${JSON.stringify(clippedFolderTrustPane)})
 process.stdin.on('data', (data) => {
   state.keys += data.toString()
   writeReceipt(state)
@@ -717,7 +772,7 @@ process.on('SIGHUP', () => {
     // Returned only once Copilot had finished shutting down.
     const seen = JSON.parse(await readFile(receipt, 'utf8'))
     expect(seen).toMatchObject({ columns: 80, cwd: workspace, shutDown: true })
-    expect(seen.keys.endsWith('\r')).toBe(true)
+    expect(seen.keys).toBe('\r')
     expect(await probeSessions()).toEqual([])
     expect(await controller.has(sessionId)).toBe(false)
   }, 30_000)
@@ -771,20 +826,36 @@ process.on('SIGHUP', () => setTimeout(() => {
   writeReceipt(state)
   process.exit(0)
 }, 300))
+state.ready = true
+writeReceipt(state)
 `)
     const stopping = new AbortController()
-    const probing = controller.probeStartup(randomUUID(), workspace, stopping.signal)
-    stopping.abort()
-
-    await expect(probing).rejects.toThrow(/^The probe was cancelled as it started/u)
-
-    expect(await probeSessions()).toEqual([])
-    const seen = await readFile(receipt, 'utf8').catch(() => undefined)
-    if (seen) expect(JSON.parse(seen).shutDown).toBe(true)
+    const id = randomUUID()
+    const name = `agentic-remote-canary-${id.slice(0, 8)}`
+    const execute = tmuxRouting.execTmux
+    const launch = vi.spyOn(tmuxRouting, 'execTmux').mockImplementation((args, options) => {
+      const result = execute(args, options)
+      if (args[0] !== 'new-session' || args[args.indexOf('-s') + 1] !== name) return result
+      // Hold the launch acknowledgement until tmux has started the pane
+      // and the fake CLI can observe shutdown.
+      return Object.assign(result.then(async (output) => {
+        await eventually(() => readFile(receipt, 'utf8').catch(() => '{}'), (seen) => JSON.parse(seen).ready === true)
+        stopping.abort()
+        return output
+      }), { child: result.child })
+    })
+    try {
+      await expect(controller.probeStartup(id, workspace, stopping.signal))
+        .rejects.toThrow(/^The probe was cancelled as it started/u)
+      expect(await probeSessions()).toEqual([])
+      expect(JSON.parse(await readFile(receipt, 'utf8'))).toMatchObject({ ready: true, shutDown: true })
+    } finally {
+      launch.mockRestore()
+    }
   }, 30_000)
 
   it('ends probes a stopped service left running, and only those', async () => {
-    const { controller, receipt } = await probeFixture(`
+    const { controller, receipt, workspace } = await probeFixture(`
 process.stdin.on('error', () => undefined)
 setInterval(() => undefined, 1000)
 process.on('SIGHUP', () => setTimeout(() => {
@@ -795,18 +866,18 @@ process.on('SIGHUP', () => setTimeout(() => {
 `)
     const leftover = randomUUID()
     await execFileAsync('tmux', [
-      'new-session', '-d', '-s', `agentic-remote-canary-${leftover.slice(0, 8)}`,
+      'new-session', '-d', '-s', `agentic-remote-canary-${leftover.slice(0, 8)}`, '-c', workspace,
       process.env.COPILOT_BIN!, '--yolo', '--session-id', leftover,
     ])
     await eventually(() => readFile(receipt, 'utf8').catch(() => ''), Boolean)
 
-    await expect(controller.endLeftoverProbes()).resolves.toEqual([leftover])
+    await expect(controller.endLeftoverProbes(workspace, (id) => id === leftover)).resolves.toEqual([leftover])
 
     expect(JSON.parse(await readFile(receipt, 'utf8')).shutDown).toBe(true)
     expect(await probeSessions()).toEqual([])
     const remaining = (await execFileAsync('tmux', ['list-sessions', '-F', '#{session_name}'])).stdout
     expect(remaining).toContain(`agentic-probe-${process.pid}`)
-    await expect(controller.endLeftoverProbes()).resolves.toEqual([])
+    await expect(controller.endLeftoverProbes(workspace, (id) => id === leftover)).resolves.toEqual([])
   }, 30_000)
 
   it('says what the terminal showed when a probe cannot reach the prompt', async () => {
@@ -1069,7 +1140,9 @@ process.stdin.on('data', () => undefined)
         undefined, undefined, undefined, undefined, 'bare',
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
-      expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false)).toBe(true)
+      const onSubmitted = vi.fn()
+      expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false, { onSubmitted })).toBe(true)
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false)
       const received = await eventually(
         () => readFile(output, 'utf8'),
         (value) => Boolean(value && JSON.parse(value).submits.length),
@@ -1099,9 +1172,11 @@ process.stdin.on('data', () => undefined)
     )
     expect(isTerminalAgentWorking((await controller.capture(sessionId))!)).toBe(true)
     expect(await controller.inputReady(sessionId)).toBe(false)
+    const onSubmitted = vi.fn()
     expect(await controller.send(
-      sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true },
+      sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true, onSubmitted },
     )).toBe(true)
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true)
     const received = await eventually(
       () => readFile(output, 'utf8'),
       (value) => Boolean(value && JSON.parse(value).submits.length),
@@ -1598,6 +1673,8 @@ process.stdin.on('data', () => undefined)
     })
   })
 
+  const workingFooterStartupTimeoutMs = 7_000
+
   // Copilot 1.0.96 at 80 columns, captured from live sessions mid-turn.
   it.each([
     ' ◉ Working · 52.1 KiB esc interrupt      ctrl+t show reasoning · GPT-5.6 Sol Fa',
@@ -1610,6 +1687,7 @@ process.stdin.on('data', () => undefined)
       false, undefined, undefined, footer, '', 'flat',
       undefined, undefined, undefined, undefined, 'bare',
     )
+    Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued mid-turn', true)).toBe(true)
     const received = await eventually(
@@ -1628,9 +1706,11 @@ process.stdin.on('data', () => undefined)
       false, undefined, undefined, footer, '', 'flat',
       undefined, undefined, undefined, undefined, 'bare',
     )
-    await expect(controller.send(sessionId, 'Not queued', true)).rejects.toThrow()
+    Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
+    await expect(controller.send(sessionId, 'Not queued', true))
+      .rejects.toThrow('Copilot did not become ready for terminal input')
     expect(await readFile(output, 'utf8')).toBe('')
-  }, 120_000)
+  })
 
   // Copilot shows the cursor on its prompt row while the prompt has the
   // keyboard, so a footer from a newer CLI does not stop input there.
@@ -2934,7 +3014,7 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
     },
   )
 
-  it('exposes the folder-trust prompt as an explicit one-session permission', () => {
+  it('exposes the folder-trust prompt as an explicit permission', () => {
     const permission = parseTerminalPermission(folderTrustPane)
     expect(permission).toMatchObject({
       title: 'Trust folder for this session: /work/checkout',
@@ -2942,7 +3022,8 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
       choiceCount: 3,
       options: [
         { optionId: 'terminal:allow', name: 'Trust for this session', kind: 'allow_once' },
-        { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+        { optionId: 'terminal:trust-always', name: 'Always trust this folder', kind: 'allow_always' },
+        { optionId: 'terminal:stop', name: "Don't trust", kind: 'reject_once' },
       ],
     })
     expect(isTerminalOverlay(folderTrustPane)).toBe(true)
@@ -2952,6 +3033,55 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
     expect(parseTerminalPermission(
       folderTrustPane.replace('/work/checkout', '/work/other'),
     )?.requestId).not.toBe(permission?.requestId)
+  })
+
+  it('recognizes all trust choices in the clipped CLI capture without depending on its question', () => {
+    const permission = parseTerminalPermission(clippedFolderTrustPane)
+    expect(permission).toMatchObject({
+      title: 'Trust folder for this session: /home/user/tmp-trust-858-project',
+      choiceCount: 3,
+      options: [
+        { optionId: 'terminal:allow', kind: 'allow_once' },
+        { optionId: 'terminal:trust-always', kind: 'allow_always' },
+        { optionId: 'terminal:stop', kind: 'reject_once' },
+      ],
+    })
+    expect(parseTerminalPermission(scrolledFolderTrustPane)?.requestId).toBe(permission?.requestId)
+    expect(parseTerminalPermission(clippedFolderTrustPane
+      .replace('Confirm folder trust', 'Trust this folder')
+      .replace('Do you trust the files in this folder?', 'Allow Copilot to use these files?'),
+    )?.requestId).toBe(permission?.requestId)
+  })
+
+  it('does not infer a missing trust choice without paging or from a quoted capture', () => {
+    expect(parseTerminalPermission(
+      clippedFolderTrustPane.replace('pgup/pgdn to scroll · ', ''),
+    )).toBeUndefined()
+    const quoted = clippedFolderTrustPane.split('\n').slice(3)
+      .map((line) => `│ ${line} │`).join('\n')
+    expect(parseTerminalPermission([
+      '╭────────╮',
+      '│ Print trust instructions │',
+      quoted,
+      '│ Do you want to run this │',
+      '│ command? │',
+      '│ ❯ 1. Yes │',
+      '│   2. No, and tell Copilot what to do differently │',
+      '│ ↑/↓ to navigate · enter to select · esc to cancel │',
+      '╰────────╯',
+    ].join('\n'))?.title ?? '').not.toMatch(/^Trust folder/)
+    expect(parseTerminalPermission(`${clippedFolderTrustPane}\n${readyComposer()}`)).toBeUndefined()
+  })
+
+  it('recognizes the paged folder-trust capture when only Yes fits below a wrapped path', () => {
+    const pane = clippedFolderTrustPane.split('\n')
+      .filter((line) => !line.includes('2. Yes, and remember'))
+      .join('\n')
+      .replace('/home/user/tmp-trust-858-project', '/home/user/workspace with spaces that wrap │ │\n│ │ across the terminal canary folder')
+    expect(parseTerminalPermission(pane)?.options.map((option) => option.optionId)).toEqual([
+      'terminal:allow', 'terminal:trust-always', 'terminal:stop',
+    ])
+    expect(parseTerminalPermission(pane.replace('pgup/pgdn to scroll · ', ''))).toBeUndefined()
   })
 
   it('does not trust a changed option layout or a folder prompt in scrollback', () => {
@@ -2965,6 +3095,82 @@ process.stdout.write(${JSON.stringify(sessionInUsePane.replace('❯ 1.', '  1.')
       '╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀',
       ' ← open sidebar · / commands · tab next tab',
     ].join('\n'))).toBeUndefined()
+  })
+
+  it.each([
+    ['terminal:allow', 'once'],
+    ['terminal:trust-always', 'always'],
+    ['terminal:stop', 'no'],
+  ])('selects %s from a scrolled folder-trust prompt even after its path rewraps', async (optionId, answer) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'folder trust-'))
+    directories.push(directory)
+    const executable = path.join(directory, 'copilot-trust.mjs')
+    const receipt = path.join(directory, 'decision.json')
+    const sessionId = randomUUID()
+    const pane = scrolledFolderTrustPane.split('\n').slice(1).join('\n')
+    const fixtureFolder = '/home/user/tmp-trust-858-project'
+    const boundary = directory.lastIndexOf(' ')
+    const wrapped = pane.replace(fixtureFolder, `${directory.slice(0, boundary)} │ │\n│ │ ${directory.slice(boundary + 1)}`)
+    await writeFile(executable, `
+${fixtureReceiptWriter(receipt)}
+let selected = 3
+let pane = ${JSON.stringify(pane.replace(fixtureFolder, directory))}.replace('❯ 3.', '  3.')
+function draw() {
+  process.stdout.write('\\x1b[2J\\x1b[H' + pane.replace('  ' + selected + '.', '❯ ' + selected + '.').replaceAll('\\n', '\\r\\n'))
+}
+process.on('SIGUSR1', () => {
+  pane = ${JSON.stringify(wrapped)}.replace('❯ 3.', '  3.')
+  draw()
+})
+process.on('SIGUSR2', () => {
+  pane = ${JSON.stringify(wrapped.replace(directory.slice(boundary + 1), 'another-folder'))}.replace('❯ 3.', '  3.')
+  draw()
+})
+process.stdin.setRawMode(true)
+process.stdin.on('data', (buffer) => {
+  for (const key of buffer.toString().match(/\\x1b\\[[AB]|\\x1b|\\r|./g) || []) {
+    if (key === '\\x1b') writeReceipt('no')
+    else if (key === '\\r') writeReceipt(['once', 'always', 'no'][selected - 1])
+    else {
+      selected = (selected + (key === '\\x1b[A' ? 1 : 3)) % 3 + 1
+      draw()
+    }
+  }
+})
+draw()
+`)
+    const tmuxSession = `agentic-trust-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    const panePid = Number((await execFileAsync('tmux', [
+      'new-session', '-d', '-P', '-F', '#{pane_pid}', '-s', tmuxSession,
+      '-x', String(Math.max(80, directory.length + 52)), '-y', '24', '-c', directory,
+      process.execPath, executable, '--session-id', sessionId,
+    ])).stdout.trim())
+    await waitForProcessCommand(panePid, [executable])
+    const copilotHome = path.join(directory, 'copilot-home')
+    const sessionDirectory = path.join(copilotHome, 'session-state', sessionId)
+    await mkdir(sessionDirectory, { recursive: true })
+    await writeFile(path.join(sessionDirectory, `inuse.${panePid}.lock`), `${panePid}\n`)
+    vi.stubEnv('COPILOT_HOME', copilotHome)
+    const controller = new TmuxTerminalSessionController()
+    const permission = await eventually(() => controller.pendingPermission(sessionId), Boolean)
+    if (!permission) throw new Error('Folder trust prompt was not detected')
+    if (optionId === 'terminal:trust-always') {
+      process.kill(panePid, 'SIGUSR2')
+      await eventually(() => controller.capture(sessionId), (screen) => Boolean(screen?.includes('another-folder')))
+      await expect(controller.replyPermission(sessionId, permission, optionId)).rejects.toThrow('no longer active')
+      expect(existsSync(receipt)).toBe(false)
+    }
+    process.kill(panePid, 'SIGUSR1')
+    await eventually(() => controller.capture(sessionId), (screen) => Boolean(screen?.includes('\n│ │ trust-')))
+    expect(await controller.pendingPermission(sessionId)).toMatchObject({
+      requestId: permission.requestId,
+      title: `Trust folder for this session: ${directory}`,
+    })
+
+    await expect(controller.replyPermission(sessionId, permission, optionId)).resolves.toBe(true)
+    expect(await eventually(() => readFile(receipt, 'utf8').catch(() => ''), Boolean))
+      .toBe(JSON.stringify(answer))
   })
 
   it.each(['accept', 'cancel', 'decline'] as const)(
@@ -3574,6 +3780,7 @@ Permission request (1 remaining)
       kind: 'terminal',
       options: [
         { optionId: 'terminal:allow' },
+        { optionId: 'terminal:trust-always' },
         { optionId: 'terminal:stop' },
       ],
     })
@@ -3673,8 +3880,13 @@ Permission request (1 remaining)
           kind: 'allow_once',
         },
         {
+          optionId: 'terminal:trust-always',
+          name: 'Always trust this folder',
+          kind: 'allow_always',
+        },
+        {
           optionId: 'terminal:stop',
-          name: 'Stop',
+          name: "Don't trust",
           kind: 'reject_once',
         },
       ],

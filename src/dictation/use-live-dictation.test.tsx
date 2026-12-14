@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
 import {
   LiveDictationStartError,
@@ -32,6 +33,7 @@ function setup(options: {
   draft?: string
   caret?: [number, number]
   capabilities?: DictationCapabilities | Error
+  owner?: AudioOwnerPin
   audioWorklet?: boolean
   microphone?: boolean
   failure?: Error
@@ -67,6 +69,7 @@ function setup(options: {
       onError: (message) => errors.push(message),
       onEnd,
       dependencies: {
+        captureOwner: async () => options.owner,
         fetchCapabilities,
         audioWorkletSupported: () => options.audioWorklet ?? true,
         microphoneSupported: () => options.microphone ?? true,
@@ -262,6 +265,17 @@ describe('ending beside other changes', () => {
 })
 
 describe('falling back to recording', () => {
+  it('passes the captured pairing to recording when live startup reports offline', async () => {
+    const owner = { computerId: 'original-route', lifecycleGeneration: 'original-generation' }
+    const harness = setup({
+      owner, failure: new LiveDictationStartError('node_offline', 'Cannot continue live', true),
+    })
+    await harness.begin()
+
+    expect(harness.client().start).toHaveBeenCalledWith(owner)
+    expect(harness.startFallback).toHaveBeenCalledWith(owner)
+  })
+
   it.each([
     ['live dictation is unavailable', { capabilities: { live: false, reason: 'Studio is offline', computerName: 'Studio' } },
       'Recording instead. Studio is offline'],

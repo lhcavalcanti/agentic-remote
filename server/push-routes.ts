@@ -11,6 +11,42 @@ const subscriptionSchema = z.object({
   }),
 })
 
+const deviceLabelSchema = z.string()
+  .trim()
+  .min(1)
+  .refine((value) => [...value].length <= 64, {
+    message: 'Device labels must be at most 64 characters',
+  })
+  .refine((value) => ![...value].some((character) => {
+    const codePoint = character.codePointAt(0) ?? -1
+    return codePoint < 32 || (codePoint >= 127 && codePoint <= 159)
+  }), {
+    message: 'Device labels cannot contain control characters',
+  })
+
+const enrollDeviceSchema = z.object({
+  subscription: subscriptionSchema,
+  label: deviceLabelSchema.optional(),
+}).strict()
+
+const claimDeviceSchema = enrollDeviceSchema
+
+const refreshDeviceSchema = z.object({
+  grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  subscription: subscriptionSchema,
+}).strict()
+
+const deviceParamsSchema = z.object({
+  managementId: z.string().uuid(),
+})
+
+const deviceUpdateSchema = z.object({
+  label: deviceLabelSchema.optional(),
+  generic: z.boolean().optional(),
+}).strict().refine((value) => value.label !== undefined || value.generic !== undefined, {
+  message: 'At least one device setting must be provided',
+})
+
 const unsubscribeSchema = z.object({
   endpoint: z.string().url().max(4096),
 })
@@ -32,6 +68,43 @@ export async function registerPushRoutes(
   app.get('/api/push/public-key', async () => ({
     publicKey: push.publicKey(),
   }))
+
+  app.get('/api/push/devices', async (_request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return { devices: push.devices() }
+  })
+
+  app.post('/api/push/devices', async (request, reply) => {
+    const input = enrollDeviceSchema.parse(request.body)
+    const device = await push.enrollDevice(input.subscription, input.label)
+    return reply.code(device.created ? 201 : 200).send(device)
+  })
+
+  app.post('/api/push/devices/claim', async (request) => {
+    const input = claimDeviceSchema.parse(request.body)
+    const enrollment = await push.claimDevice(input.subscription, input.label)
+    return { enrollment: enrollment ?? null }
+  })
+
+  app.post('/api/push/devices/:managementId/refresh', async (request, reply) => {
+    const { managementId } = deviceParamsSchema.parse(request.params)
+    const input = refreshDeviceSchema.parse(request.body)
+    await push.refreshDevice(managementId, input.grant, input.subscription)
+    return reply.code(204).send()
+  })
+
+  app.patch('/api/push/devices/:managementId', async (request, reply) => {
+    const { managementId } = deviceParamsSchema.parse(request.params)
+    const input = deviceUpdateSchema.parse(request.body)
+    await push.updateDevice(managementId, input)
+    return reply.code(204).send()
+  })
+
+  app.delete('/api/push/devices/:managementId', async (request, reply) => {
+    const { managementId } = deviceParamsSchema.parse(request.params)
+    await push.revokeDevice(managementId)
+    return reply.code(204).send()
+  })
 
   app.post('/api/push/subscriptions', async (request, reply) => {
     await push.subscribe(subscriptionSchema.parse(request.body))

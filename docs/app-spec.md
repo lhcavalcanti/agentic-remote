@@ -260,16 +260,63 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   predates it leaves each browser its own. An address that names a session
   MUST still win, and an open page MUST NOT change its session because another
   browser opened one.
-- After visibility return (unlock or wake), a refresh whose requests never
-  reach the hub (the browser's "Failed to fetch", or no answer in time) MUST
-  only mark the data stale as reconnecting and retry with backoff while the
-  page stays visible, whichever refresh (return, reconnect or manual) meets
-  that failure, including background-task reads already in flight. An app-wide
-  error MUST appear only if the hub is still unreachable 30 seconds after the
-  return, MUST NOT replace another error, and MUST clear itself once the hub
-  answers. Errors the hub returns still show at once, and other errors MUST NOT
-  be cleared by that recovery. Outside that recovery, including while the page
-  is hidden, an unreachable hub MUST still be reported at once.
+- Each different session the reader selects MUST have its own browser history
+  entry, including selections made by shortcut before an earlier session
+  finishes loading. Startup selection and stale-link correction MUST NOT push
+  an entry, and Back and Forward follow the existing entries.
+- A coordinated read-only refresh (manual, reconnect, or visibility return)
+  MUST bound its requests. A gateway `502`, `503`, or `504` or a read timeout
+  MUST mark the data stale as reconnecting as soon as it arrives on a visible
+  page. Once the round settles, retry the whole refresh with backoff.
+  The same applies to a network failure after visibility return. Only a
+  complete successful refresh is fresh.
+  An actionable refusal MUST be shown at the read that failed and stop
+  automatic retries, even if a sibling read also failed transiently. A refusal
+  MUST NOT skip independently available reads in the current round. If
+  recovery still applies after 30 seconds, its notice MUST say the hub may be
+  restarting for a gateway response or timeout and MUST NOT replace an
+  unrelated error.
+  Standalone startup, mute, and pane reads and all writes keep their existing
+  error handling.
+- The hub MUST ping the browser event stream and paired-computer event streams
+  every 25 seconds and terminate a socket that misses a pong. HTTP success
+  MUST NOT mark a paired computer online without an open event socket.
+  Every new node event socket MUST report the stored node identity on that
+  authenticated connection before the hub reports it online or admits any
+  events. A separate HTTP identity response MUST NOT substitute for that
+  proof. Nodes that do not send it require an update to appear online.
+  A verified legacy node MAY still accept recorded transcription over
+  separately reverified HTTP; a node known to support socket identity
+  MUST NOT use that fallback when its event socket is offline.
+  The hub MUST record unexpected node socket closes without pairing tokens.
+  On visible pages, the browser MUST time out a stalled opening handshake
+  after 60 seconds. Once the hub confirms keepalive support, it MUST also
+  reconnect after 60 seconds with no event or transport keepalive. Browser
+  socket retries use jittered backoff
+  capped at 30 seconds; returning online or becoming visible MUST cancel
+  backoff and reconnect immediately. Reconnect still refreshes authoritative
+  state without sending work or discarding drafts.
+- **Reconnect** MUST verify the stored node identity with the stored endpoint
+  and credential. **Replace** MUST authenticate the candidate and allocate a
+  fresh hub routing ID, distinct from the node's reported ID. **Remove** MUST
+  retire its routing ID too; pairing that node again MUST allocate a fresh
+  route rather than reactivate the retired one. The hub MUST
+  never route a retired ID to the replacement or automatically transfer drafts,
+  Knowledge, categorization, order, hidden/unread state, schedules, or Oracle
+  ownership. A reused session ID MUST NOT change that rule. Before replaying
+  a transcript or task snapshot to a resync request, the hub MUST verify
+  that its pairing is still current. The version 2 registry and catalog MUST
+  remain safe to read after rollback, and startup MUST restore the catalog
+  if a crash interrupts retirement before registry publication. Startup MUST
+  also reserve unregistered IDs still recorded in Knowledge after an interrupted
+  Remove on an older hub. An Add or Replace reply MUST NOT install a route that
+  the browser has not seen; a fresh roster decides whether it is still paired.
+  Retry that roster once if the first read times out or the gateway returns
+  502, 503, or 504. Once the roster confirms the pairing, the browser MUST
+  refresh its existing sessions. Failure to read sessions MUST NOT hide a
+  confirmed computer. Retirement MUST discard that pairing's socket-held
+  transcript and task caches, whether first reported by HTTP or the socket.
+  See [pairing replacement](design/pairing-replacement.md).
 - When the hub's sign-in gateway refuses requests because its session lapsed,
   the app MUST show one sign-in-expired notice above every pane, covering none
   of their controls, or inside an open modal, which keeps focus within itself.
@@ -324,6 +371,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   factory.
 - An idle Copilot SDK session MAY be moved to tmux while preserving its session
   ID, title, working directory, transcript, queue, and runtime settings.
+- Before disconnecting a live SDK owner, moving MUST verify its current task
+  roster. A running or queued task, or a roster that is unavailable or cannot
+  be read, MUST prevent the move. SDK tasks reported as idle, pending, or
+  waiting count as queued.
+- While the move is in progress, Send now from the queue editor MUST be
+  refused without removing the original item or discarding the rewrite.
+  Saved edits stay queued, and eligible delivery resumes on the settled owner.
+- Moving MUST use the settled SDK tool permissions after the SDK disconnects,
+  including changes recorded during the task check or disconnect. Legacy
+  unset permissions MUST resolve to Ask before launch and stay Ask on recovery.
 - The move-to-tmux action MUST appear only when the owning computer explicitly
   advertises migration support; legacy nodes MUST fail closed without the
   action.
@@ -402,6 +459,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   summaries update metadata only. A cached session that reopened after the
   roster snapshot MUST stay listed.
 - Restart recovery MUST retain queues without replaying uncertain admissions.
+  When an accepted terminal message has no recorded foreground message,
+  turn start, or explicit turn completion after one minute, the app MUST
+  report the unstarted handoff instead of showing Working, keep the prompt
+  text recoverable, and allow Restart without Close and Reopen. It MUST NOT
+  resend the prompt.
   Missing terminal owners and unrecoverable SDK turns MUST remain reviewable;
   expired user-input and elicitation callbacks MUST NOT become answerable by
   merely reopening a record. A recovered durable permission is the only SDK
@@ -422,6 +484,21 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   runtime advertises task support. The UI MUST show queued, running,
   completed, failed, and cancelled task states, including task progress and
   timestamps where available.
+- Automatic SDK queue delivery MUST wait for a running background agent even
+  when it falls outside the task sheet's display limit. A reattached SDK owner
+  with a task API starts with an unresolved roster. Neither reattachment nor
+  the end of a foreground turn MUST allow queued work before that roster answers.
+  Reattachment and provider command-catalog reads for dispatch MUST follow the
+  durable queue claim and share the dispatch deadline. A timeout before
+  submission MUST restore the prompt or keep the durable recovery marker if
+  restoration cannot be recorded. A late successful reattachment MUST wake a
+  fresh drain, still subject to the first-roster check.
+  The queue checks the final full task list before submission without waiting for
+  task-panel progress. A transient roster failure MUST keep delivery paused
+  and trigger a retry when a prompt is waiting, even if it is queued after the
+  failure. The published task list stays capped at 100 entries. If the roster
+  pauses a prompt generated by an already accepted queued command, only the
+  unsent prompt MUST remain queued.
 - The status line MUST show background work as one item, "N tasks", followed
   by "· M subagents" while subagents run, singular for one. N is the
   runtime's count of running background work plus any synchronous subagent it
@@ -454,11 +531,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - A running SDK background agent MUST make the session row read as active even
   when no foreground turn is open. The composer MUST keep immediate Send
   available and MUST offer Queue; queued text waits for the tracked background
-  agent, while detached background shells do not block a new turn. Likewise, a
-  tmux session MUST deliver a queued prompt once its turn ends, even while
-  Copilot still waits for background shells. Copilot's event log, not its
-  cut-to-fit footer, decides that only shells remain; background agents still
-  hold the prompt.
+  agent even when it is outside the task panel's capped list. Queue availability
+  MUST follow the current roster even when panel progress is delayed or fails.
+  Detached background shells do not block a new turn. After an SDK restart,
+  the roster, not the panel's progress reads, MUST determine when eligible
+  queued text can continue. Likewise, a tmux session MUST deliver a queued
+  prompt once its turn ends, even while Copilot still waits for background
+  shells. Copilot's event log, not its cut-to-fit footer, decides that only
+  shells remain; background agents still hold the prompt.
 - Background task reads and cancellation MUST remain scoped to the owning
   computer and session. Task state MUST resynchronize after a reconnect
   instead of relying on a transient event count.
@@ -922,6 +1002,18 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   is available. There MUST be no automatic/default Conversation profile, and
   setup and startup MUST NOT download Conversation models or enable the
   feature.
+- App settings MUST keep Conversation's selected computer independently from
+  the transcription computer as the paired computer ID plus its durable
+  lifecycle generation. Renaming that pairing MUST preserve the selection.
+  Removing or replacing it MUST make Conversation unavailable until the user
+  selects a current pairing; it MUST NOT follow the old name to another
+  computer. A legacy name or ID MUST migrate only when it uniquely identifies
+  one current pairing without a fresh replacement route or known detach
+  history, even if Conversation is off. Otherwise it MUST remain unavailable
+  rather than resolve later. `agentic-remote doctor` MUST use the saved
+  Conversation choice when deciding whether the hub needs local voice assets.
+  The ticket MUST bind the selected pairing at issuance and reject reselection
+  before redemption. Queued audio MUST be checked again at actual delivery.
 - Conversation microphone PCM MUST travel only to the hub and, when selected,
   one authenticated paired node. The selected computer MUST perform STT and
   TTS locally. Conversation mode MUST NOT persist raw PCM, synthesized audio,
@@ -1250,36 +1342,37 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   before success. Disable, expiry, shutdown and restart MUST prevent stale
   workers from replacing a committed plan. Bounds and storage failures MUST
   be reported without silently resetting state.
-- Oracle MUST present a dated morning plan with priority reorder, skip and
-  restore. Memory and carried review items MAY also be marked done as plan
-  review state. A session-derived item MUST NOT expose generic **Done**:
-  only a trusted completion proposal may expose **Review completion**, and an
-  explicit confirmation MUST re-read the exact message and persist bounded
+- The Oracle panel MUST NOT display the Morning plan, task review controls,
+  or Dreamer loading and retry states. Opening the panel MUST NOT fetch Dreamer.
+  Settings retains enablement and timezone controls. The hub retains saved
+  plans, follow-up tasks and the review API. Memory and carried review items
+  MAY be marked done as plan review state. A session-derived item MUST NOT be
+  marked done without trusted completion evidence. An explicit confirmation
+  MUST re-read the exact message and persist bounded
   provenance before marking the item done. The same item/evidence pair MUST be
   idempotent; changed, missing, plain-text, background-agent, or failed-tool
   evidence MUST be refused. Completion evidence older than the latest root user
   turn MUST also be refused. These actions MUST never prompt, resume, stop,
   close, or otherwise mutate a session. Concurrent stale edits MUST be refused
   and refreshed.
-- Refresh and evidence retry MUST reload and reconcile authoritative sessions,
-  live background tasks and the current Dreamer plan without duplicating cards
-  or discarding the active draft/order. Offline, pending, stale and error states
+- The app-wide authoritative refresh MUST still reload and reconcile sessions,
+  live background tasks and Dreamer. Offline, pending, stale and error states
   MUST remain distinct and actionable. Background Tasks is the live provider
-  task surface; the morning plan is durable review state. Review edits affect
-  only the latter, while both participate in the same authoritative refresh.
+  task surface; the stored morning plan is durable review state.
   A hub without Dreamer answers 503; that MUST count as its answer, not a
   failed refresh. Only the session list's own failure MAY report sessions as
   failed to load; a failure reading the selected session, Oracle, or Dreamer
   MUST only mark the data stale.
 - A journal-derived plan item is a suggestion only. It MUST say that Oracle has
-  not investigated or assigned the work, MUST NOT expose a generic completion
-  action, and MUST NOT be treated as execution evidence. Asking Oracle to
+  not investigated or assigned the work, MUST NOT allow generic completion,
+  and MUST NOT be treated as execution evidence. Asking Oracle to
   investigate MUST create or reuse a durable task with an owner, next action,
   status and replay-safe source identity before the suggestion is retired.
   The task MUST retain its source plan/item identity, and the suggestion MUST
   persist the linked task ID in the same plan mutation that retires it. Replayed
   investigation requests, including carried session suggestions, MUST reuse
-  that task and attempt.
+  that task and attempt. A retry after a lost response MUST reuse the
+  original investigation request ID with the latest loaded plan revision.
 - Durable Oracle tasks MAY be created from the existing proactive lifecycle
   inbox or an explicit Morning Plan investigation. They MUST persist before
   inbox acknowledgement or execution dispatch, use idempotent request IDs, and
@@ -1306,8 +1399,8 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   attempt. Journal text, assistant prose, task labels, idle state and failed
   tools MUST NOT imply completion. Late evidence from an older attempt MAY
   update that attempt's history but MUST NOT replace the current attempt's
-  status. User-owned tasks instead MUST expose explicit **Mark complete** and
-  **Dismiss** actions; either terminal disposition MUST be durable,
+  status. User-owned tasks instead require an explicit completion or dismissal
+  request; either terminal disposition MUST be durable,
   idempotent and release active-task capacity.
 - Oracle-owned findings MUST include an executable prompt. Task-origin Oracle
   turns MAY create, continue, answer or cancel execution sessions only for the
@@ -1323,7 +1416,7 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   durable lookup rather than depending on the bounded public Oracle snapshot.
 - Every successful Dreamer or task mutation MUST return the reconciled
   authoritative plan, task, evidence and available action projection in that
-  response; the UI MUST NOT temporarily lose task controls until refresh.
+  response.
 - While enabled and available, Dreamer MUST refresh session progress at start,
   on enablement and every 5 minutes, without a model call or a morning-plan
   rewrite:
@@ -1357,9 +1450,9 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   text MUST be single-line, bounded, escaped and labelled untrusted data.
   Proactive turns MUST NOT receive it, and an unreadable cache MUST NOT block
   an answer.
-- Dreamer settings and the morning plan MUST show the last refresh time,
-  unreachable computers and any refresh error; settings also show the next
-  refresh. There is no manual refresh or extra setting.
+- Dreamer settings MUST show the last and next refresh times, unreachable
+  computers and any refresh error. There is no manual progress refresh or
+  extra setting.
 - Dreamer MUST NOT raise overnight notifications, send speech or automatically
   dispatch work. Proactive analysis uses the existing hub lifecycle stream and
   durable Oracle queue; execution begins only from an explicit task action.
@@ -1398,6 +1491,45 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   turn also without **Remove**; an edit saved for one is discarded.
 - Running tools MUST flow with the conversation and MUST NOT remain sticky.
 - Completed and failed root-level tools MUST remain as compact history entries.
+- Two or more root-level calls in a row, with no message between them, MUST
+  fold into one line saying what they did: each kind of work in the order it
+  first came, at most three, then how many calls are left (**Ran 6 commands,
+  read 3 files, and edited 2 files · 1 failed**), with the time from the first
+  start to the last finish, unknown as a row's is when a call's finish was not
+  recorded. A single call MUST stay a row of its own. An agent's or a skill's
+  row MUST keep its own line and title, with the same kind of line for the
+  calls made inside it under it. While a call inside one runs, the line MUST
+  show the running indicator and the time so far, name the newest running
+  call on a second line, and stand for the current call. The time so far MUST
+  start from what the owning computer logged and move on only by the page's
+  monotonic clock, never by a clock's reading, so neither skew, a corrected
+  wall clock, nor earlier calls joining the fold can make it negative or move
+  it backwards. A new log timestamp behind the displayed time MUST NOT
+  interrupt the timer.
+- A fold MUST start closed and be a disclosure button (`aria-expanded`,
+  `aria-controls`, Enter/Space, a visible focus ring, at least 40px tall on
+  touch) that opens onto the calls as rows, each opening as below; its text
+  MUST truncate rather than wrap. Its accessible name MUST say what the calls
+  did, the failures, and the time (**Activity: ran 6 commands …; 1 failed; 1
+  min 12 s**). The reader's choice MUST be kept per session while the page is
+  open, by the run's first held call or by the agent's or skill's row, so a
+  run keeps it as it grows. A fold the reader has not touched MUST open around
+  a call whose row they have open, and stay open when they close that call.
+  Switching sessions MUST NOT reopen an explicitly closed fold around an
+  open call.
+  Opening and closing a fold MUST behave as a tool row's does, and keyboard
+  focus on a row an update folds away MUST move to the line standing for it.
+- Rows MUST nest and fold as they do in everything held, the rows the hub
+  carries with the window included, however the rendered history cuts it: a
+  fold MUST be drawn whole whenever any of its rows is, as when the cut goes
+  through it or a running or open call of it comes from before the cut, and
+  other rows carried from before the cut MUST nest and fold only with the
+  rows they stood beside. A fold wholly before the cut that the reader opened
+  MUST stay rendered, as an open row does; closed there, it MUST stay in
+  place until it is back inside the rendered history or the reader moves to
+  another session. A run that grows as earlier messages are read MUST keep
+  its key and its open state, and the reader MUST stay on the row they were
+  reading, or on the line it has folded into.
 - A tool row for a call its session logged MUST be a disclosure button
   (`aria-expanded`, `aria-controls`, Enter/Space, a visible focus ring) that
   opens in place onto the complete call: the command as a shell line or the
@@ -1520,8 +1652,11 @@ Questions and permissions are the highest-priority UI state.
   code blocks MUST scroll within the card rather than overflow the page.
 - Terminal ask-user and permission dialogs MUST be parsed from the live pane.
 - CLI folder-trust prompts MUST be shown as permission cards with the folder
-  path, an explicit one-session trust action, and Stop. The app MUST NOT
-  silently trust folders or select persistent trust.
+  path and explicit choices to trust for this session, always trust this folder,
+  or not trust it. Persistent trust MUST require an explicit reader choice.
+  Automatic approval under a folder-trust policy MUST use session-only trust
+  and only for the session's own folder. A first message held by the card MUST
+  be delivered once after approval and MUST NOT be sent after denial.
 - A CLI Session in use confirmation MUST expose Resume anyway and Go back in
   a permission card, including its warning about concurrent clients. Creating,
   recovering, or restarting a terminal, sending a message, or running a command
@@ -1783,7 +1918,12 @@ Questions and permissions are the highest-priority UI state.
     the outcome, once Copilot has exited. A probe whose tmux session cannot
     be ended, or whose Copilot outlives it, MUST fail;
   - a probe a stopped service left running MUST be ended before the next one
-    starts, and its files removed only if its session was retired;
+    starts, but only if its retired session record and workspace belong to
+    this data directory. If tmux does not report the startup folder, check
+    the current folder. Use the recorded probe marker when no folder is
+    reported or the reported workspace under this data directory is missing.
+    Its workspace MUST be removed after retirement, and its
+    Copilot session files MUST be removed only if its session was retired;
   - stopping the service MUST cancel a check under way, recording and
     reporting nothing, so the version is checked again on the next start. No
     probe MAY start once stopping has begun, and one launched while the
@@ -2135,6 +2275,26 @@ This does not change the app's upload limits on other access paths.
 
 ### 7.2 Audio transcription
 
+- App settings MUST keep one transcription computer for recorded and live
+  dictation as the paired computer ID plus its durable lifecycle generation,
+  independently of Conversation's computer. Renaming that pairing MUST
+  preserve the selection. Removing or replacing it MUST require reselection
+  and MUST NOT send recording bytes, open a live stream, or fall back by name.
+  A legacy name or ID MUST migrate only when it uniquely identifies one
+  current pairing without a fresh replacement route or known detach history.
+  Otherwise it MUST remain unavailable. Speech-to-text model availability
+  MUST use the same selected pairing as dictation; results from a pairing
+  that is no longer selected MUST NOT be shown.
+- The browser MUST pin the selected transcription pairing before recording
+  or when taking in an attached audio file, before it waits in an upload
+  queue. Pinned uploads and live ticket requests MUST use
+  `/api/transcriptions/pinned` and `/api/dictation/pinned-tickets`; a rolled-back
+  hub that does not recognize them MUST NOT cause the browser to retry the
+  pinned request through a legacy endpoint. The hub MUST refuse uploads
+  with a missing or stale pairing pin before consuming the audio. A pending
+  delegated upload MUST recheck the exact pairing and that it is online
+  immediately before sending bytes,
+  including after any node identity recheck.
 - Audio capture and selection MUST support AAC, FLAC, M4A, MP3, MP4, OGG, WAV,
   and WebM.
 - Maximum audio size is 25 MiB and maximum duration is 15 minutes.
@@ -2199,10 +2359,17 @@ This does not change the app's upload limits on other access paths.
   past it, keep the newest words in view, also before text that follows them,
   unless the reader has scrolled away from them.
 - The browser MUST stream 16 kHz mono PCM16 over a same-origin WebSocket that
-  takes a single-use ticket bound to its Origin and address, under the hub's
-  Host and Origin policy. The hub MUST route the stream to the computer that
-  transcribes its audio, relaying to a paired computer over the authenticated
-  node API, and MUST NOT retain what it relays.
+  takes a single-use ticket bound to its Origin, address, and selected
+  transcription pairing, under the hub's Host and Origin policy. The browser
+  MUST capture that pairing before attempting live dictation. A change to
+  the pairing before issuance or redemption MUST refuse the ticket. The hub
+  MUST route the stream to the computer that transcribes its audio, relaying
+  to a paired computer over the authenticated node API, and MUST NOT retain
+  what it relays.
+- The hub MUST revalidate the transcription computer's ID and lifecycle
+  generation before capability lookup, while a paired connection is pending,
+  before recording upload, and before every relayed audio frame. A changed
+  pairing MUST close the stream without forwarding that frame.
 - Partial and final text MUST reach only the socket that sent the audio. Audio,
   partial text, and final text MUST NOT be written to disk, logs, or the
   browser's saved drafts before dictation ends; logs MAY carry stream IDs,
@@ -2241,17 +2408,18 @@ This does not change the app's upload limits on other access paths.
   interruption MUST end dictation visibly and keep the confirmed words. A
   failed engine or connection MUST also keep them and show the failure where
   the composer shows its errors.
-- Without the Parakeet engine, with the transcription computer unpaired,
-  offline, or on an older release, with another stream running, or without
+- Without the Parakeet engine, with the transcription computer offline or on
+  an older release, with another stream running, or without
   AudioWorklet, the microphone MUST fall back to recording and uploading
-  (§7.2), announcing why.
+  (§7.2), announcing why, only if the captured pairing is still the selected
+  one. Otherwise, it MUST ask the user to start again without opening the
+  fallback microphone.
 
 ### 7.4 Speech-to-text models
 
 Settings → Models → Speech to text lists the speech-to-text models this
-release runs, as they stand on the computer that transcribes for the hub (the
-hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
-[the design](design/speech-to-text-models.md).
+release runs, as they stand on the selected Dictation and transcription
+computer. See [the design](design/speech-to-text-models.md).
 
 - The catalogue MUST contain only models this release can run: the pinned
   profile models of `config/oracle-voice-profiles.json` (Parakeet Ultra;
@@ -2263,52 +2431,106 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
   says why. The engine MUST read as unavailable, and no model as **In use**
   for transcription, on a computer with no Parakeet model to load (missing, or
   rejected by its last setup) or whose Parakeet worker has failed.
-- Each card MUST show **Speed** and **Quality** as five-step meters with the
-  number and where and when it was measured beside them, never a bare score,
-  and MUST expose each as text (for example "Speed 5 of 5: 0.07× real time, 10
-  s of speech in 0.7 s, measured on development, Dec 5"), not by colour alone.
-  A model without a measurement on that computer, or no longer installed
-  there, MUST say "Not measured on <computer>" rather than show a number. A
-  figure not measured there, if one is ever shown, MUST cite its source and be
-  labelled as published.
-- Speed is the real-time factor: processing time over audio time, pooled over
-  every clip, also stated as how long 10 s of speech takes. Its steps are 5 up
-  to 0.10, 4 up to 0.20, 3 up to 0.35, 2 up to 0.60, and 1 above.
-- Quality is the word error rate on the committed clean FLEURS clips
-  (`fixtures/voice/manifest.json`), for English and Portuguese together and
-  each apart. Its steps are 5 up to 5%, 4 up to 10%, 3 up to 15%, 2 up to 25%,
-  and 1 above. Clips with noise, a second voice, a false start, or silence MUST
-  be scored apart from it and shown beside it. Steps change only with evidence.
-- **Measure on <computer>** MUST run every committed clip through the path a
-  recording takes there (upload, probe, conversion, then the model), after an
-  untimed warm-up clip. It MUST measure only installed models this release can
-  measure (Parakeet now), one measurement at a time per transcribing computer,
-  and MUST NOT run while a recording or live dictation is being transcribed
-  there: it waits for them, measures a clip again when one started during it,
-  however briefly, and gives up once waiting and repeated clips have cost it
-  10 minutes. A measurement that ends early MUST keep the previous result and
-  say why.
-  Progress MUST show while it runs, including one already running when
-  Settings opens, and the result MUST be announced.
-- The result MUST stay on the computer that measured it, in
-  `<data directory>/transcription/model-measurements.json`: a small versioned
-  file with the model's id and version, engine, threads, time, and each clip's
-  timing and word errors, never audio or recognized text. It MUST survive
-  restarts; a result for another model version or for a model this release no
-  longer runs (such as Whisper small before 3.0.0), an entry this release
-  cannot read, or a file of another format MUST be ignored, not fatal.
-- The hub MUST serve `GET /api/transcription/models` and
-  `POST /api/transcription/models/measure` (`{ "modelId": … }`, refused with
-  `400` otherwise) under its Host and Origin policy, routed to the
-  transcribing computer as live dictation is, through its pairing-authenticated
-  `/node-api/transcription/models` routes, which refuse browser origins. The
-  hub MUST validate what a node reports: a measurement attached to another
-  model or version is dropped, a list naming no model it knows falls back to
-  the catalogue, and a start the node did not confirm fails with `502`. A
-  computer without those routes MUST be asked to update, and an unpaired or
-  offline one named, without failing the page.
-- Downloading, deleting, and switching models are not part of this section
-  (#737).
+- Each card MUST show **Speed** and **Quality** as published benchmarks:
+  figures the model's maker, or the project that packages it, published,
+  never figures measured on the computer. Each figure MUST name its test set
+  and hardware, or say that its source does not, and the card MUST link every
+  source it cites, with its date (the publication date, or when an undated
+  page was read), and say how what was measured differs from what this app
+  runs (for example, full precision on a GPU against an int8 build on the
+  CPU). The figures MUST be read as text, not shown as a meter or score,
+  because they come from different test sets and hardware.
+- Every figure MUST come from its source unchanged, apart from stating a
+  published real-time factor as times real time. A figure for the model a
+  build was made from MUST say so, and an average that mixes word and
+  character error rates MUST say that too. A model without a published
+  figure, or installed as a build the figures were not checked against, MUST
+  say "No published benchmark" rather than show a number. A directory
+  `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` or Oracle voice names counts as the
+  pinned build only when it is where setup or voice-install put it (followed
+  through links); the list MUST report any other as the `custom` build. The figures live with the catalogue (`SPEECH_MODEL_BENCHMARKS` in
+  `shared/transcription-models.ts`), keyed to the pinned build; a new pin
+  needs them checked again.
+- Speed MUST be seconds of audio one device transcribes per second (times real
+  time), or, for a streaming model whose source publishes no such figure, how
+  many live streams one device keeps up with at once. Quality MUST be the
+  error rate: the source's average over several test sets when it publishes
+  one, otherwise its hardest English test set, with its other published
+  figures (by language, or on an easier set) beside it.
+- The hub MUST serve `GET /api/transcription/models` under its Host and Origin
+  policy, routed to the selected Dictation computer by its exact pairing,
+  through its pairing-authenticated `/node-api/transcription/models` route, which refuses
+  browser origins. The hub MUST validate what a node reports: a list naming no
+  model it knows falls back to the catalogue, and what releases that measured
+  models (2.16 to 3.2) add is ignored. Each listed model MUST carry
+  `measurable: false`, which hubs on those releases require. A computer
+  without the route MUST be asked to update, and an unpaired or offline one
+  named, without failing the page.
+- Where the transcribing computer can manage its models (3.4 and later,
+  `manageable` in the list), each card MUST offer what applies to it and show
+  the rest as text:
+  - **Download** a model not installed there, only from the pinned asset of
+    its profile in `config/oracle-voice-profiles.json` (its speech-to-text
+    archive; never a profile's voice), over HTTPS only, redirects included. It
+    MUST first check that the disk has room for the archive, what it unpacks
+    to, and 100 MB more (`507` otherwise), refuse a second download on that
+    computer while one runs (`409`), stream under the pinned size while
+    computing its SHA-256, refuse a size or digest that differs, unpack with
+    the checks `voice-install` applies (the same extractor), and only then
+    rename it into `<data directory>/models/speech/<build>`. A failed,
+    cancelled, or interrupted download MUST leave nothing behind, including
+    across a restart; the unpacking MUST end with the server that started it.
+    Progress MUST show while it runs, it MUST be cancellable until the checked
+    model is being put in place (`409` after), a cancel MUST answer once the
+    download has stopped, and its end MUST be announced.
+  - **Use** an installed model for recordings and live dictation without a
+    restart. The computer MUST load it beside the current model, wait until no
+    recording or live dictation is being transcribed (giving up after 10
+    minutes), put it in place, and only then record the choice in
+    `<data directory>/transcription/active-model.json`. A model that fails to
+    load, or stops before it takes over, MUST leave the current one in place
+    and say why. Only a copy found where setup, `voice-install`, or Settings
+    put it can be used; setup's Parakeet does not count once setup has failed
+    to verify it, as with the default `auto` engine (a forced `parakeet`
+    engine still loads it), and a model Oracle voice runs from elsewhere is
+    offered for download instead. Live dictation that
+    starts after the switch uses the new model. Without that file, or while
+    the model it names is not installed, the environment's default applies
+    (`auto` finds Parakeet Ultra); releases before 3.4 ignore the file, so a
+    rollback returns to that default.
+  - **Delete** a model only when Settings downloaded it there and nothing uses
+    it: not the model in use, not one being switched to, not one Oracle voice
+    loads, not one the worker holds after it failed, and never one setup,
+    `voice-install`, or `AGENTIC_REMOTE_PARAKEET_MODEL_DIR` put there, which
+    the card names instead. Nothing MUST start using a model while it is
+    being deleted. Deleting MUST ask first, starting on **Keep**, and then
+    remove the model at once.
+  - Each installed model MUST show the space its files take and what installed
+    it. Errors MUST show on the card they concern. One change runs at a time
+    from the page. A download or switch MUST stay shown, and followed,
+    through a moment the transcribing computer is out of reach. The engine
+    readout MUST name the model in use, and live dictation's availability
+    MUST be asked again once another model takes over. When a download,
+    switch, or delete takes away the button keyboard focus was on, focus
+    MUST stay on that card, unless the user has moved on: on what can be
+    pressed next, else on the model's name.
+- The hub MUST serve model actions under `/api/transcription/pinned-models/`:
+  `POST :modelId/download`, `DELETE :modelId/download` (cancel),
+  `POST :modelId/use`, and `DELETE :modelId`. The request MUST carry a
+  non-empty allowed `Origin` and the pairing pin from the displayed list.
+  The hub MUST refuse a pin that no longer matches the selected Dictation
+  pairing before dispatch. The browser MUST NOT retry a pinned action through
+  a legacy route, and the hub MUST NOT return stale model state for a pairing
+  that changed during the request. The
+  paired computer's `/node-api/transcription/models/…` routes MUST require
+  its pairing token and refuse browser origins. A computer without them MUST
+  be asked to update.
+- Every catalogue model can transcribe. Zipformer and Nemotron decode each
+  window as a finished stream; Zipformer is primed with a second of silence,
+  which it needs to hear a window's first words, and its capitals are written
+  in lower case, keeping "I". Nemotron detects the language itself. A
+  recording gets twice its length with either of them, never less than
+  Parakeet's ten minutes, and the hub waits for that.
 
 ## 8. Session files and Knowledge
 
@@ -2319,7 +2541,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - All paths MUST be relative to and confined within that directory.
 - Absolute paths, traversal, hidden path segments, and symlinks escaping the
   root MUST be rejected.
-- Hidden files/directories MUST be omitted by default.
+- Hidden files/directories MUST be omitted by default. Visibility MUST be
+  checked on both the requested path and its canonical target; an alias
+  MUST NOT make a hidden target visible.
 - Markdown and HTML MUST support rendered and raw views labeled Preview and
   Source. HTML MUST be a distinct file kind, not rendered as Markdown.
 - HTML Preview MUST render in an opaque-origin iframe sandbox without scripts,
@@ -2362,6 +2586,9 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - Search MUST be scoped to the currently viewed folder.
 - Search MUST bound file count, result count, individual text size, and total
   text bytes, and SHOULD skip generated dependency/build directories.
+- Preview and search reads MUST stay bounded if a file grows after its size
+  was checked. Search MUST charge the total budget for bytes actually read,
+  even from files later refused.
 - Insert path and Ask agent about file MUST update the draft without auto-send.
   File references MUST belong to the current online owning computer and session.
   A history preview MUST NOT replace the hidden unsent text or collapsed pastes
@@ -2621,19 +2848,22 @@ hub, or the paired computer `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` names). See
 - App settings MUST group settings by what they are about, in this order:
   - **Models**: new sessions' defaults per provider, then **Speech to text**
     (§7.4): the computer that transcribes, its engine, live dictation
-    availability, each speech-to-text model with its measured speed and
-    quality, and this browser's microphone permission.
+    availability, each speech-to-text model with its published speed and
+    quality and the actions that download, switch, and delete it, and this
+    browser's microphone permission.
   - **Folders**: one card per computer with the folder new sessions start in,
     then Oracle's (blank means the same as new sessions).
   - **Remote machines**: computer pairing, removal, version, and connection status.
   - **Oracle**: Oracle's model and effort, response style, and which activity
     notifies you.
-  - **Notifications**: this device's notification permission and subscription.
+  - **Notifications**: this device's notification permission and subscription,
+    plus the hub's push-device inventory.
   - **Scheduler**: Oracle's scheduling permission defaults, only while the Scheduler view preview is effective.
   - **Interface**: Appearance, Status line, Collapsed categories show (kept
     with the hub's categories), Keyboard shortcuts, Preview features.
   - **Skills**: per-computer skill discovery and explicitly confirmed enable/disable changes.
-  - **App**: Display name, Settings sync, Health, Hub connection (native app only), App updates.
+  - **App**: Display name, Settings sync, Health, Hub connection (retained
+    compatibility shell only), App updates.
 - Each section whose scope is not obvious MUST say whether it is **Synced** or
   kept on **This device**.
 - Searchable categories and a content pane MUST provide access to each group. Phones MUST offer a category list and an All settings button on each category page.
@@ -2653,6 +2883,9 @@ people sharing a hub share its profile. See
 | **This device** | Keyboard shortcuts, panel placement and widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription |
 | **Never in the profile** | Drafts, queues, transcripts, credentials, push subscriptions |
 
+- The browser's notification permission and its management ID/grant stay
+  local. The hub owns the redacted inventory and durable revocation records;
+  neither subscriptions nor grants enter the settings profile.
 - A change MUST apply at once, persist on the hub before it is reported, and
   reach other open devices live.
 - The hub MUST keep a newer value another device committed after the change
@@ -2666,6 +2899,37 @@ people sharing a hub share its profile. See
 - A device without a copy MUST offer its earlier browser-local settings once;
   the hub MUST keep only settings no device has chosen yet.
 
+#### Preview: UI v2
+
+- **App settings → Interface → Preview features → UI v2** MUST be off by
+  default and sync through `previewFeatures` without a hub flag. With it off,
+  the existing interface and interaction requirements still apply.
+- In the redesigned surfaces, v2 uses at least 44 × 44 CSS px targets for
+  coarse pointers and 32 × 32 CSS px for fine pointers instead of the usual
+  40 px target (§11). Phone layout still applies through 960 px.
+- V2 Sessions rows show one written primary status. Background-only work
+  reads **Working**; the Tasks action is in the session status line rather
+  than the row. **Session actions → Background tasks** stays available
+  independently of the status line and composer. Row management actions overlay on hover or focus, or open
+  from a disclosure on touch. A contrasting inset edge marks the open row
+  instead of the outside selection marker. Hidden rows retain their hollow
+  marker and accessible name but do not repeat the **Hidden** tag.
+- The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
+  swipe-to-open Sessions and the floating Oracle bubble on phones. The
+  adjacent **+** opens New session; it does not send or record anything.
+- In the v2 transcript, agent replies and activity rows use the available
+  width inside the conversation gutters. User prompts stay right-aligned
+  with inline sender and time. Sent uploads show as chips that copy the full
+  path, and **Read more** expands a long prompt at the same device limits.
+- On v2 phones, the conversation status line keeps the selected items in one
+  row, with background tasks, session status, and the queue first. When the
+  row overflows, it scrolls by touch or keyboard without hiding items from
+  assistive technology.
+- In v2, Settings is a page rather than a modal, with category navigation
+  beside the detail on desktop and full-screen category and detail views on
+  phones. It retains the existing settings groups and the same scope, sync,
+  and validation rules.
+
 ### 9.4 Scheduler service preview
 
 - The default-off hub `scheduler` flag MUST gate all scheduler construction, state, timers, routes, and startup work. Nodes MUST NOT dispatch schedules, even with that environment flag enabled.
@@ -2674,7 +2938,7 @@ people sharing a hub share its profile. See
 
 ## 10. Notifications
 
-- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change push or native-shell delivery policy.
+- The optional default-off hub notification center MUST follow the [durable notification contract](design/notification-center.md). The default-off `notificationPanel` Interface preview adds the client panel and requires the hub flag; enabling either MUST NOT change Web Push delivery policy.
 - A notification admission failure MUST be logged without dropping core session, computer, error, or Oracle socket events. A failed write MUST NOT produce a notification invalidation claiming durable success.
 - Failure to persist notification read marks after a successful session open MUST be logged without failing the session access.
 - Notification-center deduplication MUST be bounded to 10,000 identities and 30 days. At capacity it MUST evict the oldest identity fences not needed by retained records, breaking timestamp ties by identity, rather than reject new notifications. Retained read/dismissed records MUST keep their identity fences; deduplication outside the retained horizon is not guaranteed.
@@ -2703,6 +2967,21 @@ people sharing a hub share its profile. See
 - A test notification you ask for MUST be sent whatever the scope.
 - **This device** (its browser permission and push subscription) stays per
   device. A blocked permission MUST NOT block choosing the scope.
+- Notifications settings MUST list enrolled push devices by management ID and
+  editable label, show whether each uses detailed or generic text, and mark the
+  device open in that browser. The inventory MUST NOT expose push endpoints,
+  encryption keys, or grants. Labels MUST be trimmed, non-empty, and at most
+  64 characters.
+- Detailed notification text MUST remain the default. Generic text MUST be an
+  opt-in for one push device only; the hub's notification scope, per-session
+  mutes, and urgency MUST still apply to that device.
+- Revoking a push device MUST be durable and idempotent. A stale browser grant
+  MUST NOT re-enroll it. A send admitted before the durable revocation commit
+  may finish; sends checked after that commit MUST skip it.
+- Browser unsubscribe and cleanup after push-service `404`/`410` responses
+  MUST remain supported. Push revocation MUST be clearly described as separate
+  from gateway access; it MUST NOT change which computers or sessions the
+  browser can access.
 - Each Oracle event MUST notify at most once.
 - While any open app shows Oracle's panel on a visible screen, the hub MUST
   NOT push Oracle notifications. The app MUST report this over its event
@@ -2714,12 +2993,6 @@ people sharing a hub share its profile. See
 - Canonical schedule notifications MUST originate at the hub scheduler. Nodes MUST NOT forward hub-only schedule notification events, including while hub feature flags are disabled.
 - One event MUST belong to one category, so a single event never sends both a
   session and an Oracle notification.
-- The native shell has no Web Push. It MUST apply the same scope and Oracle
-  rules to the notifications it raises itself, hub alerts included.
-  - Its notifications have no click target yet, so tapping one brings the app
-    forward.
-  - Only iOS and Android let it withdraw them; desktop platforms offer no API.
-  - Both limits already apply to its session notifications.
 - There are no quiet hours. Browser permission behaviour is unchanged.
 - Per-session mute MUST persist on the hub and synchronize across devices.
 - Question and permission notifications MUST use high urgency.
@@ -2760,16 +3033,31 @@ Priority order:
 - Keyboard-open sizing MUST follow `visualViewport.height` and `offsetTop`.
   Detection MUST compare the current visible height with a stable unfocused
   baseline rather than assuming `innerHeight` remains unchanged while the
-  keyboard opens.
+  keyboard opens. A baseline taken at another layout width, before the phone
+  turned, MUST give way to the layout viewport's height until a new one can
+  be taken with no editor focused.
 - In browser and split-size modes, the entire mobile shell MUST follow the
   current visual viewport height and offset even when the keyboard is closed;
   it MUST NOT assume full-screen dimensions.
-- In installed standalone mode with the keyboard closed, the shell MUST use
-  the full window height rather than leaving a browser-chrome-sized empty band
-  when iOS reports a shorter idle visual viewport.
-- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon,
-  manifest icon, native icon, and Apple touch icon. App settings MUST NOT
-  expose icon style or icon color controls.
+- With the keyboard closed at compact phone widths (500px or narrower), an
+  installed standalone shell MUST stay in normal flow and use the large
+  viewport (`100vh`). Its overlays MUST anchor to that shell. iOS can report
+  a short fixed viewport even when the large viewport spans the screen.
+  Wider installed layouts keep their fixed edges. Neither closed installed
+  layout sizes itself from a snapshot of `innerHeight` or `visualViewport`.
+- Showing the page again (`pageshow`, `visibilitychange`) and an orientation
+  change MUST re-evaluate keyboard state and viewport geometry, because the
+  window can change across them without a resize event.
+- The compact installed shell MUST reset document scroll after closing the
+  keyboard, leaving a focused control, resuming, or rotating. Retry the
+  reset as the viewport settles without moving the open-keyboard layout.
+- Installed apps MUST expose a read-only Display diagnostic next to the
+  version in Settings, including reported and CSS viewport heights, measured
+  safe-area insets, viewport offset and document scroll. Browser tabs do not
+  show this diagnostic.
+- Relay in Agentic green MUST be the fixed in-app brand, browser-tab icon, and
+  manifest icon. App settings MUST NOT expose icon style or icon color
+  controls.
 - The credentialed Web App Manifest MUST be the sole Home Screen icon source;
   the HTML head and website root MUST NOT define Apple-touch icons that take
   precedence over it. The manifest MUST declare new opaque full-bleed Relay
@@ -2894,7 +3182,12 @@ fires falsely shows up without a user report:
 - Releases MUST be immutable and activated atomically.
 - The active service MUST serve assets from the release directory, not the
   development `dist/`.
-- The current release plus two rollback candidates SHOULD be retained.
+- After starting the replacement, publication SHOULD retain exactly the
+  rollout and one stable rollback candidate: the healthy release serving before
+  it, or the newest healthy older release when that one is missing or rejected.
+  Setup MUST preserve the serving release across retries before restart.
+  Publication and rollback MUST be serialized so neither activates nor prunes
+  a release the other is using.
 - Hub and node MUST run as systemd user services and start after reboot.
 - Application changes MUST be committed and pushed before deployment.
 - Unrelated dirty worktree changes MUST be preserved and excluded from scoped
@@ -2967,7 +3260,7 @@ Every material release SHOULD preserve:
 | Audio transcription | `server/transcription-service.ts` |
 | Transcription on another computer | `server/delegated-transcription-service.ts` |
 | Live dictation | `server/live-dictation-session.ts`, `server/live-dictation-host.ts`, `server/dictation-routes.ts`, `src/dictation/` |
-| Speech-to-text models and their measurements | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-measurement.ts`, `server/speech-model-engines.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
+| Speech-to-text models: published benchmarks, download, delete, switch | `shared/transcription-models.ts`, `server/speech-model-catalog.ts`, `server/speech-model-downloads.ts`, `server/speech-model-manager.ts`, `server/transcription-model-routes.ts`, `src/settings/TranscriptionSettings.tsx`, `src/settings/SpeechModelCard.tsx` |
 | Push notifications | `server/push-notification-service.ts`, `public/sw.js` |
 | PWA update logic | `src/pwa.ts`, `public/sw.js` |
 

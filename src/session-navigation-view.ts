@@ -84,6 +84,8 @@ export interface CategorizedSessions {
   }[]
   /** The open session, which a collapsed category keeps in sight unless it shows counts only. */
   selectedKey?: string
+  /** A listed row a return to Sessions can reveal through a filter or collapsed category. */
+  revealedKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
 }
@@ -115,6 +117,88 @@ export interface HiddenSessions {
   shown: boolean
 }
 
+export interface SessionForkRow {
+  session: ManagedSession
+  children: SessionForkRow[]
+}
+
+function forkParentKey(session: ManagedSession): string | undefined {
+  return session.forkedFrom ? `${session.computerId}:${session.forkedFrom.sessionId}` : undefined
+}
+
+export function forkAncestorOf(sessions: readonly ManagedSession[], ancestor: string, child: string): boolean {
+  const byKey = new Map(sessions.map((session) => [sessionKey(session), session]))
+  const seen = new Set([child])
+  let session = byKey.get(child)
+  while (session) {
+    const parent = forkParentKey(session)
+    if (!parent || seen.has(parent) || !byKey.has(parent)) return false
+    if (parent === ancestor) return true
+    seen.add(parent)
+    session = byKey.get(parent)
+  }
+  return false
+}
+
+export function pendingForkAnchor(rows: readonly SessionForkRow[], before?: string): string | undefined {
+  if (!before) return undefined
+  const family = rows.find((row) => sessionForkDisplayOrder([row]).some((session) => sessionKey(session) === before))
+  return family ? sessionKey(family.session) : undefined
+}
+
+/** Group only the rows this section already shows; do not change filtering or counts. */
+export function groupSessionForks(sessions: readonly ManagedSession[]): SessionForkRow[] {
+  const rows = new Map<string, SessionForkRow>(sessions.map((session) =>
+    [sessionKey(session), { session, children: [] }]))
+  const parents = new Map<string, string>()
+  for (const [key, { session }] of rows) {
+    const parent = forkParentKey(session)
+    if (parent && parent !== key && rows.has(parent)) parents.set(key, parent)
+  }
+  const checked = new Set<string>()
+  for (const key of parents.keys()) {
+    const path = new Set<string>()
+    let current: string | undefined = key
+    while (current !== undefined && !checked.has(current)) {
+      if (path.has(current)) {
+        // Broken ancestry must never hide a row or create a render loop.
+        const cycleStart = current
+        do {
+          const next: string = parents.get(current)!
+          parents.delete(current)
+          current = next
+        } while (current !== cycleStart)
+        break
+      }
+      path.add(current)
+      current = parents.get(current)
+    }
+    for (const visited of path) checked.add(visited)
+  }
+  const roots: SessionForkRow[] = []
+  for (const [key, row] of rows) {
+    const parent = parents.get(key)
+    if (parent !== undefined) rows.get(parent)!.children.push(row)
+    else roots.push(row)
+  }
+  return roots
+}
+
+export function sessionForkDisplayOrder(rows: readonly SessionForkRow[]): ManagedSession[] {
+  const ordered: ManagedSession[] = []
+  const pending = [...rows].reverse()
+  while (pending.length) {
+    const { session, children } = pending.pop()!
+    ordered.push(session)
+    for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index])
+  }
+  return ordered
+}
+
+function visibleOrder(sessions: ManagedSession[]): ManagedSession[] {
+  return sessions.some(({ forkedFrom }) => forkedFrom) ? sessionForkDisplayOrder(groupSessionForks(sessions)) : sessions
+}
+
 const noHiddenSessions: HiddenSessions = { keys: new Set(), shown: false }
 const noUnreadSessions: ReadonlySet<string> = new Set()
 const noCategories: CategorizedSessions = { categories: [] }
@@ -139,6 +223,7 @@ export function sessionNavigationView(
     session,
     hidden: hiddenSessions.keys.has(sessionKey(session)),
     unread: unreadSessions.has(sessionKey(session)),
+    revealed: sessionKey(session) === categorized.revealedKey,
     state: sessionPresentation(session, taskSnapshot(backgroundTasks, session), computer.online),
   })
   // Hiding is curation rather than a filter: a hidden session leaves the
@@ -146,12 +231,12 @@ export function sessionNavigationView(
   // question or permission is never out of sight.
   const listed = (entry: ReturnType<typeof classify>) =>
     !entry.hidden || hiddenSessions.shown || entry.state.needsAttention
-  const matches = ({ session, state, unread }: ReturnType<typeof classify>, computer: ComputerSummary) =>
-    matchesSessionSearch(session, query, computer.name) &&
+  const matches = ({ session, state, unread, revealed }: ReturnType<typeof classify>, computer: ComputerSummary) =>
+    revealed || (matchesSessionSearch(session, query, computer.name) &&
       (filter === 'all' ||
         (filter === 'attention' && state.needsAttention) ||
         (filter === 'working' && state.working) ||
-        (filter === 'unread' && unread))
+        (filter === 'unread' && unread)))
   const inCategory = new Set<string>()
   const shows = categorized.collapsedShows ?? DEFAULT_COLLAPSED_CATEGORY_SHOWS
   const categories = categorized.categories.flatMap(({ category, sessions }) => {
@@ -184,6 +269,9 @@ export function sessionNavigationView(
     if (shows !== 'none' && included.some(({ session }) => sessionKey(session) === categorized.selectedKey)) {
       kept.add(categorized.selectedKey!)
     }
+    if (categorized.revealedKey && included.some(({ revealed }) => revealed)) {
+      kept.add(categorized.revealedKey)
+    }
     const shown = included.filter(({ session }) => kept.has(sessionKey(session))).map(({ session }) => session)
     return [{
       ...section,
@@ -214,8 +302,8 @@ export function sessionNavigationView(
     }
   })
   const visible = [
-    ...categories.flatMap((section) => section.sessions),
-    ...groups.flatMap((group) => group.sessions),
+    ...categories.flatMap(({ sessions }) => visibleOrder(sessions)),
+    ...groups.flatMap(({ sessions }) => visibleOrder(sessions)),
   ]
   return {
     categories,

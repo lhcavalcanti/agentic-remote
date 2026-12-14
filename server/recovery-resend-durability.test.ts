@@ -1694,6 +1694,10 @@ describe('Review 5125727881 runtime boundaries', () => {
       service['createSdkSession'] = async () => snapshot
       return service.createSession(directory, false)
     },
+    forkManagedSession: async ({ service }, snapshot) => {
+      service['forkManagedSerialized'] = async () => snapshot
+      return service.forkManagedSession(sessionId, { workspace: 'same-folder' })
+    },
     renameSession: async ({ service }) => service.renameSession(sessionId, 'Projected title'),
     configureRuntime: async ({ service, terminal }) => {
       service['refreshRuntimeModels'] = async () => {}

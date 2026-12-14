@@ -423,6 +423,27 @@ describe('read-only doctor CLI', () => {
     expect(check(remote, 'voice.assets')?.status).toBe('skip')
   })
 
+  it('uses the saved Conversation pairing ahead of the legacy environment selection', async () => {
+    const context = await fixture()
+    const data = path.join(context.root, 'data')
+    await rm(path.join(data, 'models/voice.onnx'))
+    await writeFile(path.join(data, 'node.json'), JSON.stringify({
+      version: 2, id: 'fixture-hub', lifecycleGeneration: 'local-generation',
+      name: 'Hub', token: 'synthetic-only',
+    }))
+    const saveOwner = (conversationOwner: unknown) => writeFile(path.join(data, 'settings-profile.json'), JSON.stringify({
+      version: 1, values: { conversationOwner },
+    }))
+    await saveOwner({ computerId: 'fixture-node', lifecycleGeneration: 'remote-generation', computerName: 'Node' })
+    expect(check(await context.run(), 'voice.assets')).toMatchObject({ status: 'skip' })
+
+    await saveOwner({ computerId: 'fixture-hub', lifecycleGeneration: 'local-generation', computerName: 'Hub' })
+    const legacy = { AGENTIC_REMOTE_VOICE_COMPUTER: 'fixture-node' }
+    expect(check(await context.run(['--json'], legacy), 'voice.assets')).toMatchObject({
+      status: 'fail', detail: expect.stringContaining('AGENTIC_REMOTE_VOICE_TTS_MODEL'),
+    })
+  })
+
   it.each(['environment', 'shell'])('requires node-local voice assets despite a remote selection in the %s', async (source) => {
     const context = await fixture()
     await rm(path.join(context.root, 'data/models/voice.onnx'))

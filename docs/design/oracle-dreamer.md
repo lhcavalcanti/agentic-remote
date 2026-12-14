@@ -10,10 +10,9 @@ an OpenClaw runtime.
 
 1. **Foundation: metadata-only morning review.** Opt-in settings, explicit IANA
    timezone, fixed 02:00 schedule, durable daily run/lease and deterministic
-   local prioritization. Persist a bounded plan with stable IDs. In Oracle,
-   review priority order, move items up/down, skip, mark memory/carried review
-   items done, or restore. These actions change only the plan, never the source
-   session/task/memory.
+   local prioritization. Persist a bounded plan with stable IDs. The hub's
+   review API can reorder, skip, restore, and mark memory/carried review items
+   done. These actions change only the plan, never the source session/task/memory.
 2. **Trusted completion adapter.** For a session item only, passively read its
    owning session and propose completion from a successful root
    `task_complete` result carrying the server's trusted marker. Explicit
@@ -45,7 +44,7 @@ Current repository sources do not support claiming a full semantic review of
 all sessions and durable todos. The journal registry holds observed session
 metadata, including stale/offline observations and retained tombstones, not
 every historical transcript. BackgroundTaskTracker is in-memory, not a durable
-todo store. Structured memory has no todo kind. The UI must name these limits.
+todo store. Structured memory has no todo kind. Plan coverage reports these limits.
 
 ## Safety and privacy
 
@@ -119,7 +118,7 @@ corruption disables Dreamer alone and reports an explicit safe error.
   One committed plan per key. Failed/expired attempts retry at most three times
   within the window; failure is visible. No busy retry loop.
 - Disabling cancels future scheduling and fences in-flight publication.
-  The previous plan remains available to review. Stop clears the timer and
+  The previous plan remains stored and readable through the API. Stop clears the timer and
   invalidates pending completion before shutdown returns.
 
 ## Plans and user review
@@ -152,19 +151,17 @@ Prune run records only when their replay authority is covered by a fence.
 Morning writes carry snapshot revision plus run/item IDs; reject concurrent
 stale reorder/status requests with 409 and refresh. Reorder requires the exact
 item set, not a lossy filtered subset. For memory and carried items, Done means
-"done in this plan", not completion of linked work. Session items do not expose
-generic Done: **Review completion** is available only for transient trusted
-evidence, and **Confirm completed** revalidates it before persisting
+"done in this plan", not completion of linked work. Session items cannot be
+marked done without transient trusted evidence. Confirmation revalidates it before persisting
 root source, computer/session/revision/message/tool IDs, digest, completion time
 and confirmation time. Open metadata remains pending; offline reads remain
-unavailable with an actionable retry, and closed or mismatched sources are
+unavailable, and closed or mismatched sources are
 durably removed during authoritative reconciliation so the returned revision
-and visible reorder set remain consistent. Legacy partial source identities are
+and reorder set remain consistent. Legacy partial source identities are
 dropped during migration with counted coverage. The same item/evidence pair is
-idempotent. Refresh and retry reconcile the existing plan rather than append
-cards. Display failures, empty results, off mode and counted exclusions
-explicitly. No overnight notification; ordinary morning opening of Oracle reads
-the persisted plan, not triggers a hidden model turn.
+idempotent. Reads reconcile the existing plan and report failures, empty
+results, disabled state and counted exclusions. There is no overnight
+notification. Opening the Oracle panel neither reads nor displays the plan.
 
 An investigated current or carried session suggestion is linked to a
 deterministic durable task before dispatch. The task stores its source plan and
@@ -175,8 +172,10 @@ or attempt.
 The morning plan and Background Tasks intentionally differ: Dreamer is durable
 review state, while Background Tasks is live provider runtime state. Review
 actions and completion confirmation never mutate provider tasks or sessions.
-The app's authoritative refresh reloads sessions, both surfaces and Dreamer
-together while preserving the active draft and review ordering.
+App-wide authoritative refresh still reloads sessions, live tasks, and Dreamer
+without changing active drafts or saved plan ordering. The browser exposes
+Dreamer enablement, timezone and progress in Settings, not plan or task review
+in the Oracle panel.
 
 ## API contract
 
@@ -238,9 +237,8 @@ label exclusion, stale carries and invalid source identities. Route/service
 tests exercise settings persistence, daily publication, reorder/skip/review
 state, authoritative completion success/failure, idempotency, malformed or
 mixed mutations, and stale-edit rejection. UI tests exercise
-enable/disable/timezone errors, plan ordering, skip/done/restore, explicit
-completion confirmation, actionable evidence retry, desktop/mobile source
-identity rendering, coordinated task refresh, error recovery and empty state.
+enable/disable/timezone handling and verify that Oracle does not fetch or show
+Dreamer on desktop or phone in either UI version, even with a populated plan.
 
 ## Exact follow-ups before claiming the complete requested feature
 

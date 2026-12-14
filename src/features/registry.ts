@@ -5,7 +5,7 @@ export interface ClientFeature {
   label: string
   icon: LucideIcon
   railEntry?: { order: number; badge?: number }
-  open(): void
+  open(opener: HTMLButtonElement): void
 }
 
 export function railEntries(features: readonly ClientFeature[]): ClientFeature[] {

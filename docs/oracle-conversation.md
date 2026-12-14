@@ -33,9 +33,10 @@ an offline assistant.
 
 For hub-local speech, install and configure a profile on the hub. For speech
 on a paired node, install and enable the profile on the node only. The hub
-needs `AGENTIC_REMOTE_ORACLE_VOICE=on` plus
-`AGENTIC_REMOTE_VOICE_COMPUTER=<paired name>`; it does not need local model
-paths. The selected node independently validates and advertises its local
+needs `AGENTIC_REMOTE_ORACLE_VOICE=on`; choose the paired computer in **App
+settings → Oracle → Audio computers**. The legacy
+`AGENTIC_REMOTE_VOICE_COMPUTER=<paired name-or-id>` value is imported once.
+The hub does not need local model paths. The selected node independently validates and advertises its local
 engine. Missing/offline/incapable selections fail explicitly rather than
 falling back silently. The node remains headless and its voice WebSocket uses
 the existing pairing token.
@@ -73,8 +74,9 @@ For a paired node, the hub environment needs only:
 
 ```text
 AGENTIC_REMOTE_ORACLE_VOICE=on
-AGENTIC_REMOTE_VOICE_COMPUTER=worker-node
 ```
+
+Then choose the node under **App settings → Oracle → Audio computers**.
 
 For resident sherpa VITS, the canonical eSpeak data-directory path must be no
 more than 251 bytes. Startup rejects deeper custom data roots explicitly rather
@@ -267,8 +269,8 @@ installs `parakeet-ultra` again unless `AGENTIC_REMOTE_VOICE_MODEL=off`.
 - `Oracle voice configuration is invalid`: compare the environment file with
   the installer's printed paths and confirm the active symlink still exists.
 - Paired computer missing/offline/unavailable: restore the selected node. Clear
-  `AGENTIC_REMOTE_VOICE_COMPUTER` only when the hub itself has a complete local
-  profile; local mode never accepts missing paths.
+  or change the Conversation selection in App settings only when the hub itself
+  has a complete local profile; local mode never accepts missing paths.
 - Unsupported browser or denied microphone: use **Dictate to Oracle** or type.
 - Speech works but no audio plays: Oracle text remains authoritative; inspect
   `agentic-remote logs` for a constant-style voice error, never transcript

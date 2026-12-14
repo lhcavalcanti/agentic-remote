@@ -1689,8 +1689,17 @@ describe('Provider queue persistence boundaries', () => {
     })
   })
 
-  it('does not dispatch Copilot SDK work when its dequeue write fails', async () => {
+  it.each([false, true])('does not dispatch Copilot SDK work when its dequeue write fails (slash command=%s)', async (command) => {
     const { store, block } = await fixture()
+    if (command) {
+      await store.update('session', (session) => {
+        const head = session.queuedPrompts?.[0]
+        if (head) {
+          head.content = '/plan'
+          head.command = true
+        }
+      })
+    }
     const { service, resumeSession, terminal } = copilot(store)
     const events: ServerEvent[] = []
     service.on('event', (event) => events.push(event))

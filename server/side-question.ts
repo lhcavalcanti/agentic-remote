@@ -33,18 +33,21 @@ export const SIDE_QUESTION_CLEANUP_MS = 10_000
  * the fork ends at the first user message after the last completed turn.
  */
 export function sideQuestionBoundary(
-  events: readonly { id?: string; type: string }[],
+  events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
 ): string | undefined {
+  const foreground = ({ agentId, data }: typeof events[number]) =>
+    !agentId?.trim() && !(data && typeof data === 'object' && 'agentId' in data &&
+      typeof data.agentId === 'string' && data.agentId.trim())
   let lastTurnEnd = -1
   for (let index = events.length - 1; index >= 0; index -= 1) {
-    if (events[index].type === 'assistant.turn_end') {
+    if (events[index].type === 'assistant.turn_end' && foreground(events[index])) {
       lastTurnEnd = index
       break
     }
   }
   return events
     .slice(lastTurnEnd + 1)
-    .find((event) => event.type === 'user.message' && event.id)?.id
+    .find((event) => event.type === 'user.message' && event.id && foreground(event))?.id
 }
 
 /**
@@ -78,6 +81,7 @@ export class SideQuestionError extends Error {
 export async function withSideQuestionTimeout<T>(
   answer: Promise<T>,
   timeoutMs = SIDE_QUESTION_TIMEOUT_MS,
+  message = `The side question was not answered within ${Math.round(timeoutMs / 1000)} seconds.`,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -86,7 +90,7 @@ export async function withSideQuestionTimeout<T>(
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(
           () => reject(new SideQuestionError(
-            `The side question was not answered within ${Math.round(timeoutMs / 1000)} seconds.`,
+            message,
             504,
           )),
           timeoutMs,

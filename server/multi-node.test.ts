@@ -6,6 +6,9 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
+import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
+import { NODE_EVENT_IDENTITY_HEADER } from '../shared/event-socket.js'
+import type { ForkSessionInput } from '../shared/session-fork.js'
 import type {
   ActivityDetail,
   AgentMode,
@@ -107,6 +110,7 @@ class FakeSessionService extends EventEmitter implements SessionService {
         supportsRecoverableClose: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
+        supportsSessionFork: true,
       },
     ]
   }
@@ -570,6 +574,20 @@ class FakeSessionService extends EventEmitter implements SessionService {
     return `Remote answer: ${question}`
   }
 
+  async forkManagedSession(parentId: string, input: ForkSessionInput): Promise<SessionDetail> {
+    const parent = this.sessions.get(parentId)
+    if (!parent) throw new Error('Parent not found')
+    const now = new Date().toISOString()
+    const child: SessionDetail = {
+      id: 'fixture-fork', title: input.title ?? `${parent.title} (fork)`, cwd: parent.cwd,
+      status: 'idle', updatedAt: now, isOpen: true, messages: [],
+      forkedFrom: { sessionId: parentId, title: parent.title, forkedAt: now },
+      runtime: { allowAllPermissions: false },
+    }
+    this.sessions.set(child.id, child)
+    return child
+  }
+
   async listBackgroundTasks(
     sessionId: string,
   ): Promise<BackgroundTaskSnapshot> {
@@ -758,7 +776,8 @@ function multipartAudio(
   filename: string,
   mimeType: string,
   content: string,
-): { boundary: string; payload: Buffer } {
+  owner: AudioOwnerPin,
+): { headers: Record<string, string>; payload: Buffer } {
   const boundary = 'agentic-remote-audio-boundary'
   const payload = Buffer.from(
     [
@@ -771,7 +790,13 @@ function multipartAudio(
       '',
     ].join('\r\n'),
   )
-  return { boundary, payload }
+  return {
+    headers: {
+      'content-type': `multipart/form-data; boundary=${boundary}`,
+      [TRANSCRIPTION_OWNER_HEADER]: encodeURIComponent(JSON.stringify(owner)),
+    },
+    payload,
+  }
 }
 
 function waitForEvent(
@@ -944,9 +969,12 @@ describe('multi-node hub', () => {
       await vi.waitFor(() => expect(hub.manager!.listComputers().find((computer) => computer.id === computerId)?.online).toBe(true))
       await vi.waitFor(() => expect(hub.manager!['clients'].get(computerId)!['socket']?.readyState).toBe(1))
       const observed = vi.spyOn(hub.notificationCenter!, 'hub')
-      remoteService.emit('event', { type: 'session.upserted', session: pending })
-      await vi.waitFor(() => expect(observed).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'session.upserted', session: expect.objectContaining({ id: pending.id }),
+      // Distinguish the live replay from resync without changing the request identity.
+      const replay = { ...pending, title: 'Replayed node review' }
+      remoteService.emit('event', { type: 'session.upserted', session: replay })
+      await vi.waitFor(() => expect(observed.mock.calls.map(([event]) => event)).toContainEqual(expect.objectContaining({
+        type: 'session.upserted',
+        session: expect.objectContaining({ computerId, id: replay.id, title: replay.title }),
       })))
       await hub.notificationCenter!.flush()
       expect(await hub.notificationCenter!.store.list({ kind: 'session.needs-input' })).toEqual([])
@@ -2348,7 +2376,7 @@ describe('multi-node hub', () => {
         payload: { reason: 'provider-error' },
       })
 
-      expect(response.statusCode).toBe(200)
+      expect(response.statusCode, response.body).toBe(200)
       expect(response.json().session).toMatchObject({
         id: 'remote-session-recovered',
         computerId: remote.identity.info.id,
@@ -2469,6 +2497,68 @@ describe('multi-node hub', () => {
       })
     } finally {
       await hub.app.close()
+    }
+  })
+
+  it.each(['hub', 'node'] as const)('creates a managed child through the %s fork route', async (role) => {
+    const service = new FakeSessionService(session('parent', 'Original'))
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-fork-route'),
+      logger: false, role, service,
+    })
+    const url = role === 'hub'
+      ? `/api/computers/${identity.info.id}/sessions/parent/fork`
+      : '/node-api/sessions/parent/fork'
+    const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    try {
+      if (role === 'node') {
+        const anonymous = await app.inject({ method: 'POST', url, payload: { workspace: 'same-folder' } })
+        expect(anonymous.statusCode).toBe(401)
+      }
+      const refused = await app.inject({
+        method: 'POST', url, headers, payload: { workspace: 'same-folder', allowAllPermissions: true },
+      })
+      expect(refused.statusCode).toBe(400)
+      const fork = await app.inject({
+        method: 'POST', url, headers, payload: { workspace: 'same-folder', title: 'Copied plan' },
+      })
+      expect(fork.statusCode, fork.body).toBe(201)
+      expect(fork.json()).toMatchObject({
+        session: {
+          id: 'fixture-fork', title: 'Copied plan',
+          ...(role === 'hub' ? { computerId: identity.info.id } : {}),
+          forkedFrom: { sessionId: 'parent' }, runtime: { allowAllPermissions: false },
+        },
+      })
+      expect(service.getSession('parent')?.isOpen).toBe(true)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('seats a fork in its parent’s existing category without removing the parent', async () => {
+    const service = new FakeSessionService(session('parent', 'Original'))
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-fork-category'),
+      logger: false, role: 'hub', service,
+    })
+    const computerId = identity.info.id
+    try {
+      expect((await app.inject({ url: '/api/sessions' })).statusCode).toBe(200)
+      const category = await app.inject({
+        method: 'POST', url: '/api/session-categories',
+        payload: { revision: 0, id: 'research', name: 'Research', sessions: [{ computerId, sessionId: 'parent' }] },
+      })
+      expect(category.statusCode, category.body).toBe(200)
+      const fork = await app.inject({
+        method: 'POST', url: `/api/computers/${computerId}/sessions/parent/fork`, payload: { workspace: 'same-folder' },
+      })
+      expect(fork.statusCode, fork.body).toBe(201)
+      expect((await app.inject({ url: '/api/session-categories' })).json()).toMatchObject({
+        sessionCategories: { categories: [{ id: 'research', sessions: [`${computerId}:parent`, `${computerId}:fixture-fork`] }] },
+      })
+    } finally {
+      await app.close()
     }
   })
 
@@ -3310,7 +3400,7 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('does not reuse Knowledge validation from an earlier pairing of the same node', async () => {
+  it.each(['remove and add', 'replace'] as const)('does not reuse Knowledge validation from an earlier pairing (%s)', async (mode) => {
     const remoteService = new FakeSessionService(session('remote-session', 'Remote'))
     const remote = await buildApp({
       dataDirectory: await temporaryDirectory('agentic-remote-knowledge-lifetime-node'),
@@ -3354,26 +3444,38 @@ describe('multi-node hub', () => {
         payload: { computerId, path: '/home/tester/docs', name: 'Old validation' },
       }).then((response) => response)
       await validating
-      expect((await hub.app.inject({
-        method: 'DELETE', url: `/api/computers/${computerId}`,
-      })).statusCode).toBe(204)
-      const repaired = await hub.app.inject({
-        method: 'POST', url: '/api/computers',
-        payload: { ...pairing, name: 'Current pairing' },
-      })
-      expect(repaired.statusCode).toBe(201)
-      expect(repaired.json().computer.id).toBe(computerId)
+      const currentPairing = { ...pairing, name: 'Current pairing' }
+      if (mode === 'remove and add') {
+        expect((await hub.app.inject({
+          method: 'DELETE', url: `/api/computers/${computerId}`,
+        })).statusCode).toBe(204)
+        releaseValidation()
+        const stale = await oldCreation
+        expect(stale.statusCode).toBe(404)
+        expect(stale.json().error).toContain('not registered')
+      }
+      const repaired = mode === 'replace'
+        ? await hub.app.inject({
+          method: 'POST', url: `/api/computers/${computerId}/replace`,
+          payload: { ...currentPairing, confirm: true, expectedLifecycleGeneration: firstLifecycleGeneration },
+        })
+        : await hub.app.inject({ method: 'POST', url: '/api/computers', payload: currentPairing })
+      expect(repaired.statusCode).toBe(mode === 'replace' ? 200 : 201)
+      const currentId = repaired.json().computer.id as string
+      expect(currentId).not.toBe(computerId)
       expect(repaired.json().computer.lifecycleGeneration)
         .not.toBe(firstLifecycleGeneration)
       const fresh = await hub.app.inject({
         method: 'POST', url: '/api/knowledge/roots',
-        payload: { computerId, path: '/home/tester/docs', name: 'Fresh validation' },
+        payload: { computerId: currentId, path: '/home/tester/docs', name: 'Fresh validation' },
       })
       expect(fresh.statusCode).toBe(201)
       releaseValidation()
-      const stale = await oldCreation
-      expect(stale.statusCode).toBe(409)
-      expect(stale.json().error).toContain('pairing changed')
+      if (mode === 'replace') {
+        const stale = await oldCreation
+        expect(stale.statusCode).toBe(404)
+        expect(stale.json().error).toContain('not registered')
+      }
       const roots = (await hub.app.inject({
         method: 'GET', url: '/api/knowledge/roots',
       })).json().roots
@@ -3422,7 +3524,7 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('transcribes hub audio on the assigned computer', async () => {
+  it.each(['event socket', 'legacy HTTP only'] as const)('transcribes hub audio on the assigned computer with %s', async (transport) => {
     const transcribe = vi.fn(async (upload: AudioUpload) => {
       const chunks: Buffer[] = []
       for await (const chunk of upload.stream) {
@@ -3445,6 +3547,17 @@ describe('multi-node hub', () => {
       service: new FakeSessionService(),
       transcriptionService: workerTranscription,
     })
+    if (transport === 'legacy HTTP only') {
+      worker.app.addHook('onRequest', async (request) => {
+        if (request.url === '/node-api/events') delete request.headers[NODE_EVENT_IDENTITY_HEADER]
+      })
+      worker.app.addHook('onSend', async (request, _reply, payload) => {
+        if (request.url !== '/node-api/info' || typeof payload !== 'string') return payload
+        const info = JSON.parse(payload)
+        delete info.eventSocketIdentity
+        return JSON.stringify(info)
+      })
+    }
     await worker.app.listen({ host: '127.0.0.1', port: 0 })
     const workerAddress = worker.app.server.address() as AddressInfo
 
@@ -3477,36 +3590,51 @@ describe('multi-node hub', () => {
       })
       expect(registered.statusCode).toBe(201)
       const computerId = registered.json().computer.id as string
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      const owner = registered.json().computer as {
+        id: string
+        name: string
+        lifecycleGeneration: string
+      }
+      const settings = await hub.app.inject({ method: 'GET', url: '/api/settings' })
+      const selected = await hub.app.inject({
+        method: 'PATCH',
+        url: '/api/settings',
+        payload: {
+          changes: {
+            transcriptionOwner: {
+              value: {
+                computerId: owner.id,
+                lifecycleGeneration: owner.lifecycleGeneration,
+                computerName: owner.name,
+              },
+              baseRevision: settings.json().settings.revision,
+            },
+          },
+        },
+      })
+      expect(selected.statusCode).toBe(200)
+      await vi.waitFor(async () => {
         const status = await hub.app.inject({
           method: 'GET',
           url: '/api/computers',
         })
-        const online = status
+        const target = status
           .json()
           .computers.find((entry: { id: string }) => entry.id === computerId)
-          ?.online
-        if (online) {
-          break
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-
-      const { boundary, payload } = multipartAudio(
-        'memo.m4a',
-        'audio/x-m4a',
-        'recorded audio',
-      )
-      const response = await hub.app.inject({
-        method: 'POST',
-        url: '/api/transcriptions',
-        headers: {
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
+        expect(target).toMatchObject(transport === 'legacy HTTP only'
+          ? { online: false, transcriptionViaHttp: true }
+          : { online: true })
       })
 
-      expect(response.statusCode).toBe(200)
+      const capture = await hub.app.inject('/api/transcriptions/owner')
+      expect(capture.json().owner).toEqual({ computerId, lifecycleGeneration: owner.lifecycleGeneration })
+      const response = await hub.app.inject({
+        method: 'POST',
+        url: '/api/transcriptions/pinned',
+        ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
+      })
+
+      expect(response.statusCode, response.body).toBe(200)
       expect(response.json()).toEqual({
         transcript: 'Ship the delegated transcriber',
         durationSeconds: 6,
@@ -3570,18 +3698,12 @@ describe('multi-node hub', () => {
     })
 
     try {
-      const { boundary, payload } = multipartAudio(
-        'memo.m4a',
-        'audio/x-m4a',
-        'recorded audio',
-      )
+      const capture = await hub.app.inject('/api/transcriptions/owner')
+      expect(capture.statusCode).toBe(200)
       const response = await hub.app.inject({
         method: 'POST',
-        url: '/api/transcriptions',
-        headers: {
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
+        url: '/api/transcriptions/pinned',
+        ...multipartAudio('memo.m4a', 'audio/x-m4a', 'recorded audio', capture.json().owner),
       })
 
       expect(response.statusCode).toBe(200)
@@ -3607,21 +3729,12 @@ describe('multi-node hub', () => {
     })
 
     try {
-      const { boundary, payload } = multipartAudio(
-        'memo.m4a',
-        'audio/x-m4a',
-        'recorded audio',
-      )
       const response = await hub.app.inject({
-        method: 'POST',
-        url: '/api/transcriptions',
-        headers: {
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
+        method: 'GET',
+        url: '/api/transcriptions/owner',
       })
 
-      expect(response.statusCode).toBe(503)
+      expect(response.statusCode).toBe(409)
       expect(response.json().error).toContain('missing-workstation')
     } finally {
       await hub.app.close()

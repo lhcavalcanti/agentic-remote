@@ -1,11 +1,45 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
-import { median, speechOnsetSeconds, syntheticDictation, type Clip } from './live-dictation-benchmark.js'
+import { median, pairBenchmarkNode, speechOnsetSeconds, syntheticDictation, type Clip } from './live-dictation-benchmark.js'
 
 const RATE = 16_000
 const clip = (name: string, seconds: number): Clip =>
   ({ name, reference: name, samples: new Int16Array(seconds * RATE).fill(1_000) })
 
 describe('live dictation benchmark', () => {
+  it('replaces its unresolved legacy choice with the exact pairing it just created', async () => {
+    const computer = { id: 'routing-id', lifecycleGeneration: 'paired-generation', name: 'Benchmark node' }
+    let owner: unknown = { unavailable: true, legacyValue: 'Benchmark node' }
+    const server = createServer(async (request, response) => {
+      const send = (status: number, body: unknown) => {
+        response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+      }
+      if (request.method === 'POST' && request.url === '/api/computers') return send(201, { computer })
+      if (request.method === 'GET' && request.url === '/api/settings') {
+        return send(200, { settings: { revision: 3, values: { transcriptionOwner: owner } } })
+      }
+      if (request.method === 'PATCH' && request.url === '/api/settings') {
+        const chunks: Buffer[] = []
+        for await (const chunk of request) chunks.push(chunk)
+        const update = JSON.parse(Buffer.concat(chunks).toString())
+        const change = update.changes?.transcriptionOwner
+        if (change?.baseRevision !== 3) return send(409, { error: 'wrong revision' })
+        owner = change.value
+        return send(200, { settings: { revision: 4, values: { transcriptionOwner: owner } }, conflicts: [] })
+      }
+      send(404, { error: 'unexpected request' })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      await pairBenchmarkNode(`http://127.0.0.1:${port}`, 'http://node.invalid', 'synthetic-only')
+      expect(owner).toEqual({ computerId: 'routing-id', lifecycleGeneration: 'paired-generation', computerName: 'Benchmark node' })
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+    }
+  })
+
   it('finds speech as the first frame a tenth as loud as the loudest', () => {
     const samples = new Int16Array(RATE)
     // Room noise for half a second, well under a tenth of the speech after it.

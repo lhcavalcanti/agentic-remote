@@ -99,6 +99,7 @@ async function setupFixture() {
       'pnpm() { :; }',
       'git() { :; }',
       'publish_release() { :; }',
+      'finish_release_publication() { :; }',
       'write_service() { :; }',
       'refresh_promotion_lifecycle_if_installed() { :; }',
       'enable_linger() { :; }',

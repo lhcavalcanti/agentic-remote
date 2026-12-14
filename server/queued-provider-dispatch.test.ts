@@ -259,7 +259,7 @@ describe('provider queued delivery', () => {
   })
 
   it.each(['/clear', '/wipe', '/statusline', '/not-a-command', '/skill', '/skills', '/MCP', '/mcp enable private'])(
-    'rejects an app-only or unknown targeted command %s without a claim or provider side effect',
+    'rejects an app-only or unknown targeted command %s without leaving a claim or invoking the provider',
     async (content) => {
       const { service, sdk, store, terminal } = await copilotFixture()
       await expect(service.dispatchQueuedPrompt('session', 'middle', content))

@@ -312,8 +312,8 @@ export class ManagerStore {
     this.committedSessions = this.sessions
   }
 
-  recordUserSession(session: ManagedSession): Promise<void> {
-    return this.recordSessionOrigin(session, 'user')
+  recordUserSession(session: ManagedSession, assertCurrent?: () => void): Promise<void> {
+    return this.recordSessionOrigin(session, 'user', assertCurrent)
   }
 
   recordDiscoveredSession(session: ManagedSession): Promise<void> {
@@ -342,10 +342,11 @@ export class ManagerStore {
     await chmod(this.directory, 0o700)
   }
 
-  private async recordSessionOrigin(session: ManagedSession, origin: 'user' | 'discovered'): Promise<void> {
+  private async recordSessionOrigin(session: ManagedSession, origin: 'user' | 'discovered', assertCurrent?: () => void): Promise<void> {
     const key = registryKey(session.computerId, session.id)
     if (origin === 'discovered' && this.sessions[key]) return
     await this.prepareRegistryDirectory()
+    assertCurrent?.()
     const current = this.sessions[key]
     if ((origin === 'discovered' && current) || current?.origin === 'manager' || current?.origin === 'schedule') return
     await this.updateRegistry((registry) => {

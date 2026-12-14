@@ -4,6 +4,7 @@ import type { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
 import { Readable } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
+import { NODE_EVENT_IDENTITY_HEADER, nodeEventIdentity } from '../shared/event-socket.js'
 import type WebSocket from 'ws'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
@@ -50,8 +51,7 @@ import {
   type TranscriptionService,
 } from './transcription-service.js'
 import type { LiveDictationHost } from './live-dictation-host.js'
-import type { TranscriptionModelsSource } from './speech-model-catalog.js'
-import { registerNodeTranscriptionModelRoutes } from './transcription-model-routes.js'
+import { registerNodeTranscriptionModelRoutes, type ManagedTranscriptionModels } from './transcription-model-routes.js'
 import { isWebSocketUpgrade } from './oracle-voice-routes.js'
 import {
   VoiceSessionError,
@@ -347,7 +347,7 @@ export async function registerNodeRoutes(
   scheduleWorktrees?: ScheduleWorktreeService,
   skillSettings?: SkillSettingsService,
   dictation?: LiveDictationHost,
-  transcriptionModels?: TranscriptionModelsSource,
+  transcriptionModels?: ManagedTranscriptionModels,
 ): Promise<void> {
   await app.register(
     async (node) => {
@@ -369,6 +369,7 @@ export async function registerNodeRoutes(
 
       node.get('/info', async () => ({
         ...identity.info,
+        eventSocketIdentity: 1,
         providers: service.providers(),
         ...(voice ? { voice: voice.capability() } : {}),
         hostTelemetry: { version: HOST_TELEMETRY_CAPABILITY_VERSION, enabled: hostTelemetry !== undefined },
@@ -1045,6 +1046,18 @@ export async function registerNodeRoutes(
         },
       )
 
+      node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/fork',
+        async (request, reply) => {
+          const input = forkSessionSchema.parse(request.body)
+          if (!service.forkManagedSession) {
+            throw Object.assign(new Error('Session forks are not available on this computer.'), { statusCode: 501 })
+          }
+          const session = await service.forkManagedSession(request.params.sessionId, input)
+          return reply.code(201).send({ session })
+        },
+      )
+
       node.get<{ Params: { sessionId: string }; Querystring: { summary?: string } }>(
         '/sessions/:sessionId/tasks',
         async (request) => {
@@ -1134,7 +1147,9 @@ export async function registerNodeRoutes(
         send: (payload: string) => void
         readyState: number
       }>()
-      node.get('/events', { websocket: true }, (socket) => {
+      node.get('/events', { websocket: true }, (socket, request) => {
+        // Only hubs that negotiated identity receive this transport frame.
+        if (request.headers[NODE_EVENT_IDENTITY_HEADER] === '1') socket.send(nodeEventIdentity(identity.info.id))
         sockets.add(socket)
         socket.on('close', () => sockets.delete(socket))
       })
@@ -1154,3 +1169,4 @@ export async function registerNodeRoutes(
     { prefix: '/node-api' },
   )
 }
+import { forkSessionSchema } from '../shared/session-fork.js'

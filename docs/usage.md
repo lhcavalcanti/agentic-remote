@@ -61,11 +61,24 @@ matrix.
 
 ## Terminal-backed sessions
 
-Copilot sessions can be tmux-backed:
+Copilot sessions can be tmux-backed. After the operator enables the dedicated
+socket, attach over SSH as the account that runs Agentic Remote:
 
 ```bash
-tmux attach
+tmux -L agentic-remote attach -t agentic-remote
 ```
+
+Replace the first `agentic-remote` if the operator chose a different socket
+label, and the second if the managed session has a different name. For sessions
+still on the legacy socket, use `tmux -L default list-sessions` to find the
+session, then `tmux -L default attach -t SESSION`. Use the same `TMUX_TMPDIR`
+as the service if it is set. If the service used a nondefault inherited
+socket, attach with `tmux -S /absolute/path/to/socket attach -t SESSION`.
+Existing panes keep their socket and are not moved or relaunched at cutover.
+
+The dedicated socket keeps a bare `tmux` command run by Copilot from selecting
+the managed server. This protects against accidents, not deliberate same-user
+access. Legacy panes on the default socket remain exposed until they drain.
 
 Where a user systemd manager is available, each tmux-backed Copilot runs in a
 systemd scope of its own with `OOMPolicy=continue`: when the kernel kills a

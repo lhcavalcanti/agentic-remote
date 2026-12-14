@@ -1,7 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Bell, BookOpen, Bot, Clock, Folder, MessageSquare, MonitorCog, Settings, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { AgentProvider, RuntimeModelOption } from '../../shared/contracts'
+import type {
+  AgentProvider,
+  PushDeviceSummary,
+  RuntimeModelOption,
+} from '../../shared/contracts'
 import type { NewSessionBackendSetting, OracleResponseStyle } from '../../shared/settings-profile'
 import { previewFeatureCatalogue, previewFeatureNames } from '../../shared/feature-flags'
 import { SPEECH_MODELS } from '../../shared/transcription-models'
@@ -21,11 +25,16 @@ import type { AppSettingsDialogProps } from './types'
 import { DisplayNameSetting } from '../rail/DisplayNameSetting'
 import { ComputersBody } from '../computers/ComputersDialog'
 import { HealthCard } from './HealthCard'
+import { DisplayDiagnostics } from './DisplayDiagnostics'
 import { SkillsSettings } from './SkillsSettings'
 import { TranscriptionSettings } from './TranscriptionSettings'
+import { PushDeviceInventory } from './PushDeviceInventory'
 import { providerName } from '../session-presentation'
+import { AudioOwnerSettings } from './AudioOwnerSettings'
+import { ListeningVisualSetting } from './ListeningVisualSetting'
 
 export type SettingsSectionProps = AppSettingsDialogProps & {
+  uiV2?: boolean
   oracle: ReturnType<typeof useOracleSettings>
   runtimeErrors: Partial<Record<AgentProvider, string>>
   runtimeLoading: boolean
@@ -44,6 +53,16 @@ export type SettingsSectionProps = AppSettingsDialogProps & {
   testNotification: () => Promise<void>
   testMessage?: string
   error?: string
+  pushDevices: PushDeviceSummary[] | undefined
+  currentPushDeviceId?: string
+  pushDevicesLoading: boolean
+  pushDeviceInventoryFailed: boolean
+  busyPushDeviceId?: string
+  pushDeviceError?: string
+  pushDeviceMessage?: string
+  onPushDeviceRename: (managementId: string, label: string) => Promise<void>
+  onPushDeviceGenericChange: (managementId: string, generic: boolean) => Promise<void>
+  onPushDeviceRevoke: (managementId: string) => Promise<void>
   checkingUpdate: boolean
   checkForUpdate: () => Promise<void>
   updateMessage?: string
@@ -88,7 +107,9 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     searchLabels: [
       'New sessions', 'Model', 'Reasoning effort', 'Context size', 'Agent mode', 'Start new sessions in', 'How new sessions start',
       'Speech to text', 'Speech-to-text models', 'Transcription', 'Transcribing computer', 'Transcribes on', 'Engine', 'Live dictation', 'Dictation',
-      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Measure', ...SPEECH_MODELS.map((model) => model.name),
+      'Microphone', 'Microphone in this browser', 'Speed', 'Quality', 'Published benchmarks', 'About these benchmarks',
+      'Download', 'Delete', 'Use for dictation',
+      ...SPEECH_MODELS.map((model) => model.name),
       ...(['copilot', 'claude'] as const).flatMap((provider) =>
         ['model', 'reasoning effort', 'context size', 'agent mode'].map((field) => `${providerName(provider)} default ${field}`)),
     ],
@@ -229,13 +250,14 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     icon: MonitorCog,
     scope: 'hub',
     searchLabels: ({ computers }) => [
-      'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
+      'Name (optional)', 'Node URL', 'Pairing token', 'Add computer', 'Reconnect', 'Replace', 'Confirm replacement', 'Remove', 'Check connection', 'Version', 'Status', 'Role', 'Host monitor',
       ...computers.map((computer) => `Remove ${computer.name}`),
     ],
-    render: ({ computers, onComputerAdded, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
+    render: ({ computers, onComputerAdded, onComputerReconnected, onComputerReplaced, onComputerRemoved, onCheckComputerConnections, onOpenHostMonitor }) => (
       <>
         {onOpenHostMonitor ? <button className="secondary-button" onClick={onOpenHostMonitor} type="button">Open Host monitor</button> : null}
         <ComputersBody computers={computers} onAdded={onComputerAdded ?? (() => undefined)}
+          onReconnected={onComputerReconnected ?? (() => undefined)} onReplaced={onComputerReplaced}
           onRemoved={onComputerRemoved ?? (() => undefined)} onCheckConnection={onCheckComputerConnections} />
       </>
     ),
@@ -250,6 +272,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       'Response style', 'Oracle response style', 'Notify me about', 'What notifies you', 'Memory', 'Voice',
       'Dreamer', 'Dreamer settings', 'Enable Dreamer', 'Dreamer timezone', 'Opens new sessions with',
       'How Oracle opens sessions', "Closing Oracle's sessions",
+      'Audio computers', 'Dictation and transcription', 'Conversation',
       ...notificationScopeOptions.map((option) => option.name),
     ],
     render: ({
@@ -262,6 +285,11 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       oracleResponseStyle,
       notificationScope,
       onNotificationScopeChange,
+      computers,
+      transcriptionOwner,
+      onTranscriptionOwnerChange,
+      conversationOwner,
+      onConversationOwnerChange,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -270,6 +298,13 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
             modelsError={hubCopilotError}
             onRetryModels={retryHubCopilotModels}
             oracle={oracle}
+          />
+          <AudioOwnerSettings
+            computers={computers}
+            conversationOwner={conversationOwner}
+            onConversationOwnerChange={onConversationOwnerChange}
+            onTranscriptionOwnerChange={onTranscriptionOwnerChange}
+            transcriptionOwner={transcriptionOwner}
           />
           <DreamerSettings active={open} />
           {oracle.settings && !oracle.unavailable ? (
@@ -332,7 +367,11 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     title: 'Notifications',
     icon: Bell,
     scope: 'device',
-    searchLabels: ['Enable notifications', 'Disable notifications', 'Send test notification', 'This device'],
+    searchLabels: [
+      'Enable notifications', 'Disable notifications', 'Send test notification',
+      'This device', 'Push devices', 'Device label', 'Management ID',
+      'Use generic notification text', 'Revoke', 'Gateway access',
+    ],
     render: ({
       supported,
       requiresInstall,
@@ -345,6 +384,16 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       testNotification,
       testMessage,
       error,
+      pushDevices,
+      currentPushDeviceId,
+      pushDevicesLoading,
+      pushDeviceInventoryFailed,
+      busyPushDeviceId,
+      pushDeviceError,
+      pushDeviceMessage,
+      onPushDeviceRename,
+      onPushDeviceGenericChange,
+      onPushDeviceRevoke,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -370,8 +419,9 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
         ) : (
           <>
             <p className="dialog-message">
-              Let this device receive what you chose above. Individual sessions
-              can be muted from their bell icon.
+              Let this device receive what you chose above. Detailed text is
+              the default; individual sessions can be muted from their bell
+              icon.
             </p>
             <button
               className={
@@ -409,6 +459,18 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
           </>
         )}
         {error ? <p className="form-error">{error}</p> : null}
+        <PushDeviceInventory
+          busyDeviceId={busyPushDeviceId}
+          currentDeviceId={currentPushDeviceId}
+          devices={pushDevices}
+          error={pushDeviceError}
+          inventoryFailed={pushDeviceInventoryFailed}
+          loading={pushDevicesLoading}
+          message={pushDeviceMessage}
+          onGenericChange={onPushDeviceGenericChange}
+          onRename={onPushDeviceRename}
+          onRevoke={onPushDeviceRevoke}
+        />
         </section>
         </div>
       </>
@@ -419,9 +481,10 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     title: 'Interface',
     icon: SlidersHorizontal,
     scope: 'hub',
-    searchLabels: ({ shortcuts }) => [
+    searchLabels: ({ shortcuts, uiV2 }) => [
       'Appearance', 'Reading surfaces', 'Accent color', 'Status line', 'Show status line', 'Keyboard shortcuts',
       'Recall previous message', 'Preview features', 'Collapsed categories show',
+      ...(uiV2 ? ['Listening visual'] : []),
       ...collapsedCategoryOptions.map((option) => option.name),
       ...appearanceOptions.flatMap((option) => [option.name, `${option.name} appearance`]),
       ...accentThemes.flatMap((theme) => [theme.name, `${theme.name} accent`]),
@@ -442,6 +505,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       onShortcutsChange,
       shortcutOverrides,
       shortcuts,
+      uiV2,
     }) => (
       <>
         <div className="app-settings-group__body">
@@ -501,6 +565,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               ))}
             </div>
           </section>
+          {uiV2 ? <ListeningVisualSetting /> : null}
           <section className="app-settings-section">
             <div className="app-settings-section__title">
               <h4>Status line</h4>
@@ -607,6 +672,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
               Version {runningAppVersion()?.version ?? 'unknown'}. Updates are checked automatically when the
               app opens and returns to the foreground.
             </p>
+            <DisplayDiagnostics />
             {updateRegistration ? (
               <p className="dialog-message">
                 A new Agentic Remote version is ready.

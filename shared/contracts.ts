@@ -28,6 +28,7 @@ export interface AgentProviderCapability {
   supportsRecoverableClose?: boolean
   /** Answers side questions about a session without prompting it. */
   supportsSideQuestions?: boolean
+  supportsSessionFork?: boolean
   /** Reads a tool call's complete arguments and output from the session's event log. */
   supportsActivityDetails?: boolean
   /** Reads one background task whole (`…/tasks/:taskId`), and lists summaries on request. */
@@ -229,6 +230,8 @@ export interface QueuedPrompt {
   id: string
   content: string
   createdAt: string
+  // A first message held until this particular folder-trust card is answered.
+  folderTrustRequestId?: string
   // A slash command reports what it printed rather than starting a turn, so
   // draining it has to follow the command path and not the prompt one.
   command?: boolean
@@ -343,6 +346,8 @@ export interface BackgroundTaskSnapshot {
   tasks: BackgroundTask[]
   runningCount: number
   supported: boolean
+  /** From the full SDK roster, even when the running agent is outside `tasks`. */
+  hasRunningBackgroundAgent?: boolean
   /**
    * Set when `tasks` are summaries (`summarizeBackgroundTask`), as a browser
    * that asks is sent: a task's long text is cut or left out, and
@@ -435,6 +440,8 @@ export interface SessionInterruption {
 }
 
 export interface SessionSummary {
+  /** Same-computer parent, retained even when the original is no longer listed. */
+  forkedFrom?: { sessionId: string; title: string; forkedAt: string }
   id: string
   launchId?: string
   promptReceipts?: PromptAcceptanceReceipt[]
@@ -485,6 +492,7 @@ export interface SessionSummary {
     content: string
     /** Opaque recovery decision token; older records use an ISO timestamp. */
     failedAt: string
+    reason?: 'terminal-start-timeout'
     /**
      * Set when the text may still be sitting in the terminal's prompt.
      *
@@ -541,10 +549,14 @@ export interface ComputerSummary {
   name: string
   isLocal: boolean
   online: boolean
+  /** True for verified legacy nodes; absent until the node's support is checked. */
+  transcriptionViaHttp?: boolean
   version?: string
   baseUrl?: string
   /** Durable pairing lifetime; stable across reconnects and process restarts. */
   lifecycleGeneration?: string
+  /** A fresh hub route cannot inherit a legacy, name-based audio selection. */
+  requiresExplicitAudioSelection?: true
   /** Opaque runtime registration lifetime; changes on a same-ID re-pair. */
   registrationId?: string
   providers?: AgentProviderCapability[]
@@ -583,10 +595,26 @@ export interface PushSettings {
   mutedSessions: string[]
 }
 
+export interface PushDeviceSummary {
+  managementId: string
+  label: string
+  generic: boolean
+}
+
+export interface PushDeviceEnrollment {
+  managementId: string
+  grant: string
+}
+
+export interface PushDeviceEnrollmentResult extends PushDeviceEnrollment {
+  created: boolean
+}
+
 export interface NodeInfo {
   id: string
   name: string
   version: string
+  eventSocketIdentity?: 1
   skillSettings?: { version: number }
   providers?: AgentProviderCapability[]
   voice?: VoiceBackendCapability
@@ -623,13 +651,7 @@ export type ServerEvent =
       /** Set when the session was closed and stays reopenable, not deleted. */
       closed?: boolean
     }
-  | {
-      type: 'session.tasks.updated'
-      sessionId: string
-      tasks: BackgroundTask[]
-      runningCount: number
-      supported: boolean
-    }
+  | ({ type: 'session.tasks.updated'; sessionId: string } & BackgroundTaskSnapshot)
   | {
       type: 'error'
       sessionId?: string
@@ -656,6 +678,7 @@ export type HubEvent =
   | {
       type: 'session.upserted'
       session: ManagedSession
+      lifecycleGeneration?: string
       /**
        * A roster summary whose `messages` were never read, as a node resync
        * sends. Its metadata applies; the transcript already held is kept.
@@ -681,26 +704,29 @@ export type HubEvent =
       type: 'session.removed'
       computerId: string
       sessionId: string
+      lifecycleGeneration?: string
       /** See the node event above. */
       replacedBy?: string
       closed?: boolean
     }
-  | {
+  | ({
       type: 'session.tasks.updated'
       computerId: string
       sessionId: string
-      tasks: BackgroundTask[]
-      runningCount: number
-      supported: boolean
-      /** See `BackgroundTaskSnapshot.summary`. */
-      summary?: true
-    }
+      lifecycleGeneration?: string
+    } & BackgroundTaskSnapshot)
   | { type: 'computer.updated'; computer: ComputerSummary }
-  | { type: 'computer.removed'; computerId: string }
+  | {
+      type: 'computer.removed'
+      computerId: string
+      /** The generation of the retired registration. */
+      lifecycleGeneration?: string
+    }
   | {
       type: 'error'
       computerId?: string
       sessionId?: string
+      lifecycleGeneration?: string
       message: string
       /** See the node event above. */
       notify?: boolean
@@ -761,21 +787,21 @@ type SessionTasksUpdated = Extract<HubEvent, { type: 'session.tasks.updated' }>
  */
 export type HubWireEvent =
   | Exclude<HubEvent, { type: 'session.upserted' } | SessionTasksUpdated>
-  | { type: 'session.upserted'; session: ManagedSession; patchVersion?: number; summary?: true }
+  | (Extract<HubEvent, { type: 'session.upserted' }> & { patchVersion?: number })
   | {
       type: 'session.patched'
       session: Omit<ManagedSession, 'messages'>
       patch: SessionMessagesPatch
+      lifecycleGeneration?: string
     }
   | (SessionTasksUpdated & { patchVersion?: number })
-  | {
+  | ({
       type: 'session.tasks.patched'
       computerId: string
       sessionId: string
-      runningCount: number
-      supported: boolean
+      lifecycleGeneration?: string
       patch: BackgroundTasksPatch
-    }
+    } & Pick<BackgroundTaskSnapshot, 'runningCount' | 'supported' | 'hasRunningBackgroundAgent'>)
 
 /** Sent by a socket whose patch did not apply, for the whole session again. */
 export interface HubResyncRequest {
@@ -875,6 +901,11 @@ export interface AddComputerInput {
   baseUrl: string
   token: string
   name?: string
+}
+
+export interface ReplaceComputerInput extends AddComputerInput {
+  confirm: true
+  expectedLifecycleGeneration: string
 }
 
 export interface SlashCommand {
@@ -1009,6 +1040,7 @@ export interface KnowledgeRoot {
   id: string
   computerId: string
   computerName: string
+  lifecycleGeneration?: string
   /** Absolute path on the owning computer. */
   path: string
   name: string

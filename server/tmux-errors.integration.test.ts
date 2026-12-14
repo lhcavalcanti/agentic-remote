@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import Fastify from 'fastify'
@@ -23,21 +24,33 @@ import { eventually } from './tmux-test-helpers.js'
 
 const execFileAsync = promisify(execFile)
 const computerId = 'owned-tmux-hub'
+const lifecycleGeneration = 'owned-tmux-pairing'
 const headers = { host: 'localhost' }
+const socketDirectory = `tmux-${process.getuid?.()}`
 
 afterEach(() => vi.unstubAllEnvs())
+
+async function socketFixtureDirectory(): Promise<string> {
+  const root = await realpath(tmpdir())
+  const directory = await mkdtemp(path.join(root, 'ar-tmux-'))
+  vi.stubEnv('TMUX_TMPDIR', directory)
+  vi.stubEnv('TMUX', '')
+  vi.stubEnv('TMUX_PANE', '')
+  vi.stubEnv('AGENTIC_REMOTE_TMUX_SOCKET', undefined)
+  return directory
+}
 
 it.skipIf(process.platform !== 'linux')(
   'refuses hub delete after unlinking an owned live tmux server socket',
   async () => {
-    const directory = await mkdtemp('.tmux-socket-evidence-')
-    // A proc alias keeps sun_path below Linux's length limit in deep worktrees.
-    const socket = `/proc/${process.pid}/cwd/${directory}/socket`
+    const directory = await socketFixtureDirectory()
+    // Both the explicit listener and tmux's default lookup use this pathname.
+    const socket = path.join(directory, socketDirectory, 'default')
     const scriptFile = `${directory}/copilot-socket-fixture.cjs`
     const script = path.resolve(scriptFile)
     const sessionId = randomUUID()
     await writeFile(scriptFile, 'setTimeout(() => {}, 180_000)\n')
-    vi.stubEnv('TMUX', `${socket},0,0`)
+    await mkdir(path.dirname(socket), { mode: 0o700 })
     vi.stubEnv('COPILOT_HOME', path.resolve(directory, 'copilot-home'))
     const env = { ...process.env, TMUX: '', HOME: path.resolve(directory) }
     const server = spawn('tmux', ['-D', '-f', '/dev/null', '-S', socket], {
@@ -119,7 +132,7 @@ it.skipIf(process.platform !== 'linux')(
           status: 'idle',
         }),
       ])
-      await unlink(`${directory}/socket`)
+      await unlink(socket)
 
       const failure = await execFileAsync(
         'tmux',
@@ -174,10 +187,8 @@ it.skipIf(process.platform !== 'linux')(
 it.skipIf(process.platform !== 'linux')(
   'keeps empty and cold-start sessions working through the hub without a tmux server',
   async () => {
-    const directory = await mkdtemp('.tmux-socket-evidence-')
+    const directory = await socketFixtureDirectory()
     const sessionId = randomUUID()
-    const socket = `/proc/${process.pid}/cwd/${directory}/socket`
-    vi.stubEnv('TMUX', `${socket},0,0`)
     vi.stubEnv('COPILOT_HOME', path.resolve(directory, 'copilot-home'))
     let hub: Awaited<ReturnType<typeof createHub>> | undefined
     try {
@@ -187,6 +198,7 @@ it.skipIf(process.platform !== 'linux')(
       expect(empty.json()).toEqual({
         sessions: [],
         answeredComputerIds: [computerId],
+        pairingGenerations: { [computerId]: lifecycleGeneration },
       })
       await expect(findActiveCopilotProcesses()).resolves.toEqual([])
       await seedSession(hub.store, directory, sessionId)
@@ -262,7 +274,7 @@ async function createHub(
   >
   const manager = new ComputerManager(
     localService as SessionService,
-    { info: { id: computerId, name: 'Owned tmux fixture', version: 'test' } } as NodeIdentityStore,
+    { info: { id: computerId, name: 'Owned tmux fixture', version: 'test' }, lifecycleGeneration } as NodeIdentityStore,
     new ComputerRegistry(directory),
   )
   const app = Fastify()
@@ -347,7 +359,7 @@ async function stopOwnedServer(server: ChildProcess, exited: Promise<void>): Pro
 
 async function removeFixture(directory: string, sessionId: string): Promise<void> {
   for (const file of [
-    `${directory}/socket`,
+    `${directory}/${socketDirectory}/default`,
     `${directory}/copilot-socket-fixture.cjs`,
     `${directory}/state.json`,
     `${directory}/computers.json`,
@@ -360,6 +372,7 @@ async function removeFixture(directory: string, sessionId: string): Promise<void
     path.dirname(sessionLog(directory, sessionId)),
     `${directory}/copilot-home/session-state`,
     `${directory}/copilot-home`,
+    `${directory}/${socketDirectory}`,
     directory,
   ]) {
     await rmdir(folder).catch(ignoreMissing)

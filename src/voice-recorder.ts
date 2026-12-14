@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { transcribeAudio } from './api'
+import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
+import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
+import { getTranscriptionOwner, transcribeAudio } from './api'
 
 /** "1:05" for a recording that has run 65 seconds. */
 export function recordingDuration(seconds: number): string {
@@ -50,10 +52,10 @@ export function useVoiceRecorder({
     setSeconds(0)
   }, [])
 
-  const transcribe = useCallback(async (file: File) => {
+  const transcribe = useCallback(async (file: File, owner?: AudioOwnerPin) => {
     setTranscribing(true)
     try {
-      const result = await transcribeAudio(file)
+      const result = await transcribeAudio(file, owner)
       if (result.transcript.trim()) callbacks.current.onTranscript(result.transcript.trim())
     } catch (caught) {
       callbacks.current.onError(caught instanceof Error ? caught.message : String(caught))
@@ -74,7 +76,7 @@ export function useVoiceRecorder({
     recorder.stop()
   }, [release])
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (capture?: { owner: AudioOwnerPin | undefined }) => {
     if (recorderRef.current || acquiringRef.current || transcribing || disposedRef.current) return
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       callbacks.current.onError('Microphone recording is not supported in this browser')
@@ -84,6 +86,10 @@ export function useVoiceRecorder({
     acquiringRef.current = acquisition
     setStarting(true)
     try {
+      const current = await getTranscriptionOwner()
+      if (!acquisition.wanted || disposedRef.current) return
+      if (capture && !sameAudioOwnerPin(capture.owner, current)) throw new Error(DICTATION_OWNER_CHANGED_MESSAGE)
+      const owner = capture ? capture.owner : current
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       // Held from here, so every way out below releases it.
       streamRef.current = stream
@@ -108,7 +114,7 @@ export function useVoiceRecorder({
         release()
         if (discarded || chunks.length === 0) return
         const extension = mimeType.includes('mp4') ? 'm4a' : 'webm'
-        void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }))
+        void transcribe(new File(chunks, `recording.${extension}`, { type: mimeType }), owner)
       })
       recorder.addEventListener('error', () => {
         // What was recorded before the failure is not transcribed.
@@ -128,7 +134,7 @@ export function useVoiceRecorder({
       }, 250)
     } catch (caught) {
       release()
-      if (!disposedRef.current) {
+      if (acquisition.wanted && !disposedRef.current) {
         callbacks.current.onError(
           caught instanceof DOMException && caught.name === 'NotAllowedError'
             ? 'Microphone permission was denied'

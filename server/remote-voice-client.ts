@@ -311,7 +311,10 @@ export class RemoteVoiceClient extends EventEmitter<RemoteVoiceClientEvents> {
     })
   }
 
-  send(message: VoiceClientControl | VoiceAudioFrame): Promise<void> {
+  send(
+    message: VoiceClientControl | VoiceAudioFrame,
+    validateAudioOwner?: () => string | undefined,
+  ): Promise<void> {
     try {
       this.requireConnected()
       const stop = 'type' in message && message.type === 'stop'
@@ -361,6 +364,10 @@ export class RemoteVoiceClient extends EventEmitter<RemoteVoiceClientEvents> {
       this.pendingBytes += bytes
       const sending = this.sendTail.catch(() => undefined).then(async () => {
         this.requireConnected(true)
+        if ('direction' in message) {
+          const ownerFailure = validateAudioOwner?.()
+          if (ownerFailure) throw new VoiceSessionError(ownerFailure, 1008)
+        }
         await sendSocket(this.socket, payload)
       }).catch((error: unknown) => {
         if (error instanceof VoiceSessionError) throw error
@@ -392,8 +399,8 @@ export class RemoteVoiceClient extends EventEmitter<RemoteVoiceClientEvents> {
     return this.send(message)
   }
 
-  audio(frame: VoiceAudioFrame): Promise<void> {
-    return this.send(frame)
+  audio(frame: VoiceAudioFrame, validateAudioOwner?: () => string | undefined): Promise<void> {
+    return this.send(frame, validateAudioOwner)
   }
 
   async stop(reason = 'Remote voice stopped'): Promise<void> {

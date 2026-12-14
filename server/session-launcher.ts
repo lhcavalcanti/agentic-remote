@@ -1,9 +1,11 @@
 import type {
   AgentMode,
   AgentProvider,
+  CreateSessionInput,
   ManagedSession,
   PendingPermission,
   RuntimeReasoningEffort,
+  SendMessageInput,
   UserInputReplyInput,
 } from '../shared/contracts.js'
 import { deliveryUncertaintyFromError } from '../shared/submission-error.js'
@@ -35,6 +37,8 @@ export interface SessionLaunchInput<Provenance extends object> {
   permissionPolicy: SessionPermissionPolicy
   folderTrust: SessionFolderTrustPolicy
   provenance: Provenance
+  /** Recheck immediately before the owner admits creation. */
+  assertActive?: () => void
 }
 
 export interface SessionPromptTarget {
@@ -53,6 +57,7 @@ export interface SessionPromptDelivery {
   outcome: 'sent' | 'steered' | 'queued'
   delivered: ManagedSession
   receipt?: PromptAcceptanceReceipt
+  queuedForFolderTrust?: true
 }
 
 interface SessionLauncherOptions<Provenance extends object> {
@@ -83,8 +88,11 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 function trustedFolderOf(permission: PendingPermission): string | undefined {
   if (permission.stale || permission.kind !== 'terminal' || permission.choiceCount !== 3) return undefined
   if (!permission.title.startsWith(FOLDER_TRUST_PREFIX)) return undefined
-  const [allow, stop, ...rest] = permission.options
-  if (rest.length || allow?.optionId !== 'terminal:allow' || allow.name !== 'Trust for this session'
+  const [allow, second, third] = permission.options
+  const stop = permission.options.length === 2 ? second
+    : permission.options.length === 3 && second?.optionId === 'terminal:trust-always' ? third
+      : undefined
+  if (allow?.optionId !== 'terminal:allow' || allow.name !== 'Trust for this session'
     || stop?.optionId !== 'terminal:stop') return undefined
   return permission.title.slice(FOLDER_TRUST_PREFIX.length).split('\n').map((part) => part.trim()).join('')
 }
@@ -119,8 +127,7 @@ export class SessionLauncher<Provenance extends object> {
       }
       requireFolderTrust(input.folderTrust)
       if (!input.provenance) throw new Error('provenance is required')
-      beginCreate()
-      const created = await this.host.createSession(input.computerId, {
+      const request: CreateSessionInput = {
         cwd: input.folder,
         ...(input.launchId !== undefined ? { launchId: input.launchId } : {}),
         provider: input.provider,
@@ -130,7 +137,13 @@ export class SessionLauncher<Provenance extends object> {
         ...(input.model ? { model: input.model } : {}),
         ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
         ...(input.contextTier ? { contextTier: input.contextTier } : {}),
-      })
+      }
+      const assertActive = input.assertActive
+      assertActive?.()
+      beginCreate()
+      const created = await (assertActive
+        ? this.host.createSession(input.computerId, request, assertActive)
+        : this.host.createSession(input.computerId, request))
       let session = created
       if (input.title !== undefined) {
         try {
@@ -160,12 +173,29 @@ export class SessionLauncher<Provenance extends object> {
   ): Promise<SessionPromptDelivery> {
     requireFolderTrust(target.folderTrust)
     const { session } = target
+    const send = (input: SendMessageInput) => {
+      target.assertActive?.()
+      return target.assertActive
+        ? this.host.sendMessage(session.computerId, session.id, input, target.assertActive)
+        : this.host.sendMessage(session.computerId, session.id, input)
+    }
+    const accepted = async (delivered: ManagedSession, outcome: SessionPromptDelivery['outcome']): Promise<SessionPromptDelivery> => {
+      if (delivered.queuedPrompts?.some((prompt) =>
+        prompt.folderTrustRequestId && prompt.content === content.trim() &&
+        !session.queuedPrompts?.some((previous) => previous.id === prompt.id)
+      )) {
+        // The owner accepted this message. Even if answering fails, the
+        // reader must not send a duplicate while the first copy is queued.
+        await this.trustFolder(target).catch(() => false)
+        return { outcome: 'queued', delivered, queuedForFolderTrust: true }
+      }
+      return { outcome, delivered }
+    }
     target.assertActive?.()
     if (options.deliveryId !== undefined) {
       if (options.steer) throw new Error('Identified root prompts use durable queue acceptance, not steering.')
       await this.trustFolder(target)
-      target.assertActive?.()
-      const delivered = await this.host.sendMessage(session.computerId, session.id, {
+      const delivered = await send({
         content, enqueue: true, deliveryId: options.deliveryId,
       })
       const receipt = delivered.promptReceipts?.find((entry) => entry.deliveryId === options.deliveryId)
@@ -179,31 +209,30 @@ export class SessionLauncher<Provenance extends object> {
     }
     if (options.steer) {
       try {
-        const delivered = await this.host.sendMessage(session.computerId, session.id, { content, enqueue: false })
-        return { outcome: 'steered', delivered }
+        const delivered = await send({ content, enqueue: false })
+        return accepted(delivered, 'steered')
       } catch (error) {
         // A possibly-delivered steer must never be sent a second time.
         if (deliveryUncertaintyFromError(error) !== false) throw error
-        target.assertActive?.()
-        const delivered = await this.host.sendMessage(session.computerId, session.id, { content, enqueue: true })
-        return { outcome: 'queued', delivered }
+        const delivered = await send({ content, enqueue: true })
+        return accepted(delivered, 'queued')
       }
     }
     await this.trustFolder(target)
-    target.assertActive?.()
     let delivered: ManagedSession
     try {
-      delivered = await this.host.sendMessage(session.computerId, session.id, { content, enqueue: true })
+      delivered = await send({ content, enqueue: true })
     } catch (error) {
       if (!(await this.trustFolder(target, this.trustWaitMs))) throw error
-      target.assertActive?.()
-      delivered = await this.host.sendMessage(session.computerId, session.id, { content, enqueue: true })
+      delivered = await send({ content, enqueue: true })
     }
-    return { outcome: session.status === 'running' ? 'queued' : 'sent', delivered }
+    return accepted(delivered, session.status === 'running' ? 'queued' : 'sent')
   }
 
-  answerPermission(session: SessionReference, requestId: string, optionId: string): Promise<ManagedSession> {
-    return this.host.replyPermission(session.computerId, session.id, requestId, { optionId })
+  answerPermission(session: SessionReference, requestId: string, optionId: string, assertActive?: () => void): Promise<ManagedSession> {
+    return assertActive
+      ? this.host.replyPermission(session.computerId, session.id, requestId, { optionId }, assertActive)
+      : this.host.replyPermission(session.computerId, session.id, requestId, { optionId })
   }
 
   answerUserInput(session: SessionReference, requestId: string, input: UserInputReplyInput): Promise<ManagedSession> {
@@ -234,16 +263,18 @@ export class SessionLauncher<Provenance extends object> {
     const { session } = target
     const deadline = Date.now() + waitMs
     for (;;) {
+      target.assertActive?.()
       const detail = await this.observeSession(session).catch(() => undefined)
+      target.assertActive?.()
       const permission = detail?.pendingPermission
       const folder = permission && trustedFolderOf(permission)
       // Only the session's own folder; all other permissions need an explicit answer.
       if (permission && folder && sameFolder(folder, detail.cwd || session.cwd)) {
-        target.assertActive?.()
-        await this.answerPermission(session, permission.requestId, 'terminal:allow')
+        await this.answerPermission(session, permission.requestId, 'terminal:allow', target.assertActive)
         this.options.onFolderTrusted?.(session, folder)
         const settled = Date.now() + this.trustWaitMs
         while (Date.now() < settled) {
+          target.assertActive?.()
           const next = await this.observeSession(session).catch(() => undefined)
           if (next?.pendingPermission?.requestId !== permission.requestId) break
           await delay(this.pollMs)

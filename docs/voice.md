@@ -2,7 +2,7 @@
 
 The microphone in a session composer and **Dictate to Oracle** turn speech into
 text you can edit before sending. Transcription runs on your own computers:
-the hub, or a paired computer you name. Oracle's spoken
+the hub, or a paired computer you select. Oracle's spoken
 [Conversation mode](oracle.md#conversation-mode) is separate and off by default.
 
 ## Live dictation
@@ -13,9 +13,8 @@ the text box while you speak; Stop leaves the final text about a second later,
 and Cancel takes the dictated words back out. The text box grows and keeps
 the newest words in view. Nothing is sent until you send it: Enter, or Send,
 while listening stops and sends the final words. The hub relays the stream to
-that computer (itself, or the one named by
-`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER`), which decodes it with the warm
-worker; audio and text stay in memory and are never logged.
+the selected transcription computer, which decodes it with the warm worker;
+audio and text stay in memory and are never logged.
 
 One live stream runs at a time per transcription computer. With that computer
 offline or on an older release, with another stream running, or in a browser
@@ -79,41 +78,41 @@ replace an installed copy that fails its integrity check: move
 
 Settings → Models → Speech to text lists every speech-to-text model this
 release runs, with its size, languages, licence, and whether the computer that
-transcribes has it installed or in use. Each card rates **Speed** and
-**Quality** in five steps and shows the numbers behind them: how long 10 s of
-speech takes there, and the share of words wrong on clean English and
-Portuguese speech, with noisy and interrupted clips scored apart.
+transcribes has it installed or in use. Each card shows the **Speed** and
+**Quality** the model's maker or packager published, with the test set, the
+hardware, and a link to the source. They are not measured on your computer:
+most were measured on datacenter GPUs at full precision, while this app runs
+int8 builds on the CPU. A model without a published figure says so; see
+[Speech-to-text models](design/speech-to-text-models.md) for the sources and
+how the figures were chosen.
 
-**Measure on <computer>** times the committed FLEURS clips through the same
-path a recording takes on that computer and keeps the result there. It runs
-one model at a time, waits while a recording or live dictation is being
-transcribed, and takes a few seconds for Parakeet. A model it has not
-measured says so instead of showing a number.
-Oracle voice's streaming recognizers are listed but not measured yet. To
-measure from a shell, run `node --import tsx scripts/measure-speech-models.ts`
-in a checkout with that computer's transcription settings; see
-[Speech-to-text models](design/speech-to-text-models.md).
+From 3.4 the same page downloads a model from its pinned source, switches
+recordings and live dictation to it without a restart (after any recording
+or dictation in progress ends), and deletes a model it downloaded. The
+choice is kept on the computer that transcribes, in
+`transcription/active-model.json` in its data directory; without it, the
+default model applies. Parakeet Ultra came with setup and stays.
 
 ## Transcribing on another computer
 
-By default the hub transcribes audio with the Parakeet model that setup installs. Set
-`AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` to the name or id of a paired computer
-to run transcription there instead:
-
-```bash
-AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER=workstation
-```
+By default the hub transcribes audio with the Parakeet model that setup installs.
+In **App settings → Oracle → Audio computers**, choose **Dictation and
+transcription** to use a paired computer instead. This setting is independent
+of the **Conversation** selection.
 
 The hub streams the recording to that computer's authenticated node API and
 keeps nothing on disk; only the transcript comes back. Sessions, uploads, and
-Knowledge are unaffected, and naming the hub's own computer matches the default.
+Knowledge are unaffected.
 
-- The engine and its model belong on the named computer, not the hub: a
-  hub that names another computer downloads and loads no model.
-- `setup` reads the assignment back from the environment file it replaces, so it
-  survives updates. Clear it by deleting the line and re-running setup.
-- An unpaired or offline computer fails the recording with a `503`; one on a
-  release without the endpoint reports a `409`.
+- The engine and model belong on the computer that transcribes. If a
+  delegating hub has not loaded its own engine, install the model there and
+  restart after switching transcription back to it.
+- The legacy `AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER` setting is imported once.
+  An ambiguous, missing, or previously detached pairing requires explicit
+  selection. Setup uses the saved owner after that.
+- Removing or replacing the selected computer stops forwarding audio, even if
+  the replacement keeps the same name. An offline computer or an older release
+  without the endpoint also fails explicitly rather than using another computer.
 - The hub forwards at most two recordings at a time and leaves the rest of the
   admission to that computer's engine.
 

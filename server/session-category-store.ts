@@ -294,6 +294,25 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     })
   }
 
+  /** A newly registered fork starts in its parent's category, when there is one. */
+  async inheritForkCategory(
+    computerId: string, parentId: string, childId: string, listed: (sessionKey: string) => boolean,
+  ): Promise<SessionCategoriesSnapshot> {
+    const parent = key(computerId, parentId)
+    const child = key(computerId, childId)
+    return this.lifecycle((state) => {
+      if (!listed(parent) || !listed(child) || this.departedComputers.has(computerId) ||
+          this.departedSessions.has(parent) || this.departedSessions.has(child) ||
+          state.categories.some(({ sessions }) => sessions.includes(child))) return false
+      const category = state.categories.find(({ sessions }) => sessions.includes(parent))
+      if (!category) return false
+      state.categories = applySessionCategoryChange(state.categories, {
+        type: 'move', categoryId: category.id, sessions: [child],
+      })
+      return true
+    })
+  }
+
   /** Clear and Recover: the replacement takes its predecessor's category and place. */
   async replaceSession(
     computerId: string,

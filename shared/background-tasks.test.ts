@@ -61,6 +61,13 @@ describe('running background agent detection', () => {
     expect(hasRunningBackgroundAgent(snapshot('agent', 'sync'))).toBe(false)
   })
 
+  it('uses the owner’s full roster when the visible tasks cannot tell whether an agent runs', () => {
+    const hiddenAgent = { ...snapshot('shell', 'background'), hasRunningBackgroundAgent: true }
+    expect(hasRunningBackgroundAgent(hiddenAgent)).toBe(true)
+    const staleVisibleAgent = { ...snapshot('agent', 'background'), hasRunningBackgroundAgent: false }
+    expect(hasRunningBackgroundAgent(staleVisibleAgent)).toBe(false)
+  })
+
   it('treats queued and running work of either kind as active', () => {
     for (const status of ['queued', 'running'] as const) {
       const active = snapshot('shell', 'sync')
@@ -192,17 +199,19 @@ describe('background task summaries', () => {
     expect(summarizeBackgroundTask(summarizeBackgroundTask(full()))).toEqual(summarizeBackgroundTask(full()))
   })
 
-  it('marks a list of summaries and keeps its counts', () => {
+  it('marks a list of summaries and keeps its counts and uncapped agent state', () => {
     const snapshot: BackgroundTaskSnapshot = {
       tasks: [full(), full({ id: 'shell-2', status: 'running', completedAt: undefined })],
       runningCount: 1,
       supported: true,
+      hasRunningBackgroundAgent: true,
     }
     const summarized = summarizeBackgroundTasks(snapshot)
     expect(summarized).toEqual({
       tasks: snapshot.tasks.map(summarizeBackgroundTask),
       runningCount: 1,
       supported: true,
+      hasRunningBackgroundAgent: true,
       summary: true,
     })
     // The full list is left as it was.

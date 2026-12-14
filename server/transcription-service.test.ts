@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ParakeetDecoder } from './parakeet-transcription.js'
+import { transcriptionDeadlineMs, type ParakeetDecoder } from './parakeet-transcription.js'
 import {
   ParakeetTimeoutError,
   ParakeetUnavailableError,
@@ -249,7 +249,7 @@ describe('LocalTranscriptionService engines', () => {
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 
-  it('admits one Parakeet recording beside the active one, refuses a third, and says it is busy until both finish', async () => {
+  it('admits one Parakeet recording beside the active one and refuses a third', async () => {
     const releases: Array<() => void> = []
     const engine = parakeet(async () => {
       await new Promise<void>((resolve) => { releases.push(resolve) })
@@ -257,25 +257,19 @@ describe('LocalTranscriptionService engines', () => {
     })
     const { dataDirectory, service } = await fixture({ parakeet: engine })
 
-    expect(service.busy).toBe(false)
     const first = service.transcribe(recording())
     const second = service.transcribe(recording())
     await vi.waitFor(() => expect(releases).toHaveLength(2))
-    expect(service.busy).toBe(true)
     await expect(service.transcribe(recording())).rejects.toMatchObject({
       statusCode: 429,
       message: 'Another audio recording is already being transcribed',
     })
-    // A refused recording is no work started.
-    expect(service.started).toBe(2)
     for (const release of releases) release()
 
     await expect(Promise.all([first, second])).resolves.toMatchObject([
       { transcript: 'queued fine', engine: 'parakeet' },
       { transcript: 'queued fine', engine: 'parakeet' },
     ])
-    expect(service.busy).toBe(false)
-    expect(service.started).toBe(2)
     expect(await jobsLeft(dataDirectory)).toEqual([])
   })
 
@@ -338,6 +332,54 @@ describe('LocalTranscriptionService engines', () => {
 
   it('still outwaits a recording from an older paired computer running its fallback', () => {
     expect(TRANSCRIPTION_TIMEOUT_MS).toBeGreaterThan(LONGEST_TRANSCRIPTION_MS + 600_000)
+  })
+
+  it('waits as long as the slowest model may take on the longest recording', () => {
+    expect(LONGEST_TRANSCRIPTION_MS).toBeGreaterThan(transcriptionDeadlineMs('nemotron-streaming', MAX_AUDIO_DURATION_SECONDS))
+  })
+})
+
+describe('LocalTranscriptionService and the model Settings chose', () => {
+  it('says it is busy while a recording is being transcribed', async () => {
+    let release = () => undefined as void
+    const worker = parakeet(async () => {
+      await new Promise<void>((resolve) => { release = resolve })
+      return decoded('done')
+    })
+    const { service } = await fixture({ parakeet: worker })
+    expect(service.busy).toBe(false)
+    const transcribing = service.transcribe(recording())
+    expect(service.busy).toBe(true)
+    await vi.waitFor(() => expect(worker.decode).toHaveBeenCalled())
+    expect(service.busy).toBe(true)
+    release()
+    await transcribing
+    expect(service.busy).toBe(false)
+  })
+
+  it('fails before converting anything while its worker has no model, saying why', async () => {
+    const worker = Object.assign(parakeet(async () => decoded('never')), {
+      unavailableReason: 'missing Parakeet model file: encoder.int8.onnx',
+    })
+    const { service, commands } = await fixture({ parakeet: worker })
+    await expect(service.transcribe(recording())).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining('Parakeet is unavailable (missing Parakeet model file: encoder.int8.onnx)'),
+    })
+    expect(commands).toEqual([])
+    expect(worker.decode).not.toHaveBeenCalled()
+  })
+
+  it('names the model chosen in Settings when it fails, and points back to Settings', async () => {
+    const worker = Object.assign(parakeet(async () => { throw new ParakeetUnavailableError('worker exited (SIGSEGV)') }), {
+      engineName: 'Zipformer English',
+    })
+    const { service } = await fixture({ parakeet: worker })
+    await expect(service.transcribe(recording())).rejects.toMatchObject({
+      statusCode: 503,
+      message: 'Zipformer English is unavailable (worker exited (SIGSEGV)). On the computer that transcribes, '
+        + 'choose another model in Settings → Models, or delete this one and download it again.',
+    })
   })
 })
 

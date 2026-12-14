@@ -1,4 +1,5 @@
 import type { AgentProvider, RuntimeReasoningEffort } from './contracts.js'
+import { MAX_AUDIO_OWNER_LABEL_LENGTH, type AudioOwnerSetting } from './audio-owners.js'
 import { notificationScopes, type NotificationScope } from './notifications.js'
 import { previewFeatureNames, type PreviewFeatures } from './feature-flags.js'
 
@@ -21,6 +22,8 @@ export const settingsProfileKeys = [
   'previewFeatures',
   'schedulerAllowAllForOracle',
   'displayName',
+  'transcriptionOwner',
+  'conversationOwner',
 ] as const
 
 export type SettingsProfileKey = (typeof settingsProfileKeys)[number]
@@ -94,6 +97,10 @@ export interface SettingsProfileValues {
   previewFeatures?: PreviewFeatures
   /** Unset is false. Still requires approval of each exact schedule proposal. */
   schedulerAllowAllForOracle?: boolean
+  /** Durable owner of recorded and live dictation audio. */
+  transcriptionOwner?: AudioOwnerSetting
+  /** Durable owner of Oracle Conversation audio. */
+  conversationOwner?: AudioOwnerSetting
 }
 
 export interface SettingsProfileSnapshot {
@@ -159,6 +166,41 @@ function parseRuntime(value: unknown): NewSessionRuntime | undefined {
   return { model, reasoningEffort, contextTier, mode }
 }
 
+function parseAudioOwner(value: unknown): AudioOwnerSetting | undefined {
+  if (!isRecord(value)) return undefined
+  if (
+    value.unavailable === true
+    && Object.keys(value).every((key) => key === 'unavailable' || key === 'legacyValue')
+    && typeof value.legacyValue === 'string'
+    && value.legacyValue.trim().length > 0
+    && value.legacyValue.length <= MAX_AUDIO_OWNER_LABEL_LENGTH
+  ) {
+    return { unavailable: true, legacyValue: value.legacyValue.trim() }
+  }
+  if (
+    Object.keys(value).every((key) =>
+      key === 'computerId'
+      || key === 'lifecycleGeneration'
+      || key === 'computerName')
+    && typeof value.computerId === 'string'
+    && value.computerId.length > 0
+    && value.computerId.length <= MAX_ID_LENGTH
+    && typeof value.lifecycleGeneration === 'string'
+    && value.lifecycleGeneration.length > 0
+    && value.lifecycleGeneration.length <= MAX_ID_LENGTH
+    && typeof value.computerName === 'string'
+    && value.computerName.trim().length > 0
+    && value.computerName.length <= MAX_AUDIO_OWNER_LABEL_LENGTH
+  ) {
+    return {
+      computerId: value.computerId,
+      lifecycleGeneration: value.lifecycleGeneration,
+      computerName: value.computerName.trim(),
+    }
+  }
+  return undefined
+}
+
 /**
  * Validates one setting. Objects are copied field by field, so nothing the
  * allowlist does not name can ride along into the profile.
@@ -176,6 +218,11 @@ export function parseSettingValue<K extends SettingsProfileKey>(
     value: parsed as NonNullable<SettingsProfileValues[K]>,
   })
   switch (key) {
+    case 'transcriptionOwner':
+    case 'conversationOwner': {
+      const owner = parseAudioOwner(value)
+      return owner ? valid(owner) : invalid('must identify one durable computer pairing')
+    }
     case 'schedulerAllowAllForOracle':
       return typeof value === 'boolean' ? valid(value) : invalid('must be true or false')
     case 'displayName': {
@@ -363,6 +410,9 @@ export function validateSettingsChanges(
     }
     const seq = change.seq === undefined ? {} : { seq: change.seq }
     if (change.value === null) {
+      if (key === 'transcriptionOwner' || key === 'conversationOwner') {
+        throw new SettingsRequestError(`Choose a computer for ${key} instead of clearing it`, 400)
+      }
       parsed.push({ key, value: null, baseRevision: change.baseRevision, ...seq })
       continue
     }
@@ -388,8 +438,12 @@ export function validateSettingsImport(
   return parsed
 }
 
-function sizeChecked(record: SettingsProfileRecord): SettingsProfileRecord {
-  if (new TextEncoder().encode(JSON.stringify(record.values)).length > SETTINGS_PROFILE_MAX_BYTES) {
+export function sizeChecked<T extends SettingsProfileRecord>(record: T): T {
+  // Both audio bindings have their own field limits. Seeding them must not
+  // make a previously valid settings profile too large to open or edit.
+  const budgeted = Object.fromEntries(Object.entries(record.values).filter(([key]) =>
+    key !== 'transcriptionOwner' && key !== 'conversationOwner'))
+  if (new TextEncoder().encode(JSON.stringify(budgeted)).length > SETTINGS_PROFILE_MAX_BYTES) {
     throw new SettingsRequestError(
       `Settings would exceed ${SETTINGS_PROFILE_MAX_BYTES / 1024} KB`,
       413,

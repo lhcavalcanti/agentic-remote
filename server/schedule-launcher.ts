@@ -21,7 +21,8 @@ export interface ScheduleProvenance {
 }
 export type ScheduleLauncherHost = SessionLauncherHost & Pick<ComputerManager,
   'listComputers' | 'validateSessionDirectory' | 'listBackgroundTasks' | 'providerRuntimeOptions'
-  | 'allocateScheduleWorktree' | 'readScheduleWorktree' | 'cleanupScheduleWorktree'>
+  | 'allocateScheduleWorktree' | 'readScheduleWorktree' | 'cleanupScheduleWorktree'
+> & Partial<Pick<ComputerManager, 'withComputerPairingExclusive' | 'tryWithComputerPairingExclusive'>>
 type LaunchPrimitives = Pick<SessionLauncher<ScheduleProvenance>,
   'createSession' | 'deliverPrompt' | 'observeSession' | 'reconcileLaunch' | 'cancelWithAck' | 'trustFolder'>
 
@@ -86,7 +87,29 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async launch(run: ScheduleRun, schedule: Schedule): Promise<void> {
-    this.assertNotAbandoned(run)
+    return this.withComputerPairingExclusive(run.computerId, () => this.launchExclusive(run, schedule))
+  }
+
+  async tryLaunch(run: ScheduleRun, schedule: Schedule, beginLaunch: () => Promise<ScheduleRun | undefined>) {
+    if (!this.host.tryWithComputerPairingExclusive) {
+      const launching = await beginLaunch()
+      return launching ? { completion: this.launch(launching, schedule) } : undefined
+    }
+
+    // The lock spans the durable write and owner calls. Only the write, or the
+    // immediate busy result, is awaited in the dispatcher's exclusive queue.
+    let admitted!: (started: boolean) => void
+    const admission = new Promise<boolean>((resolve) => { admitted = resolve })
+    const completion = this.host.tryWithComputerPairingExclusive(run.computerId, async () => {
+      const launching = await beginLaunch()
+      admitted(launching !== undefined)
+      if (launching) await this.launchExclusive(launching, schedule)
+    })
+    return await Promise.race([admission, completion.then(() => false)]) ? { completion } : undefined
+  }
+
+  private async launchExclusive(run: ScheduleRun, schedule: Schedule): Promise<void> {
+    this.assertBeforeCreate(run)
     const providerReason = scheduleProviderUnavailableReason(schedule.target.provider)
     if (providerReason) throw new ScheduleLaunchRefusedError(providerReason)
     const computer = this.host.listComputers().find((entry) => entry.id === run.computerId)
@@ -123,23 +146,24 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
         if (effort && !selected.reasoningEfforts.includes(effort)) throw new ScheduleLaunchRefusedError('Selected reasoning effort is not supported by this model')
         if (context && !selected.contextTiers.includes(context)) throw new ScheduleLaunchRefusedError('Selected context tier is not supported by this model')
       }
-      this.assertNotAbandoned(run)
+      this.assertBeforeCreate(run)
       folder = await this.host.validateSessionDirectory(run.computerId, schedule.target.folder)
-      this.assertNotAbandoned(run)
+      this.assertBeforeCreate(run)
       if (schedule.workspace === 'worktree') {
         const intent = {
           launchId: run.launchId, folder, root: schedule.target.worktreeRoot,
         }
         await this.store.changeRun(run.id, { worktreeIntent: intent })
-        this.assertNotAbandoned(run)
+        this.assertBeforeCreate(run)
         const worktree = await this.host.allocateScheduleWorktree(run.computerId, intent)
-        this.assertNotAbandoned(run)
+        this.assertBeforeCreate(run)
         await this.store.changeRun(run.id, { worktree })
         folder = worktree.path
       }
     } catch (error) {
       if (this.store.isLaunchAbandoned(run.launchId)) return
       if (this.store.getRun(run.id).worktreeIntent) {
+        this.assertNotAbandoned(run)
         const owned = await this.host.readScheduleWorktree(run.computerId, run.launchId).catch(() => undefined)
         if (this.store.isLaunchAbandoned(run.launchId)) return
         if (owned) await this.store.changeRun(run.id, { worktree: {
@@ -154,7 +178,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       }
       throw new ScheduleLaunchRefusedError(error instanceof Error ? error.message : 'The schedule workspace could not be prepared')
     }
-    this.assertNotAbandoned(run)
+    this.assertBeforeCreate(run)
     const launch = await this.sessions.createSession({
       computerId: run.computerId, launchId: run.launchId, folder,
       provider: schedule.target.provider, backend: 'sdk', model: schedule.target.model,
@@ -163,6 +187,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       permissionPolicy: schedule.target.permissionPolicy ?? 'ask',
       folderTrust: schedule.target.folderTrust ?? 'ask',
       title: scheduleSessionTitle(schedule, run.occurrenceAt), provenance: provenance(run, schedule),
+      assertActive: () => this.assertBeforeCreate(run),
     }).catch((error: unknown) => {
       const status = error && typeof error === 'object' && 'statusCode' in error ? Number(error.statusCode) : undefined
       const uncertainty = deliveryUncertaintyFromError(error)
@@ -176,28 +201,51 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       throw error
     })
     if (this.store.isLaunchAbandoned(run.launchId)) return
+    if (launch.session.computerId !== run.computerId ||
+        (launch.session.launchId && launch.session.launchId !== run.launchId)) {
+      throw new Error('Mismatched created session evidence')
+    }
     await this.store.changeRun(run.id, { sessionId: launch.session.id })
-    if (this.store.isLaunchAbandoned(run.launchId)) return
-    const current = this.store.getRun(run.id)
-    if (current.status === 'stopping' || !isInFlight(current)) return
     await this.deliver(run, schedule, launch.session)
   }
 
-  private async deliver(run: ScheduleRun, schedule: Schedule, session: ManagedSession): Promise<PromptAcceptanceReceipt> {
-    this.assertNotAbandoned(run)
+  private async deliver(
+    run: ScheduleRun, schedule: Schedule, session: ManagedSession, replacedSessionId?: string,
+  ): Promise<PromptAcceptanceReceipt> {
+    const assertActive = () => this.assertDeliveryActive(run, session, replacedSessionId)
+    assertActive()
     const delivery = await this.sessions.deliverPrompt({
-      session, folderTrust: schedule.target.folderTrust ?? 'ask', assertActive: () => this.assertNotAbandoned(run),
+      session, folderTrust: schedule.target.folderTrust ?? 'ask', assertActive,
     }, schedule.prompt, { deliveryId: `${run.launchId}:root` })
     if (!delivery.receipt || delivery.receipt.deliveryId !== `${run.launchId}:root` ||
         delivery.receipt.sessionId !== session.id) throw new Error('Missing or mismatched scheduled root-prompt receipt')
     if (this.store.isLaunchAbandoned(run.launchId)) return delivery.receipt
-    await this.store.changeRun(run.id, {
-      sessionId: session.id, rootPromptReceipt: delivery.receipt.promptId, rootPromptAcceptance: delivery.receipt,
-    })
+    const recorded = await this.store.recordRootDelivery(run.id, delivery.receipt, replacedSessionId)
+    if (recorded.sessionId !== session.id) throw new Error('The session binding changed; reconcile accepted delivery')
     return delivery.receipt
   }
 
-  async reconcile(run: ScheduleRun): Promise<ScheduleReconciliation> {
+  async reconcile(run: ScheduleRun, options?: { atDeadline: true }): Promise<ScheduleReconciliation> {
+    if (this.host.tryWithComputerPairingExclusive) {
+      const result = await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.reconcilePinned(run))
+      if (result) return result
+      // Another launch can hold the lock at this run's deadline. Observe the
+      // pinned session without recovering delivery or cleaning its worktree.
+      if (options?.atDeadline && (run.sessionId || run.rootPromptAcceptance)) {
+        try {
+          const observed = await this.reconcilePinned(run, 'observe')
+          if (observed.state === 'terminated' && this.currentPairing(run)) return observed
+        } catch { /* An incomplete observation is not termination evidence. */ }
+      }
+      return { state: 'deferred' }
+    }
+    return this.withComputerPairingExclusive(run.computerId, () => this.reconcilePinned(run))
+  }
+
+  private async reconcilePinned(run: ScheduleRun, mode: 'recover' | 'observe' = 'recover'): Promise<ScheduleReconciliation> {
+    if (!this.currentPairing(run)) {
+      return { state: 'unknown', error: 'Target pairing changed; recovery requires the pinned pairing' }
+    }
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
     const schedule = this.store.scheduleForRun(run.id)
     const providerReason = scheduleProviderUnavailableReason(schedule.target.provider)
@@ -230,10 +278,14 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       return { state: 'unknown', error: 'Mismatched session evidence' }
     }
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
+    const stopped = (details: Partial<ScheduleReconciliation>) => this.terminal(
+      run, { ...details, state: 'terminated', outcome: 'stopped' }, mode === 'recover',
+      mode === 'observe' ? 'Pairing is busy; worktree cleanup requires manual review' : undefined,
+    )
     if (launch.deleted) {
       // Deleting the session record does not prove its provider work stopped.
       if (launch.termination?.outcome === 'stopped' && launch.termination.sessionId === launch.sessionId) {
-        return this.terminal(run, { state: 'terminated', outcome: 'stopped', sessionId: launch.sessionId })
+        return stopped({ sessionId: launch.sessionId })
       }
       return { state: 'unknown', sessionId: launch.sessionId, error: SCHEDULE_DELETED_SESSION_REASON }
     }
@@ -249,32 +301,38 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       ...(receipt ? { rootPromptReceipt: receipt.promptId, rootPromptAcceptance: receipt } : {}),
     }
     if (launch.termination?.outcome === 'stopped' && launch.termination.sessionId === launch.sessionId) {
-      return this.terminal(run, { ...details, state: 'terminated', outcome: 'stopped' })
+      return stopped(details)
     }
     if (providerReason) return { ...details, state: 'unknown', error: providerReason }
+    if (mode === 'observe' && (!receipt?.outcome || receipt.outcome === 'unknown')) return { state: 'deferred' }
     let session = await this.sessions.observeSession({ computerId: run.computerId, id: launch.sessionId })
     this.assertNotAbandoned(run)
     if (session.id !== launch.sessionId || session.computerId !== run.computerId) {
       return { ...details, state: 'unknown', error: 'Mismatched session evidence' }
     }
-    await recordScheduleProvenance(this.registry, session, provenance(run, schedule))
-    if (run.status === 'stopping' || launch.stopping) return { ...details, state: 'stopping' }
-    if (schedule.target.folderTrust === 'auto-approve' && session.pendingPermission && !session.pendingPermission.stale &&
-        await this.sessions.trustFolder({ session, folderTrust: 'auto-approve', assertActive: () => this.assertNotAbandoned(run) })) {
-      this.assertNotAbandoned(run)
+    if (mode === 'recover') await recordScheduleProvenance(this.registry, session, provenance(run, schedule))
+    const ownerStopping = launch.stopping
+    const stopping = () => run.status === 'stopping' || ownerStopping || this.store.getRun(run.id).status === 'stopping'
+    if (stopping()) return { ...details, state: 'stopping' }
+    if (mode === 'recover' && schedule.target.folderTrust === 'auto-approve' && session.pendingPermission && !session.pendingPermission.stale &&
+        await this.sessions.trustFolder({
+          session, folderTrust: 'auto-approve', assertActive: () => this.assertDeliveryActive(run, session, expectedSession),
+        })) {
       session = await this.sessions.observeSession({ computerId: run.computerId, id: launch.sessionId })
+      if (stopping()) return { ...details, state: 'stopping' }
       if (session.id !== launch.sessionId || session.computerId !== run.computerId) {
         return { ...details, state: 'unknown', error: 'Mismatched session evidence' }
       }
     }
     if (this.needsInput(session)) return { ...details, state: 'needs-input' }
     if (!receipt) {
+      if (mode === 'observe') return { state: 'deferred' }
       // A positive owner binding permits idempotent root acceptance after a
       // crash between creation and delivery, never a second session launch.
-      receipt = await this.deliver(run, schedule, session)
+      receipt = await this.deliver(run, schedule, session, expectedSession)
       return {
         ...details, rootPromptReceipt: receipt.promptId, rootPromptAcceptance: receipt,
-        state: this.needsInput(session) ? 'needs-input' : 'running',
+        state: stopping() ? 'stopping' : this.needsInput(session) ? 'needs-input' : 'running',
       }
     }
     const summary = session.messages.findLast((message) => message.role === 'assistant' && !message.streaming)
@@ -286,6 +344,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
         !session.terminalQueueDispatchPending && !session.recoveryAcknowledgementPending &&
         !session.recoverySeedState && !session.queueState && !session.restartRecovery && !session.recovery) {
       const tasks = await this.host.listBackgroundTasks(run.computerId, launch.sessionId)
+      if (stopping()) return { ...details, state: 'stopping' }
       if (tasks.supported && tasks.runningCount === 0 && !tasks.tasks.some((task) => ['running', 'queued'].includes(task.status))) {
         // The open session can accept a user follow-up immediately after this
         // snapshot. Only an acknowledged stop fences future sends safely.
@@ -300,12 +359,67 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       (session.pendingUserInput && !session.pendingUserInput.stale))
   }
 
+  private withComputerPairingExclusive<T>(computerId: string, operation: () => Promise<T>): Promise<T> {
+    return this.host.withComputerPairingExclusive?.(computerId, operation) ?? operation()
+  }
+
   private assertNotAbandoned(run: ScheduleRun): void {
     if (this.store.isLaunchAbandoned(run.launchId)) throw new ScheduleLaunchRefusedError(SCHEDULE_ABANDONED_REASON)
+    this.assertCurrentPairing(run)
+  }
+
+  private assertBeforeCreate(run: ScheduleRun): void {
+    this.assertNotAbandoned(run)
+    const current = this.store.getRun(run.id)
+    if (!this.sameRun(run, current) || current.sessionId || current.rootPromptReceipt || current.rootPromptAcceptance) {
+      throw new Error('The run identity or its session binding changed; reconcile before launching')
+    }
+    if (!isInFlight(current) || current.status === 'stopping') {
+      throw Object.assign(new ScheduleLaunchRefusedError('The run is no longer active; session creation was not attempted'), {
+        uncertainDelivery: false,
+      })
+    }
+    if (current.status !== run.status || (current.status !== 'launching' && current.status !== 'pending')) {
+      throw new Error('The run state changed; reconcile before launching')
+    }
+  }
+
+  private assertDeliveryActive(run: ScheduleRun, session: ManagedSession, replacedSessionId?: string): void {
+    if (this.store.isLaunchAbandoned(run.launchId)) throw new Error(SCHEDULE_ABANDONED_REASON)
+    const current = this.store.getRun(run.id)
+    const boundSession = current.sessionId ?? current.rootPromptAcceptance?.sessionId
+    if (!this.sameRun(run, current) || !this.currentPairing(run) ||
+        !isInFlight(current) || current.status === 'stopping' ||
+        (boundSession && boundSession !== session.id && boundSession !== replacedSessionId) ||
+        session.computerId !== run.computerId || (session.launchId && session.launchId !== run.launchId)) {
+      // Creation may already have succeeded. Neither a stale delivery nor a
+      // deferred Stop proves the owning provider has terminated.
+      throw new Error('The run is no longer active for this session; reconcile before releasing its slot')
+    }
+  }
+
+  private sameRun(run: ScheduleRun, current: ScheduleRun): boolean {
+    return current.launchId === run.launchId && current.computerId === run.computerId &&
+      current.lifecycleGeneration === run.lifecycleGeneration
+  }
+
+  private currentPairing(run: ScheduleRun): boolean {
+    if (!run.lifecycleGeneration) return false
+    const computer = this.host.listComputers().find((entry) => entry.id === run.computerId)
+    return computer !== undefined && computer.lifecycleGeneration === run.lifecycleGeneration
+  }
+
+  private assertCurrentPairing(run: ScheduleRun): void {
+    if (!this.currentPairing(run)) {
+      throw new ScheduleTargetUnavailableError('Target pairing changed; retarget the schedule before delivery')
+    }
   }
 
   private async terminal(run: ScheduleRun, result: ScheduleReconciliation, fenced = true, cleanupReason?: string): Promise<ScheduleReconciliation> {
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
+    if (!this.currentPairing(run)) {
+      return { ...result, state: 'unknown', error: 'Target pairing changed; cleanup requires the pinned pairing' }
+    }
     if (this.store.scheduleForRun(run.id).workspace !== 'worktree') return result
     let owned = this.store.getRun(run.id).worktree
     if (!owned) {
@@ -325,6 +439,7 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       } } : { error: result.error ?? cleanupReason ?? 'The session remains open; worktree cleanup requires manual review' }),
     }
     if (this.store.isLaunchAbandoned(run.launchId)) return { state: 'terminated', outcome: 'interrupted', error: SCHEDULE_ABANDONED_REASON }
+    if (!this.currentPairing(run)) return deferred()
     try {
       const worktree = await this.host.cleanupScheduleWorktree(run.computerId, run.launchId)
       return worktree ? { ...result, worktree } : deferred()
@@ -347,8 +462,27 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
   }
 
   async stop(run: ScheduleRun): Promise<ScheduleStopAcknowledgement> {
+    // Admission may hold the computer lock for a different launch. A run
+    // with an accepted root can stop independently on its pinned owner.
+    if (run.sessionId && (run.rootPromptAcceptance
+      ? run.rootPromptAcceptance.state !== 'rejected'
+      : run.rootPromptReceipt !== undefined)) return this.stopPinned(run)
+    if (this.host.tryWithComputerPairingExclusive) {
+      const ack = await this.host.tryWithComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
+      if (ack) return ack
+      // The owner can already be running or holding the root while its reply
+      // holds the lock. A session binding lets Stop check without waiting.
+      if (run.sessionId) return this.stopPinned(run, true)
+      return { outcome: 'unknown' }
+    }
+    return this.withComputerPairingExclusive(run.computerId, () => this.stopPinned(run))
+  }
+
+  private async stopPinned(run: ScheduleRun, requireLiveEvidence = false): Promise<ScheduleStopAcknowledgement> {
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     const launch = await this.sessions.reconcileLaunch(run.computerId, run.launchId)
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     if (!launch || launch.launchId !== run.launchId) return { outcome: 'unknown' }
     const expectedSession = run.sessionId ?? run.rootPromptAcceptance?.sessionId
@@ -365,7 +499,19 @@ export class SessionScheduleLauncher implements ScheduleLauncher {
       if (result.worktree) await this.store.changeRun(run.id, { worktree: result.worktree })
       return { outcome: 'stopped', sessionId: launch.sessionId }
     }
-    await this.store.changeRun(run.id, { sessionId: launch.sessionId })
+    if (requireLiveEvidence && launch.sessionStatus !== 'running' && !launch.receipts.some((receipt) =>
+      receipt.deliveryId === `${run.launchId}:root` && receipt.sessionId === launch.sessionId &&
+      receipt.state !== 'rejected')) return { outcome: 'unknown' }
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
+    const receipt = expectedSession && expectedSession !== launch.sessionId
+      ? launch.receipts.find((entry) => entry.deliveryId === `${run.launchId}:root` &&
+        entry.sessionId === launch.sessionId && (!run.rootPromptReceipt || entry.promptId === run.rootPromptReceipt))
+      : undefined
+    await this.store.changeRun(run.id, {
+      sessionId: launch.sessionId,
+      ...(receipt ? { rootPromptAcceptance: receipt } : {}),
+    })
+    if (!this.currentPairing(run)) return { outcome: 'unknown' }
     const ack = await this.sessions.cancelWithAck({ computerId: run.computerId, id: launch.sessionId })
     if (this.store.isLaunchAbandoned(run.launchId)) return { outcome: 'unknown' }
     if (ack.sessionId !== launch.sessionId || ack.outcome !== 'stopped') return { outcome: 'unknown', sessionId: launch.sessionId }

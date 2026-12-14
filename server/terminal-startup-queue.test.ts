@@ -305,8 +305,9 @@ afterEach(async () => {
     for (const service of services.splice(0)) await service.stop()
   } finally {
     try {
-      await stopIsolatedTmuxServer(root)
+      if (root) await stopIsolatedTmuxServer(root)
     } finally {
+      root = ''
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
     }

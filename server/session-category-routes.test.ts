@@ -44,6 +44,7 @@ function fakeManager(extra: Record<string, unknown> = {}) {
   const events = new EventEmitter()
   return Object.assign(events, {
     captureComputerRegistration: () => () => true,
+    listComputers: () => [{ id: 'hub', name: 'Hub', isLocal: true, online: true }],
     listSessions: async () => [],
     ...extra,
   }) as unknown as ComputerManager & EventEmitter

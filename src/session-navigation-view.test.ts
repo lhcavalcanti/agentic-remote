@@ -3,6 +3,9 @@ import type { ComputerSummary, ManagedSession } from '../shared/contracts'
 import type { CollapsedCategoryShows } from '../shared/session-categories'
 import {
   categoryNewSession,
+  forkAncestorOf,
+  groupSessionForks,
+  pendingForkAnchor,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -24,6 +27,60 @@ const last: ManagedSession = {
   pendingUserInput: { requestId: 'question', question: 'Which file?', choices: ['One'], allowFreeform: true },
 }
 const grouped = new Map([['one', [first, hidden]], ['two', [last]]])
+
+describe('fork groups for visible Sessions rows', () => {
+  const child = (id: string, parent: ManagedSession): ManagedSession => ({
+    ...first, id, title: id,
+    forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: '2026-09-02T00:00:00Z' },
+  })
+
+  it('groups visible children by same-computer parent, preserving peer and child order', () => {
+    const secondFork = child('second fork', first)
+    const firstFork = child('first fork', first)
+    const grandchild = child('grandchild', firstFork)
+    const lookalike = { ...first, computerId: 'two' }
+    expect(groupSessionForks([secondFork, lookalike, first, firstFork, grandchild])).toEqual([
+      { session: lookalike, children: [] },
+      { session: first, children: [
+        { session: secondFork, children: [] },
+        { session: firstFork, children: [{ session: grandchild, children: [] }] },
+      ] },
+    ])
+    // Searching or closing can remove the parent from this view.
+    expect(groupSessionForks([lookalike, firstFork])).toEqual([
+      { session: lookalike, children: [] }, { session: firstFork, children: [] },
+    ])
+  })
+
+  it('keeps rows visible when malformed ancestry forms a cycle', () => {
+    const a = child('a', { ...first, id: 'b' })
+    const b = child('b', a)
+    expect(groupSessionForks([a, b])).toEqual([{ session: a, children: [] }, { session: b, children: [] }])
+  })
+
+  it('steps from the parent into the same forks shown beneath it', () => {
+    const fork = child('search prototype', first)
+    const roster = new Map([['one', [fork, hidden, first]]])
+    const { visible } = sessionNavigationView(computers, roster, {}, '', 'all')
+    expect(visible.map(({ id }) => id)).toEqual([hidden.id, first.id, fork.id])
+    expect(stepVisibleSession(visible, 'one:first', 1)).toEqual(fork)
+  })
+
+  it('recognizes an indirect own-descendant drop without following another computer', () => {
+    const fork = child('child', first)
+    const grandchild = child('grandchild', fork)
+    expect(forkAncestorOf([first, fork, last, grandchild], 'one:first', 'one:grandchild')).toBe(true)
+    expect(forkAncestorOf([first, fork, last, grandchild], 'two:last', 'one:grandchild')).toBe(false)
+  })
+
+  it('places a pending unrelated row before the whole family instead of inside it', () => {
+    const fork = child('pending-sibling', first)
+    const rows = groupSessionForks([first, last, fork])
+    expect(pendingForkAnchor(rows, 'one:pending-sibling')).toBe('one:first')
+    expect(pendingForkAnchor(rows, 'two:last')).toBe('two:last')
+    expect(pendingForkAnchor(rows, 'one:filtered')).toBeUndefined()
+  })
+})
 
 describe('shared session navigation view', () => {
   it('hides archived records from every roster count without treating them as deleted', () => {
@@ -362,6 +419,24 @@ describe('categories in the session navigation view', () => {
     expect(view.counts.hidden).toBe(2)
     expect(sessionNavigationView(computers, sessions, {}, '', 'all', { keys, shown: true }, undefined, { categories })
       .categories[0].sessions).toEqual([first, tucked, waiting])
+  })
+
+  it('does not count or reveal a hidden unread session with Include hidden off', () => {
+    const tucked = session('tucked')
+    const grouped = new Map([['one', [first, tucked]]])
+    const keys = new Set(['one:tucked'])
+    const sampleCategories = [lab([tucked])]
+    const view = (shown: boolean, categories: typeof sampleCategories) =>
+      sessionNavigationView(computers, grouped, {}, '', 'unread', { keys, shown }, keys, {
+        categories, revealedKey: 'one:tucked',
+      })
+
+    for (const categories of [[], sampleCategories]) {
+      expect(view(false, categories).visible).toEqual([])
+      expect(view(false, categories).counts).toMatchObject({ all: 1, hidden: 1, unread: 0 })
+      expect(view(true, categories).visible).toEqual([tucked])
+      expect(view(true, categories).counts).toMatchObject({ all: 2, hidden: 1, unread: 1 })
+    }
   })
 
   it('counts a computer\'s hidden sessions in categories among those it has in categories', () => {

@@ -13,6 +13,7 @@ export type StartingSession = PendingSessionCreation & {
   computerName: string
   /** When its creation was asked for, to say how long it has taken. */
   startedAt: number
+  pairingRetired?: boolean
 }
 
 function elapsedSeconds(startedAt: number, now: number): number {
@@ -72,7 +73,9 @@ export function SessionStart({
       on <strong>{start.computerName}</strong> in <code>{shortPath(start.cwd)}</code>.
     </>
   )
-  const kept = keptLine(held, drafted)
+  const kept = start.pairingRetired
+    ? (held || drafted ? 'Nothing held here will be sent. You can copy it before discarding this start.' : undefined)
+    : keptLine(held, drafted)
   return (
     <section
       aria-label="New session"
@@ -91,9 +94,9 @@ export function SessionStart({
             <p className="session-start__error">{start.failure}</p>
           </div>
           <div className="session-start__actions">
-            <button className="primary-button" onClick={onRetry} type="button">
+            {!start.pairingRetired && <button className="primary-button" onClick={onRetry} type="button">
               Try again
-            </button>
+            </button>}
             <button className="secondary-button" onClick={onDiscard} type="button">
               Discard
             </button>

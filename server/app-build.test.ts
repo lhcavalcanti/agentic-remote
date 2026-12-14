@@ -294,7 +294,7 @@ describe('Oracle voice app construction', () => {
       .toMatchObject({ statusCode: 200 })
     expect((await runtime.app.inject({
       method: 'POST',
-      url: '/api/transcriptions',
+      url: '/api/transcriptions/pinned',
       headers,
     })).statusCode)
       .not.toBe(404)
@@ -317,12 +317,14 @@ describe('Oracle voice app construction', () => {
         name: 'Hub',
         isLocal: true,
         online: true,
+        lifecycleGeneration: runtime.identity.lifecycleGeneration,
       },
       {
         id: 'speech-node',
         name: 'Speech node',
         isLocal: false,
         online: true,
+        lifecycleGeneration: 'speech-generation',
         voice: {
           available: true,
           sampleRate: ORACLE_VOICE_SAMPLE_RATE,
@@ -334,6 +336,17 @@ describe('Oracle voice app construction', () => {
         },
       },
     ])
+    const settings = runtime.settingsProfileStore!.snapshot()
+    await runtime.settingsProfileStore!.update({
+      conversationOwner: {
+        value: {
+          computerId: 'speech-node',
+          lifecycleGeneration: 'speech-generation',
+          computerName: 'Speech node',
+        },
+        baseRevision: settings.revision,
+      },
+    })
 
     expect(runtime.voiceConfig).toEqual({
       enabled: true,
@@ -371,7 +384,7 @@ describe('Oracle voice app construction', () => {
     expect(capability.statusCode).toBe(200)
     expect(capability.json()).toMatchObject({
       available: false,
-      reason: 'Configured voice computer "Missing node" is not paired.',
+      reason: '"Missing node" did not identify one paired computer. Choose it again.',
     })
   })
 })

@@ -82,17 +82,38 @@ export class BackgroundTaskTracker {
     return task && structuredClone(task)
   }
 
+  reportSdkRoster(
+    sessionId: string,
+    hasRunningBackgroundAgent: boolean,
+    replay: boolean,
+  ): BackgroundTaskSnapshot | undefined {
+    const previous = this.snapshots.get(sessionId)
+    if (!replay && previous?.hasRunningBackgroundAgent === hasRunningBackgroundAgent) return undefined
+    const next = {
+      ...(previous ?? backgroundTaskSnapshot([], true)),
+      hasRunningBackgroundAgent,
+      supported: true,
+    }
+    this.snapshots.set(sessionId, next)
+    return cloneSnapshot(next)
+  }
+
   replace(
     sessionId: string,
     tasks: BackgroundTask[],
     supported: boolean,
+    { retainSdkRoster = false }: { retainSdkRoster?: boolean } = {},
   ): BackgroundTaskUpdate {
-    const next = backgroundTaskSnapshot(tasks, supported)
     const previous = this.snapshots.get(sessionId)
+    const next = backgroundTaskSnapshot(tasks, supported)
+    if (retainSdkRoster && previous?.hasRunningBackgroundAgent !== undefined) {
+      next.hasRunningBackgroundAgent = previous.hasRunningBackgroundAgent
+    }
     const changed =
       !previous ||
       previous.supported !== next.supported ||
       previous.runningCount !== next.runningCount ||
+      previous.hasRunningBackgroundAgent !== next.hasRunningBackgroundAgent ||
       previous.tasks.length !== next.tasks.length ||
       previous.tasks.some(
         (task, index) => taskFingerprint(task) !== taskFingerprint(next.tasks[index]),

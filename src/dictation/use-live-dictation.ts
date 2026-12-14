@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AudioOwnerPin } from '../../shared/audio-owners'
 import type { DictationCapabilities } from '../../shared/dictation'
+import { getTranscriptionOwner } from '../api'
 import {
   beginSpan,
   cancelSpan,
@@ -16,6 +18,7 @@ import {
   type LiveDictationCallbacks,
 } from './live-dictation-client'
 import { caretLine } from './caret-line'
+import { createListeningLevelSource, type ListeningLevelSource } from './level'
 
 export type LiveDictationStatus = 'idle' | 'connecting' | 'listening' | 'finishing'
 
@@ -31,12 +34,13 @@ export type LiveDictationOutcome = 'finished' | 'cancelled' | 'failed'
 const FOLLOW_SLACK_PX = 8
 
 export interface LiveDictationClientLike {
-  start(): Promise<void>
+  start(owner?: AudioOwnerPin): Promise<void>
   stop(): Promise<void>
   cancel(): void
 }
 
 export interface LiveDictationDependencies {
+  captureOwner(): Promise<AudioOwnerPin | undefined>
   fetchCapabilities(): Promise<DictationCapabilities>
   createClient(callbacks: LiveDictationCallbacks): LiveDictationClientLike
   audioWorkletSupported(): boolean
@@ -53,13 +57,14 @@ export interface UseLiveDictationOptions {
   /** Stores the draft when dictation ends; tentative text never reaches it. */
   setDraft: (draft: string, selection?: [number, number]) => void
   /** Today's record-and-upload dictation. */
-  startFallback: () => void
+  startFallback: (owner: AudioOwnerPin | undefined) => void
   /** The composer's polite live region. */
   announce: (message: string) => void
   /** Shows a failure where the composer shows its other errors, so it is seen and stays. */
   onError: (message: string) => void
   /** Dictation ended, and how; called after any `setDraft`. */
   onEnd?: (outcome: LiveDictationOutcome) => void
+  measureListeningLevel?: boolean
   dependencies?: Partial<LiveDictationDependencies>
 }
 
@@ -67,6 +72,7 @@ export interface LiveDictation {
   status: LiveDictationStatus
   seconds: number
   tentativeWords: number
+  listeningLevel?: ListeningLevelSource
   /** What the text box shows while dictating: the draft with the dictated words in it. */
   draft: string | undefined
   start(): Promise<void>
@@ -87,6 +93,7 @@ interface Stream {
 }
 
 const defaultDependencies: LiveDictationDependencies = {
+  captureOwner: getTranscriptionOwner,
   fetchCapabilities: () => fetchDictationCapabilities(),
   createClient: (callbacks) => new LiveDictationClient(callbacks),
   audioWorkletSupported: () => typeof globalThis.AudioWorkletNode === 'function',
@@ -124,6 +131,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     optionsRef.current = options
   })
   const [status, setStatus] = useState<LiveDictationStatus>('idle')
+  const [listeningLevel, setListeningLevel] = useState<ListeningLevelSource>()
   const [seconds, setSeconds] = useState(0)
   const [view, setView] = useState<{ draft: string; tentativeWords: number }>()
   const streamRef = useRef<Stream | undefined>(undefined)
@@ -151,6 +159,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (streamRef.current === stream) streamRef.current = undefined
     stopTimer()
     setView(undefined)
+    setListeningLevel(undefined)
     setStatus('idle')
     setSeconds(0)
     if (result !== undefined && stream.span) {
@@ -257,13 +266,25 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     const stream: Stream = { text: '', ended: false }
     streamRef.current = stream
     setStatus('connecting')
+    let owner: AudioOwnerPin | undefined
     const fallback = (reason?: string) => {
       settle(stream, 'failed')
-      optionsRef.current.startFallback()
+      optionsRef.current.startFallback(owner)
       optionsRef.current.announce(reason ? `Recording instead. ${reason}` : 'Recording instead')
+    }
+    const fail = (error: unknown) => {
+      if (stream.ended) return
+      settle(stream, 'failed')
+      optionsRef.current.onError(error instanceof Error && error.message ? error.message : 'Live dictation could not start')
     }
     const deps: LiveDictationDependencies = { ...defaultDependencies, ...optionsRef.current.dependencies }
     if (!deps.microphoneSupported()) return fallback('This page cannot use the microphone')
+    try {
+      owner = await deps.captureOwner()
+    } catch (error) {
+      return fail(error)
+    }
+    if (stream.ended) return
     let capabilities: DictationCapabilities | undefined
     try {
       capabilities = await deps.fetchCapabilities()
@@ -275,7 +296,9 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (!capabilities.live) return fallback(capabilities.reason)
     if (!deps.audioWorkletSupported()) return fallback('This browser cannot stream audio')
 
+    const levelSource = optionsRef.current.measureListeningLevel ? createListeningLevelSource() : undefined
     const client = deps.createClient({
+      onLevel: levelSource?.publish,
       onText: ({ committed, tentative }) => {
         if (stream.ended) return
         const text = [committed, tentative].filter(Boolean).join(' ')
@@ -296,17 +319,17 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     })
     stream.client = client
     try {
-      await client.start()
+      await client.start(owner)
     } catch (error) {
       if (stream.ended) return
       if (error instanceof LiveDictationStartError && error.fallback) return fallback(error.message)
-      settle(stream, 'failed')
-      optionsRef.current.onError(error instanceof Error && error.message ? error.message : 'Live dictation could not start')
+      fail(error)
       return
     }
     if (stream.ended) return
     ensureSpan(stream)
     setView({ draft: stream.rendered!.draft, tentativeWords: 0 })
+    setListeningLevel(levelSource)
     setStatus('listening')
     const startedAt = performance.now()
     setSeconds(0)
@@ -351,6 +374,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     status,
     seconds,
     tentativeWords: view?.tentativeWords ?? 0,
+    listeningLevel: status === 'listening' ? listeningLevel : undefined,
     draft: view?.draft,
     start,
     stop,

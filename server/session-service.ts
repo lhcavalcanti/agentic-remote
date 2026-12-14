@@ -56,6 +56,7 @@ export interface SessionService {
   readMessages?(id: string, query: TranscriptPageQuery): TranscriptPage
   activateSession(id: string): Promise<SessionDetail>
   configureRetention?(id: string, input: SessionRetentionPatch): Promise<SessionDetail>
+  /** An internal admission fence, checked by the owner after creation preparation. */
   createSession(
     cwd: string,
     terminalBacked?: boolean,
@@ -66,6 +67,7 @@ export interface SessionService {
     contextTier?: 'default' | 'long_context',
     mode?: AgentMode,
     launchId?: string,
+    assertActive?: () => void,
   ): Promise<SessionDetail>
   uploadFile(
     sessionId: string,
@@ -137,6 +139,7 @@ export interface SessionService {
     question: string,
     earlier?: readonly SideQuestionExchange[],
   ): Promise<string>
+  forkManagedSession?(sessionId: string, input: ForkSessionInput): Promise<SessionDetail>
   /** A tool call's complete arguments and output, from the session's event log. */
   readActivityDetail?(sessionId: string, toolCallId: string): Promise<ActivityDetail>
   listBackgroundTasks(sessionId: string): Promise<BackgroundTaskSnapshot>
@@ -199,3 +202,4 @@ export interface SessionService {
     path?: string,
   ): Promise<WorkspaceSearchResponse>
 }
+import type { ForkSessionInput } from '../shared/session-fork.js'

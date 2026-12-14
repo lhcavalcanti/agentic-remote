@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { useRef, useState } from 'react'
+import type { PropsWithChildren } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ManagerAttachment, ManagerEvent, ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { formatProactivePrompt } from '../shared/manager-automatic'
 import type { VoiceCapabilities } from '../shared/oracle-voice'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../shared/feature-flags'
 import {
   cancelManager,
   editQueuedManagerMessage,
   getManager,
+  getTranscriptionOwner,
   removeQueuedManagerMessage,
   resetManager,
   resolveManagerConfirmation,
@@ -27,11 +30,13 @@ import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { HubSignInExpiredError } from './hub-sign-in'
+import { PreviewFeaturesContext } from './preview-features'
 
 vi.mock('./api', () => ({
   getManager: vi.fn(),
   editQueuedManagerMessage: vi.fn(),
   transcribeAudio: vi.fn(),
+  getTranscriptionOwner: vi.fn(async () => undefined),
   sendManagerMessage: vi.fn(),
   retryManagerMessage: vi.fn(),
   resolveManagerConfirmation: vi.fn(),
@@ -190,11 +195,20 @@ const empty: ManagerSnapshot = {
   managedSessions: [],
 }
 
-function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<typeof Harness>[0]> = {}) {
+function OraclePreview({ children }: PropsWithChildren) {
+  const preferences = { uiV2: true }
+  return <PreviewFeaturesContext.Provider value={{
+    hubFlags: defaultHubFeatureFlags, preferences,
+    effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+    set: () => undefined,
+  }}>{children}</PreviewFeaturesContext.Provider>
+}
+
+function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<typeof Harness>[0]> = {}, preview = false) {
   vi.mocked(getManager).mockResolvedValue(snapshot)
   const listeners = new Set<(event: ManagerEvent) => void>()
   const onOpenSession = vi.fn(() => true)
-  const onOpenSettings = vi.fn()
+  const onOpenSettings = vi.fn<Props['onOpenSettings']>()
   const props = {
     connectionEpoch: 1,
     subscribe: (listener: (event: ManagerEvent) => void) => {
@@ -207,7 +221,7 @@ function setup(snapshot: ManagerSnapshot = empty, overrides: Partial<Parameters<
     onOpenSettings,
     ...overrides,
   }
-  const view = render(<Harness {...props} />)
+  const view = render(<Harness {...props} />, { wrapper: preview ? OraclePreview : undefined })
   const emit = (event: ManagerEvent) => act(() => {
     for (const listener of listeners) listener(event)
   })
@@ -737,11 +751,17 @@ describe('ManagerAssistant', () => {
     expect(cancelManager).not.toHaveBeenCalled()
   })
 
-  it('shows the model and opens App settings to change it', async () => {
-    const { onOpenSettings } = setup({ ...empty, settings: { model: 'gpt-6-sol', reasoningEffort: 'high', defaultModel: 'hub-default' } })
+  it.each([false, true])('opens App settings from the Oracle model label (v2: %s)', async (preview) => {
+    const { onOpenSettings } = setup({
+      ...empty, settings: { model: 'gpt-6-sol', reasoningEffort: 'high', defaultModel: 'hub-default' },
+    }, {}, preview)
     await openPanel()
-    fireEvent.click(screen.getByRole('button', { name: 'Oracle model: gpt-6-sol · high. Change it in App settings' }))
-    expect(onOpenSettings).toHaveBeenCalled()
+    const editor = screen.getByRole('textbox', { name: 'Message Oracle' })
+    const model = screen.getByRole('button', { name: 'Oracle model: gpt-6-sol · high. Change it in App settings' })
+    const box = editor.closest('.manager-composer__row')
+    expect(box?.contains(model)).toBe(preview)
+    fireEvent.click(model)
+    expect(onOpenSettings.mock.lastCall?.[0]()).toBe(model)
   })
 
   it('says when the chosen model could not start', async () => {
@@ -917,7 +937,7 @@ describe('ManagerAssistant', () => {
     expect(screen.getByRole('button', { name: 'Oracle, working' })).toBeInTheDocument()
   })
 
-  it('re-renders only the rows that changed while a reply streams or a message is typed', async () => {
+  it.each([false, true])('re-renders only changed rows while streaming or typing (UI v2: %s)', async (preview) => {
     const at = (second: number) => `2026-11-12T01:00:0${second}.000Z`
     const history: ManagerMessage[] = [
       { id: 'u1', role: 'user', content: 'What is running?', createdAt: at(0), state: 'done' },
@@ -932,13 +952,32 @@ describe('ManagerAssistant', () => {
       },
       { id: 'u2', role: 'user', content: 'And the tests?', createdAt: at(4), state: 'running' },
     ]
-    const { emit } = setup({ ...empty, status: 'working', messages: history })
+    const { emit } = setup({ ...empty, status: 'working', messages: history }, {}, preview)
     const panel = await openPanel()
     expect(within(panel).getByText('running')).toBeInTheDocument()
+    const working = within(panel).queryByRole('img', { name: 'Oracle, working' })
+    const reply = within(panel).getByText('running').closest('.manager-message')!
+    const replyFace = reply.querySelector('[data-avatar="oracle"]')
+    if (preview) {
+      expect(working).toHaveAttribute('width', '48')
+      expect(replyFace).toHaveAttribute('width', '32')
+      expect(replyFace).toHaveAttribute('data-state', 'idle')
+      expect(within(reply as HTMLElement).getByText('Oracle', { exact: true })).toBeInTheDocument()
+    } else {
+      expect(working).not.toBeInTheDocument()
+      expect(replyFace).not.toBeInTheDocument()
+    }
     rendered.markdown.length = 0
     rendered.times.length = 0
 
     emit({ type: 'manager.delta', messageId: 'r2', content: 'Checking' })
+    if (preview) {
+      const stream = within(panel).getByText('Checking', { exact: true }).closest('[aria-busy="true"]') as HTMLElement
+      const face = stream.querySelector('[data-avatar="oracle"]')
+      expect(face).toHaveAttribute('width', '32')
+      expect(face).toHaveAttribute('data-state', 'idle')
+      expect(within(stream).getByText('Oracle', { exact: true })).toBeInTheDocument()
+    }
     emit({ type: 'manager.delta', messageId: 'r2', content: 'Checking the tests' })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Message Oracle' }), { target: { value: 'Also the docs' } })
     expect(within(panel).getByText('Checking the tests')).toBeInTheDocument()
@@ -949,6 +988,35 @@ describe('ManagerAssistant', () => {
     expect(within(panel).getByText(/Three sessions are/)).toBeInTheDocument()
     expect(rendered.markdown).toEqual(['Checking', 'Checking the tests', 'Three sessions are **running**.'])
     expect(rendered.times).toEqual([at(2)])
+  })
+
+  it('puts a face in the preview launcher without changing its unread button name', () => {
+    render(<OracleButton floating indicator={{ available: true, status: 'working', unread: true, queued: 0 }}
+      onToggle={() => undefined} open={false} />, { wrapper: OraclePreview })
+    const launcher = screen.getByRole('button', { name: 'Oracle, working, new reply' })
+    expect(launcher.querySelector('svg[data-avatar="oracle"]')).toHaveAttribute('width', '48')
+    expect(launcher.querySelector('.oracle-toggle__unread')).toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 'working', name: 'working', dot: 'work' },
+    { status: 'recovering', name: 'reconnecting', dot: 'work' },
+    { status: 'offline', name: 'offline', dot: 'off' },
+  ] as const)('uses the Orbit glyph and the $dot dot in v2 navigation while $status', ({ status, name, dot }) => {
+    render(<OracleButton navigation indicator={{ available: true, status, unread: true, queued: 0 }}
+      onToggle={() => undefined} open={false} />, { wrapper: OraclePreview })
+    const button = screen.getByRole('button', { name: `Oracle, ${name}, new reply` })
+    expect(button.querySelector('svg')).toHaveAttribute('width', '22')
+    expect(button.querySelector('[data-avatar="oracle"]')).toBeNull()
+    expect(button.querySelector(`.v2-state-dot--${dot}`)).toBeInTheDocument()
+    expect(button.querySelector('.oracle-toggle__unread')).toBeInTheDocument()
+  })
+
+  it('labels the v2 face as reconnecting while the voice connection recovers', async () => {
+    vi.mocked(useOracleConversation).mockReturnValue(conversationState('reconnecting'))
+    setup(empty, {}, true)
+    const panel = await openPanel()
+    expect(within(panel).getByRole('img', { name: 'Oracle, reconnecting' })).toBeInTheDocument()
   })
 
   it('keeps rows and their session links current when the app re-renders', async () => {
@@ -1655,6 +1723,8 @@ describe('ManagerAssistant', () => {
     })
 
     it('records, transcribes on the hub, and adds what was said to the message', async () => {
+      const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+      vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockResolvedValueOnce(owner)
       vi.mocked(transcribeAudio).mockResolvedValue({ transcript: 'what is running right now' } as Awaited<ReturnType<typeof transcribeAudio>>)
       setup()
       await openPanel()
@@ -1667,6 +1737,7 @@ describe('ManagerAssistant', () => {
       const file = vi.mocked(transcribeAudio).mock.calls[0][0]
       expect(file.type).toBe('audio/webm')
       expect(file.name).toBe('recording.webm')
+      expect(transcribeAudio).toHaveBeenCalledWith(file, owner)
       await waitFor(() => expect(input).toHaveValue('Quick one: what is running right now'))
       expect(track.stop).toHaveBeenCalled()
       expect(sendManagerMessage).not.toHaveBeenCalled()
@@ -1862,6 +1933,21 @@ describe('ManagerAssistant', () => {
       expect(transcribeAudio).not.toHaveBeenCalled()
     })
 
+    it('does not open the microphone after Oracle closes during the fallback owner lookup', async () => {
+      const owner = { computerId: 'original-voice', lifecycleGeneration: 'original-generation' }
+      const pendingOwner = deferred<typeof owner>()
+      vi.mocked(getTranscriptionOwner).mockResolvedValueOnce(owner).mockReturnValueOnce(pendingOwner.promise)
+      setup()
+      await openPanel()
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate to Oracle' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Dictate to Oracle' })).toBeDisabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Close Oracle' }))
+      expect(screen.queryByRole('dialog', { name: 'Oracle' })).not.toBeInTheDocument()
+
+      await act(async () => pendingOwner.resolve(owner))
+      expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+    })
+
     it('says so when the browser cannot record or the microphone is refused', async () => {
       vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
       setup()
@@ -1933,6 +2019,19 @@ describe('ManagerAssistant', () => {
         expect.anything(),
         { answerOnly: false },
       ))
+    })
+
+    it('shows the typed mode while v2 Conversation is active and updates it when Ask is selected', async () => {
+      vi.mocked(useOracleConversation).mockReturnValue(conversationState('listening'))
+      setup(empty, {}, true)
+      await openPanel()
+
+      const mode = screen.getByRole('group', { name: 'Oracle mode' })
+      const notice = screen.getByRole('note', { name: 'Conversation mode' })
+      expect(notice).toHaveTextContent('Conversation voice is Ask-only; typed messages use Delegate')
+      fireEvent.click(within(mode).getByRole('button', { name: 'Ask' }))
+      expect(notice).toHaveTextContent('Conversation voice is Ask-only; typed messages use Ask')
+      expect(mode).toHaveAccessibleDescription(notice.textContent!)
     })
 
     it('warns before start and while active that voice has no verified speaker boundary', async () => {

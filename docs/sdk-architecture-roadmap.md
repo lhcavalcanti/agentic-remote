@@ -4,7 +4,7 @@ Status: Proposed; planning only. Tracking issue: #212.
 
 This plan addresses deeper SDK integration and incremental architectural
 simplification. It does not authorize implementation, a default-backend change,
-a storage migration, or a native-app rewrite. [The application
+or a storage migration. [The application
 specification](app-spec.md) remains normative.
 
 The baseline is `main` at `4a1efb4`, after #197. Recheck the implementation and
@@ -27,8 +27,8 @@ not proof that a defect still exists.
 - Reduce unnecessary history copying and transport before considering a new
   database. SQLite is a possible later decision, not a prerequisite.
 - Keep one trusted-administrator hub and computer-local ownership. Multi-user
-  isolation, high availability, authentication redesign, permission-default
-  changes, and native-app implementation are outside this roadmap.
+  isolation, high availability, authentication redesign, and
+  permission-default changes are outside this roadmap.
 
 ## 2. What already exists
 
@@ -64,7 +64,6 @@ authenticated state, and authentication type.
 | #206 | Already implements read-only Skills/MCP surfaces on an unmerged UI stack. Reuse its eventual accepted contracts; do not create a competing resources API or panel. |
 | #196 and #191 | Change the workbench and reader layout. Coordinate UI extractions with their owners and the actual merged base; do not copy their unmerged branches into a refactor. |
 | #207, #208, and #169 | Track rename durability, task state, and intermittent terminal tests. Reassess their current status when relevant and keep actual bug fixes separate from mechanical extraction. |
-| #92 | Remains the native-client implementation tracker. The technology decision and device gate live in [the native-shell plan](native-shell.md). |
 
 Open issue/PR numbers are coordination references, not dependencies on unmerged
 code. Start each implementation PR from current `main`, or explicitly document
@@ -184,9 +183,9 @@ resynchronize or disconnect explicitly; they must not silently miss control
 state or create unbounded output buffers.
 
 R4 must cover both node-to-hub and hub-to-browser negotiation; cutting only the
-last hop leaves the hub bottleneck intact. Do not require all nodes, browsers,
-or native shells to upgrade simultaneously. R5 enables the new path only when
-both ends advertise it.
+last hop leaves the hub bottleneck intact. Do not require all nodes or browsers
+to upgrade simultaneously. R5 enables the new path only when both ends
+advertise it.
 
 ## 4. P0 evidence and release gates
 
@@ -317,4 +316,3 @@ lacks a usable structured equivalent.
 
 - [Copilot SDK/CLI compatibility](https://docs.github.com/en/copilot/how-tos/copilot-sdk/troubleshooting/compatibility)
 - [Using a specific local CLI](https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/local-cli)
-- [Native stack decision and device gate](native-shell.md#23-why-tauri-and-when-to-reconsider)

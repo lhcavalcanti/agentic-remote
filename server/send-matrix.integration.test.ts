@@ -455,9 +455,12 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
-  await stopIsolatedTmuxServer(root)
-  vi.unstubAllEnvs()
-  await rm(directory, { recursive: true, force: true })
+  try {
+    if (root) await stopIsolatedTmuxServer(root)
+  } finally {
+    vi.unstubAllEnvs()
+    if (directory) await rm(directory, { recursive: true, force: true })
+  }
 })
 
 describe('send matrix with the app’s real send options', () => {

@@ -1,5 +1,6 @@
 import { createHash, randomBytes as secureRandomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
+import type { AudioOwnerBinding } from '../shared/audio-owners.js'
 
 export const DEFAULT_VOICE_TICKET_TTL_MS = 30_000
 export const DEFAULT_MAX_VOICE_TICKETS = 64
@@ -11,10 +12,12 @@ export interface VoiceTicketClient {
 
 export interface ConsumedVoiceTicket {
   expiresAt: number
+  owner: AudioOwnerBinding
 }
 
-export interface IssuedVoiceTicket extends ConsumedVoiceTicket {
+export interface IssuedVoiceTicket {
   ticket: string
+  expiresAt: number
 }
 
 interface VoiceTicketStoreOptions {
@@ -50,11 +53,11 @@ export class VoiceTicketStore {
     }
   }
 
-  issue(client: VoiceTicketClient): string {
-    return this.issueWithExpiration(client).ticket
+  issue(client: VoiceTicketClient, owner: AudioOwnerBinding): string {
+    return this.issueWithExpiration(client, owner).ticket
   }
 
-  issueWithExpiration(client: VoiceTicketClient): IssuedVoiceTicket {
+  issueWithExpiration(client: VoiceTicketClient, owner: AudioOwnerBinding): IssuedVoiceTicket {
     const binding = normalizeClient(client)
     const now = this.now()
     this.prune(now)
@@ -69,6 +72,7 @@ export class VoiceTicketStore {
     this.outstanding.set(hash, {
       ...binding,
       expiresAt: now + this.ttlMs,
+      owner: { ...owner },
     })
     while (this.outstanding.size > this.maxOutstanding) {
       const oldest = this.outstanding.keys().next().value
@@ -100,7 +104,7 @@ export class VoiceTicketStore {
     ) {
       return undefined
     }
-    return { expiresAt: stored.expiresAt }
+    return { expiresAt: stored.expiresAt, owner: stored.owner }
   }
 
   private prune(now: number): void {

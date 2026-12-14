@@ -6,7 +6,9 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComputerSummary, ManagedSession } from '../shared/contracts'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../shared/feature-flags'
 import { CloseSessionDialog, RecentlyClosedDialog } from './RecentlyClosed'
+import { PreviewFeaturesContext } from './preview-features'
 
 afterEach(() => {
   cleanup()
@@ -110,6 +112,30 @@ const buttonNames = (container: HTMLElement) =>
   within(container).queryAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)
 
 describe('closing a session', () => {
+  it('names the session in the v2 close confirmation and focuses the reversible action', () => {
+    const preferences = { uiV2: true }
+    render(
+      <PreviewFeaturesContext.Provider value={{
+        hubFlags: defaultHubFeatureFlags, preferences,
+        effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+        set: vi.fn(),
+      }}>
+        <CloseSessionDialog
+          onCancel={vi.fn()}
+          onCloseSession={vi.fn()}
+          onDelete={vi.fn()}
+          recoverable
+          session={session('one', { title: 'Release review', queuedCount: 1 })}
+        />
+      </PreviewFeaturesContext.Provider>,
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Close “Release review”?' })
+    expect(dialog).toHaveTextContent('You can reopen it from Recently closed for 14 days.')
+    expect(dialog).toHaveTextContent('Its 1 queued message is discarded.')
+    expect(within(dialog).getByRole('button', { name: 'Close session' })).toHaveFocus()
+    expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeEnabled()
+  })
+
   it('offers a close that can be undone for 14 days, a permanent delete, and a way back', () => {
     const onCloseSession = vi.fn()
     const onDelete = vi.fn()

@@ -59,7 +59,7 @@ afterEach(async () => {
   // Otherwise cleanup unlinks a live socket and leaves discovery indeterminate.
   vi.unstubAllEnvs()
   try {
-    await stopIsolatedTmuxServer(tmuxRoot)
+    if (tmuxRoot) await stopIsolatedTmuxServer(tmuxRoot)
     if (stubbedServerPid !== undefined) {
       const pid = stubbedServerPid
       expect(
@@ -67,6 +67,7 @@ afterEach(async () => {
       ).toBe(false)
     }
   } finally {
+    tmuxRoot = ''
     stubbedServerPid = undefined
     await Promise.all(
       directories.splice(0).map((directory) =>

@@ -59,6 +59,28 @@ describe('KnowledgeStore', () => {
     await expect(restored.removeRoot(first.id)).resolves.toBe(false)
   })
 
+  it('writes rollback-readable roots and restores their pins from private metadata', async () => {
+    const directory = await temporaryDirectory()
+    const store = new KnowledgeStore(directory)
+    await store.initialize()
+    const owner = { computerId: 'fresh-route', computerName: 'development', lifecycleGeneration: 'pairing' }
+    const catalogRoot = await store.addRoot({ ...owner, path: '/home/user/notes', name: 'notes' })
+    const confinedRoot = await store.reserveRoot({
+      ...owner, path: '/home/user/project/notes', name: 'confined notes',
+    }, { confinementPath: '/home/user/project' })
+    await confinedRoot.finalize()
+
+    const catalog = JSON.parse(await readFile(path.join(directory, 'knowledge.json'), 'utf8'))
+    const metadata = JSON.parse(await readFile(path.join(directory, 'knowledge-confined.json'), 'utf8'))
+    expect(catalog.roots[0]).not.toHaveProperty('lifecycleGeneration')
+    expect(metadata.roots[0]).not.toHaveProperty('lifecycleGeneration')
+
+    const restored = new KnowledgeStore(directory)
+    await restored.initialize()
+    expect(restored.getRoot(catalogRoot.id)).toEqual(catalogRoot)
+    expect(restored.getRoot(confinedRoot.root.id)).toEqual(confinedRoot.root)
+  })
+
   it('persists the read confinement of a session-created root', async () => {
     const directory = await temporaryDirectory()
     const store = new KnowledgeStore(directory)

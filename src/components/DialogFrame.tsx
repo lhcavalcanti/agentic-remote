@@ -1,12 +1,36 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
 import { SignInExpiredNotice } from '../SignInExpiredNotice'
-import { innermostDialogFrame, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
+import { usePreviewFeature } from '../preview-features'
+import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
 
 const dialogFocusable =
   'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+
+const sheetQuery = '(max-width: 960px)'
+
+function subscribeSheetLayout(notify: () => void) {
+  const media = window.matchMedia?.(sheetQuery)
+  media?.addEventListener?.('change', notify)
+  return () => media?.removeEventListener?.('change', notify)
+}
+
+function isSheetLayout() {
+  return window.matchMedia?.(sheetQuery)?.matches ?? window.innerWidth <= 960
+}
+
+export function DialogActions({ className, primary, cancel }: {
+  className: string
+  primary: ReactNode
+  cancel: ReactNode
+}) {
+  const sheet = useSyncExternalStore(subscribeSheetLayout, isSheetLayout)
+  const primaryAction = <Fragment key="primary">{primary}</Fragment>
+  const cancelAction = <Fragment key="cancel">{cancel}</Fragment>
+  return <div className={className}>{sheet ? [cancelAction, primaryAction] : [primaryAction, cancelAction]}</div>
+}
 
 export function DialogFrame({
   title,
@@ -14,14 +38,18 @@ export function DialogFrame({
   onClose,
   children,
   className,
+  page = false,
 }: {
   title: string
-  eyebrow: string
+  eyebrow?: string
   onClose: () => void
   children: ReactNode
   className?: string
+  page?: boolean
 }) {
   const dialog = useRef<HTMLElement>(null)
+  const presentedAsPage = useRef(page)
+  const titleId = useId()
   // Read while rendering, before the dialog is committed, so this is whatever
   // opened it. Reading it from the effect instead named a field inside the
   // dialog that React had already focused, and handing the focus back to
@@ -32,11 +60,34 @@ export function DialogFrame({
       : null,
   )
   const [frame] = useState(() => Symbol('dialog frame'))
-  useLayoutEffect(() => openDialogFrame(frame), [frame])
-  const innermost = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame) === frame
+  useLayoutEffect(() => {
+    if (page) {
+      presentedAsPage.current = true
+      return
+    }
+    return openDialogFrame(frame)
+  }, [frame, page])
+  const topFrame = useSyncExternalStore(subscribeDialogFrames, innermostDialogFrame)
+  const innermost = topFrame === frame
   const signedOut = useSyncExternalStore(subscribeHubSignIn, hubSignInExpired)
+  const uiV2 = usePreviewFeature('uiV2')
+
+  useLayoutEffect(() => {
+    if (!page && uiV2 && innermost && dialog.current) {
+      return isolateDialogBackground(dialog.current, () => innermostDialogFrame() === frame)
+    }
+  }, [frame, innermost, page, uiV2])
 
   useEffect(() => {
+    if (!page) return
+    const surface = dialog.current
+    if (!surface?.contains(document.activeElement) && !innermostDialogFrame()) {
+      surface?.querySelector<HTMLHeadingElement>('.settings-navigation__title')?.focus({ preventScroll: true })
+    }
+  }, [page])
+
+  useEffect(() => {
+    if (page) return
     // The frame says `aria-modal`, which tells a reader the page behind it is
     // out of reach. Taking the focus, keeping Tab inside it, and handing the
     // focus back on the way out are what make that true rather than a claim.
@@ -121,6 +172,8 @@ export function DialogFrame({
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
+      // A page's caller owns focus return, even if it switched to a modal.
+      if (presentedAsPage.current) return
       const remaining = [
         ...document.querySelectorAll<HTMLElement>(
           '.dialog[aria-modal="true"]',
@@ -132,34 +185,41 @@ export function DialogFrame({
         remaining.focus()
       }
     }
-  }, [])
+  }, [opener, page])
 
+  const close = (
+    <button
+      aria-label={page ? 'Close settings' : 'Close'}
+      className={page ? 'icon-button v2-settings-page__close' : 'icon-button'}
+      onClick={onClose}
+      type="button"
+    >
+      <X size={20} />
+    </button>
+  )
   return (
-    <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
+    <div className={page ? 'v2-settings-surface' : 'dialog-backdrop'} role="presentation" onMouseDown={page ? undefined : onClose}>
       <section
-        aria-label={title}
-        aria-modal="true"
-        className={`dialog ${className || ''}`}
+        aria-label={page || !uiV2 ? title : undefined}
+        aria-labelledby={!page && uiV2 ? titleId : undefined}
+        aria-modal={page ? undefined : true}
+        className={page ? className : `dialog ${className || ''}`}
         onMouseDown={(event) => event.stopPropagation()}
         ref={dialog}
-        role="dialog"
+        role={page ? 'main' : 'dialog'}
         tabIndex={-1}
       >
-        <div className="dialog__header">
-          <div>
-            <p className="eyebrow">{eyebrow}</p>
-            <h2>{title}</h2>
+        {page ? close : (
+          <div className="dialog__header">
+            <div>
+              {!uiV2 && eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+              <h2 id={uiV2 ? titleId : undefined}>{title}</h2>
+              {uiV2 && eyebrow ? <p className="dialog__subtitle">{eyebrow}</p> : null}
+            </div>
+            {close}
           </div>
-          <button
-            aria-label="Close"
-            className="icon-button"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={20} />
-          </button>
-        </div>
-        {signedOut && innermost ? <SignInExpiredNotice placement="inline" /> : null}
+        )}
+        {signedOut && (page ? !topFrame : innermost) ? <SignInExpiredNotice placement="inline" /> : null}
         {children}
       </section>
     </div>

@@ -61,8 +61,8 @@ export function SessionActions({
               : null
             if (button && !button.disabled) {
               setOpen(false)
-              // A dialog opened by the action owns focus; don't pull it back.
-              if (!document.querySelector('[role="dialog"][aria-modal="true"]')) {
+              // An action that moves focus or opens a dialog owns the return path.
+              if (!event.defaultPrevented && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
                 triggerRef.current?.focus({ preventScroll: true })
               }
             }

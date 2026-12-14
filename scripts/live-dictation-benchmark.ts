@@ -24,6 +24,9 @@ import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import WebSocket from 'ws'
+import { audioOwnerBinding, sameAudioOwner } from '../shared/audio-owners.js'
+import type { ComputerSummary } from '../shared/contracts.js'
+import type { SettingsProfileSnapshot } from '../shared/settings-profile.js'
 import {
   DICTATION_PROTOCOL,
   encodeDictationAudioFrame,
@@ -174,6 +177,25 @@ const sleepUntil = async (time: number) => {
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
 }
 
+export async function pairBenchmarkNode(hubUrl: string, nodeUrl: string, token: string): Promise<void> {
+  const paired = await request(hubUrl, 'POST', '/api/computers', {
+    baseUrl: nodeUrl, token, name: NODE_NAME,
+  })
+  if (paired.status !== 201) throw new Error(`Pairing the node failed (${paired.status})`)
+  const { computer } = paired.body as { computer: ComputerSummary }
+  const owner = audioOwnerBinding(computer)
+  const profile = await request(hubUrl, 'GET', '/api/settings')
+  const revision = (profile.body as { settings?: SettingsProfileSnapshot } | undefined)?.settings?.revision
+  if (profile.status !== 200 || revision === undefined) throw new Error(`Reading hub settings failed (${profile.status})`)
+  const selected = await request(hubUrl, 'PATCH', '/api/settings', {
+    changes: { transcriptionOwner: { value: owner, baseRevision: revision } },
+  })
+  const saved = (selected.body as { settings?: SettingsProfileSnapshot } | undefined)?.settings?.values?.transcriptionOwner
+  if (selected.status !== 200 || !saved || !sameAudioOwner(owner, saved)) {
+    throw new Error(`Selecting the benchmark transcription computer failed (${selected.status})`)
+  }
+}
+
 /** Dictates one clip through the hub, in real time, and stops when it ends. */
 async function dictate(hubUrl: string, clip: Clip): Promise<StreamResult> {
   const ticket = await request(hubUrl, 'POST', '/api/dictation/tickets')
@@ -318,10 +340,7 @@ async function main(): Promise<void> {
     })
     apps.push(hub.app)
     const hubUrl = await listen(hub.app)
-    const paired = await request(hubUrl, 'POST', '/api/computers', {
-      baseUrl: nodeUrl, token: node.identity.token, name: NODE_NAME,
-    })
-    if (paired.status !== 201) throw new Error(`Pairing the node failed (${paired.status})`)
+    await pairBenchmarkNode(hubUrl, nodeUrl, node.identity.token)
     for (let attempt = 0; ; attempt += 1) {
       const capabilities = (await request(hubUrl, 'GET', '/api/dictation/capabilities')).body as { live?: boolean; reason?: string }
       if (capabilities.live) break

@@ -33,7 +33,7 @@ export function hasActiveBackgroundTasks(
 export function hasRunningBackgroundAgent(
   snapshot: BackgroundTaskSnapshot | undefined,
 ): boolean {
-  return Boolean(
+  return snapshot?.hasRunningBackgroundAgent ?? Boolean(
     snapshot?.tasks.some(
       (task) =>
         task.type === 'agent' &&
@@ -118,10 +118,12 @@ export function summarizeBackgroundTask(task: BackgroundTask): BackgroundTask {
 
 /** A task list as summaries; see `BackgroundTaskSnapshot.summary`. */
 export function summarizeBackgroundTasks(snapshot: BackgroundTaskSnapshot): BackgroundTaskSnapshot {
+  const { runningCount, supported, hasRunningBackgroundAgent } = snapshot
   return {
     tasks: snapshot.tasks.map(summarizeBackgroundTask),
-    runningCount: snapshot.runningCount,
-    supported: snapshot.supported,
+    runningCount,
+    supported,
+    ...(hasRunningBackgroundAgent === undefined ? {} : { hasRunningBackgroundAgent }),
     summary: true,
   }
 }

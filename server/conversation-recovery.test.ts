@@ -112,6 +112,11 @@ async function recoveryFixture(backend: 'sdk' | 'terminal') {
   return { directory, store, cleanup }
 }
 
+function sdkRecoveryService(store: SessionStore, sdkClient: CopilotClientLike): AgentService {
+  return new AgentService(store, sdkClient, async () => [], async () => undefined, undefined, undefined,
+    { has: async () => false, send: async () => false, cancel: async () => false })
+}
+
 function client(createSession: CopilotClientLike['createSession']): CopilotClientLike {
   return {
     start: async () => {},
@@ -282,7 +287,7 @@ describe('conversation recovery', () => {
       }
       return session
     }
-    const service = new AgentService(store, sdkClient)
+    const service = sdkRecoveryService(store, sdkClient)
     cleanup.service = service
     expect(store.list()[0].id).toBe('replacement')
 
@@ -719,7 +724,7 @@ describe('conversation recovery', () => {
     })
     const sdkClient = client(async () => session)
     sdkClient.resumeSession = vi.fn(async () => session)
-    const service = new AgentService(restarted, sdkClient)
+    const service = sdkRecoveryService(restarted, sdkClient)
     cleanup.store = restarted
     cleanup.service = service
 
@@ -763,7 +768,7 @@ describe('conversation recovery', () => {
     })
     const sdkClient = client(async () => session)
     sdkClient.resumeSession = vi.fn(async () => session)
-    const service = new AgentService(restarted, sdkClient)
+    const service = sdkRecoveryService(restarted, sdkClient)
     cleanup.store = restarted
     cleanup.service = service
 
@@ -811,7 +816,7 @@ describe('conversation recovery', () => {
     const session = sdkSession('replacement', prompts)
     const sdkClient = client(async () => session)
     sdkClient.resumeSession = vi.fn(async () => session)
-    const service = new AgentService(restarted, sdkClient)
+    const service = sdkRecoveryService(restarted, sdkClient)
     cleanup.store = restarted
     cleanup.service = service
 

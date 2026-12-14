@@ -68,6 +68,7 @@ const slowTests = [
   'server/doctor-cli.test.ts',
   'server/dreamer-app.test.ts',
   'server/dreamer-planner.test.ts',
+  'server/fast-tmux-guard.test.ts',
   'server/dreamer-routes.test.ts',
   'server/dreamer-schedule.test.ts',
   'server/dreamer-service.test.ts',
@@ -416,6 +417,7 @@ export default defineConfig(({ command, mode }) => {
           extends: true,
           test: {
             name: 'fast',
+            setupFiles: ['server/fast-project.setup.ts'],
             // No tmux, Copilot or Claude here, so files run side by side on half
             // the cores, leaving headroom for timing-sensitive tests.
             // AGENTIC_REMOTE_TEST_WORKERS overrides it; 1 restores serial runs.

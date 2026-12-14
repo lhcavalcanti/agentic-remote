@@ -18,6 +18,7 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
+import { allowFastTmuxShim } from './fast-tmux-guard.js'
 import {
   installedParakeetModelDirectory,
   PARAKEET_MODEL_FILES,
@@ -92,6 +93,7 @@ async function fixture(options: { devtunnel?: boolean; optional?: boolean; healt
   ].join('\n'))
   await stub('copilot', '[[ "$*" == --version ]] || exit 99\nprintf "Copilot CLI 1.0.0\\n"')
   await stub('tmux', 'exit 99')
+  allowFastTmuxShim(path.join(bin, 'tmux'))
   await stub('claude', '[[ "$*" == "auth status" ]] || exit 99\nprintf "%s\\n" "${TEST_CLAUDE:-{\\"loggedIn\\":true}}"')
   await stub('piper', 'exit 99')
   await writeFile(path.join(bin, 'uname'), [

@@ -2,6 +2,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { allowFastTmuxShim } from './fast-tmux-guard.js'
 import { waitForTerminalStartup } from './terminal-session.js'
 
 // A tmux that never answers stands in for one too slow to answer before the
@@ -15,6 +16,7 @@ describe('terminal startup deadline', () => {
     const tmux = path.join(directory, 'tmux')
     await writeFile(tmux, '#!/bin/sh\nexec sleep 30\n')
     await chmod(tmux, 0o755)
+    allowFastTmuxShim(tmux)
     originalPath = process.env.PATH
     process.env.PATH = `${directory}${path.delimiter}${originalPath ?? ''}`
   })

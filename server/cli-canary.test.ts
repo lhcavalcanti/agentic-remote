@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { allowFastTmuxShim } from './fast-tmux-guard.js'
 import {
   CliCanary,
   cliCanaryStateFile,
@@ -249,7 +250,9 @@ describe('createCliCanary', () => {
     await mkdir(bin)
     const copilot = path.join(bin, 'copilot')
     await writeFile(copilot, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n", { mode: 0o700 })
-    await writeFile(path.join(bin, 'tmux'), '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -V ]\n', { mode: 0o700 })
+    const shim = path.join(bin, 'tmux')
+    await writeFile(shim, '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -V ]\n', { mode: 0o700 })
+    allowFastTmuxShim(shim)
     vi.stubEnv('PATH', bin)
     return copilot
   }

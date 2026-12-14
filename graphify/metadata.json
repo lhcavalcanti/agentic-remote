@@ -887,6 +887,7 @@
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
     "docs/design/pairing-replacement.md": "25c1ff066786f096b3de5f16b783aa1c14cf86dc2a23818e7c2d11a72ecce11c",
     "docs/design/scheduler.md": "db826ad72e86f67df4768804424677eea7a1b5c0dd88d1c24cc3d0e4978e0a75",
+    "docs/design/sdk-first-sessions.md": "1ebfe8f3bcbb81a6d6932041c1591f7f4102a06bddbf7e027c9f4cb20b8a9f6c",
     "docs/design/session-manager.md": "f24bbfa4ab892cfff3be0158d9182ca3aebac4d888f5c16a3f0b56cd159cb85a",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
@@ -2109,6 +2110,7 @@
     "docs/design/oracle-proactive-inbox.md",
     "docs/design/pairing-replacement.md",
     "docs/design/scheduler.md",
+    "docs/design/sdk-first-sessions.md",
     "docs/design/session-manager.md",
     "docs/design/session-provenance.md",
     "docs/design/settings-profile.md",
@@ -2461,18 +2463,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "dfccc374d8e499c4f3fb19a1ae2d29ebb04ea84aaf1ce2942dc1d7298204f8da",
+    "GRAPH_REPORT.md": "fa53c1ba88b4dacfaa41a15d291053c021f6a6b7b4ffc02f427943277efd480f",
     "communities.json": "381e61f00c3eef29aa8c83f6131407728013cc9305f6ed3936217aacff9bfa9f",
-    "graph.html": "c578e1adb4c2bacd23fec273b9e5b10ed6f5dc48487c36c056f404e426e28eb4",
-    "graph.json": "5bf96700e169800d80f16f920ef31b6d09fc2a9a7dc2b8143667272b15ac5438"
+    "graph.html": "ccaa70fca9833f56a3d02429a54af51d36e345a2463c8adec53b7f237f23d500",
+    "graph.json": "272898772a78cf6fb55de4c6a9bd7d4616c560c096186751b6cde4848b689d6a"
   },
   "schema_version": 1,
-  "source_commit": "b85c71c9875df734613dedbfff32cd69c2da955a",
-  "source_fingerprint": "f478e18c7be1612838c9b488ce07da84997a6a2dcc2d56e96f81fd173668cdda",
-  "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
-  ]
+  "source_commit": "c2933142241bfa2d267dd4dffd19a54056301ebc",
+  "source_fingerprint": "65df5e44dae66ddafda60859bab12c4bb0baea0960d01813ea3f72bb87530548",
+  "working_tree_changes": []
 }

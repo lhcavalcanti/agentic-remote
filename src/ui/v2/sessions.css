@@ -593,6 +593,14 @@
     }
   }
 
+  @container compact-session-row (12rem <= inline-size < 15.5rem) {
+    :root[data-ui="v2"] .session-item:is(:hover, :focus-within)
+      .session-item__body:not(:has(> .session-origin-run-link))
+      .session-item__text--compact:has(.session-item__computer) {
+      inset-block-start: 1px;
+    }
+  }
+
   @container compact-session-row (inline-size < 12rem) {
     :root[data-ui="v2"] .session-item__where:has(.session-item__computer),
     :root[data-ui="v2"] .session-item__details:has(> .session-item__computer) {

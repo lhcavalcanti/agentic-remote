@@ -4259,9 +4259,11 @@ test.describe('v2-sessions narrow desktop', () => {
     }
   })
 
-  for (const [scheduled, inCategory] of [[false, true], [true, true], [false, false]] as const) {
+  for (const [scheduled, inCategory, sidebarWidth] of [
+    [false, true, 220], [true, true, 220], [false, false, 220], [false, true, 300],
+  ] as const) {
     for (const failed of [false, true]) {
-      test(`keeps narrow ${inCategory ? 'category' : 'computer group'} forks readable ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
+      test(`keeps narrow ${inCategory ? 'category' : 'computer group'} forks readable at ${sidebarWidth}px ${scheduled ? 'with' : 'without'} Run and ${failed ? 'recovery failure' : 'idle status'}`, async ({ page, baseURL }) => {
         const { state, rows } = narrowSessionForks(scheduled, failed, inCategory)
         const fixture = await setupWorkspaceFixture(page, {
           baseUrl: baseURL!, state, sessionForks: true, scheduler: { schedules: [], runs: [] },
@@ -4271,13 +4273,15 @@ test.describe('v2-sessions narrow desktop', () => {
           const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
           const section = list.getByRole('region', { name: inCategory ? 'Category Field guide' : rows[0]!.computerName, exact: true })
           const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
-          for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
-          await expect(resizer).toHaveAttribute('aria-valuenow', '220')
-          await page.addStyleTag({
-            content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
-          })
-          const scroll = list.locator('.session-list__scroll')
-          expect(await scroll.evaluate((el) => el.getBoundingClientRect().width - el.clientWidth)).toBe(17)
+          if (sidebarWidth === 220) {
+            for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+            await page.addStyleTag({
+              content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+            })
+            const scroll = list.locator('.session-list__scroll')
+            expect(await scroll.evaluate((el) => el.getBoundingClientRect().width - el.clientWidth)).toBe(17)
+          }
+          await expect(resizer).toHaveAttribute('aria-valuenow', String(sidebarWidth))
           for (const direction of ['ltr', 'rtl'] as const) {
             await list.evaluate((el, dir) => el.setAttribute('dir', dir), direction)
             for (const [level, session] of rows.entries()) {
@@ -4289,7 +4293,7 @@ test.describe('v2-sessions narrow desktop', () => {
               await expect(row.locator('time')).toHaveText('11:58 AM')
               await expect(run).toHaveCount(scheduled ? 1 : 0)
               for (const interaction of ['rest', 'hover', 'focus'] as const) {
-                const scene = `${direction}, level ${level}, ${interaction}`
+                const scene = `${sidebarWidth}px ${direction}, level ${level}, ${interaction}`
                 await page.mouse.move(0, 0)
                 await resizer.focus()
                 await row.scrollIntoViewIfNeeded()

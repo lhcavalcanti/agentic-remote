@@ -35,7 +35,7 @@ Cells read **CLI → embedding surface**. “Not exposed” means no public surf
 
 ### Copilot v1 → v2 boundary
 
-The [lockfile][sdk-lock] uses `@github/copilot-sdk` 1.0.34 ([deprecated][npm-v1]) and Claude Agent SDK 0.3.337. [Microsoft Copilot SDK 2.0.8][copilot-sdk-release] is the observed v2 baseline, not a pin for this proposal. Its default in-process Rust runtime has no crash isolation; the v2 package and **protocol 4** are separate versions. [#730's existing PRD][v2-prd] owns explicit spawned stdio, reshaped options/lifecycle RPCs, named-provider routing on resume, removed APIs, and preserving v1 behavior without rewriting state. Keep `COPILOT_SDK_BIN` separate from tmux `COPILOT_BIN`; after #730 verify each parity-critical operation against the actual negotiated runtime, especially experimental command/task/rewind APIs. [Migration guide][copilot-v2] · [Current client][copilot-client]
+The [baseline lockfile][sdk-lock] pins `@github/copilot-sdk` 1.0.34 ([deprecated][npm-v1]) and Claude Agent SDK 0.3.341. [Microsoft Copilot SDK 2.0.8][copilot-sdk-release] is the observed v2 baseline, not a pin for this proposal. Its default in-process Rust runtime has no crash isolation; the v2 package and **protocol 4** are separate versions. [#730's existing PRD][v2-prd] owns explicit spawned stdio, reshaped options/lifecycle RPCs, named-provider routing on resume, removed APIs, and preserving v1 behavior without rewriting state. Keep `COPILOT_SDK_BIN` separate from tmux `COPILOT_BIN`; after #730 verify each parity-critical operation against the actual negotiated runtime, especially experimental command/task/rewind APIs. [Migration guide][copilot-v2] · [Current client][copilot-client]
 
 ## What tmux does for Agentic Remote today
 
@@ -178,4 +178,4 @@ Codex stays in the research matrix only. If revisited, [app-server][codex-protoc
 [copilot-v2]: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/v2-breaking-changes.md
 [copilot-client]: ../../server/copilot-sdk-client.ts
 [npm-v1]: https://registry.npmjs.org/@github%2fcopilot-sdk/latest
-[sdk-lock]: ../../pnpm-lock.yaml
+[sdk-lock]: https://github.com/lhcavalcanti/agentic-remote/blob/46f87009e021d1c7c515c5c615715e7806da69d1/pnpm-lock.yaml

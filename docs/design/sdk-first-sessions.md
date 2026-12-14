@@ -92,7 +92,7 @@ Codex stays in the research matrix only. If revisited, [app-server][codex-protoc
 [reboot-spec]: ../app-spec.md#34-host-reboot-and-power-loss-recovery
 [backend-spec]: https://github.com/lhcavalcanti/agentic-remote/blob/8c4b7092ca5470e4479704f18952f5a28739ccf2/docs/app-spec.md#L313-L373
 [task-spec]: https://github.com/lhcavalcanti/agentic-remote/blob/8c4b7092ca5470e4479704f18952f5a28739ccf2/docs/app-spec.md#L437-L515
-[dialogs]: https://github.com/lhcavalcanti/agentic-remote/blob/8c4b7092ca5470e4479704f18952f5a28739ccf2/docs/app-spec.md#L1498-L1531
+[dialogs]: ../app-spec.md#5-questions-and-permissions
 [delivery]: https://github.com/lhcavalcanti/agentic-remote/blob/8c4b7092ca5470e4479704f18952f5a28739ccf2/docs/app-spec.md#L1888-L1943
 [invoke]: https://github.com/lhcavalcanti/agentic-remote/blob/8c4b7092ca5470e4479704f18952f5a28739ccf2/server/agent-service.ts#L7687-L7764
 [projection]: https://github.com/lhcavalcanti/agentic-remote/blob/8c4b7092ca5470e4479704f18952f5a28739ccf2/server/agent-service.ts#L10224-L10299

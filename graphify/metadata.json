@@ -887,7 +887,7 @@
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
     "docs/design/pairing-replacement.md": "25c1ff066786f096b3de5f16b783aa1c14cf86dc2a23818e7c2d11a72ecce11c",
     "docs/design/scheduler.md": "db826ad72e86f67df4768804424677eea7a1b5c0dd88d1c24cc3d0e4978e0a75",
-    "docs/design/sdk-first-sessions.md": "09b26e750c8438e672d9d144febd90b4bf30e2721a7bc736776969d70bfc1597",
+    "docs/design/sdk-first-sessions.md": "1ebfe8f3bcbb81a6d6932041c1591f7f4102a06bddbf7e027c9f4cb20b8a9f6c",
     "docs/design/session-manager.md": "f24bbfa4ab892cfff3be0158d9182ca3aebac4d888f5c16a3f0b56cd159cb85a",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
@@ -2463,14 +2463,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c257cf0fc8cd7b95ddb8f5f8af375a80f89edccb5305626edc4505f4f9343140",
+    "GRAPH_REPORT.md": "475ce9432aec7a54383de9d7315788ae3bb9d0f2b71969b746894d0f3ad4ab79",
     "communities.json": "381e61f00c3eef29aa8c83f6131407728013cc9305f6ed3936217aacff9bfa9f",
-    "graph.html": "922db3617bf44c4d201d1f1701ec5bb2a5a8755aba72a25ee6d455285f97044f",
-    "graph.json": "6422ad86a8edb5aaaa4d98298f28baacb8ae6517af2eca144046d44fcde8f64d"
+    "graph.html": "cdde6a88e46f4d9e7c6119b12d44d7de6883b71428f4c8becb70e10913e5302f",
+    "graph.json": "bb542ae75f96325bf908749179d61e15c36e4906b3f07b423ae9d924d077101a"
   },
   "schema_version": 1,
-  "source_commit": "4a1d0de3a1fac3bf3c46cd0d38ff271197b34a88",
-  "source_fingerprint": "d01dc43e3a47a495145a1413b3927ef9697adadfb6bf7db90813abc4a9c14c26",
+  "source_commit": "e51b2d84102a20ad33022b8fad5694eeb2f970f6",
+  "source_fingerprint": "6b036a4d63937b5f4dc6fb5d42a8d3e979827855d5a1c3f2d837a02627bde2ff",
   "working_tree_changes": [
     "docs/design/sdk-first-sessions.md"
   ]

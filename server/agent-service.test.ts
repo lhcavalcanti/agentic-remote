@@ -408,6 +408,7 @@ beforeEach(() => {
   vi.spyOn(TmuxTerminalSessionController.prototype, 'send').mockResolvedValue(false)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'capture').mockResolvedValue(undefined)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'cancel').mockResolvedValue(false)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'restart').mockResolvedValue(false)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'ownerStopped').mockResolvedValue(false)
 })
 

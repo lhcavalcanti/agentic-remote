@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rm,
   stat,
   symlink,
@@ -98,17 +99,33 @@ interface Result {
   output: string
 }
 
+async function shortGateTemp(): Promise<string> {
+  // Prefer disk-backed /var/tmp; the enclosing gate may expose only its TMPDIR.
+  for (const candidate of ['/var/tmp', tmpdir()]) {
+    try {
+      const prefix = path.join(await realpath(candidate), 'fg-')
+      if (Buffer.byteLength(path.join(`${prefix}XXXXXX`, 'tmp.XXXXXXXXXX', 'egress', 'sock')) < 108) {
+        return await mkdtemp(prefix)
+      }
+    } catch (error) {
+      if (!['EACCES', 'ENOENT', 'EROFS'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    }
+  }
+  throw new Error('No writable, short temporary directory for the gate fixture')
+}
+
 // A real GitHub-shaped remote on disk. The pull request head is only reachable
 // through refs/pull/7/head, which a plain clone does not fetch, so a gate that
 // tests anything but the exact SHA it was given cannot pass.
-async function fixture(): Promise<Fixture> {
-  const root = await mkdtemp(path.join(tmpdir(), 'full-gate-'))
+async function fixture(rootPrefix = 'full-gate-'): Promise<Fixture> {
+  const root = await mkdtemp(path.join(tmpdir(), rootPrefix))
   fixtures.push(root)
   const remotes = path.join(root, 'github')
   const origin = path.join(remotes, 'owner', 'name.git')
   const work = path.join(root, 'work')
   const bin = path.join(root, 'bin')
-  const temp = path.join(root, 'tmp')
+  const temp = await shortGateTemp()
+  fixtures.push(temp)
   const state = path.join(root, 'state')
   const home = path.join(root, 'home')
   const sandboxBin = path.join(root, 'sandbox-bin')
@@ -125,7 +142,7 @@ async function fixture(): Promise<Fixture> {
   const browserLibs = path.join(root, 'data', 'agentic-remote', 'gate-browser-libs')
   await mkdir(path.dirname(origin), { recursive: true })
   await Promise.all(
-    [bin, temp, state, home, sandboxBin, sandboxCalls, browsers].map((dir) =>
+    [bin, state, home, sandboxBin, sandboxCalls, browsers].map((dir) =>
       mkdir(dir, { recursive: true }),
     ),
   )
@@ -1012,7 +1029,8 @@ describe('agentic-remote-gate', () => {
   })
 
   it('runs every pull-request command in a credentialless sandbox', async () => {
-    const f = await fixture()
+    const f = await fixture(`full-gate-${'long-'.repeat(22)}`)
+    expect(Buffer.byteLength(f.root)).toBeGreaterThan(108)
     const credentials = {
       GH_TOKEN: 'gh-secret-token',
       GITHUB_TOKEN: 'github-secret-token',
@@ -1121,8 +1139,12 @@ describe('agentic-remote-gate', () => {
     // through the egress proxy, whose socket directory is read-only.
     const [install, rebuild, preflight, normal, production, browser] = corepack
     const egressDir = path.join(path.dirname(path.dirname(install.command[install.command.indexOf('--dir') + 1])), 'egress')
+    const egressSocket = path.join(egressDir, 'sock')
+    expect(Buffer.byteLength(egressSocket)).toBeLessThan(108)
+    expect(await realpath(f.temp)).toBe(f.temp)
     for (const { options, command } of [install, rebuild]) {
       expect(hasSequence(options, '--ro-bind', egressDir, egressDir)).toBe(true)
+      expect(command[command.indexOf('egress') + 1]).toBe(egressSocket)
       expect(command.indexOf('egress')).toBeGreaterThan(-1)
       expect(command.indexOf('egress')).toBeLessThan(command.indexOf('corepack'))
     }
@@ -1552,9 +1574,16 @@ describe('agentic-remote-gate', () => {
             '  fi',
             'done',
             'gitdir="$(sed -n "s/^gitdir: //p" .git)"',
-            'if [[ -n "$gitdir" ]] && ! (: >>"$gitdir/config") 2>/dev/null; then',
-            '  echo "GITDIR READONLY"',
+            'if [[ -z "$gitdir" || ! -f "$gitdir/config" ]]; then',
+            '  echo "GITDIR MISSING" >&2',
+            '  exit 1',
             'fi',
+            'echo "GITDIR PRESENT"',
+            'if (: >>"$gitdir/config") 2>/dev/null; then',
+            '  echo "GITDIR WRITABLE" >&2',
+            '  exit 1',
+            'fi',
+            'echo "GITDIR READONLY"',
             'if [[ -n "${HTTPS_PROXY:-}" ]]; then',
             '  proxy="${HTTPS_PROXY#http://}"; proxy="${proxy%/}"',
             `  for address in ${addresses.join(' ')}; do`,
@@ -1582,6 +1611,7 @@ describe('agentic-remote-gate', () => {
               expect(log, name).toMatch(new RegExp(`^PROXY ${address} HTTP/1\\.1 403 `, 'm'))
             }
           }
+          expect(log, name).toContain('GITDIR PRESENT')
           expect(log, name).toContain('GITDIR READONLY')
           expect(log, name).not.toMatch(/^PROXY .* 200 /m)
         }

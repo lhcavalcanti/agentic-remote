@@ -1,14 +1,106 @@
-import { execFile } from 'node:child_process'
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import childProcess, { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type { TestProject } from 'vitest/node'
 
 const execute = promisify(execFile)
 export const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
+const receiptVariable = 'AGENTIC_REMOTE_TEST_TMUX_RECEIPT'
 const refused = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
+const mocks = new Set<string>()
+
+export function allowFastTmuxMock(file: string): void {
+  mocks.add(realpathSync.native(file))
+}
+
+function scopedPath(searchPath: string, cwd: string, shim: string): string {
+  const entries = searchPath.split(path.delimiter)
+  for (const [index, directory] of entries.entries()) {
+    if (directory === shim) return searchPath
+    const candidate = `${path.isAbsolute(directory) ? directory : `${cwd}/${directory || '.'}`}/tmux`
+    try {
+      if (!statSync(candidate).isFile()) continue
+      accessSync(candidate, constants.X_OK)
+      if (mocks.has(realpathSync.native(candidate))) continue
+      entries.splice(index, 0, shim)
+      return entries.join(path.delimiter)
+    } catch (error) {
+      if (!['EACCES', 'ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    }
+  }
+  return searchPath
+}
+
+export function installFastTmuxWorker(): () => void {
+  delete process.env.TMUX
+  delete process.env.TMUX_PANE
+  const scope = process.env[scopeVariable]
+  if (!scope) throw new Error('Fast workers require a private tmux socket namespace.')
+  const shim = path.join(path.dirname(scope), 'bin')
+  const receiptName = `worker-${randomUUID()}.blocked`
+  const receipt = path.join(shim, receiptName)
+  // Attribute refusals to the suite that launched them, not parallel workers.
+  process.env[receiptVariable] = receiptName
+  const defaults = {
+    PATH: process.env.PATH,
+    TMUX_TMPDIR: scope,
+    [scopeVariable]: scope,
+    [receiptVariable]: receiptName,
+  }
+  function absoluteCwd(cwd?: string | null) {
+    if (!cwd) return process.cwd()
+    return path.isAbsolute(cwd) ? cwd : `${process.cwd()}/${cwd}`
+  }
+
+  const prototype = childProcess.ChildProcess.prototype as childProcess.ChildProcess & {
+    spawn(options: { cwd?: string | null; envPairs: string[] }): number
+  }
+  const spawn = prototype.spawn
+  prototype.spawn = function (options) {
+    for (const [name, value] of Object.entries(defaults)) {
+      if (value !== undefined && !options.envPairs.some((pair) => pair.startsWith(`${name}=`))) {
+        options.envPairs.push(`${name}=${value}`)
+      }
+    }
+    const index = options.envPairs.findIndex((pair) => pair.startsWith('PATH='))
+    if (index >= 0) {
+      options.envPairs[index] = `PATH=${scopedPath(options.envPairs[index].slice(5), absoluteCwd(options.cwd), shim)}`
+    }
+    return spawn.call(this, options)
+  }
+
+  function scopedOptions<O extends childProcess.CommonOptions>(options?: O) {
+    const env = { ...options?.env ?? process.env }
+    for (const [name, value] of Object.entries(defaults)) env[name] ??= value
+    const cwd = options?.cwd instanceof URL ? fileURLToPath(options.cwd) : options?.cwd
+    if (env.PATH !== undefined) env.PATH = scopedPath(env.PATH, absoluteCwd(cwd), shim)
+    return { ...options, env }
+  }
+
+  const { execFileSync, execSync, spawnSync } = childProcess
+  for (const [name, run] of [['execFileSync', execFileSync], ['spawnSync', spawnSync]] as const) {
+    Object.assign(childProcess, {
+      [name]: (file: string, args?: readonly string[] | childProcess.CommonOptions, options?: childProcess.CommonOptions) =>
+        Reflect.apply(run, childProcess, [file, Array.isArray(args) ? args : [],
+          scopedOptions((Array.isArray(args) ? options : args ?? options) as childProcess.CommonOptions | undefined)]),
+    })
+  }
+  childProcess.execSync = ((command: string, options?: childProcess.ExecSyncOptions) =>
+    execSync(command, scopedOptions(options))) as typeof execSync
+  syncBuiltinESMExports()
+
+  return () => {
+    if (!existsSync(receipt)) return
+    rmSync(receipt, { force: true })
+    throw new Error(refused)
+  }
+}
 
 async function survivingProcesses(scope: string, started: number, platform: NodeJS.Platform) {
   const uid = process.getuid?.()
@@ -69,11 +161,14 @@ export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}, platform = proc
     mkdirSync(socketRoot, { mode: 0o700 })
     mkdirSync(bin, { mode: 0o700 })
     writeFileSync(shim, `#!/bin/sh
-printf '.' >> "$0.blocked"
+receipt=\${AGENTIC_REMOTE_TEST_TMUX_RECEIPT:-tmux.blocked}
+case "$receipt" in *[!a-zA-Z0-9_.-]*|.*) receipt=tmux.blocked ;; esac
+printf '.' >> "\${0%/*}/$receipt"
 printf '%s\\n' '${refused}' >&2
 exit 126
 `, { mode: 0o700 })
     accessSync(shim, constants.X_OK)
+    allowFastTmuxMock(shim)
     // Detect transient socket-directory entries even if they are gone at close.
     utimesSync(socketRoot, 0, 0)
   } catch (error) {
@@ -92,6 +187,7 @@ exit 126
       TMUX_PANE: undefined,
       TMUX_TMPDIR: socketRoot,
       [scopeVariable]: socketRoot,
+      [receiptVariable]: 'tmux.blocked',
     },
     async finish() {
       let survivors = await survivingProcesses(socketRoot, started, platform)
@@ -105,7 +201,7 @@ exit 126
       }
       const empty = readdirSync(socketRoot).length === 0
       const touched = !empty || current.mtimeNs !== initial.mtimeNs
-      const blocked = existsSync(`${shim}.blocked`)
+      const blocked = readdirSync(bin).some((name) => name.endsWith('.blocked'))
       if (survivors.length) {
         const processes = survivors.map(({ pid, tmux }) => `surviving ${tmux ? 'tmux' : 'fast-test'} process ${pid}`)
         throw new Error(`Fast tests left ${processes.join(', ')}; retained ${socketRoot}`)

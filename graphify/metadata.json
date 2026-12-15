@@ -826,9 +826,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 311,
+  "communities": 321,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32928,
+  "edges": 32951,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1314,7 +1314,7 @@
     "server/claude-agent-service.test.ts": "0170c29f9be802b2b3ba3a61181cff344ac2cb610be8f7a2b7f60f2af198c9a1",
     "server/claude-agent-service.ts": "7302a8d30116cf7e0f20eb22805b83c913496313fef8bb3f3dc8500e09cba839",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
-    "server/cli-canary.test.ts": "9cac40dc4a71f423d56384c269e547459d48d98f5a12210088d25bf01b352867",
+    "server/cli-canary.test.ts": "01515a89b84d99b1a69c4c107725e10f7360b6f1fce9dcb15dd4e8ce7521de63",
     "server/cli-canary.ts": "1ab306ea62e008f9cff86beec56da20a3cd97d9c635a1bf93872f495c8589aad",
     "server/client-presence.test.ts": "4156229d662dde1df88836b312871cab546eff3b3cd1bf9b17c10d955f350fb4",
     "server/client-presence.ts": "1d9de4615f07ab546dd105fb2af5ed77635fce6bb718d176754608ebf051d2aa",
@@ -1340,7 +1340,7 @@
     "server/directory-browser.ts": "5d730a0c7bb9447c4308f744ed724af55d838c7e9f56fbdf89f403195142a26b",
     "server/display-name.test.ts": "c303e5620e0a83b20d1cb730a89c02066fd7d38e0513be388e96bbe0213914a9",
     "server/display-name.ts": "5928b5d512593ad4bd0e937fce116e8f1ad98fb4f04522e9982cd4249f2970d2",
-    "server/doctor-cli.test.ts": "267182599232ea3d191ac8cf5aaacaf037f528c5077cba41fe105d0bb877fdc3",
+    "server/doctor-cli.test.ts": "b3ca51ac0b5ff03b3eedf4d6390c2a41254d6435af62d7935595c05448c7831c",
     "server/dreamer-app.test.ts": "809b104164fadc67c6ed79f859c1bc24679804244c975b6fb200a2e7107a0a86",
     "server/dreamer-planner.test.ts": "9707276aa6a0f558f2972d0072cb86801e0f7b3c257594648afb5727373c1d2e",
     "server/dreamer-planner.ts": "9762d1a329379168c411adfdeead351660531141c8caa493c423c0e738ff98a6",
@@ -1358,9 +1358,9 @@
     "server/event-log.ts": "0af8190fc26af8285bda80666622e047d7180c1a4cedcc9aece35359782b99ec",
     "server/event-socket-heartbeat.ts": "b0f8f88c155b58fd4ebc9acb403e49f4571126cda94b5c176cbd9ce9065f7260",
     "server/event-socket-liveness.test.ts": "dcb02f343688815747f0bc21b905d529bc59170dc2eb710fe025c40135e114e1",
-    "server/fast-project.setup.ts": "291ead4c756ad4a814604be7b929ad9787ef256eca341701643264b2c119b7f1",
-    "server/fast-tmux-guard.test.ts": "f7495ee09e02bf841bb4c68923da597f411eb08330d16678bb1ab6ff024b8dfd",
-    "server/fast-tmux-guard.ts": "f40d220e8971ff50379df0170e5183ec37b9f6912140c7c4434695025352d63a",
+    "server/fast-project.setup.ts": "3390f848f65dbcadf16dd2faf9d26f99098226fe17052f63699fea6ad538a6f4",
+    "server/fast-tmux-guard.test.ts": "64155e4537d73602bc3ced0c232f5bd277ed53b8a4920068796f2a4cb8bc9b8c",
+    "server/fast-tmux-guard.ts": "a22c6104234b33d4614b239dc937272bb79cc0514a00abf2dceb6657d9a19480",
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
@@ -1627,15 +1627,15 @@
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "73979f9076baceeb3fb2abe29d3f02ca08fbab38e1292b1b0cb43921b3316ccc",
     "server/terminal-session.ts": "413a492abfacc71e8e0320fccf25afcc45643847ba690b6ded1bee1917465700",
-    "server/terminal-startup-deadline.test.ts": "236dceeab1df381f0e182b7a091622f9d0a8503612cbddd751953bad6d29e118",
+    "server/terminal-startup-deadline.test.ts": "91a7dbaa7bd05757707c8092e131ceeebc66db49868a92356ac77829d94fcb7d",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "321d717dda5957ee1b55363144635229050833d51933e4c1e9b34db99d7af598",
     "server/tmux-errors.integration.test.ts": "7e76d25294f06feb2ce5dbdc724cbcfa580a562e49d6b26bba7f50442d39ae1d",
     "server/tmux-errors.test.ts": "c670f890966cf2d20b792537dd43232ce50ac0a932273f21444b2dfc0b479136",
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
-    "server/tmux-fixture-root.test.ts": "60b325a9266eb40279561224bc0c3524b0287207899333922c711702a80a8236",
+    "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "dae36da1253bf03f1031cb4a97b586c168713e54bd6236b785317d17c0885722",
+    "server/tmux-socket-routing.test.ts": "621d27faae694463f59f2937a62b4405ce62b048087efebc1543ad0e22f1470b",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2062,7 +2062,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11295,
+  "nodes": 11299,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2469,15 +2469,22 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e3e97bee9b74c93ee7f227fbdf48e20fff3fe59da4dc2ca3caa4615bd5bee437",
-    "communities.json": "b81b5596de27b3a8d4a3770fa9c14f13eed0a02b443304271accfc0691081d86",
-    "graph.html": "fe89d7500cde41282ed4eaf001c22bde9d07ba32317c0c9f35a33bb8bef9d4dd",
-    "graph.json": "36fc0bc2c2e28c4256f48f4ee3331232414c02ee17e3e73debbd2ef45b338240"
+    "GRAPH_REPORT.md": "b7bc9b17d9f72da620f70c717c001203568b3f9e19996c99703dfd303b751a83",
+    "communities.json": "6ee31061386ee549e7bb1e10cb7f862e2d03dcfa63367872a15ed83ef72e7ffb",
+    "graph.html": "25423b06b98f61064f0bfb51c36703bd11eaf0edb35e7ccd29991a063b992408",
+    "graph.json": "28642f95ba3b8b3fe3a6f6ceb7bd9bac7f107a990c3f285af4002c74d7bd05ef"
   },
   "schema_version": 1,
-  "source_commit": "8a19a8043b32099f8a0662a79f7a60ddeb3bafa6",
-  "source_fingerprint": "712b2f5e3bdd6098a434bb86696eca5f7350ce712663b5951a721d03b0515ebc",
+  "source_commit": "22805c6c22c9c6c7a240eb0e392d5e0151926c5f",
+  "source_fingerprint": "1ec2a8f778813067fee09c0bac3fd1aa2c49bc34b0165bf9f9a8349352b8684a",
   "working_tree_changes": [
-    "server/full-gate.test.ts"
+    "server/cli-canary.test.ts",
+    "server/doctor-cli.test.ts",
+    "server/fast-project.setup.ts",
+    "server/fast-tmux-guard.test.ts",
+    "server/fast-tmux-guard.ts",
+    "server/terminal-startup-deadline.test.ts",
+    "server/tmux-fixture-root.test.ts",
+    "server/tmux-socket-routing.test.ts"
   ]
 }

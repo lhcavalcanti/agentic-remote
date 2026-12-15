@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { findActiveCopilotProcesses, findActiveCopilotSessions, stopActiveCopilotSession } from './active-sessions.js'
+import { allowFastTmuxMock } from './fast-tmux-guard.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
 import { TmuxTerminalSessionController } from './terminal-session.js'
@@ -53,6 +54,7 @@ else if (args[0] === 'send-keys') console.log('sent')
 else { process.stderr.write('end of fake launch\\n'); process.exitCode = 1 }
 `)
   await chmod(binary, 0o700)
+  allowFastTmuxMock(binary)
   vi.stubEnv('PATH', root)
   vi.stubEnv('TMUX_TMPDIR', root)
   vi.stubEnv('FAKE_TMUX_LOG', log)

@@ -40,6 +40,41 @@ it('keeps the socket namespace for async and sync children given a partial env',
   }
 })
 
+it('guards replacement PATHs without blocking registered fixture mocks', async () => {
+  const guard = fixture()
+  const hostBin = path.join(guard.root, 'synthetic-host-bin')
+  const mockBin = path.join(guard.root, 'fixture-bin')
+  for (const [directory, message] of [[hostBin, 'unapproved'], [mockBin, 'fixture']]) {
+    mkdirSync(directory)
+    writeFileSync(path.join(directory, 'tmux'), `#!/bin/sh\nprintf '%s\\n' '${message}'\n`, { mode: 0o700 })
+  }
+  const module = new URL('./fast-tmux-guard.ts', import.meta.url).href
+  const probe = `
+    import assert from 'node:assert/strict'
+    import { execFile, execFileSync, execSync } from 'node:child_process'
+    import { promisify } from 'node:util'
+    import { allowFastTmuxMock, installFastTmuxWorker } from ${JSON.stringify(module)}
+    const reportRefusal = installFastTmuxWorker()
+    const options = { env: { PATH: ${JSON.stringify(hostBin)} }, encoding: 'utf8', stdio: 'pipe' }
+    assert.throws(() => execFileSync('tmux', ['-V'], options), { status: 126 })
+    await assert.rejects(promisify(execFile)('tmux', ['-V'], options), { code: 126 })
+    allowFastTmuxMock(${JSON.stringify(path.join(mockBin, 'tmux'))})
+    options.env.PATH = ${JSON.stringify(`${mockBin}${path.delimiter}${hostBin}`)}
+    assert.equal(execFileSync('tmux', ['-V'], options).trim(), 'fixture')
+    assert.throws(reportRefusal, /blocked an unmocked tmux command/)
+    const shell = execSync('tmux -V 2>/dev/null || :', {
+      ...options, cwd: ${JSON.stringify(guard.root)}, env: { PATH: 'synthetic-host-bin' },
+    })
+    assert.equal(shell, '')
+    assert.throws(reportRefusal, /blocked an unmocked tmux command/)
+    reportRefusal()
+  `
+  execFileSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', probe], {
+    env: guard.env, stdio: 'pipe',
+  })
+  await guard.finish()
+})
+
 it('gives a worker its own short socket namespace instead of the inherited tmux route', async () => {
   const guard = fixture({
     ...process.env, TMUX: '/synthetic/live/socket,123,0', TMUX_PANE: '%9', TMUX_TMPDIR: '/synthetic/live',

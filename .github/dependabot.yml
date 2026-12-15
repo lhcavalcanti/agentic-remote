@@ -38,7 +38,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
-    open-pull-requests-limit: 5
+    # shell/ is a retained compatibility artifact that the gate never installs or
+    # builds (#742), and every version update for it has been declined. 0 turns
+    # off version updates; security updates have their own limit.
+    open-pull-requests-limit: 0
     groups:
       production-dependencies:
         dependency-type: production
@@ -50,7 +53,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
-    open-pull-requests-limit: 5
+    # Same as /shell above.
+    open-pull-requests-limit: 0
     groups:
       cargo-dependencies:
         patterns:

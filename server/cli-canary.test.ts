@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 
 async function temporaryDirectory(): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), 'cli-canary-test-'))
+  const directory = await mkdtemp(path.resolve(tmpdir(), 'cli-canary-test-'))
   directories.push(directory)
   return directory
 }

@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 
 async function fakeTmux() {
-  const root = await mkdtemp(path.join(tmpdir(), 'ar-socket-mock-'))
+  const root = await mkdtemp(path.resolve(tmpdir(), 'ar-socket-mock-'))
   roots.push(root)
   const log = path.join(root, 'commands.jsonl')
   const binary = path.join(root, 'tmux')

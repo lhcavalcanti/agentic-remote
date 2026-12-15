@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allowFastTmuxMock } from './fast-tmux-guard.js'
 import { waitForTerminalStartup } from './terminal-session.js'
 
@@ -12,7 +12,8 @@ describe('terminal startup deadline', () => {
   let originalPath: string | undefined
 
   beforeEach(async () => {
-    directory = await mkdtemp(path.join(tmpdir(), 'startup-deadline-test-'))
+    vi.stubEnv('TMPDIR', '.')
+    directory = await mkdtemp(path.resolve(tmpdir(), 'startup-deadline-test-'))
     const tmux = path.join(directory, 'tmux')
     await writeFile(tmux, '#!/bin/sh\nexec sleep 30\n')
     await chmod(tmux, 0o755)
@@ -22,6 +23,7 @@ describe('terminal startup deadline', () => {
   })
 
   afterEach(async () => {
+    vi.unstubAllEnvs()
     process.env.PATH = originalPath
     await rm(directory, { recursive: true, force: true })
   })

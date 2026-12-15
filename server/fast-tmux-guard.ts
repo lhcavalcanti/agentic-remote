@@ -1,6 +1,5 @@
 import childProcess, { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { accessSync, constants, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
@@ -10,8 +9,7 @@ import type { TestProject } from 'vitest/node'
 
 const execute = promisify(execFile)
 export const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
-const receiptVariable = 'AGENTIC_REMOTE_TEST_TMUX_RECEIPT'
-const fallbackReceipt = 'tmux.blocked'
+const receiptFile = 'tmux.blocked'
 const refused = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 const mocks = new Set<string>()
 
@@ -56,16 +54,16 @@ export function installFastTmuxWorker(): () => void {
   delete process.env.TMUX_PANE
   const scope = process.env[scopeVariable]
   if (!scope) throw new Error('Fast workers require a private tmux socket namespace.')
-  const shim = path.join(path.dirname(scope), 'bin')
-  const receiptName = `worker-${randomUUID()}.blocked`
-  const receipt = path.join(shim, receiptName)
-  // Attribute refusals to the suite that launched them, not parallel workers.
-  process.env[receiptVariable] = receiptName
+  const sharedBin = path.join(path.dirname(scope), 'bin')
+  // The shim records beside its executable, so attribution survives env changes.
+  const shim = mkdtempSync(path.join(sharedBin, 'worker-'))
+  linkSync(path.join(sharedBin, 'tmux'), path.join(shim, 'tmux'))
+  const inheritedPath = (process.env.PATH ?? '/usr/bin:/bin').split(path.delimiter)
+  process.env.PATH = [shim, ...inheritedPath.filter((entry) => entry !== sharedBin)].join(path.delimiter)
   const defaults = {
     PATH: process.env.PATH,
     TMUX_TMPDIR: scope,
     [scopeVariable]: scope,
-    [receiptVariable]: receiptName,
   }
   const prototype = childProcess.ChildProcess.prototype as childProcess.ChildProcess & {
     spawn(options: { envPairs: string[] }): number
@@ -104,9 +102,7 @@ export function installFastTmuxWorker(): () => void {
   syncBuiltinESMExports()
 
   return () => {
-    const suiteRefused = takeReceipt(receipt)
-    const untaggedRefusal = takeReceipt(path.join(shim, fallbackReceipt))
-    if (suiteRefused || untaggedRefusal) throw new Error(refused)
+    if (takeReceipt(path.join(shim, receiptFile))) throw new Error(refused)
   }
 }
 
@@ -169,9 +165,7 @@ export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}, platform = proc
     mkdirSync(socketRoot, { mode: 0o700 })
     mkdirSync(bin, { mode: 0o700 })
     writeFileSync(shim, `#!/bin/sh
-receipt=\${${receiptVariable}:-${fallbackReceipt}}
-case "$receipt" in *[!a-zA-Z0-9_.-]*|.*) receipt=${fallbackReceipt} ;; esac
-printf '.' >> "\${0%/*}/$receipt"
+printf '.' >> "$0.blocked"
 printf '%s\\n' '${refused}' >&2
 exit 126
 `, { mode: 0o700 })
@@ -195,7 +189,6 @@ exit 126
       TMUX_PANE: undefined,
       TMUX_TMPDIR: socketRoot,
       [scopeVariable]: socketRoot,
-      [receiptVariable]: fallbackReceipt,
     },
     async finish() {
       let survivors = await survivingProcesses(socketRoot, started, platform)
@@ -209,7 +202,8 @@ exit 126
       }
       const empty = readdirSync(socketRoot).length === 0
       const touched = !empty || current.mtimeNs !== initial.mtimeNs
-      const blocked = readdirSync(bin).some((name) => name.endsWith('.blocked'))
+      const blocked = readdirSync(bin, { withFileTypes: true }).some((entry) =>
+        entry.name === receiptFile || (entry.isDirectory() && existsSync(path.join(bin, entry.name, receiptFile))))
       if (survivors.length) {
         const processes = survivors.map(({ pid, tmux }) => `surviving ${tmux ? 'tmux' : 'fast-test'} process ${pid}`)
         throw new Error(`Fast tests left ${processes.join(', ')}; retained ${socketRoot}`)

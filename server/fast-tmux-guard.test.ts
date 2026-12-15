@@ -84,6 +84,23 @@ it('guards replacement PATHs without blocking registered fixture mocks', async (
   await guard.finish()
 })
 
+it('does not attribute an untagged refusal to a different worker', async () => {
+  const guard = fixture()
+  const module = new URL('./fast-tmux-guard.ts', import.meta.url).href
+  const runWorker = (body: string) => execFileSync(process.execPath, [
+    '--import', import.meta.resolve('tsx'), '--input-type=module', '-e', `
+      import { execSync } from 'node:child_process'
+      import { installFastTmuxWorker } from ${JSON.stringify(module)}
+      const reportRefusal = installFastTmuxWorker()
+      ${body}
+    `,
+  ], { env: guard.env, stdio: 'pipe' })
+
+  runWorker("execSync('unset AGENTIC_REMOTE_TEST_TMUX_RECEIPT; tmux -V 2>/dev/null || :')")
+  runWorker('reportRefusal()')
+  await expect(guard.finish()).rejects.toThrow(/blocked an unmocked tmux command/)
+})
+
 it('gives a worker its own short socket namespace instead of the inherited tmux route', async () => {
   const guard = fixture({
     ...process.env, TMUX: '/synthetic/live/socket,123,0', TMUX_PANE: '%9', TMUX_TMPDIR: '/synthetic/live',

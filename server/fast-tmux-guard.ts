@@ -1,5 +1,5 @@
 import childProcess from 'node:child_process'
-import { accessSync, constants, copyFileSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, appendFileSync, constants, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -33,13 +33,14 @@ function resolveExecutable(file: string, searchPath: string, cwd: string) {
   }
 }
 
-export function installFastTmuxGuard(): () => void {
+export function installFastTmuxGuard(worker?: { directory: string; lifetimeFd?: number }): () => void {
   accessSync(blocker, constants.X_OK)
   const tempRoot = realpathSync(tmpdir())
   if (tempRoot.includes(path.delimiter) || blockerDirectory.includes(path.delimiter)) {
     throw new Error('The fast tmux guard requires paths that do not contain the PATH delimiter.')
   }
-  const directory = mkdtempSync(path.join(tempRoot, 'fast-tmux-guard-'))
+  const directory = worker ? path.join(worker.directory, 'recorder') : mkdtempSync(path.join(tempRoot, 'fast-tmux-guard-'))
+  if (worker) mkdirSync(directory, { recursive: true })
   const recorder = path.join(directory, 'tmux')
   const receipt = `${recorder}.blocked`
   const guardPath = `${directory}${path.delimiter}${blockerDirectory}`
@@ -48,7 +49,7 @@ export function installFastTmuxGuard(): () => void {
     accessSync(recorder, constants.X_OK)
     writeFileSync(receipt, '', { mode: 0o600 })
   } catch (error) {
-    rmSync(directory, { recursive: true, force: true })
+    if (!worker) rmSync(directory, { recursive: true, force: true })
     throw new Error('The fast tmux guard requires a writable, executable TMPDIR.', { cause: error })
   }
   const originalPath = process.env.PATH
@@ -61,6 +62,7 @@ export function installFastTmuxGuard(): () => void {
     if (executable && shims.has(executable.file)) return executable.file
     const error = new Error(blocked)
     firstAttempt ??= error
+    appendFileSync(receipt, '.')
     throw error
   }
 
@@ -78,9 +80,16 @@ export function installFastTmuxGuard(): () => void {
     return `${guardPath}${path.delimiter}${searchPath}`
   }
 
+  function guardedStdio(stdio?: childProcess.StdioOptions): childProcess.StdioOptions | undefined {
+    if (worker?.lifetimeFd === undefined) return stdio
+    const descriptors = typeof stdio === 'string' ? [stdio, stdio, stdio] : [...stdio ?? []]
+    while (descriptors.length < 3) descriptors.push('pipe')
+    return [...descriptors, worker.lifetimeFd]
+  }
+
   // Node's async exec, execFile, fork and spawn converge at this dispatch.
   const prototype = childProcess.ChildProcess.prototype as childProcess.ChildProcess & {
-    spawn(options: { file: string; cwd?: string; envPairs: string[] }): number
+    spawn(options: { file: string; cwd?: string; envPairs: string[]; stdio?: childProcess.StdioOptions }): number
   }
   const spawn = prototype.spawn
   prototype.spawn = function (options) {
@@ -89,17 +98,18 @@ export function installFastTmuxGuard(): () => void {
     const searchPath = options.envPairs[index]?.slice(5) ?? fallbackPath
     options.file = guardedFile(options.file, searchPath, cwd)
     options.envPairs[index < 0 ? options.envPairs.length : index] = `PATH=${guardedPath(searchPath, cwd)}`
+    options.stdio = guardedStdio(options.stdio)
     return spawn.call(this, options)
   }
 
-  function syncOptions<O extends childProcess.CommonOptions>(options: O | undefined) {
+  function syncOptions<O extends childProcess.CommonOptions & { stdio?: childProcess.StdioOptions }>(options: O | undefined) {
     const cwd = options?.cwd instanceof URL ? fileURLToPath(options.cwd) : options?.cwd ?? process.cwd()
     const env = options?.env ?? process.env
     const searchPath = env.PATH ?? fallbackPath
     return {
       cwd,
       searchPath,
-      options: { ...options, env: { ...env, PATH: guardedPath(searchPath, cwd) } },
+      options: { ...options, stdio: guardedStdio(options?.stdio), env: { ...env, PATH: guardedPath(searchPath, cwd) } },
     }
   }
 
@@ -108,7 +118,9 @@ export function installFastTmuxGuard(): () => void {
     const guarded = (file: string, args?: readonly string[] | childProcess.CommonSpawnOptions, options?: childProcess.CommonSpawnOptions) => {
       const argv = Array.isArray(args) ? args : []
       const context = syncOptions((Array.isArray(args) ? options : args ?? options) as childProcess.CommonSpawnOptions | undefined)
-      return Reflect.apply(run, childProcess, [guardedFile(file, context.searchPath, context.cwd), argv, context.options])
+      const executable = guardedFile(file, context.searchPath, context.cwd)
+      const launch = path.basename(file) === 'tmux' ? { ...context.options, shell: false } : context.options
+      return Reflect.apply(run, childProcess, [executable, argv, launch])
     }
     Object.assign(childProcess, { [name]: guarded })
   }
@@ -117,6 +129,11 @@ export function installFastTmuxGuard(): () => void {
   syncBuiltinESMExports()
 
   return () => {
+    if (worker) {
+      if (firstAttempt) throw firstAttempt
+      if (statSync(receipt).size > 0) throw new Error(blocked)
+      return
+    }
     prototype.spawn = spawn
     Object.assign(childProcess, { execFileSync, execSync, spawnSync })
     syncBuiltinESMExports()

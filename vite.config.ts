@@ -6,6 +6,7 @@ import type { Logger, Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { precompressDirectory } from './scripts/precompress-assets.ts'
+import { fastTestPool } from './server/fast-test-pool.ts'
 
 // Test files that drive a real tmux server. Everything else belongs to `fast`,
 // which must pass without tmux, Copilot or Claude installed (the hosted light
@@ -417,6 +418,8 @@ export default defineConfig(({ command, mode }) => {
           extends: true,
           test: {
             name: 'fast',
+            pool: fastTestPool,
+            globalSetup: ['server/fast-tmux-socket-scope.ts'],
             setupFiles: ['server/fast-project.setup.ts'],
             // No tmux, Copilot or Claude here, so files run side by side on half
             // the cores, leaving headroom for timing-sensitive tests.

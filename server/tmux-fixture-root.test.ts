@@ -14,7 +14,7 @@ let log: string
 let bin: string
 
 beforeEach(async () => {
-  scratch = await mkdtemp('/tmp/agentic-fake-tmux-')
+  scratch = await mkdtemp(path.join(process.env.AGENTIC_REMOTE_FAST_SHORT_TMP ?? '/tmp', 'agentic-fake-tmux-'))
   log = path.join(scratch, 'commands.jsonl')
   bin = path.join(scratch, 'bin')
   await mkdir(bin)

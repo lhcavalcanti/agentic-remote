@@ -102,7 +102,8 @@ interface Result {
 // through refs/pull/7/head, which a plain clone does not fetch, so a gate that
 // tests anything but the exact SHA it was given cannot pass.
 async function fixture(): Promise<Fixture> {
-  const root = await mkdtemp(path.join(tmpdir(), 'full-gate-'))
+  // The fake gate also starts the real Unix-socket egress proxy.
+  const root = await mkdtemp(path.join(process.env.AGENTIC_REMOTE_FAST_SHORT_DISK_TMP ?? tmpdir(), 'full-gate-'))
   fixtures.push(root)
   const remotes = path.join(root, 'github')
   const origin = path.join(remotes, 'owner', 'name.git')

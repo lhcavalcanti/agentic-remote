@@ -1,8 +1,13 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
 import { expect, it } from 'vitest'
+import { createIsolatedFastWorker } from './fast-test-pool.js'
+import { createFastTmuxSocketScope } from './fast-tmux-socket-scope.js'
 
 const guardModule = new URL('./fast-tmux-guard.ts', import.meta.url)
 
@@ -13,7 +18,7 @@ function probeGuard(probe: string, reportAttempt = true, temp = tmpdir()): void 
     mkdirSync(path.join(fixture, 'empty'))
     const program = `
       import assert from 'node:assert/strict'
-      import { execFile, execSync, spawn, spawnSync } from 'node:child_process'
+      import { execFile, execFileSync, execSync, spawn, spawnSync } from 'node:child_process'
       import { once } from 'node:events'
       import fs, { existsSync, unlinkSync } from 'node:fs'
       import { syncBuiltinESMExports } from 'node:module'
@@ -140,6 +145,135 @@ it('fails closed if the recorder directory cannot be represented in PATH', () =>
     process.env.TMPDIR = join(fixture, 'path' + delimiter + 'segment')
     fs.mkdirSync(process.env.TMPDIR)
     assert.throws(() => installFastTmuxGuard()(), /PATH delimiter/)
+  `, false)
+})
+
+it.each([
+  ['absolute executable', '"$1/tmux"'],
+  ['PATH replaced inside the shell', 'PATH="$1"; tmux'],
+])('does not execute an unapproved host binary via %s', (_label, command) => {
+  const outside = mkdtempSync(path.join(process.env.AGENTIC_REMOTE_FAST_WORKER_DIR ?? tmpdir(), 'outside-'))
+  try {
+    const fakeHostTmux = path.join(outside, 'tmux')
+    writeFileSync(fakeHostTmux, '#!/bin/sh\n: > "$0.executed"\n', { mode: 0o700 })
+    const result = spawnSync('/bin/sh', ['-c', command, 'probe', outside], { encoding: 'utf8' })
+    expect(result.status).toBe(126)
+    expect(existsSync(`${fakeHostTmux}.executed`)).toBe(false)
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+it('keeps blocking Node callbacks after the suite has checked its receipts', () => {
+  probeGuard(`
+    checkAndRestore()
+    const check = installFastTmuxGuard({ directory: join(fixture, 'worker') })
+    check()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.throws(() => spawnSync(join(fixture, 'tmux')), denied)
+    assert.throws(check, denied)
+  `, false)
+})
+
+it('retains a refusal that a shell swallows after the suite checks its receipts', () => {
+  probeGuard(`
+    checkAndRestore()
+    const check = installFastTmuxGuard({ directory: join(fixture, 'worker') })
+    const shell = spawn('/bin/sh', ['-c', 'read -r go; tmux 2>/dev/null || :'], { stdio: ['pipe', 'ignore', 'pipe'] })
+    const stopped = once(shell, 'close')
+    check()
+    shell.stdin.end('go\\n')
+    const [status] = await stopped
+    assert.equal(status, 0)
+    assert.throws(check, denied)
+  `, false)
+})
+
+it('reports a swallowed refusal from a shell that outlives its worker', async () => {
+  const fixture = mkdtempSync(path.resolve(tmpdir(), 'fast-tmux-worker-test-'))
+  const entrypoint = path.join(fixture, 'worker.mjs')
+  const release = path.join(fixture, 'release')
+  const socketRoot = path.join(fixture, 'sockets')
+  mkdirSync(socketRoot)
+  const oldSocket = path.join(fixture, 'not-a-live-socket')
+  const errors: Error[] = []
+  const output = new PassThrough().resume()
+  writeFileSync(entrypoint, `
+    import assert from 'node:assert/strict'
+    import { spawn } from 'node:child_process'
+    import { once } from 'node:events'
+    import { installFastTmuxGuard } from ${JSON.stringify(guardModule.href)}
+    assert.equal(process.env.TMUX, undefined)
+    assert.equal(process.env.TMUX_PANE, undefined)
+    assert.equal(process.env.TMUX_TMPDIR, ${JSON.stringify(socketRoot)})
+    const check = installFastTmuxGuard({ directory: process.env.AGENTIC_REMOTE_FAST_WORKER_DIR, lifetimeFd: 4 })
+    const shell = spawn('/bin/sh', [
+      '-c', 'while [ ! -e "$1" ]; do sleep 0.02; done; tmux 2>/dev/null || :', 'probe',
+      ${JSON.stringify(release)},
+    ], { stdio: 'ignore' })
+    await once(shell, 'spawn')
+    check()
+    process.on('message', () => {})
+    process.send('ready')
+  `)
+  const worker = createIsolatedFastWorker({
+    entrypoint, root: process.cwd(), socketRoot, execArgv: ['--experimental-strip-types'],
+    env: { ...process.env, TMUX: oldSocket, TMUX_PANE: '%9', TMUX_TMPDIR: oldSocket },
+    stdout: output, stderr: output, report: (error) => { errors.push(error) },
+  })
+  let stopping: Promise<void> | undefined
+  try {
+    const ready = new Promise<void>((resolve, reject) => {
+      worker.on('message', () => resolve())
+      worker.on('error', reject)
+      worker.on('exit', () => reject(new Error('Probe worker exited before ready')))
+    })
+    await Promise.all([worker.start(), ready])
+    const exited = new Promise<void>((resolve) => worker.on('exit', () => resolve()))
+    stopping = worker.stop()
+    await exited
+    writeFileSync(release, '')
+    await stopping
+    expect(errors).toEqual([expect.objectContaining({ message: expect.stringMatching(/blocked an unmocked tmux command/) })])
+  } finally {
+    writeFileSync(release, '')
+    await (stopping ?? worker.stop()).catch(() => undefined)
+    rmSync(fixture, { recursive: true, force: true })
+  }
+})
+
+it('fails the socket audit even when the unexpected socket is gone by shutdown', async () => {
+  const scope = createFastTmuxSocketScope(process.env.AGENTIC_REMOTE_FAST_SHORT_TMP ?? '/tmp')
+  const socket = path.join(scope.directory, 'unexpected')
+  const changes = watch(scope.directory)
+  const server = createServer()
+  try {
+    const changed = once(changes, 'change')
+    const listening = once(server, 'listening')
+    server.listen(socket)
+    await Promise.all([changed, listening])
+    const closed = once(server, 'close')
+    server.close()
+    await closed
+    expect(existsSync(socket)).toBe(false)
+    expect(scope.finish).toThrow(/scratch socket namespace/)
+  } finally {
+    changes.close()
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
+    rmSync(scope.directory, { recursive: true, force: true })
+  }
+})
+
+it('runs an explicitly allowed fake from a directory with spaces in a sync shell launch', () => {
+  probeGuard(`
+    const fakeDirectory = join(fixture, 'with spaces')
+    fs.mkdirSync(fakeDirectory)
+    const fake = join(fakeDirectory, 'tmux')
+    fs.copyFileSync(join(fixture, 'tmux'), fake)
+    allowFastTmuxShim(fake)
+    process.env.PATH = fakeDirectory + delimiter + process.env.PATH
+    execFileSync('tmux', [], { shell: true, stdio: 'pipe' })
+    assert.equal(existsSync(fake + '.executed'), true)
   `, false)
 })
 

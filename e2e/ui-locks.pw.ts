@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { ManagedSession } from '../shared/contracts'
 import {
   assertMousePointer,
   assertNoHorizontalOverflow,
@@ -19,6 +20,8 @@ import {
   KNOWLEDGE_DOCUMENT_TITLE,
   KNOWLEDGE_ROOT_ID,
   OFFLINE_SESSION_ID,
+  PENDING_SESSION_ID,
+  PERMISSION_SESSION_ID,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   fixtureActivityDetails,
@@ -521,6 +524,159 @@ for (const viewport of uiViewports) {
         } finally {
           fixture.assertHealthy()
         }
+      })
+    }
+  })
+}
+
+const headerStatusCases: { label: string; changes?: Partial<ManagedSession> }[] = [
+  { label: 'Idle' },
+  { label: 'Working', changes: { status: 'running' } },
+  { label: 'Tasks' },
+  { label: 'Question' },
+  { label: 'Permission' },
+  { label: 'Waiting', changes: { status: 'waiting' } },
+  { label: 'Check delivery', changes: { queuedDispatch: {
+    attemptId: 'fixture-attempt', promptId: 'fixture-prompt', content: 'Review the checklist',
+    startedAt: FIXTURE_NOW, state: 'uncertain',
+  } } },
+  { label: 'Error', changes: { status: 'error' } },
+  { label: 'Recovering', changes: { restartRecovery: { state: 'recovering', detectedAt: FIXTURE_NOW } } },
+  { label: 'Recovery failed', changes: { status: 'error', restartRecovery: { state: 'failed', detectedAt: FIXTURE_NOW } } },
+  { label: 'Interrupted', changes: { interruption: { detectedAt: FIXTURE_NOW, previousStatus: 'running' } } },
+  { label: 'Archived', changes: { archivedAt: FIXTURE_NOW } },
+  { label: 'Offline' },
+]
+
+for (const viewport of uiViewports) {
+  test.describe(`v2-sessions-header badge on ${viewport.name}`, () => {
+    test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+    for (const { label, changes } of headerStatusCases) {
+      test(`keeps ${label} on the title line in LTR and RTL`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const selectedSessionId = label === 'Offline' ? OFFLINE_SESSION_ID : SELECTED_SESSION_ID
+        const selected = state.sessions.find(({ id }) => id === selectedSessionId)!
+        const title = label === 'Idle' ? 'Field notes' : 'Review the full set of field guide notes before the workspace recovery check'.repeat(3)
+        Object.assign(selected, changes, { title })
+        if (label === 'Idle' && viewport.name === 'foldable') {
+          selected.cwd = `/home/demo/${'field-notes-'.repeat(5)}recovery`
+        }
+        if (label === 'Working') {
+          state.settings.values.previewFeatures.schedulerView = true
+          selected.provenance = {
+            origin: 'schedule', scheduleName: 'Morning review', scheduleId: 'fixture-morning-review', scheduleRunId: 'fixture-schedule-run',
+          }
+        }
+        if (label === 'Question') selected.pendingUserInput = state.sessions.find(({ id }) => id === PENDING_SESSION_ID)!.pendingUserInput
+        if (label === 'Permission') selected.pendingPermission = state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!.pendingPermission
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, knowledgeMode: 'hidden', selectedSessionId, state,
+          scheduler: label === 'Working' ? { schedules: [], runs: [] } : undefined,
+          taskSnapshots: label === 'Tasks' ? { [`${selected.computerId}:${selected.id}`]: backgroundTasksFixture(false) } : undefined,
+        })
+        try {
+          await page.goto(fixture.url)
+          const header = page.locator('.conversation-header')
+          await expect(header.locator('.conversation-header__title strong')).toContainText(title)
+          if (label === 'Working') await expect(header.getByRole('link', { name: 'View run from schedule Morning review' })).toBeVisible()
+          const badge = header.locator('.conversation-header__state .session-state')
+          await expect(badge).toHaveText(label)
+          await page.evaluate(() => document.fonts.ready)
+          for (const dir of ['ltr', 'rtl'] as const) {
+            const geometry = await header.evaluate((element, direction) => {
+              (element as HTMLElement).dir = direction
+              const title = element.querySelector('.conversation-header__name') ??
+                element.querySelector('.conversation-header__title strong')!
+              const range = document.createRange()
+              range.selectNodeContents(title.lastChild!)
+              const text = range.getBoundingClientRect()
+              const titleBox = title.getBoundingClientRect()
+              const state = element.querySelector<HTMLElement>('.conversation-header__state .session-state')!
+              const bounds = state.getBoundingClientRect()
+              const actions = Array.from(element.querySelectorAll('button, a[href]')).filter((button) =>
+                button.getClientRects().length && getComputedStyle(button).visibility === 'visible')
+              const header = element.getBoundingClientRect()
+              return {
+                centerDelta: Math.abs((bounds.top + bounds.bottom - text.top - text.bottom) / 2),
+                inset: bounds.top - header.top,
+                headerHeight: header.height,
+                actionInset: element.querySelector('.knowledge-toggle')!.getBoundingClientRect().top - header.top,
+                actionEndInset: direction === 'rtl'
+                  ? element.querySelector('.knowledge-toggle')!.getBoundingClientRect().left - header.left
+                  : header.right - element.querySelector('.knowledge-toggle')!.getBoundingClientRect().right,
+                folderWrapped: Math.abs(element.querySelector('.conversation-header__cwd')!.getBoundingClientRect().top -
+                  element.querySelector('.conversation-header__identity')!.getBoundingClientRect().top) > 16,
+                titleTruncated: text.width > titleBox.width,
+                gap: direction === 'rtl'
+                  ? Math.max(text.left, titleBox.left) - bounds.right
+                  : bounds.left - Math.min(text.right, titleBox.right),
+                fits: bounds.left >= header.left && bounds.right <= header.right && state.scrollWidth <= state.clientWidth,
+                overlaps: actions.some((button) => {
+                  const box = button.getBoundingClientRect()
+                  return box.left < bounds.right && box.right > bounds.left && box.top < bounds.bottom && box.bottom > bounds.top
+                }),
+              }
+            }, dir)
+            expect(geometry, dir).toMatchObject({ fits: true, overlaps: false, titleTruncated: label !== 'Idle' })
+            expect(geometry.centerDelta, `${dir} center (${JSON.stringify(geometry)})`).toBeLessThanOrEqual(1)
+            expect(geometry.inset, `${dir} top inset`).toBeGreaterThanOrEqual(4)
+            expect(geometry.gap, `${dir} inline gap`).toBeGreaterThanOrEqual(0)
+            expect(geometry.gap, `${dir} inline gap`).toBeLessThanOrEqual(12)
+            if (label === 'Idle' && viewport.name === 'foldable') {
+              expect(geometry.folderWrapped, `${dir} folder wraps at the previous threshold`).toBe(true)
+            } else if (label === 'Idle') {
+              expect(geometry.headerHeight, `${dir} header height`).toBe({ desktop: 73, foldable: 77, phone: 101 }[viewport.name])
+              expect(geometry.actionInset, `${dir} knowledge button top`).toBe(viewport.name === 'phone' ? 56 : 16)
+            }
+            if (label === 'Check delivery' && viewport.name === 'phone') {
+              expect(geometry.actionEndInset, `${dir} knowledge button inline-end inset`).toBeGreaterThan(104)
+            }
+          }
+        } finally { fixture.assertHealthy() }
+      })
+    }
+
+    if (viewport.name === 'desktop') {
+      test('keeps the title and Run link visible beside Check delivery in a narrow desktop pane', async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true, schedulerView: true }
+        const selected = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        selected.executionMode = 'sdk'
+        selected.queuedDispatch = headerStatusCases.find(({ label }) => label === 'Check delivery')!.changes!.queuedDispatch
+        selected.provenance = {
+          origin: 'schedule', scheduleName: 'Morning review', scheduleId: 'fixture-morning-review', scheduleRunId: 'fixture-schedule-run',
+        }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, knowledgeMode: 'hidden', state, scheduler: { schedules: [], runs: [] },
+        })
+        try {
+          await page.route('**/api/computers', (route) => route.fulfill({
+            json: { computers: fixtureComputers.map((computer) => computer.id === selected.computerId
+              ? { ...computer, providers: computer.providers?.map((provider) => provider.id === selected.provider
+                ? { ...provider, supportsSideQuestions: true } : provider) }
+              : computer) },
+          }))
+          await page.goto(fixture.url)
+          await page.addStyleTag({ content: '.conversation { inline-size: 450px; }' })
+          const header = page.locator('.conversation-header')
+          await expect(header.getByRole('button', { name: 'Ask a side question' })).toBeVisible()
+          const badge = header.locator('.conversation-header__state .session-state')
+          await expect(badge).toHaveText('Check delivery')
+          const run = header.getByRole('link', { name: 'View run from schedule Morning review' })
+          const name = header.locator('.conversation-header__name')
+          await expect(run).toBeInViewport({ ratio: 1 })
+          await expect(run.locator('svg.lucide-clock-3')).toBeVisible()
+          await expect(run.locator('svg.lucide-external-link')).toBeHidden()
+          await expect(name).toBeVisible()
+          expect((await name.boundingBox())!.width).toBeGreaterThanOrEqual(24)
+          const bounds = (await badge.boundingBox())!
+          const ask = (await header.getByRole('button', { name: 'Ask a side question' }).boundingBox())!
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(ask.x)
+          await page.addStyleTag({ content: '.conversation { inline-size: 500px; }' })
+          await expect(run.locator('svg.lucide-external-link')).toBeVisible()
+          await expect(header.getByRole('img', { name: 'Started by schedule Morning review' })).toBeVisible()
+        } finally { fixture.assertHealthy() }
       })
     }
   })

@@ -1,11 +1,12 @@
-import { ExternalLink } from 'lucide-react'
+import { Clock3, ExternalLink } from 'lucide-react'
 import type { SessionProvenance } from '../shared/contracts'
 import { readScheduleLink, type ScheduleLink } from './notifications/schedule-link'
 import { usePreviewFeature } from './preview-features'
 
-export function SessionOriginRunLink({ provenance, onOpenRun }: {
+export function SessionOriginRunLink({ provenance, onOpenRun, compactHeader = false }: {
   provenance?: SessionProvenance
   onOpenRun?: (target: ScheduleLink) => void
+  compactHeader?: boolean
 }) {
   const scheduler = usePreviewFeature('schedulerView')
   if (!scheduler || provenance?.origin !== 'schedule' ||
@@ -29,6 +30,9 @@ export function SessionOriginRunLink({ provenance, onOpenRun }: {
         onOpenRun(target)
       }}
       title={description}
-    ><ExternalLink aria-hidden="true" size={13} /></a>
+    >
+      <ExternalLink aria-hidden="true" className={compactHeader ? 'session-origin-run-link__external' : undefined} size={13} />
+      {compactHeader ? <Clock3 aria-hidden="true" className="session-origin-run-link__clock" size={13} /> : null}
+    </a>
   )
 }

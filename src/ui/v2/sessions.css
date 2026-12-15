@@ -400,9 +400,42 @@
   backdrop-filter: none;
 }
 
-:root[data-ui="v2"] .conversation-header__title > strong {
+:root[data-ui="v2"] :is(.conversation-header__title, .conversation-header__title-line) > strong {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
+}
+
+:root[data-ui="v2"] .conversation-header__title-line {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .conversation-header__title-line > strong {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+}
+
+:root[data-ui="v2"] .conversation-header__title-line .conversation-header__name {
+  min-inline-size: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+:root[data-ui="v2"] .conversation-header__title-line .conversation-header__origin {
+  flex: none;
+  margin: 0;
+  margin-inline-end: 6px;
+}
+
+:root[data-ui="v2"] .conversation-header__title-line .conversation-header__origin:empty {
+  display: none;
+}
+
+:root[data-ui="v2"] .conversation-header__title-line .session-origin-run-link__clock {
+  display: none;
 }
 
 :root[data-ui="v2"] .conversation-header__title .conversation-header__meta {
@@ -432,12 +465,55 @@
 }
 
 :root[data-ui="v2"] .conversation-header__state {
-  align-self: flex-start;
-  margin-block-start: var(--space-1);
+  display: flex;
+  flex: none;
 }
 
-:root[data-ui="v2"] .conversation-header__state .session-state {
-  margin-inline-start: 0;
+:root[data-ui="v2"] :is(.conversation-header__state, .conversation-header__state-space) .session-state {
+  margin: 0;
+}
+
+:root[data-ui="v2"] .conversation-header__state-space {
+  visibility: hidden;
+}
+
+:root[data-ui="v2"] .conversation-header__title > .conversation-header__state-space {
+  font-size: inherit;
+}
+
+:root[data-ui="v2"] .conversation-header__state-space .session-state::after {
+  content: attr(data-label);
+}
+
+@container conversation (width > 440px) {
+  :root[data-ui="v2"] .conversation-header__title:has(> .conversation-header__title-line) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: var(--space-2);
+  }
+
+  @container conversation (440px < width <= 480px) {
+    :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
+      .conversation-header__title-line .conversation-header__origin:has(> .session-origin-run-link) > .session-origin-badge,
+    :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
+      .conversation-header__title-line .session-origin-run-link__external {
+      display: none;
+    }
+
+    :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
+      .conversation-header__title-line .session-origin-run-link__clock {
+      display: block;
+    }
+  }
+
+  :root[data-ui="v2"] .conversation-header__title-line {
+    grid-column: 1 / -1;
+  }
+
+  :root[data-ui="v2"] .conversation-header__state-space {
+    /* Only metadata keeps the old badge width and wrapping threshold. */
+    block-size: 0;
+  }
 }
 
 :root[data-ui="v2"] .conversation-header .conversation-header__cwd {
@@ -832,18 +908,27 @@
     padding-inline-end: var(--space-1);
   }
 
+  :root[data-ui="v2"] .conversation-header__title-line {
+    grid-area: 1 / 2 / auto / -1;
+  }
+
+  :root[data-ui="v2"] .conversation-header__title-line:not(:has(.session-origin-run-link)) {
+    position: relative;
+    inset-block-start: calc(var(--space-1) / 2);
+  }
+
+  :root[data-ui="v2"] .conversation-header__state-space {
+    grid-area: 1 / 5 / auto / -1;
+    align-self: start;
+    justify-self: end;
+  }
+
   :root[data-ui="v2"] .conversation-header__title .conversation-header__identity {
     grid-area: 2 / 1 / auto / -1;
   }
 
-  :root[data-ui="v2"] .conversation-header__title > span:not(.conversation-header__meta) {
+  :root[data-ui="v2"] .conversation-header__title > span:not(:is(.conversation-header__meta, .conversation-header__state-space)) {
     grid-area: 2 / 2 / auto / -1;
-  }
-
-  :root[data-ui="v2"] .conversation-header__state {
-    grid-area: 1 / 5 / auto / -1;
-    justify-self: end;
-    margin-block-start: 0;
   }
 
   :root[data-ui="v2"] .conversation-header .conversation-header__meta .conversation-header__cwd {

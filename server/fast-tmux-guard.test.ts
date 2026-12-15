@@ -1,7 +1,8 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, rmSync } from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { afterEach, expect, it } from 'vitest'
 import { createFastTmuxGuard } from './fast-tmux-guard.js'
 
@@ -22,6 +23,20 @@ it('starts actual fast workers without an inherited tmux route', () => {
   expect(process.env.TMUX_PANE).toBeUndefined()
   expect(process.env.AGENTIC_REMOTE_TEST_TMUX_SCOPE).toBeTruthy()
   expect(process.env.TMUX_TMPDIR).toBe(process.env.AGENTIC_REMOTE_TEST_TMUX_SCOPE)
+})
+
+it('keeps the socket namespace for async and sync children given a partial env', async () => {
+  const args = ['-e', 'console.log(JSON.stringify([process.env.TMUX_TMPDIR,process.env.AGENTIC_REMOTE_TEST_TMUX_SCOPE,process.env.PATH]))']
+  const options = { env: { TERM: 'dumb' }, encoding: 'utf8' } as const
+  const outputs = [
+    execFileSync(process.execPath, args, options),
+    (await promisify(execFile)(process.execPath, args, options)).stdout,
+  ]
+  for (const output of outputs) {
+    expect(JSON.parse(output)).toEqual([
+      process.env.TMUX_TMPDIR, process.env.AGENTIC_REMOTE_TEST_TMUX_SCOPE, process.env.PATH,
+    ])
+  }
 })
 
 it('gives a worker its own short socket namespace instead of the inherited tmux route', async () => {
@@ -64,6 +79,22 @@ it.skipIf(process.platform !== 'linux')('reports a surviving server positively t
     await expect(guard.finish()).rejects.toThrow(`surviving tmux process ${server.pid}`)
   } finally {
     server.kill()
+    await closed
+  }
+})
+
+it.skipIf(process.platform !== 'linux')('keeps the recorder for a surviving ordinary subprocess', async () => {
+  const guard = fixture()
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    env: guard.env, detached: true, stdio: 'ignore',
+  })
+  const closed = once(child, 'close')
+  try {
+    await once(child, 'spawn')
+    await expect(guard.finish()).rejects.toThrow(`surviving fast-test process ${child.pid}`)
+    expect(existsSync(guard.root)).toBe(true)
+  } finally {
+    child.kill()
     await closed
   }
 })

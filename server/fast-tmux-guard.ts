@@ -1,33 +1,38 @@
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { TestProject } from 'vitest/node'
 
 const execute = promisify(execFile)
-const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
+export const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
 const refused = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 
-async function survivingTmuxProcesses(scope: string): Promise<string[]> {
+async function survivingProcesses(scope: string, started: number) {
   const uid = process.getuid?.()
   if (uid === undefined) return []
 
-  const { stdout } = await execute('ps', ['-ax', '-o', 'pid=,uid=,stat=,comm='], { timeout: 5_000 })
+  const linux = process.platform === 'linux'
+  const { stdout } = await execute('ps', ['-ax', '-o', linux ? 'pid=,uid=,stat=,etimes=,comm=' : 'pid=,uid=,stat=,comm='], { timeout: 5_000 })
   const marker = `${scopeVariable}=${scope}`
+  const age = Math.ceil((performance.now() - started) / 1000)
   const candidates = stdout.split('\n').flatMap((line) => {
-    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)\s*$/u.exec(line)
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:(\d+)\s+)?(.+)\s*$/u.exec(line)
     if (!fields) return []
-    const [, pid, owner, state, command] = fields
-    return Number(owner) === uid && !/^[XZ]/u.test(state) && /^tmux(?:$|[-.:])/u.test(path.basename(command))
-      ? [pid] : []
+    const [, pid, owner, state, elapsed, command] = fields
+    const tmux = /^tmux(?:$|[-.:])/u.test(path.basename(command))
+    return Number(owner) === uid && !/^[XZ]/u.test(state) && (linux ? Number(elapsed) <= age : tmux)
+      ? [{ pid, tmux }] : []
   })
 
-  return (await Promise.all(candidates.map(async (pid) => {
-    if (process.platform === 'linux') {
+  return (await Promise.all(candidates.map(async (candidate) => {
+    const { pid } = candidate
+    if (linux) {
       try {
         const env = await readFile(`/proc/${pid}/environ`, 'utf8')
-        return env.split('\0').includes(marker) ? pid : undefined
+        return env.split('\0').includes(marker) ? candidate : undefined
       } catch (error) {
         if (['EACCES', 'ENOENT', 'EPERM', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return undefined
         throw error
@@ -36,12 +41,12 @@ async function survivingTmuxProcesses(scope: string): Promise<string[]> {
 
     try {
       const { stdout: command } = await execute('ps', ['eww', '-p', pid, '-o', 'command='], { timeout: 5_000 })
-      return command.split(/\s+/u).includes(marker) ? pid : undefined
+      return command.split(/\s+/u).includes(marker) ? candidate : undefined
     } catch (error) {
       if ((error as { code?: number }).code === 1) return undefined
       throw error
     }
-  }))).filter((pid) => pid !== undefined)
+  }))).filter((candidate) => candidate !== undefined)
 }
 
 /**
@@ -50,6 +55,7 @@ async function survivingTmuxProcesses(scope: string): Promise<string[]> {
  * kernel-level escape) are out of scope.
  */
 export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}) {
+  const started = performance.now()
   const root = mkdtempSync(path.join(realpathSync('/tmp'), 'ar-fast-tmux-'))
   const socketRoot = path.join(root, 'socket')
   const bin = path.join(root, 'bin')
@@ -65,6 +71,7 @@ printf '.' >> "$0.blocked"
 printf '%s\\n' '${refused}' >&2
 exit 126
 `, { mode: 0o700 })
+    accessSync(shim, constants.X_OK)
     // Detect transient socket-directory entries even if they are gone at close.
     utimesSync(socketRoot, 0, 0)
   } catch (error) {
@@ -85,7 +92,11 @@ exit 126
       [scopeVariable]: socketRoot,
     },
     async finish() {
-      const survivors = await survivingTmuxProcesses(socketRoot)
+      let survivors = await survivingProcesses(socketRoot, started)
+      if (survivors.length && survivors.every(({ tmux }) => !tmux)) {
+        await delay(100)
+        survivors = await survivingProcesses(socketRoot, started)
+      }
       const current = lstatSync(socketRoot, { bigint: true })
       if (current.dev !== initial.dev || current.ino !== initial.ino || !current.isDirectory()) {
         throw new Error(`The fast tmux scratch socket namespace was replaced: ${socketRoot}`)
@@ -94,7 +105,8 @@ exit 126
       const touched = !empty || current.mtimeNs !== initial.mtimeNs
       const blocked = existsSync(`${shim}.blocked`)
       if (survivors.length) {
-        throw new Error(`Fast tests left a surviving tmux process ${survivors.join(', ')} in ${socketRoot}`)
+        const processes = survivors.map(({ pid, tmux }) => `surviving ${tmux ? 'tmux' : 'fast-test'} process ${pid}`)
+        throw new Error(`Fast tests left ${processes.join(', ')}; retained ${socketRoot}`)
       }
       if (empty) rmSync(root, { recursive: true, force: true })
       if (touched) throw new Error(`The fast tmux scratch socket namespace was used: ${socketRoot}`)

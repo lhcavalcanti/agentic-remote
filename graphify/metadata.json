@@ -826,9 +826,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 293,
+  "communities": 299,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32914,
+  "edges": 32920,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1358,9 +1358,9 @@
     "server/event-log.ts": "0af8190fc26af8285bda80666622e047d7180c1a4cedcc9aece35359782b99ec",
     "server/event-socket-heartbeat.ts": "b0f8f88c155b58fd4ebc9acb403e49f4571126cda94b5c176cbd9ce9065f7260",
     "server/event-socket-liveness.test.ts": "dcb02f343688815747f0bc21b905d529bc59170dc2eb710fe025c40135e114e1",
-    "server/fast-project.setup.ts": "67d3144b344d4f27e64cdfc2d9d175d566fdfc01ea4e82a3dc309ef804000470",
-    "server/fast-tmux-guard.test.ts": "0d056570ecb5b2988d796057abfebdee8e06904b7032cb87c86eee9f7c6ca8c0",
-    "server/fast-tmux-guard.ts": "14582dfaa016aab4843cd44959a779edb20514ab9e7f72dfdfa89a8c9f35f04f",
+    "server/fast-project.setup.ts": "291ead4c756ad4a814604be7b929ad9787ef256eca341701643264b2c119b7f1",
+    "server/fast-tmux-guard.test.ts": "af50f1741efcb5988a36289560529cf1de36515208079066a4e2db4d317117b7",
+    "server/fast-tmux-guard.ts": "2edd2fa7183e6d37fc67485a995f8c521b7e513e56ddda783628c0a9f1f07f0e",
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
@@ -2062,7 +2062,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11289,
+  "nodes": 11293,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2469,26 +2469,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5f6aeed12b910621e430cc0d6a36166ab3711e42271fce357cb696df34aca3a6",
-    "communities.json": "f632e4a44c2822a8477bd8a57a6a148b749812a59ec7e776e6ad476974cadee8",
-    "graph.html": "2b955c6204ca76d6082f13a1b7105a41189ebb906a2a4d8d0f6e43b8cb5b6465",
-    "graph.json": "94ee08b275e44ceea94535a81d09cecaf374c3c81f4c644cd1c208a18525f42b"
+    "GRAPH_REPORT.md": "7708bf10b8fb249c9d3db5ae8dbbf089d96e0694016a6a6c715e0ed20056627f",
+    "communities.json": "b7ac4bf352eefd0b37f51eade018dc24f5c1bf159f5f17a9a9edcf2b5c29c967",
+    "graph.html": "c7d07a51c9f5072cdf9b564613f20f97e91552246224529f8d1e6cd12fdfa018",
+    "graph.json": "86e3cd54acc6a01cb3718c113ec6a46d7cd6051ac4632043eb2ea156e41c0f81"
   },
   "schema_version": 1,
-  "source_commit": "177d39aa5532d950cf4eaae1518919be3ef356f4",
-  "source_fingerprint": "62c5690387bd6ccae495a782e57044e788477b0dfeb39b538daeb73902cca41f",
+  "source_commit": "ac5da09633df9404791c4ee61091ae2825f8c258",
+  "source_fingerprint": "d1df17e53110e6b4086e4eda071da90fda7aaf4932440ebcaad65fd39f9d36f9",
   "working_tree_changes": [
-    "docs/development.md",
-    "server/agent-service-side-question.test.ts",
-    "server/cli-canary.test.ts",
-    "server/doctor-cli.test.ts",
     "server/fast-project.setup.ts",
     "server/fast-tmux-guard.test.ts",
-    "server/fast-tmux-guard.ts",
-    "server/full-gate.test.ts",
-    "server/terminal-startup-deadline.test.ts",
-    "server/tmux-fixture-root.test.ts",
-    "server/tmux-socket-routing.test.ts",
-    "vite.config.ts"
+    "server/fast-tmux-guard.ts"
   ]
 }

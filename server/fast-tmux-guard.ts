@@ -10,20 +10,22 @@ const execute = promisify(execFile)
 export const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
 const refused = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 
-async function survivingProcesses(scope: string, started: number) {
+async function survivingProcesses(scope: string, started: number, platform: NodeJS.Platform) {
   const uid = process.getuid?.()
   if (uid === undefined) return []
 
-  const linux = process.platform === 'linux'
-  const { stdout } = await execute('ps', ['-ax', '-o', linux ? 'pid=,uid=,stat=,etimes=,comm=' : 'pid=,uid=,stat=,comm='], { timeout: 5_000 })
+  const linux = platform === 'linux'
+  const { stdout } = await execute('ps', ['-ax', '-o', 'pid=,uid=,stat=,etime=,comm='], { timeout: 5_000 })
   const marker = `${scopeVariable}=${scope}`
   const age = Math.ceil((performance.now() - started) / 1000)
   const candidates = stdout.split('\n').flatMap((line) => {
-    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:(\d+)\s+)?(.+)\s*$/u.exec(line)
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([\d:-]+)\s+(.+)\s*$/u.exec(line)
     if (!fields) return []
     const [, pid, owner, state, elapsed, command] = fields
+    const [days, clock] = elapsed.includes('-') ? elapsed.split('-', 2) : ['0', elapsed]
+    const seconds = Number(days) * 86_400 + clock.split(':').reduce((total, part) => total * 60 + Number(part), 0)
     const tmux = /^tmux(?:$|[-.:])/u.test(path.basename(command))
-    return Number(owner) === uid && !/^[XZ]/u.test(state) && (linux ? Number(elapsed) <= age : tmux)
+    return Number(owner) === uid && !/^[XZ]/u.test(state) && seconds <= age
       ? [{ pid, tmux }] : []
   })
 
@@ -54,7 +56,7 @@ async function survivingProcesses(scope: string, started: number) {
  * deliberate bypasses (env -i, an explicit -S outside the namespace, or a
  * kernel-level escape) are out of scope.
  */
-export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}) {
+export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}, platform = process.platform) {
   const started = performance.now()
   const root = mkdtempSync(path.join(realpathSync('/tmp'), 'ar-fast-tmux-'))
   const socketRoot = path.join(root, 'socket')
@@ -92,10 +94,10 @@ exit 126
       [scopeVariable]: socketRoot,
     },
     async finish() {
-      let survivors = await survivingProcesses(socketRoot, started)
+      let survivors = await survivingProcesses(socketRoot, started, platform)
       if (survivors.length && survivors.every(({ tmux }) => !tmux)) {
         await delay(100)
-        survivors = await survivingProcesses(socketRoot, started)
+        survivors = await survivingProcesses(socketRoot, started, platform)
       }
       const current = lstatSync(socketRoot, { bigint: true })
       if (current.dev !== initial.dev || current.ino !== initial.ino || !current.isDirectory()) {

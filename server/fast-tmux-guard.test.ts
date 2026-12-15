@@ -1,20 +1,21 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, expect, it } from 'vitest'
-import { createFastTmuxGuard } from './fast-tmux-guard.js'
+import { afterEach, expect, it, vi } from 'vitest'
+import { createFastTmuxGuard, scopeVariable } from './fast-tmux-guard.js'
 
 const roots: string[] = []
 
-function fixture(env?: NodeJS.ProcessEnv) {
-  const guard = createFastTmuxGuard(env)
+function fixture(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform) {
+  const guard = createFastTmuxGuard(env, platform)
   roots.push(guard.root)
   return guard
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -97,4 +98,23 @@ it.skipIf(process.platform !== 'linux')('keeps the recorder for a surviving ordi
     child.kill()
     await closed
   }
+})
+
+it('keeps the recorder for a tagged ordinary subprocess on the portable ps path', async () => {
+  const guard = fixture({}, 'darwin')
+  const bin = path.join(guard.root, 'test-bin')
+  mkdirSync(bin)
+  writeFileSync(path.join(bin, 'ps'), `#!/bin/sh
+if [ "$1" = "-ax" ]; then
+  printf '%s\\n' '4242 ${process.getuid!()} S 00:00 node' '4243 ${process.getuid!()} S 02-00:00:00 node'
+elif [ "$3" = 4242 ]; then
+  printf 'node ${scopeVariable}=%s\\n' "$SYNTHETIC_GUARD_ROOT"
+else
+  exit 99
+fi
+`, { mode: 0o700 })
+  vi.stubEnv('PATH', bin)
+  vi.stubEnv('SYNTHETIC_GUARD_ROOT', guard.socketRoot)
+  await expect(guard.finish()).rejects.toThrow('surviving fast-test process 4242')
+  expect(existsSync(guard.root)).toBe(true)
 })

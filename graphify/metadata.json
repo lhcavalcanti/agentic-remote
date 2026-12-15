@@ -831,7 +831,7 @@
   "inputs": {
     ".github/CODEOWNERS": "334716e0471a01eadddb55757e7794ef5d9a4a11f8ea1d68487604c64a0cb421",
     ".github/copilot-instructions.md": "03d9664de9489495b64bdda845ea7419e677bfa6b14145e03cd9fcc6cca79a30",
-    ".github/dependabot.yml": "2814e052bba6e85561292d56d64501dc0e28199842e7d89d1b6b79efdb3920ec",
+    ".github/dependabot.yml": "272a7acd774813dce9a482bf73a2e5e2eb912c340dfaef17689ee4fa91365719",
     ".github/skills/agentic-remote-navigation/SKILL.md": "8f99aae0ecd63565e595ee25959e9103185639879643451a42b8f4dfde56c68a",
     ".github/skills/frontend-design/LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     ".github/skills/frontend-design/SKILL.md": "dc239b9eb5e8fc8632af8c4ac87c5544482b584b638c2d12098db07959228eab",
@@ -2463,13 +2463,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8584858241a714bb67cb98507c7388d6d92c81fe69d6f16df8f7f2451bdd40cf",
+    "GRAPH_REPORT.md": "3451f0418e33aea5d4ab8bbf7e853748a7c89ed7be510cb4a83ffac9fce993ba",
     "communities.json": "b4c09ace3a69682049dba1f32027623f19578e135f0811a1d58707aaad6dde18",
-    "graph.html": "9dbb4c9df46056d62eba42fe424ec293b848b9513059672c3718e6096ceccada",
-    "graph.json": "0d9a85f7f50758d6998a57116f109f9d991472769db14538500bb8ff79563609"
+    "graph.html": "da7252cd16a56beeeee49694b7ff6ed91a641030450ae9b4914627c49b664a34",
+    "graph.json": "fefd1c9955c4a11d3e70d69e6d166e2f5d6d2fcbc33cbf73e88b069f4715d2ff"
   },
   "schema_version": 1,
-  "source_commit": "61a513b7fe57606bfef6e2056e0c5d1675e76140",
-  "source_fingerprint": "9a007e65e1ecf35c5a0e28de39106232ee8fff90d38b66206b349d2f66de1222",
+  "source_commit": "c8b4c82d901ead8a7fdc3d3d92024dc6ea6eaa08",
+  "source_fingerprint": "2dbc1743160505e343adb5ae30147d21d86079ee281d697ca28bd96f22e79a91",
   "working_tree_changes": []
 }

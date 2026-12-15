@@ -470,12 +470,40 @@
 }
 
 :root[data-ui="v2"] .conversation-header__state-space {
-  /* Preserve the badge's former track contribution without rendering a second label. */
   visibility: hidden;
+}
+
+:root[data-ui="v2"] .conversation-header__title > .conversation-header__state-space {
+  font-size: inherit;
 }
 
 :root[data-ui="v2"] .conversation-header__state-space .session-state::after {
   content: attr(data-label);
+}
+
+@container conversation (width > 440px) {
+  :root[data-ui="v2"] .conversation-header__title:has(> .conversation-header__title-line) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: var(--space-2);
+  }
+
+  @container conversation (440px < width <= 480px) {
+    :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
+      .conversation-header__title-line .conversation-header__origin:has(> .session-origin-run-link) > .session-origin-badge {
+      /* The Run link already identifies the schedule; keep its target and room for the title. */
+      display: none;
+    }
+  }
+
+  :root[data-ui="v2"] .conversation-header__title-line {
+    grid-column: 1 / -1;
+  }
+
+  :root[data-ui="v2"] .conversation-header__state-space {
+    /* Only metadata keeps the old badge width and wrapping threshold. */
+    block-size: 0;
+  }
 }
 
 :root[data-ui="v2"] .conversation-header .conversation-header__cwd {
@@ -889,7 +917,7 @@
     grid-area: 2 / 1 / auto / -1;
   }
 
-  :root[data-ui="v2"] .conversation-header__title > span:not(.conversation-header__meta) {
+  :root[data-ui="v2"] .conversation-header__title > span:not(:is(.conversation-header__meta, .conversation-header__state-space)) {
     grid-area: 2 / 2 / auto / -1;
   }
 

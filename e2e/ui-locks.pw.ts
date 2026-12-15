@@ -636,6 +636,44 @@ for (const viewport of uiViewports) {
         } finally { fixture.assertHealthy() }
       })
     }
+
+    if (viewport.name === 'desktop') {
+      test('keeps the title and Run link visible beside Check delivery in a narrow desktop pane', async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true, schedulerView: true }
+        const selected = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        selected.executionMode = 'sdk'
+        selected.queuedDispatch = headerStatusCases.find(({ label }) => label === 'Check delivery')!.changes!.queuedDispatch
+        selected.provenance = {
+          origin: 'schedule', scheduleName: 'Morning review', scheduleId: 'fixture-morning-review', scheduleRunId: 'fixture-schedule-run',
+        }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, knowledgeMode: 'hidden', state, scheduler: { schedules: [], runs: [] },
+        })
+        try {
+          await page.route('**/api/computers', (route) => route.fulfill({
+            json: { computers: fixtureComputers.map((computer) => computer.id === selected.computerId
+              ? { ...computer, providers: computer.providers?.map((provider) => provider.id === selected.provider
+                ? { ...provider, supportsSideQuestions: true } : provider) }
+              : computer) },
+          }))
+          await page.goto(fixture.url)
+          await page.addStyleTag({ content: '.conversation { inline-size: 450px; }' })
+          const header = page.locator('.conversation-header')
+          await expect(header.getByRole('button', { name: 'Ask a side question' })).toBeVisible()
+          const badge = header.locator('.conversation-header__state .session-state')
+          await expect(badge).toHaveText('Check delivery')
+          const run = header.getByRole('link', { name: 'View run from schedule Morning review' })
+          const name = header.locator('.conversation-header__name')
+          await expect(run).toBeInViewport({ ratio: 1 })
+          await expect(name).toBeVisible()
+          expect((await name.boundingBox())!.width).toBeGreaterThanOrEqual(24)
+          const bounds = (await badge.boundingBox())!
+          const ask = (await header.getByRole('button', { name: 'Ask a side question' }).boundingBox())!
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(ask.x)
+        } finally { fixture.assertHealthy() }
+      })
+    }
   })
 }
 

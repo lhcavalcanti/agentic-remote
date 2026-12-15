@@ -16262,14 +16262,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ) : (
               <span>Ready when you are</span>
             )}
-          </div>
-          {headerPresentation ? (
-            <span aria-hidden="true" className="conversation-header__state-space">
-              <span className={headerBadgeClass} data-label={headerPresentation.label}>
-                <span className="status-dot" />
+            {headerPresentation ? (
+              <span aria-hidden="true" className="conversation-header__state-space">
+                <span className={headerBadgeClass} data-label={headerPresentation.label}>
+                  <span className="status-dot" />
+                </span>
               </span>
-            </span>
-          ) : null}
+            ) : null}
+          </div>
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}

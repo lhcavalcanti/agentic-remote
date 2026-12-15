@@ -439,7 +439,13 @@ describe('AgentService side questions', () => {
 
   it('holds every step to one deadline', async () => {
     const stalledFork = await fixture()
-    ;(stalledFork.service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 30
+    const forkTiming = stalledFork.service as unknown as {
+      sideQuestionTimeoutMs: number
+      sideQuestionCleanupMs: number
+    }
+    forkTiming.sideQuestionTimeoutMs = 30
+    // The test covers the request deadline, not the production teardown wait.
+    forkTiming.sideQuestionCleanupMs = 20
     stalledFork.client.forkWith = () => new Promise(() => {})
     await expect(stalledFork.service.askSession('source', 'Hello?')).rejects.toMatchObject({ statusCode: 504 })
     expect(stalledFork.client.resumeSession).not.toHaveBeenCalled()

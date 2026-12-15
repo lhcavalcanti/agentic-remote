@@ -666,11 +666,16 @@ for (const viewport of uiViewports) {
           const run = header.getByRole('link', { name: 'View run from schedule Morning review' })
           const name = header.locator('.conversation-header__name')
           await expect(run).toBeInViewport({ ratio: 1 })
+          await expect(run.locator('svg.lucide-clock-3')).toBeVisible()
+          await expect(run.locator('svg.lucide-external-link')).toBeHidden()
           await expect(name).toBeVisible()
           expect((await name.boundingBox())!.width).toBeGreaterThanOrEqual(24)
           const bounds = (await badge.boundingBox())!
           const ask = (await header.getByRole('button', { name: 'Ask a side question' }).boundingBox())!
           expect(bounds.x + bounds.width).toBeLessThanOrEqual(ask.x)
+          await page.addStyleTag({ content: '.conversation { inline-size: 500px; }' })
+          await expect(run.locator('svg.lucide-external-link')).toBeVisible()
+          await expect(header.getByRole('img', { name: 'Started by schedule Morning review' })).toBeVisible()
         } finally { fixture.assertHealthy() }
       })
     }

@@ -15673,7 +15673,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       {selected ? (
         <span className="conversation-header__origin">
           <SessionOriginBadge compact provenance={selected.provenance} />
-          <SessionOriginRunLink provenance={selected.provenance} onOpenRun={(target) => {
+          <SessionOriginRunLink compactHeader={uiV2} provenance={selected.provenance} onOpenRun={(target) => {
             setScheduleLink(target); setShellView('scheduler')
           }} />
         </span>

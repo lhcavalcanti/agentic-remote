@@ -434,6 +434,10 @@
   display: none;
 }
 
+:root[data-ui="v2"] .conversation-header__title-line .session-origin-run-link__clock {
+  display: none;
+}
+
 :root[data-ui="v2"] .conversation-header__title .conversation-header__meta {
   gap: 0 var(--space-2);
   flex-wrap: wrap;
@@ -490,9 +494,15 @@
 
   @container conversation (440px < width <= 480px) {
     :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
-      .conversation-header__title-line .conversation-header__origin:has(> .session-origin-run-link) > .session-origin-badge {
-      /* The Run link already identifies the schedule; keep its target and room for the title. */
+      .conversation-header__title-line .conversation-header__origin:has(> .session-origin-run-link) > .session-origin-badge,
+    :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
+      .conversation-header__title-line .session-origin-run-link__external {
       display: none;
+    }
+
+    :root[data-ui="v2"] .conversation-header:has(> .side-question-toggle)
+      .conversation-header__title-line .session-origin-run-link__clock {
+      display: block;
     }
   }
 

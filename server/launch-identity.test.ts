@@ -429,12 +429,18 @@ describe('durable launch identity', () => {
 })
 
 describe('termination acknowledgement', () => {
+  function sdkOnlyCopilot(store: SessionStore): AgentService {
+    return new AgentService(store, {} as CopilotClientLike,
+      async () => [], async () => undefined, undefined, undefined,
+      { has: async () => false, send: async () => false, cancel: async () => false })
+  }
+
   it.each(['copilot', 'claude'] as const)('blocks %s queue admissions after a refused fence write until a durable retry', async (provider) => {
     const { store } = await storeAt()
     await store.create({ ...session(), launchId: 'run' })
     const accepted = await store.acceptIdentifiedPrompt('session', 'waiting', 'Synthetic follower', true)
     const service = provider === 'copilot'
-      ? new AgentService(store, {} as CopilotClientLike)
+      ? sdkOnlyCopilot(store)
       : new ClaudeAgentService(store, '/bin/true', {} as ClaudeSdk)
     if (service instanceof AgentService) {
       vi.spyOn(service, 'listBackgroundTasks').mockResolvedValue({ supported: false, tasks: [], runningCount: 0 })
@@ -456,7 +462,7 @@ describe('termination acknowledgement', () => {
     const { store, location } = await storeAt()
     await store.create({ ...session(), launchId: 'run' })
     const service = provider === 'copilot'
-      ? new AgentService(store, {} as CopilotClientLike)
+      ? sdkOnlyCopilot(store)
       : new ClaudeAgentService(store, '/bin/true', {} as ClaudeSdk)
     if (service instanceof AgentService) {
       vi.spyOn(service, 'listBackgroundTasks').mockResolvedValue({ supported: false, tasks: [], runningCount: 0 })

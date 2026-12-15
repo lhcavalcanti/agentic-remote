@@ -11,6 +11,7 @@ import {
   readCopilotVersion,
   type CliCanaryState,
 } from './cli-canary.js'
+import { allowFastTmuxMock } from './fast-tmux-guard.js'
 
 const directories: string[] = []
 
@@ -22,7 +23,7 @@ afterEach(async () => {
 })
 
 async function temporaryDirectory(): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), 'cli-canary-test-'))
+  const directory = await mkdtemp(path.resolve(tmpdir(), 'cli-canary-test-'))
   directories.push(directory)
   return directory
 }
@@ -249,7 +250,9 @@ describe('createCliCanary', () => {
     await mkdir(bin)
     const copilot = path.join(bin, 'copilot')
     await writeFile(copilot, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.99.'\n", { mode: 0o700 })
-    await writeFile(path.join(bin, 'tmux'), '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -V ]\n', { mode: 0o700 })
+    const tmux = path.join(bin, 'tmux')
+    await writeFile(tmux, '#!/bin/sh\n[ "$#" -eq 1 ] && [ "$1" = -V ]\n', { mode: 0o700 })
+    allowFastTmuxMock(tmux)
     vi.stubEnv('PATH', bin)
     return copilot
   }

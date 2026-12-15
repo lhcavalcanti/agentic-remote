@@ -416,6 +416,8 @@ export default defineConfig(({ command, mode }) => {
           extends: true,
           test: {
             name: 'fast',
+            globalSetup: ['server/fast-tmux-guard.ts'],
+            setupFiles: ['server/fast-project.setup.ts'],
             // No tmux, Copilot or Claude here, so files run side by side on half
             // the cores, leaving headroom for timing-sensitive tests.
             // AGENTIC_REMOTE_TEST_WORKERS overrides it; 1 restores serial runs.

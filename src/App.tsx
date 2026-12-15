@@ -15655,23 +15655,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const headerState = headerSession ? (
-    <span className="conversation-header__state">
-      {selected?.archivedAt && selectedComputerOnline ? (
-        <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
-          <span aria-hidden="true" className="status-dot" />
-          Archived
-        </span>
-      ) : selected ? (
-        <SessionState presentation={sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)} />
-      ) : (
-        <span className={`session-state session-state--${selectedStart?.failure ? 'error' : 'running'}`}>
-          <span aria-hidden="true" className="status-dot" />
-          {selectedStart?.failure ? 'Failed' : 'Creating'}
-        </span>
-      )}
-    </span>
+  const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
+  const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
+    ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
+    : null
+  const headerPresentation = headerSession ? (
+    headerSessionArchived && selected
+      ? { state: 'archived', label: 'Archived', description: retainedSessionNotice(selected) }
+      : selectedHeaderPresentation ?? (selectedStart?.failure
+        ? { state: 'error', label: 'Failed', description: undefined }
+        : { state: 'running', label: 'Creating', description: undefined })
   ) : null
+  const headerBadgeClass = headerPresentation ? `session-state session-state--${headerPresentation.state}` : ''
+  const titleText = selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')
+  const headerTitle = (
+    <strong>
+      {selected ? (
+        <span className="conversation-header__origin">
+          <SessionOriginBadge compact provenance={selected.provenance} />
+          <SessionOriginRunLink compactHeader={uiV2} provenance={selected.provenance} onOpenRun={(target) => {
+            setScheduleLink(target); setShellView('scheduler')
+          }} />
+        </span>
+      ) : null}
+      {headerPresentation ? <span className="conversation-header__name">{titleText}</span> : titleText}
+    </strong>
+  )
 
   return (
     <SettingsPageNavigationContext.Provider value={uiV2 && settingsOpen}>
@@ -16194,17 +16203,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <Menu size={21} />
           </button>
           <div className="conversation-header__title">
-            <strong>
-              {selected ? (
-                <span className="conversation-header__origin">
-                  <SessionOriginBadge compact provenance={selected.provenance} />
-                  <SessionOriginRunLink provenance={selected.provenance} onOpenRun={(target) => {
-                    setScheduleLink(target); setShellView('scheduler')
-                  }} />
+            {headerPresentation ? (
+              <div className="conversation-header__title-line">
+                {headerTitle}
+                <span className="conversation-header__state">
+                  {selectedHeaderPresentation ? <SessionState presentation={selectedHeaderPresentation} /> : (
+                    <span className={headerBadgeClass} title={headerPresentation.description}>
+                      <span aria-hidden="true" className="status-dot" />
+                      {headerPresentation.label}
+                    </span>
+                  )}
                 </span>
-              ) : null}
-              {selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')}
-            </strong>
+              </div>
+            ) : headerTitle}
             {selected ? (
               <span className="conversation-header__meta">
                 {/* The description shrinks; the folder does not. On a phone
@@ -16251,8 +16262,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ) : (
               <span>Ready when you are</span>
             )}
+            {headerPresentation ? (
+              <span aria-hidden="true" className="conversation-header__state-space">
+                <span className={headerBadgeClass} data-label={headerPresentation.label}>
+                  <span className="status-dot" />
+                </span>
+              </span>
+            ) : null}
           </div>
-          {headerState}
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}

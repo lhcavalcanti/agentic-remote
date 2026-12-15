@@ -1293,7 +1293,7 @@
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
-    "server/agent-service-side-question.test.ts": "ee1b423578d88d745b207288720910b4e98901f8b603c5329799d36df6cc2342",
+    "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
     "server/agent-service.test.ts": "df497fb65c1192d5892521a7806815a75f666ac703989c4ff35b8518d9376b9b",
     "server/agent-service.ts": "21dfd503720f6afe3dfa8f4b3a6e14f64041a65308fd2063d490e2a23cfcb242",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
@@ -2463,18 +2463,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "926497d6c9d7df105063fdb3fef98b071b2a0d8b789d4143e633d4a4628dc7a0",
+    "GRAPH_REPORT.md": "927c97e7da2bc4ea1c06393eacb5f03c36cb23d1b6761be0bc19e4f24c90320c",
     "communities.json": "b4c09ace3a69682049dba1f32027623f19578e135f0811a1d58707aaad6dde18",
-    "graph.html": "6299c437a5b9bc1e4ade5523ced0c5f052b2d2357ae088d257b27fa830d4ddaa",
-    "graph.json": "218eafd163eb80e05901298fb9b2e2bdd35d7f13054fe6d8af6b54133af4ed0f"
+    "graph.html": "53d10ccfb7ff3dc0e8d720f0a473c3f25108a5ac5d641504511d2eba191c8314",
+    "graph.json": "e9c79faeb31c6cf920951e52d3caa7223378d462e1374e66272476aa5cb24c97"
   },
   "schema_version": 1,
-  "source_commit": "b8d5a186df524e6af26e025a58d8192a012d99c6",
-  "source_fingerprint": "5214e8adbc6d09e1b5c25ec2eb527e56d7c33b2544d1797ee02faf633ec5771b",
+  "source_commit": "797bff500fdd5080750e1997b7e04258e2f3643f",
+  "source_fingerprint": "e01c05046e551e1cd18c3f335588efdd9b30af48b46ed24bedccf2d3a30b9ac2",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/agent-service-side-question.test.ts"
   ]
 }

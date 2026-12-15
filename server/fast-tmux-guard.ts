@@ -35,7 +35,11 @@ function resolveExecutable(file: string, searchPath: string, cwd: string) {
 
 export function installFastTmuxGuard(): () => void {
   accessSync(blocker, constants.X_OK)
-  const directory = mkdtempSync(path.join(tmpdir(), 'fast-tmux-guard-'))
+  const tempRoot = realpathSync(tmpdir())
+  if (tempRoot.includes(path.delimiter) || blockerDirectory.includes(path.delimiter)) {
+    throw new Error('The fast tmux guard requires paths that do not contain the PATH delimiter.')
+  }
+  const directory = mkdtempSync(path.join(tempRoot, 'fast-tmux-guard-'))
   const recorder = path.join(directory, 'tmux')
   const receipt = `${recorder}.blocked`
   const guardPath = `${directory}${path.delimiter}${blockerDirectory}`

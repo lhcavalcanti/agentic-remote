@@ -1361,8 +1361,8 @@
     "server/event-socket-liveness.test.ts": "dcb02f343688815747f0bc21b905d529bc59170dc2eb710fe025c40135e114e1",
     "server/fast-project.setup.ts": "bfff0d89135b1d8a4c6578268c906c271d69b0b8cbd6eb4e79a05b84f30355af",
     "server/fast-test-bin/tmux": "bdf20e58b5fa80fefe5d07334eb5b169b96112f5298096e18b7633e0436b774f",
-    "server/fast-tmux-guard.test.ts": "4dd3008d500e22062a40955bc682fbecdd6cc9ef4e9cc4d0f75f2ecc5d06f0f0",
-    "server/fast-tmux-guard.ts": "2b08720683c99aa527da1065e9b111681fd3939715a734250a51df8215e1ff20",
+    "server/fast-tmux-guard.test.ts": "f940aad83e078ab1d028d836a5a90972e8968c4fd35eb8f4616edaa125bb7729",
+    "server/fast-tmux-guard.ts": "321e8a83cae53ba6bec55d859d5d8c6fd770b1f52af2c10d1aabfe100ae61c7d",
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
@@ -2471,30 +2471,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6f53136fad0410d731011724c45dda05c88bc8adebf6b879045ea416837d1c61",
+    "GRAPH_REPORT.md": "15db4f648b6dbfb8ff3242810f1f6b90c379cd8f36095db0038a897b29af2b9c",
     "communities.json": "730a29f6a0f5834b8cc9936d94c5370bcf76903e67c4e76662d16ace54933e19",
-    "graph.html": "aa8e4355ff4eeb28eca122a2ae841a07b975ad888ecaf8f4caa5bfe9d56d95e1",
-    "graph.json": "99430a5c3dac06210d68bd89bf97b22c678f1359c7be2019bc1fec644de2a30b"
+    "graph.html": "40caa7029bf8a683e8bfb2ca8a70f95c30f36935ac2a25d62c33b48005c27078",
+    "graph.json": "ea3b0a766e302fe049e30a1a2717eeb7f78b1de22bcf213e7c14e823a2adb8c0"
   },
   "schema_version": 1,
-  "source_commit": "6b934d7e80d875f1aa2875159d2fb69efdc283eb",
-  "source_fingerprint": "13901fc9b20119aca3eb9c0e9425ee676ed450770a6c25437197cdf703f45024",
+  "source_commit": "d9ffe2024da4380e659d841889eaa9189b84bf67",
+  "source_fingerprint": "9a2d5df8a43494ce8fb61f3d9c1c3657d2478b6e89274ee48d06f43f555929e5",
   "working_tree_changes": [
-    "docs/design/sdk-first-sessions.md",
-    "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-baseline-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-baseline-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-list-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-row-actions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-light-chromium-linux.png",
-    "package.json",
     "server/fast-tmux-guard.test.ts",
-    "server/fast-tmux-guard.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/ui/v2/sessions.css"
+    "server/fast-tmux-guard.ts"
   ]
 }

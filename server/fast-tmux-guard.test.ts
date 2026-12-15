@@ -17,7 +17,7 @@ function probeGuard(probe: string, reportAttempt = true): void {
       import { once } from 'node:events'
       import fs, { existsSync, unlinkSync } from 'node:fs'
       import { syncBuiltinESMExports } from 'node:module'
-      import { join } from 'node:path'
+      import { basename, delimiter, dirname, join } from 'node:path'
       import { promisify } from 'node:util'
       import { allowFastTmuxShim, installFastTmuxGuard } from ${JSON.stringify(guardModule.href)}
       const fixture = process.env.FAST_TMUX_PROBE_ROOT
@@ -96,10 +96,13 @@ it('reports a swallowed refusal even when the shell keeps only PATH', () => {
 it('fails setup if a noexec TMPDIR would skip the refusal recorder', () => {
   probeGuard(`
     checkAndRestore()
+    process.chdir(fixture)
+    process.env.TMPDIR = '.'
     const accessSync = fs.accessSync
     let recorder
     fs.accessSync = (file, mode) => {
-      if (typeof file === 'string' && file.includes('/fast-tmux-guard-') && file.endsWith('/tmux') && mode === fs.constants.X_OK) {
+      if (typeof file === 'string' && basename(dirname(file)).startsWith('fast-tmux-guard-') &&
+          basename(file) === 'tmux' && mode === fs.constants.X_OK) {
         recorder = file
         throw Object.assign(new Error('noexec'), { code: 'EACCES' })
       }
@@ -113,6 +116,29 @@ it('fails setup if a noexec TMPDIR would skip the refusal recorder', () => {
       fs.accessSync = accessSync
       syncBuiltinESMExports()
     }
+  `, false)
+})
+
+it('records refusals with a relative TMPDIR when the child changes directories', () => {
+  probeGuard(`
+    checkAndRestore()
+    process.chdir(fixture)
+    process.env.TMPDIR = '.'
+    const close = installFastTmuxGuard()
+    try {
+      execSync('tmux 2>/dev/null || :', { cwd: join(fixture, 'empty'), stdio: 'pipe' })
+    } finally {
+      assert.throws(close, denied)
+    }
+  `, false)
+})
+
+it('fails closed if the recorder directory cannot be represented in PATH', () => {
+  probeGuard(`
+    checkAndRestore()
+    process.env.TMPDIR = join(fixture, 'path' + delimiter + 'segment')
+    fs.mkdirSync(process.env.TMPDIR)
+    assert.throws(() => installFastTmuxGuard()(), /PATH delimiter/)
   `, false)
 })
 

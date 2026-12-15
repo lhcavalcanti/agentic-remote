@@ -559,30 +559,42 @@ for (const viewport of uiViewports) {
         const selected = state.sessions.find(({ id }) => id === selectedSessionId)!
         const title = label === 'Idle' ? 'Field notes' : 'Review the full set of field guide notes before the workspace recovery check'.repeat(3)
         Object.assign(selected, changes, { title })
+        if (label === 'Idle' && viewport.name === 'foldable') {
+          selected.cwd = `/home/demo/${'field-notes-'.repeat(5)}recovery`
+        }
+        if (label === 'Working') {
+          state.settings.values.previewFeatures.schedulerView = true
+          selected.provenance = {
+            origin: 'schedule', scheduleName: 'Morning review', scheduleId: 'fixture-morning-review', scheduleRunId: 'fixture-schedule-run',
+          }
+        }
         if (label === 'Question') selected.pendingUserInput = state.sessions.find(({ id }) => id === PENDING_SESSION_ID)!.pendingUserInput
         if (label === 'Permission') selected.pendingPermission = state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!.pendingPermission
         const fixture = await setupWorkspaceFixture(page, {
           baseUrl: baseURL!, knowledgeMode: 'hidden', selectedSessionId, state,
+          scheduler: label === 'Working' ? { schedules: [], runs: [] } : undefined,
           taskSnapshots: label === 'Tasks' ? { [`${selected.computerId}:${selected.id}`]: backgroundTasksFixture(false) } : undefined,
         })
         try {
           await page.goto(fixture.url)
           const header = page.locator('.conversation-header')
-          await expect(header.locator('.conversation-header__title strong')).toHaveText(title)
+          await expect(header.locator('.conversation-header__title strong')).toContainText(title)
+          if (label === 'Working') await expect(header.getByRole('link', { name: 'View run from schedule Morning review' })).toBeVisible()
           const badge = header.locator('.conversation-header__state .session-state')
           await expect(badge).toHaveText(label)
           await page.evaluate(() => document.fonts.ready)
           for (const dir of ['ltr', 'rtl'] as const) {
             const geometry = await header.evaluate((element, direction) => {
               (element as HTMLElement).dir = direction
-              const title = element.querySelector('.conversation-header__title strong')!
+              const title = element.querySelector('.conversation-header__name') ??
+                element.querySelector('.conversation-header__title strong')!
               const range = document.createRange()
-              range.selectNode(title.lastChild!)
+              range.selectNodeContents(title.lastChild!)
               const text = range.getBoundingClientRect()
               const titleBox = title.getBoundingClientRect()
               const state = element.querySelector<HTMLElement>('.conversation-header__state .session-state')!
               const bounds = state.getBoundingClientRect()
-              const actions = Array.from(element.querySelectorAll('button')).filter((button) =>
+              const actions = Array.from(element.querySelectorAll('button, a[href]')).filter((button) =>
                 button.getClientRects().length && getComputedStyle(button).visibility === 'visible')
               const header = element.getBoundingClientRect()
               return {
@@ -590,7 +602,12 @@ for (const viewport of uiViewports) {
                 inset: bounds.top - header.top,
                 headerHeight: header.height,
                 actionInset: element.querySelector('.knowledge-toggle')!.getBoundingClientRect().top - header.top,
-                titleTruncated: title.scrollWidth > title.clientWidth,
+                actionEndInset: direction === 'rtl'
+                  ? element.querySelector('.knowledge-toggle')!.getBoundingClientRect().left - header.left
+                  : header.right - element.querySelector('.knowledge-toggle')!.getBoundingClientRect().right,
+                folderWrapped: Math.abs(element.querySelector('.conversation-header__cwd')!.getBoundingClientRect().top -
+                  element.querySelector('.conversation-header__identity')!.getBoundingClientRect().top) > 16,
+                titleTruncated: text.width > titleBox.width,
                 gap: direction === 'rtl'
                   ? Math.max(text.left, titleBox.left) - bounds.right
                   : bounds.left - Math.min(text.right, titleBox.right),
@@ -606,9 +623,14 @@ for (const viewport of uiViewports) {
             expect(geometry.inset, `${dir} top inset`).toBeGreaterThanOrEqual(4)
             expect(geometry.gap, `${dir} inline gap`).toBeGreaterThanOrEqual(0)
             expect(geometry.gap, `${dir} inline gap`).toBeLessThanOrEqual(12)
-            if (label === 'Idle') {
+            if (label === 'Idle' && viewport.name === 'foldable') {
+              expect(geometry.folderWrapped, `${dir} folder wraps at the previous threshold`).toBe(true)
+            } else if (label === 'Idle') {
               expect(geometry.headerHeight, `${dir} header height`).toBe({ desktop: 73, foldable: 77, phone: 101 }[viewport.name])
               expect(geometry.actionInset, `${dir} knowledge button top`).toBe(viewport.name === 'phone' ? 56 : 16)
+            }
+            if (label === 'Check delivery' && viewport.name === 'phone') {
+              expect(geometry.actionEndInset, `${dir} knowledge button inline-end inset`).toBeGreaterThan(104)
             }
           }
         } finally { fixture.assertHealthy() }

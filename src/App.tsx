@@ -15655,23 +15655,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const headerState = headerSession ? (
-    <span className="conversation-header__state">
-      {selected?.archivedAt && selectedComputerOnline ? (
-        <span className="session-state session-state--archived" title={retainedSessionNotice(selected)}>
-          <span aria-hidden="true" className="status-dot" />
-          Archived
-        </span>
-      ) : selected ? (
-        <SessionState presentation={sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)} />
-      ) : (
-        <span className={`session-state session-state--${selectedStart?.failure ? 'error' : 'running'}`}>
-          <span aria-hidden="true" className="status-dot" />
-          {selectedStart?.failure ? 'Failed' : 'Creating'}
-        </span>
-      )}
-    </span>
+  const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
+  const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
+    ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
+    : null
+  const headerPresentation = headerSession ? (
+    headerSessionArchived && selected
+      ? { state: 'archived', label: 'Archived', description: retainedSessionNotice(selected) }
+      : selectedHeaderPresentation ?? (selectedStart?.failure
+        ? { state: 'error', label: 'Failed', description: undefined }
+        : { state: 'running', label: 'Creating', description: undefined })
   ) : null
+  const headerBadgeClass = headerPresentation ? `session-state session-state--${headerPresentation.state}` : ''
+  const titleText = selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')
   const headerTitle = (
     <strong>
       {selected ? (
@@ -15682,7 +15678,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }} />
         </span>
       ) : null}
-      {selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')}
+      {headerPresentation ? <span className="conversation-header__name">{titleText}</span> : titleText}
     </strong>
   )
 
@@ -16207,7 +16203,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <Menu size={21} />
           </button>
           <div className="conversation-header__title">
-            {headerState ? <div className="conversation-header__title-line">{headerTitle}{headerState}</div> : headerTitle}
+            {headerPresentation ? (
+              <div className="conversation-header__title-line">
+                {headerTitle}
+                <span className="conversation-header__state">
+                  {selectedHeaderPresentation ? <SessionState presentation={selectedHeaderPresentation} /> : (
+                    <span className={headerBadgeClass} title={headerPresentation.description}>
+                      <span aria-hidden="true" className="status-dot" />
+                      {headerPresentation.label}
+                    </span>
+                  )}
+                </span>
+              </div>
+            ) : headerTitle}
             {selected ? (
               <span className="conversation-header__meta">
                 {/* The description shrinks; the folder does not. On a phone
@@ -16255,6 +16263,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Ready when you are</span>
             )}
           </div>
+          {headerPresentation ? (
+            <span aria-hidden="true" className="conversation-header__state-space">
+              <span className={headerBadgeClass} data-label={headerPresentation.label}>
+                <span className="status-dot" />
+              </span>
+            </span>
+          ) : null}
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}

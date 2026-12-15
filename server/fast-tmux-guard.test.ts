@@ -67,6 +67,15 @@ it('guards replacement PATHs without blocking registered fixture mocks', async (
     })
     assert.equal(shell, '')
     assert.throws(reportRefusal, /blocked an unmocked tmux command/)
+    const changedDirectory = execSync('cd .. && tmux -V 2>/dev/null || :', {
+      ...options, cwd: ${JSON.stringify(mockBin)}, env: { PATH: 'synthetic-host-bin' },
+    })
+    assert.equal(changedDirectory, '')
+    assert.throws(reportRefusal, /blocked an unmocked tmux command/)
+    execSync('unset AGENTIC_REMOTE_TEST_TMUX_RECEIPT; tmux -V 2>/dev/null || :', {
+      ...options, env: { PATH: ${JSON.stringify(hostBin)} },
+    })
+    assert.throws(reportRefusal, /blocked an unmocked tmux command/)
     reportRefusal()
   `
   execFileSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', probe], {

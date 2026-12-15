@@ -1,17 +1,17 @@
 import childProcess, { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type { TestProject } from 'vitest/node'
 
 const execute = promisify(execFile)
 export const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
 const receiptVariable = 'AGENTIC_REMOTE_TEST_TMUX_RECEIPT'
+const fallbackReceipt = 'tmux.blocked'
 const refused = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 const mocks = new Set<string>()
 
@@ -19,22 +19,36 @@ export function allowFastTmuxMock(file: string): void {
   mocks.add(realpathSync.native(file))
 }
 
-function scopedPath(searchPath: string, cwd: string, shim: string): string {
+function scopedPath(searchPath: string, shim: string): string {
   const entries = searchPath.split(path.delimiter)
   for (const [index, directory] of entries.entries()) {
     if (directory === shim) return searchPath
-    const candidate = `${path.isAbsolute(directory) ? directory : `${cwd}/${directory || '.'}`}/tmux`
-    try {
-      if (!statSync(candidate).isFile()) continue
-      accessSync(candidate, constants.X_OK)
-      if (mocks.has(realpathSync.native(candidate))) continue
-      entries.splice(index, 0, shim)
-      return entries.join(path.delimiter)
-    } catch (error) {
-      if (!['EACCES', 'ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    // A shell may change directories before resolving a relative PATH entry.
+    if (path.isAbsolute(directory)) {
+      const candidate = `${directory}/tmux`
+      try {
+        if (!statSync(candidate).isFile()) continue
+        accessSync(candidate, constants.X_OK)
+        if (mocks.has(realpathSync.native(candidate))) continue
+      } catch (error) {
+        if (!['EACCES', 'ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+        continue
+      }
     }
+    entries.splice(index, 0, shim)
+    return entries.join(path.delimiter)
   }
   return searchPath
+}
+
+function takeReceipt(file: string): boolean {
+  try {
+    unlinkSync(file)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
 }
 
 export function installFastTmuxWorker(): () => void {
@@ -53,13 +67,8 @@ export function installFastTmuxWorker(): () => void {
     [scopeVariable]: scope,
     [receiptVariable]: receiptName,
   }
-  function absoluteCwd(cwd?: string | null) {
-    if (!cwd) return process.cwd()
-    return path.isAbsolute(cwd) ? cwd : `${process.cwd()}/${cwd}`
-  }
-
   const prototype = childProcess.ChildProcess.prototype as childProcess.ChildProcess & {
-    spawn(options: { cwd?: string | null; envPairs: string[] }): number
+    spawn(options: { envPairs: string[] }): number
   }
   const spawn = prototype.spawn
   prototype.spawn = function (options) {
@@ -70,7 +79,7 @@ export function installFastTmuxWorker(): () => void {
     }
     const index = options.envPairs.findIndex((pair) => pair.startsWith('PATH='))
     if (index >= 0) {
-      options.envPairs[index] = `PATH=${scopedPath(options.envPairs[index].slice(5), absoluteCwd(options.cwd), shim)}`
+      options.envPairs[index] = `PATH=${scopedPath(options.envPairs[index].slice(5), shim)}`
     }
     return spawn.call(this, options)
   }
@@ -78,8 +87,7 @@ export function installFastTmuxWorker(): () => void {
   function scopedOptions<O extends childProcess.CommonOptions>(options?: O) {
     const env = { ...options?.env ?? process.env }
     for (const [name, value] of Object.entries(defaults)) env[name] ??= value
-    const cwd = options?.cwd instanceof URL ? fileURLToPath(options.cwd) : options?.cwd
-    if (env.PATH !== undefined) env.PATH = scopedPath(env.PATH, absoluteCwd(cwd), shim)
+    if (env.PATH !== undefined) env.PATH = scopedPath(env.PATH, shim)
     return { ...options, env }
   }
 
@@ -96,9 +104,9 @@ export function installFastTmuxWorker(): () => void {
   syncBuiltinESMExports()
 
   return () => {
-    if (!existsSync(receipt)) return
-    rmSync(receipt, { force: true })
-    throw new Error(refused)
+    const suiteRefused = takeReceipt(receipt)
+    const untaggedRefusal = takeReceipt(path.join(shim, fallbackReceipt))
+    if (suiteRefused || untaggedRefusal) throw new Error(refused)
   }
 }
 
@@ -161,8 +169,8 @@ export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}, platform = proc
     mkdirSync(socketRoot, { mode: 0o700 })
     mkdirSync(bin, { mode: 0o700 })
     writeFileSync(shim, `#!/bin/sh
-receipt=\${AGENTIC_REMOTE_TEST_TMUX_RECEIPT:-tmux.blocked}
-case "$receipt" in *[!a-zA-Z0-9_.-]*|.*) receipt=tmux.blocked ;; esac
+receipt=\${${receiptVariable}:-${fallbackReceipt}}
+case "$receipt" in *[!a-zA-Z0-9_.-]*|.*) receipt=${fallbackReceipt} ;; esac
 printf '.' >> "\${0%/*}/$receipt"
 printf '%s\\n' '${refused}' >&2
 exit 126
@@ -187,7 +195,7 @@ exit 126
       TMUX_PANE: undefined,
       TMUX_TMPDIR: socketRoot,
       [scopeVariable]: socketRoot,
-      [receiptVariable]: 'tmux.blocked',
+      [receiptVariable]: fallbackReceipt,
     },
     async finish() {
       let survivors = await survivingProcesses(socketRoot, started, platform)

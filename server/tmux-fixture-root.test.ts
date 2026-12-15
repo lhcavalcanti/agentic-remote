@@ -1,12 +1,14 @@
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { allowFastTmuxShim } from './fast-tmux-guard.js'
 
-const execute = promisify(execFile)
 const helpers = new URL('./tmux-test-helpers.ts', import.meta.url).href
+const watchdog = fileURLToPath(new URL('./tmux-fixture-watchdog.ts', import.meta.url))
+const retirementFailure = 'abandoned-retirement-failed'
+const fixtureChildren: Array<Promise<{ code: number | null; signal: NodeJS.Signals | null }>> = []
 let scratch = ''
 let log: string
 let bin: string
@@ -46,8 +48,10 @@ if (args.includes('start-server') && process.env.FAKE_START !== '0') {
 })
 
 afterEach(async () => {
-  if (scratch) await rm(scratch, { recursive: true, force: true })
+  const root = scratch
   scratch = ''
+  await Promise.all(fixtureChildren.splice(0))
+  if (root) await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 25 })
 })
 
 interface TmuxCall {
@@ -58,9 +62,24 @@ interface TmuxCall {
 async function fixtureScript(body: string, temp = scratch, start = '0') {
   // The child can resolve only the fake executable. No system PATH or socket
   // environment is inherited, even when running from a managed tmux pane.
-  const { stdout } = await execute(process.execPath, [
+  // The detached watchdog inherits fd 3 so 'close' waits for it as well.
+  const child = spawn(process.execPath, [
     '--import', import.meta.resolve('tsx'), '--input-type=module', '--eval', `
-    const { readFile, writeFile } = await import('node:fs/promises')
+    const childProcess = (await import('node:child_process')).default
+    const { syncBuiltinESMExports } = await import('node:module')
+    const spawn = childProcess.spawn
+    childProcess.spawn = (file, args, options) => {
+      if (file === process.execPath && args?.[2] === ${JSON.stringify(watchdog)}) {
+        return spawn(file, args, {
+          ...options,
+          env: { ...options.env, FAKE_LOG: ${JSON.stringify(path.join(scratch, 'watchdog.jsonl'))} },
+          stdio: ['pipe', 'ignore', 'ignore', 3],
+        })
+      }
+      return spawn(file, args, options)
+    }
+    syncBuiltinESMExports()
+    const { readFile, unlink, writeFile } = await import('node:fs/promises')
     const { isolatedTmuxEnv, createIsolatedTmuxRoot, stopIsolatedTmuxServer, retireAbandonedTmuxRoot, tmuxFixtureOwnerFile } = await import(${JSON.stringify(helpers)})
     process.env.FAKE_PID = String(process.pid)
     const attempt = async (fn) => {
@@ -71,8 +90,22 @@ async function fixtureScript(body: string, temp = scratch, start = '0') {
     process.exit(0)
   `], {
     env: { PATH: bin, TMPDIR: temp, FAKE_LOG: log, FAKE_START: start, TSX_DISABLE_CACHE: '1' },
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
     timeout: 10_000,
   })
+  const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once('close', (code, signal) => resolve({ code, signal }))
+  })
+  fixtureChildren.push(closed)
+  let spawnError: Error | undefined
+  let stdout = ''
+  let stderr = ''
+  child.once('error', (error) => { spawnError = error })
+  child.stdout?.setEncoding('utf8').on('data', (chunk) => { stdout += chunk })
+  child.stderr?.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
+  const { code, signal } = await closed
+  if (spawnError) throw spawnError
+  if (code !== 0) throw new Error(`Fixture exited with ${signal ?? code}: ${stderr.trim()}`)
   const calls: TmuxCall[] = await readFile(log, 'utf8').then((text) => text.trim().split('\n').map((line) => JSON.parse(line)), (error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []
     throw error
@@ -128,11 +161,14 @@ describe.skipIf(process.platform !== 'linux')('fixture root guard with a fake tm
       const signalled = []
       process.kill = (...args) => { signalled.push(args); return true }
       const error = await attempt(() => retireAbandonedTmuxRoot(root, token))
+      await unlink(root + '/${retirementFailure}')
       console.log(JSON.stringify({ error, signalled }))
     `, scratch, 'watchdog')
     expect(calls.some(({ args }) => args.includes('list-panes'))).toBe(true)
     expect(calls.some(({ args }) => args.includes('kill-server'))).toBe(false)
     expect(errors).toEqual({ error: expect.stringMatching(/unexpected.*socket/i), signalled: [] })
+    expect(await readFile(path.join(calls[0].root, retirementFailure), 'utf8'))
+      .toMatch(/exited before teardown|unexpected.*socket/i)
   })
 
   it('surfaces a shutdown guard miss instead of treating it as successful shutdown', async () => {

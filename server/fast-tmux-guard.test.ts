@@ -6,8 +6,8 @@ import { expect, it } from 'vitest'
 
 const guardModule = new URL('./fast-tmux-guard.ts', import.meta.url)
 
-function probeGuard(probe: string, reportAttempt = true): void {
-  const fixture = mkdtempSync(path.join(tmpdir(), 'fast-tmux-guard-test-'))
+function probeGuard(probe: string, reportAttempt = true, temp = tmpdir()): void {
+  const fixture = mkdtempSync(path.resolve(temp, 'fast-tmux-guard-test-'))
   try {
     writeFileSync(path.join(fixture, 'tmux'), '#!/bin/sh\n: > "$0.executed"\n', { mode: 0o700 })
     mkdirSync(path.join(fixture, 'empty'))
@@ -120,6 +120,7 @@ it('fails setup if a noexec TMPDIR would skip the refusal recorder', () => {
 })
 
 it('records refusals with a relative TMPDIR when the child changes directories', () => {
+  const relativeTemp = path.relative(process.cwd(), tmpdir()) || '.'
   probeGuard(`
     checkAndRestore()
     process.chdir(fixture)
@@ -130,7 +131,7 @@ it('records refusals with a relative TMPDIR when the child changes directories',
     } finally {
       assert.throws(close, denied)
     }
-  `, false)
+  `, false, relativeTemp)
 })
 
 it('fails closed if the recorder directory cannot be represented in PATH', () => {

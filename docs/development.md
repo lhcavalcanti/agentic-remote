@@ -17,12 +17,10 @@ serially); the real-tmux files always run one at a time. Named Vitest projects
 run a subset:
 
 - `pnpm test:fast` runs every file that needs no tmux, Copilot, or Claude on
-  the host. Fast workers use Python 3 and Linux Landlock ABI 2+ (x86-64 or ARM64)
-  to deny execution of host tmux, including from descendant shells. They
-  fail closed if confinement is unavailable. They also discard inherited
-  `TMUX` and `TMUX_PANE`, use a private `TMUX_TMPDIR`, and fail if it is
-  touched. An `env -i` or explicit `-S` can bypass the socket environment,
-  but not the inherited execution restriction.
+  the host. Fast workers discard inherited tmux routing and use a private
+  socket directory, so accidental tmux calls do not reach the host server.
+  This is not a sandbox for deliberate bypasses such as `env -i`, an
+  explicit `tmux -S` path outside the namespace, or a kernel-level escape.
 - `pnpm test:quick` runs the part of `fast` that fits the advisory hosted
   check's one-minute budget; files measured as slow are listed in `slowTests`
   in `vite.config.ts`.

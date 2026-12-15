@@ -1,148 +1,110 @@
-import childProcess from 'node:child_process'
-import { accessSync, appendFileSync, constants, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-import { tmpdir } from 'node:os'
+import { execFile } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import type { TestProject } from 'vitest/node'
 
-const blocked = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
-const fallbackPath = '/usr/bin:/bin'
-// A child's PATH must still refuse tmux after the test has collected its receipt.
-const blocker = path.join(import.meta.dirname, 'fast-test-bin', 'tmux')
-const blockerDirectory = path.dirname(blocker)
-const shims = new Set<string>()
+const execute = promisify(execFile)
+const scopeVariable = 'AGENTIC_REMOTE_TEST_TMUX_SCOPE'
+const refused = 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.'
 
-export function allowFastTmuxShim(file: string): void {
-  shims.add(realpathSync(file))
-}
+async function survivingTmuxProcesses(scope: string): Promise<string[]> {
+  const uid = process.getuid?.()
+  if (uid === undefined) return []
 
-function resolveExecutable(file: string, searchPath: string, cwd: string) {
-  const paths = file.includes('/') ? [file] : searchPath.split(path.delimiter).map((dir) =>
-    dir ? `${dir}/${file}` : file,
-  )
-  for (const [index, candidate] of paths.entries()) {
-    const absolute = path.isAbsolute(candidate) ? candidate : `${cwd}/${candidate}`
-    try {
-      if (!statSync(absolute).isFile()) continue
-      accessSync(absolute, constants.X_OK)
-      return { file: realpathSync(absolute), index }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES') throw error
+  const { stdout } = await execute('ps', ['-ax', '-o', 'pid=,uid=,stat=,comm='], { timeout: 5_000 })
+  const marker = `${scopeVariable}=${scope}`
+  const candidates = stdout.split('\n').flatMap((line) => {
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)\s*$/u.exec(line)
+    if (!fields) return []
+    const [, pid, owner, state, command] = fields
+    return Number(owner) === uid && !/^[XZ]/u.test(state) && /^tmux(?:$|[-.:])/u.test(path.basename(command))
+      ? [pid] : []
+  })
+
+  return (await Promise.all(candidates.map(async (pid) => {
+    if (process.platform === 'linux') {
+      try {
+        const env = await readFile(`/proc/${pid}/environ`, 'utf8')
+        return env.split('\0').includes(marker) ? pid : undefined
+      } catch (error) {
+        if (['EACCES', 'ENOENT', 'EPERM', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return undefined
+        throw error
+      }
     }
-  }
+
+    try {
+      const { stdout: command } = await execute('ps', ['eww', '-p', pid, '-o', 'command='], { timeout: 5_000 })
+      return command.split(/\s+/u).includes(marker) ? pid : undefined
+    } catch (error) {
+      if ((error as { code?: number }).code === 1) return undefined
+      throw error
+    }
+  }))).filter((pid) => pid !== undefined)
 }
 
-export function installFastTmuxGuard(worker?: { directory: string; lifetimeFd?: number }): () => void {
-  accessSync(blocker, constants.X_OK)
-  const tempRoot = realpathSync(tmpdir())
-  if (tempRoot.includes(path.delimiter) || blockerDirectory.includes(path.delimiter)) {
-    throw new Error('The fast tmux guard requires paths that do not contain the PATH delimiter.')
-  }
-  const directory = worker ? path.join(worker.directory, 'recorder') : mkdtempSync(path.join(tempRoot, 'fast-tmux-guard-'))
-  if (worker) mkdirSync(directory, { recursive: true })
-  const recorder = path.join(directory, 'tmux')
-  const receipt = `${recorder}.blocked`
-  const guardPath = `${directory}${path.delimiter}${blockerDirectory}`
+/**
+ * Prevent accidental use of the host tmux server. This is not a sandbox:
+ * deliberate bypasses (env -i, an explicit -S outside the namespace, or a
+ * kernel-level escape) are out of scope.
+ */
+export function createFastTmuxGuard(env: NodeJS.ProcessEnv = {}) {
+  const root = mkdtempSync(path.join(realpathSync('/tmp'), 'ar-fast-tmux-'))
+  const socketRoot = path.join(root, 'socket')
+  const bin = path.join(root, 'bin')
+  const shim = path.join(bin, 'tmux')
   try {
-    copyFileSync(blocker, recorder)
-    accessSync(recorder, constants.X_OK)
-    writeFileSync(receipt, '', { mode: 0o600 })
+    if (Buffer.byteLength(path.join(socketRoot, `tmux-${process.getuid?.()}`, 'default')) >= 108) {
+      throw new Error('The fast tmux scratch socket path is too long.')
+    }
+    mkdirSync(socketRoot, { mode: 0o700 })
+    mkdirSync(bin, { mode: 0o700 })
+    writeFileSync(shim, `#!/bin/sh
+printf '.' >> "$0.blocked"
+printf '%s\\n' '${refused}' >&2
+exit 126
+`, { mode: 0o700 })
+    // Detect transient socket-directory entries even if they are gone at close.
+    utimesSync(socketRoot, 0, 0)
   } catch (error) {
-    if (!worker) rmSync(directory, { recursive: true, force: true })
-    throw new Error('The fast tmux guard requires a writable, executable TMPDIR.', { cause: error })
-  }
-  const originalPath = process.env.PATH
-  let firstAttempt: Error | undefined
-  process.env.PATH = `${guardPath}${path.delimiter}${originalPath ?? fallbackPath}`
-
-  function guardedFile(file: string, searchPath: string, cwd: string): string {
-    if (path.basename(file) !== 'tmux') return file
-    const executable = resolveExecutable(file, searchPath, cwd)
-    if (executable && shims.has(executable.file)) return executable.file
-    const error = new Error(blocked)
-    firstAttempt ??= error
-    appendFileSync(receipt, '.')
+    rmSync(root, { recursive: true, force: true })
     throw error
   }
+  const initial = lstatSync(socketRoot, { bigint: true })
 
-  function guardedPath(searchPath: string, cwd: string): string {
-    if (searchPath === guardPath || searchPath.startsWith(`${guardPath}${path.delimiter}`)) return searchPath
-    const executable = resolveExecutable('tmux', searchPath, cwd)
-    if (executable && shims.has(executable.file)) {
-      const entries = searchPath.split(path.delimiter)
-      const next = executable.index + 1
-      if (entries[next] !== directory || entries[next + 1] !== blockerDirectory) {
-        entries.splice(next, 0, directory, blockerDirectory)
+  return {
+    root,
+    socketRoot,
+    env: {
+      ...env,
+      PATH: `${bin}${path.delimiter}${env.PATH ?? process.env.PATH ?? '/usr/bin:/bin'}`,
+      TMUX: undefined,
+      TMUX_PANE: undefined,
+      TMUX_TMPDIR: socketRoot,
+      [scopeVariable]: socketRoot,
+    },
+    async finish() {
+      const survivors = await survivingTmuxProcesses(socketRoot)
+      const current = lstatSync(socketRoot, { bigint: true })
+      if (current.dev !== initial.dev || current.ino !== initial.ino || !current.isDirectory()) {
+        throw new Error(`The fast tmux scratch socket namespace was replaced: ${socketRoot}`)
       }
-      return entries.join(path.delimiter)
-    }
-    return `${guardPath}${path.delimiter}${searchPath}`
+      const empty = readdirSync(socketRoot).length === 0
+      const touched = !empty || current.mtimeNs !== initial.mtimeNs
+      const blocked = existsSync(`${shim}.blocked`)
+      if (survivors.length) {
+        throw new Error(`Fast tests left a surviving tmux process ${survivors.join(', ')} in ${socketRoot}`)
+      }
+      if (empty) rmSync(root, { recursive: true, force: true })
+      if (touched) throw new Error(`The fast tmux scratch socket namespace was used: ${socketRoot}`)
+      if (blocked) throw new Error(refused)
+    },
   }
+}
 
-  function guardedStdio(stdio?: childProcess.StdioOptions): childProcess.StdioOptions | undefined {
-    if (worker?.lifetimeFd === undefined) return stdio
-    const descriptors = typeof stdio === 'string' ? [stdio, stdio, stdio] : [...stdio ?? []]
-    while (descriptors.length < 3) descriptors.push('pipe')
-    return [...descriptors, worker.lifetimeFd]
-  }
-
-  // Node's async exec, execFile, fork and spawn converge at this dispatch.
-  const prototype = childProcess.ChildProcess.prototype as childProcess.ChildProcess & {
-    spawn(options: { file: string; cwd?: string; envPairs: string[]; stdio?: childProcess.StdioOptions }): number
-  }
-  const spawn = prototype.spawn
-  prototype.spawn = function (options) {
-    const cwd = options.cwd ?? process.cwd()
-    const index = options.envPairs.findIndex((pair) => pair.startsWith('PATH='))
-    const searchPath = options.envPairs[index]?.slice(5) ?? fallbackPath
-    options.file = guardedFile(options.file, searchPath, cwd)
-    options.envPairs[index < 0 ? options.envPairs.length : index] = `PATH=${guardedPath(searchPath, cwd)}`
-    options.stdio = guardedStdio(options.stdio)
-    return spawn.call(this, options)
-  }
-
-  function syncOptions<O extends childProcess.CommonOptions & { stdio?: childProcess.StdioOptions }>(options: O | undefined) {
-    const cwd = options?.cwd instanceof URL ? fileURLToPath(options.cwd) : options?.cwd ?? process.cwd()
-    const env = options?.env ?? process.env
-    const searchPath = env.PATH ?? fallbackPath
-    return {
-      cwd,
-      searchPath,
-      options: { ...options, stdio: guardedStdio(options?.stdio), env: { ...env, PATH: guardedPath(searchPath, cwd) } },
-    }
-  }
-
-  const { execFileSync, execSync, spawnSync } = childProcess
-  for (const [name, run] of [['execFileSync', execFileSync], ['spawnSync', spawnSync]] as const) {
-    const guarded = (file: string, args?: readonly string[] | childProcess.CommonSpawnOptions, options?: childProcess.CommonSpawnOptions) => {
-      const argv = Array.isArray(args) ? args : []
-      const context = syncOptions((Array.isArray(args) ? options : args ?? options) as childProcess.CommonSpawnOptions | undefined)
-      const executable = guardedFile(file, context.searchPath, context.cwd)
-      const launch = path.basename(file) === 'tmux' ? { ...context.options, shell: false } : context.options
-      return Reflect.apply(run, childProcess, [executable, argv, launch])
-    }
-    Object.assign(childProcess, { [name]: guarded })
-  }
-  childProcess.execSync = ((command: string, options?: childProcess.ExecSyncOptions) =>
-    execSync(command, syncOptions(options).options)) as typeof execSync
-  syncBuiltinESMExports()
-
-  return () => {
-    if (worker) {
-      if (firstAttempt) throw firstAttempt
-      if (statSync(receipt).size > 0) throw new Error(blocked)
-      return
-    }
-    prototype.spawn = spawn
-    Object.assign(childProcess, { execFileSync, execSync, spawnSync })
-    syncBuiltinESMExports()
-    if (originalPath === undefined) delete process.env.PATH
-    else process.env.PATH = originalPath
-    shims.clear()
-    const shimAttempted = statSync(receipt).size > 0
-    rmSync(directory, { recursive: true, force: true })
-    if (firstAttempt) throw firstAttempt
-    if (shimAttempted) throw new Error(blocked)
-  }
+export default function setup(project: TestProject): void {
+  const guard = createFastTmuxGuard(project.config.env)
+  project.config.env = { ...guard.env, TMUX: '', TMUX_PANE: '' }
+  project.vitest.onClose(guard.finish)
 }

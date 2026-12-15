@@ -1,7 +1,0 @@
-#!/bin/sh
-receipt=$0.blocked
-if [ -f "$receipt" ]; then
-  printf '.' >> "$receipt"
-fi
-printf '%s\n' 'The fast project blocked an unmocked tmux command; mock it or use an isolated real-tmux project.' >&2
-exit 126

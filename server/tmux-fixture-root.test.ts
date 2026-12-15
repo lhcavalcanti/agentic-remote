@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { allowFastTmuxShim } from './fast-tmux-guard.js'
 
 const helpers = new URL('./tmux-test-helpers.ts', import.meta.url).href
 const watchdog = fileURLToPath(new URL('./tmux-fixture-watchdog.ts', import.meta.url))
@@ -14,12 +13,11 @@ let log: string
 let bin: string
 
 beforeEach(async () => {
-  scratch = await mkdtemp(path.join(process.env.AGENTIC_REMOTE_FAST_SHORT_TMP ?? '/tmp', 'agentic-fake-tmux-'))
+  scratch = await mkdtemp('/tmp/agentic-fake-tmux-')
   log = path.join(scratch, 'commands.jsonl')
   bin = path.join(scratch, 'bin')
   await mkdir(bin)
-  const shim = path.join(bin, 'tmux')
-  await writeFile(shim, `#!${process.execPath}
+  await writeFile(path.join(bin, 'tmux'), `#!${process.execPath}
 const { appendFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const args = process.argv.slice(2)
@@ -44,7 +42,6 @@ if (args.includes('start-server') && process.env.FAKE_START !== '0') {
   process.exitCode = 1
 }
 `, { mode: 0o700 })
-  allowFastTmuxShim(shim)
 })
 
 afterEach(async () => {

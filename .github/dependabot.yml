@@ -4,12 +4,29 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Release-age policy: take only versions public for at least 3 days. This is
+    # Dependabot's current default, pinned here and in the entries below so the
+    # policy survives a change of default.
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     ignore:
       # Sherpa 2 ignores the VITS dataDir that Oracle's shipped voice profiles
       # pass. Keep 1.x until the voice runtime is migrated and verified (#531).
       - dependency-name: sherpa-onnx-node
         update-types: ["version-update:semver-major"]
+      # lucide-react 1.77 and later redraw CalendarClock and change 24 visual
+      # locks. Keep 1.76 until those locks are refreshed (#731).
+      - dependency-name: lucide-react
+        versions: [">=1.77.0"]
+      # Playwright 1.66 ships Chromium 160, which changes 140 visual locks. Keep
+      # 1.65 until they are re-recorded and the gate host has r1259 (#913).
+      - dependency-name: "@playwright/test"
+        versions: [">=1.66.0"]
+      # jsdom 31.1's built-in matchMedia ignores the tests' stubbed widths and
+      # fails 266 tests. Keep 31.0 until the tests are fixed (#914).
+      - dependency-name: jsdom
+        versions: [">=31.1.0"]
     groups:
       production-dependencies:
         dependency-type: production
@@ -19,6 +36,8 @@ updates:
     directory: /shell
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     groups:
       production-dependencies:
@@ -29,6 +48,8 @@ updates:
     directory: /shell/src-tauri
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     groups:
       cargo-dependencies:

@@ -15672,6 +15672,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )}
     </span>
   ) : null
+  const headerTitle = (
+    <strong>
+      {selected ? (
+        <span className="conversation-header__origin">
+          <SessionOriginBadge compact provenance={selected.provenance} />
+          <SessionOriginRunLink provenance={selected.provenance} onOpenRun={(target) => {
+            setScheduleLink(target); setShellView('scheduler')
+          }} />
+        </span>
+      ) : null}
+      {selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')}
+    </strong>
+  )
 
   return (
     <SettingsPageNavigationContext.Provider value={uiV2 && settingsOpen}>
@@ -16194,17 +16207,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <Menu size={21} />
           </button>
           <div className="conversation-header__title">
-            <strong>
-              {selected ? (
-                <span className="conversation-header__origin">
-                  <SessionOriginBadge compact provenance={selected.provenance} />
-                  <SessionOriginRunLink provenance={selected.provenance} onOpenRun={(target) => {
-                    setScheduleLink(target); setShellView('scheduler')
-                  }} />
-                </span>
-              ) : null}
-              {selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')}
-            </strong>
+            {headerState ? <div className="conversation-header__title-line">{headerTitle}{headerState}</div> : headerTitle}
             {selected ? (
               <span className="conversation-header__meta">
                 {/* The description shrinks; the folder does not. On a phone
@@ -16252,7 +16255,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <span>Ready when you are</span>
             )}
           </div>
-          {headerState}
           <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}

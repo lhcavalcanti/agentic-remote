@@ -826,9 +826,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 289,
+  "communities": 311,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32926,
+  "edges": 32928,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1364,7 +1364,7 @@
     "server/feature-flags.test.ts": "5e918fec771a56ce6f4dcd354cbf41c8ad8740c067ece5acffd6100aed9d34ab",
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
-    "server/full-gate.test.ts": "7b4411fdb7eee32baa012d3b5d74e467917444d79eb22e8d179ac24fe08ee718",
+    "server/full-gate.test.ts": "983242a82678df51f3397fb5e8b9ffb934eaa21209c235323ac180edf7b2fab4",
     "server/history-projection.test.ts": "21dafd80c118238e83ae63320993d68fcb62b3a5179b56d0bc114501ba79550f",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
@@ -2062,7 +2062,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11294,
+  "nodes": 11295,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2469,30 +2469,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6b17a961a4e2e6f1b7073051e085d592427380d45f8fa955c53ee0adc7bb46ac",
-    "communities.json": "0fa87dfb1b11137356a6ef54c3d53e708009f2f2bd41d08f4a949c4c14ffecb9",
-    "graph.html": "41340e6818496ab6bf5ff3c5a46a39c8d28b71f8d698a0dd0d23bfeb9602544a",
-    "graph.json": "5622948feb4c009622d357285f07a0fa63266d2bf277604c146e1f8cd9d9ce3f"
+    "GRAPH_REPORT.md": "e3e97bee9b74c93ee7f227fbdf48e20fff3fe59da4dc2ca3caa4615bd5bee437",
+    "communities.json": "b81b5596de27b3a8d4a3770fa9c14f13eed0a02b443304271accfc0691081d86",
+    "graph.html": "fe89d7500cde41282ed4eaf001c22bde9d07ba32317c0c9f35a33bb8bef9d4dd",
+    "graph.json": "36fc0bc2c2e28c4256f48f4ee3331232414c02ee17e3e73debbd2ef45b338240"
   },
   "schema_version": 1,
-  "source_commit": "7243bb97ab7a2e74ae72bd1ca0116ac81a25ac7a",
-  "source_fingerprint": "e51dc3b44bc297d4e270194a39cc5f946a0b803327c7c8e6695901ad12a48aaf",
+  "source_commit": "8a19a8043b32099f8a0662a79f7a60ddeb3bafa6",
+  "source_fingerprint": "712b2f5e3bdd6098a434bb86696eca5f7350ce712663b5951a721d03b0515ebc",
   "working_tree_changes": [
-    "e2e/live-dictation.pw.ts-snapshots/v2-listening-center-no-preference-chromium-linux.png",
-    "e2e/live-dictation.pw.ts-snapshots/v2-listening-center-reduce-chromium-linux.png",
-    "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-header-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-shell-sessions-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-sessions-header-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-sessions-header-chromium-linux.png",
-    "package.json",
-    "server/full-gate.test.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.tsx",
-    "src/SessionOriginRunLink.tsx",
-    "src/ui/v2/sessions.css"
+    "server/full-gate.test.ts"
   ]
 }

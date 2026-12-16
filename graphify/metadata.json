@@ -826,9 +826,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 320,
+  "communities": 282,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32951,
+  "edges": 32957,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1311,8 +1311,8 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "0170c29f9be802b2b3ba3a61181cff344ac2cb610be8f7a2b7f60f2af198c9a1",
-    "server/claude-agent-service.ts": "7302a8d30116cf7e0f20eb22805b83c913496313fef8bb3f3dc8500e09cba839",
+    "server/claude-agent-service.test.ts": "1876d724e6ff28364e7081d9cc177afa221303099dc28aaecfa6c2d3c672a47a",
+    "server/claude-agent-service.ts": "7962888f3de77b72dc675dc9802f2bf1ee572efa73c3369b25b5b8029ecc40cd",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
     "server/cli-canary.ts": "1ab306ea62e008f9cff86beec56da20a3cd97d9c635a1bf93872f495c8589aad",
@@ -2062,7 +2062,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11299,
+  "nodes": 11300,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2469,19 +2469,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "9525d4b14f603220ebb9312714dd97f50e145a82c2df145086a2cd91739cf55e",
-    "communities.json": "923ff8ec1a9e45b235031d7c433b337390a9cdaf99a5ecd8ccb46080233a5ddc",
-    "graph.html": "99d29cfa67081e087df27cea1c10ba864b2c79f14f2607333044d8034b269a36",
-    "graph.json": "466ea5142d515a096a980d55462674ab9b8ba94e303596e4a3f6d4cc60bf0da7"
+    "GRAPH_REPORT.md": "c8e32188bc677e0d0ea154b95b8de9ab03014a16b122e84597bcdf9138309b38",
+    "communities.json": "beee32c3f9d531b4e7fe3be649ea416d2613b539788fa9580baf43965755f836",
+    "graph.html": "d7a0968afc57f04f520f99aba3eafb38d74cbbf8d77dbf6f0364f617aff06446",
+    "graph.json": "292b60d06f3c08800c69306b431f8be689c7374c868a847435776a93f56bdc62"
   },
   "schema_version": 1,
-  "source_commit": "d3bc8a17687482f4cd6e2d2bf4e55c59b49d3dfb",
-  "source_fingerprint": "8972cb57d357a05ee9bb6def82f13acb026d3f223c4269e9f4743f8386f3b44e",
+  "source_commit": "9e3f6af623fb13020ef214f94681771c2d6fdb7c",
+  "source_fingerprint": "88cc3ba58de893ef3bec75ba0bcbcc6a238aef4c7915157133aac8d102f57e06",
   "working_tree_changes": [
-    "server/cli-canary.test.ts",
-    "server/fast-tmux-guard.test.ts",
-    "server/fast-tmux-guard.ts",
-    "server/terminal-startup-deadline.test.ts",
-    "server/tmux-socket-routing.test.ts"
+    "server/claude-agent-service.test.ts",
+    "server/claude-agent-service.ts"
   ]
 }

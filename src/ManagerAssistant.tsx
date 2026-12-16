@@ -58,8 +58,6 @@ import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
 import { DictationStatus } from './dictation/DictationStatus'
-import { ListeningStage, ListeningVisual } from './dictation/ListeningVisual'
-import { useListeningVisual } from './dictation/listening-visual-setting'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { useDictationKeyboard } from './dictation/use-dictation-keyboard'
 import {
@@ -970,10 +968,6 @@ export function ManagerAssistant({
   }, [sendAfterDictation, dictating, send])
   // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
-  const listeningChoice = useListeningVisual(preview)
-  const listeningVisual = listeningChoice && dictation.listeningLevel
-    ? { variant: listeningChoice, source: dictation.listeningLevel }
-    : undefined
   const dictationKeyboard = useDictationKeyboard(dictation.status, inputRef, phoneEnterCreatesNewline())
   const { stop: stopVoice } = voice
   const conversationAvailable = conversation.capability?.available === true
@@ -1480,11 +1474,6 @@ export function ManagerAssistant({
   const runtimeLabel = model
     ? `${model}${settings?.model ? settings.reasoningEffort ? ` · ${settings.reasoningEffort}` : '' : settings?.defaultReasoningEffort ? ` · ${settings.defaultReasoningEffort}` : ''}`
     : 'Copilot default model'
-  const listeningStage = listeningVisual?.variant === 'center' ? (
-    <ListeningStage oracle source={listeningVisual.source} seconds={dictation.seconds}
-      onStop={dictation.stop} microphone={microphoneRef} phone={phoneEnterCreatesNewline()}
-      yieldToRequest={Boolean(pendingConfirmations)} />
-  ) : null
   const showTranscript = transcript.length > 0 || Boolean(streaming || working)
   const emptyConversation = showTranscript ? null : (
     <div className="manager-empty">
@@ -1664,7 +1653,6 @@ export function ManagerAssistant({
               <ChevronDown size={18} />
             </button>
           ) : null}
-          {listeningStage}
         </div>
       ) : emptyConversation}
       {queue.length ? (
@@ -1810,7 +1798,7 @@ export function ManagerAssistant({
         {dictation.status !== 'idle' ? (
           <p className="manager-composer__dictation">
             <DictationStatus seconds={dictation.seconds} status={dictation.status}
-              bars={listeningVisual?.variant === 'bars' ? listeningVisual.source : undefined} />
+              bars={preview ? dictation.listeningLevel : undefined} />
           </p>
         ) : null}
         {voice.recording ? (
@@ -2026,7 +2014,6 @@ export function ManagerAssistant({
                       : voice.transcribing
                         ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} />
                         : <Mic aria-hidden="true" size={17} />}
-                    {listeningVisual?.variant === 'halo' ? <ListeningVisual source={listeningVisual.source} variant="halo" /> : null}
                   </button>
                   {dictating ? (
                     <button

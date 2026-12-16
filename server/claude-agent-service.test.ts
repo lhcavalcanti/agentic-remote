@@ -728,96 +728,98 @@ describe('ClaudeAgentService', () => {
     }
   })
 
-  it('surfaces and answers Claude tool permissions', async () => {
+  it.each([
+    { tool: 'Bash', input: { command: 'git status', description: 'Inspect repository status' }, title: 'Bash: Inspect repository status' },
+    { tool: 'Write', input: { file_path: 'preview.txt', content: 'Synthetic preview' }, title: 'Use Write' },
+    { tool: 'Read', input: { file_path: 'preview.txt' }, title: 'Use Read' },
+    { tool: 'mcp__preview_index__list_entries', input: { folder: 'samples' }, title: 'Use mcp__preview_index__list_entries' },
+    { tool: 'WebFetch', input: { url: 'https://example.test/preview', prompt: 'Summarize the sample' }, title: 'Use WebFetch' },
+    { tool: 'Memory', input: { fact: 'The preview index is read-only.' }, title: 'Use Memory' },
+    { tool: 'check_preview', input: { name: 'synthetic preview' }, title: 'Use check_preview' },
+  ])('round-trips a prompted Claude SDK $tool tool without persisting Allow once', async ({ tool, input, title }) => {
     let sessionId = ''
-    const fixtureResult = await fixture(async function* (options) {
-      const decision = await options.canUseTool?.('Bash', {
-        command: 'git status',
-        description: 'Inspect repository status',
-      }, {
-        signal: new AbortController().signal,
-        toolUseID: 'tool-status',
-        requestId: 'permission-status',
-      })
-      expect(decision).toMatchObject({ behavior: 'allow' })
+    const decisions: unknown[] = []
+    const { directory, service } = await fixture(async function* (options) {
+      for (const index of [1, 2]) {
+        decisions.push(await options.canUseTool!(tool, input, {
+          signal: new AbortController().signal,
+          toolUseID: `tool-${index}`,
+          requestId: `permission-${index}`,
+          suggestions: [{ type: 'addRules', rules: [{ toolName: tool }], behavior: 'allow', destination: 'session' }],
+        }))
+      }
       yield* textResult(sessionId)
     })
-    const { directory, service } = fixtureResult
-    const created = await service.createSession(
-      directory,
-      false,
-      false,
-      'claude',
-    )
-    sessionId = created.id
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Check the synthetic preview.')
 
-    await service.sendMessage(sessionId, 'inspect this repository')
-    await vi.waitFor(() =>
-      expect(service.getSession(sessionId)?.pendingPermission).toBeDefined(),
-    )
-    const request = service.getSession(sessionId)?.pendingPermission
-    expect(request).toMatchObject({
-      title: 'Bash: Inspect repository status',
-    })
-    await service.replyPermission(
-      sessionId,
-      request?.requestId || '',
-      'allow-once',
-    )
+    let previousId: string | undefined
+    for (const choice of ['allow-once', 'deny']) {
+      const card = await vi.waitFor(() => {
+        const pending = service.getSession(sessionId)?.pendingPermission
+        expect(pending).toBeDefined()
+        expect(pending!.requestId).not.toBe(previousId)
+        return pending!
+      })
+      expect(card).toMatchObject({
+        kind: tool, title,
+        options: [
+          { optionId: 'allow-once', kind: 'allow_once' },
+          { optionId: 'deny', kind: 'reject_once' },
+        ],
+      })
+      previousId = card.requestId
+      await service.replyPermission(sessionId, card.requestId, choice)
+    }
     await waitForIdle(service, sessionId)
+    expect(decisions).toEqual([
+      { behavior: 'allow', updatedInput: input },
+      { behavior: 'deny', message: 'User denied this tool request' },
+    ])
+    expect(service.getSession(sessionId)).toMatchObject({
+      pendingPermission: undefined, runtime: { allowAllPermissions: false },
+    })
   })
 
-  it('surfaces Claude clarifying questions through the existing input UI', async () => {
+  const claudeOptionPrefix = 'Keep the archived preview index read-only while reviewing the synthetic sample. '.repeat(5)
+  it.each([
+    { scenario: 'offered choice', choices: ['PostgreSQL', 'SQLite'], answer: 'PostgreSQL', wasFreeform: false },
+    { scenario: 'free text', choices: ['PostgreSQL', 'SQLite'], answer: 'Use a synthetic snapshot instead.', wasFreeform: true },
+    {
+      scenario: 'long offered choice',
+      choices: [`${claudeOptionPrefix}Report only missing entries.`, `${claudeOptionPrefix}Report only stale entries.`],
+      answer: `${claudeOptionPrefix}Report only stale entries.`,
+      wasFreeform: false,
+    },
+  ])('round-trips a Claude SDK ask-user $scenario without changing the answer', async ({ choices, answer, wasFreeform }) => {
     let sessionId = ''
-    const fixtureResult = await fixture(async function* (options) {
-      const decision = await options.canUseTool?.('AskUserQuestion', {
-        questions: [
-          {
-            question: 'Which database?',
-            header: 'Database',
-            options: [
-              { label: 'PostgreSQL', description: 'Production database' },
-              { label: 'SQLite', description: 'Local database' },
-            ],
-            multiSelect: false,
-          },
-        ],
-      }, {
-        signal: new AbortController().signal,
-        toolUseID: 'tool-question',
-        requestId: 'permission-question',
-      })
-      expect(decision).toMatchObject({
-        behavior: 'allow',
-        updatedInput: {
-          answers: { 'Which database?': 'PostgreSQL' },
-        },
+    const question = 'Which database?'
+    const input = {
+      questions: [{
+        question, header: 'Database', multiSelect: false,
+        options: choices.map((label) => ({ label, description: 'Synthetic option' })),
+      }],
+    }
+    let decision: unknown
+    const { directory, service } = await fixture(async function* (options) {
+      decision = await options.canUseTool!('AskUserQuestion', input, {
+        signal: new AbortController().signal, toolUseID: 'tool-question', requestId: 'permission-question',
       })
       yield* textResult(sessionId)
     })
-    const { directory, service } = fixtureResult
-    const created = await service.createSession(
-      directory,
-      false,
-      true,
-      'claude',
-    )
-    sessionId = created.id
-
-    await service.sendMessage(sessionId, 'choose a database')
-    await vi.waitFor(() =>
-      expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined(),
-    )
-    const request = service.getSession(sessionId)?.pendingUserInput
-    expect(request).toMatchObject({
-      question: 'Which database?',
-      choices: ['PostgreSQL', 'SQLite'],
-    })
-    await service.replyUserInput(sessionId, request?.requestId || '', {
-      answer: 'PostgreSQL',
-      wasFreeform: false,
-    })
+    sessionId = (await service.createSession(directory, false, true, 'claude')).id
+    await service.sendMessage(sessionId, 'Choose a database.')
+    await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toMatchObject({
+      question, choices, allowFreeform: true,
+    }))
+    const card = service.getSession(sessionId)!.pendingUserInput!
+    await service.replyUserInput(sessionId, card.requestId, { answer, wasFreeform })
     await waitForIdle(service, sessionId)
+    expect(decision).toEqual({
+      behavior: 'allow',
+      updatedInput: { ...input, answers: { [question]: answer } },
+    })
+    expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined()
   })
 
   it('handles rename, clear, and delete before Claude creates a transcript', async () => {

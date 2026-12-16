@@ -49,6 +49,7 @@ import {
   validateSessionDirectory,
 } from './session-directory.js'
 import type { SessionService } from './session-service.js'
+import { retryPromptSettlement } from './prompt-settlement.js'
 import {
   assertSessionNotRetained, SessionReplacementCleanupError, SessionStore, StaleQueuedPromptReservationError,
   type QueuedPromptReservation, type TranscriptObservation,
@@ -191,6 +192,7 @@ interface ClaudeQuestion {
 interface PendingClaudeInput {
   sessionId: string
   requestId: string
+  requestIds: Set<string>
   input: Record<string, unknown>
   questions: ClaudeQuestion[]
   index: number
@@ -728,6 +730,7 @@ export class ClaudeAgentService
         requestId: `claude-input:${randomUUID()}`,
         answers,
       }
+      pending.requestIds.add(next.requestId)
       return this.persistClaudeReply(requestId, replyingNext, async () => {
         const updated = await this.store.updateIf(sessionId, (session) => {
           if (this.stopped || this.deletingSessions.has(sessionId) ||
@@ -748,7 +751,11 @@ export class ClaudeAgentService
         // Keep the visible old key and its answers until the next card commits.
         this.userInputs.delete(requestId)
         this.userInputs.set(next.requestId, next)
+        pending.requestIds.delete(requestId)
         return updated
+      }).catch((error: unknown) => {
+        pending.requestIds.delete(next.requestId)
+        throw error
       })
     }
     replyingNext.accepted = true
@@ -1883,9 +1890,9 @@ export class ClaudeAgentService
           abortController,
           allowDangerouslySkipPermissions:
             runtime?.allowAllPermissions === true,
-          canUseTool: (toolName, input) => {
+          canUseTool: (toolName, input, { signal }) => {
             accept()
-            return this.canUseTool(sessionId, toolName, input)
+            return this.canUseTool(sessionId, toolName, input, signal)
           },
           cwd: session.cwd,
           effort: this.effort(runtime?.reasoningEffort),
@@ -2171,19 +2178,26 @@ export class ClaudeAgentService
     sessionId: string,
     toolName: string,
     input: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<PermissionResult> {
+    if (signal?.aborted) {
+      return Promise.resolve({ behavior: 'deny', message: 'Claude cancelled this request' })
+    }
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Session is no longer available' })
     }
     if (toolName === 'AskUserQuestion') {
-      return this.requestUserInput(sessionId, input)
+      return this.requestUserInput(sessionId, input, signal)
     }
     if (this.requireSession(sessionId).runtime?.allowAllPermissions) {
       return Promise.resolve({ behavior: 'allow', updatedInput: input })
     }
     const requestId = `claude-permission:${randomUUID()}`
     return new Promise((resolve) => {
-      const pending = { sessionId, input, resolve }
+      const pending = {
+        sessionId, input,
+        resolve: this.watchPromptAbort(sessionId, 'pendingPermission', new Set([requestId]), resolve, signal),
+      }
       this.permissions.set(requestId, pending)
       void this.store
         .update(sessionId, (session) => {
@@ -2220,6 +2234,7 @@ export class ClaudeAgentService
   private requestUserInput(
     sessionId: string,
     input: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<PermissionResult> {
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Session is no longer available' })
@@ -2233,14 +2248,16 @@ export class ClaudeAgentService
     }
     const requestId = `claude-input:${randomUUID()}`
     return new Promise((resolve) => {
+      const requestIds = new Set([requestId])
       const pending: PendingClaudeInput = {
         sessionId,
         requestId,
+        requestIds,
         input,
         questions,
         index: 0,
         answers: {},
-        resolve,
+        resolve: this.watchPromptAbort(sessionId, 'pendingUserInput', requestIds, resolve, signal),
       }
       this.userInputs.set(requestId, pending)
       void this.store
@@ -2265,6 +2282,44 @@ export class ClaudeAgentService
           })
         })
     })
+  }
+
+  private watchPromptAbort(
+    sessionId: string,
+    kind: PendingClaudeReply['kind'],
+    requestIds: ReadonlySet<string>,
+    resolve: (result: PermissionResult) => void,
+    signal?: AbortSignal,
+  ): (result: PermissionResult) => void {
+    if (!signal) return resolve
+    // One provider request can own two card IDs while the next question is being saved.
+    const abort = () => {
+      const cancelled = new Set(requestIds)
+      const pending = kind === 'pendingPermission' ? this.permissions : this.userInputs
+      for (const id of cancelled) pending.delete(id)
+      resolve({ behavior: 'deny', message: 'Claude cancelled this request' })
+      void retryPromptSettlement(
+        () => !this.stopped && !this.deletingSessions.has(sessionId) && this.store.has(sessionId),
+        () => this.store.updateIf(sessionId, (session) => {
+          const id = session[kind]?.requestId
+          if (!id || !cancelled.has(id)) return false
+          session[kind] = undefined
+          if (session.status === 'waiting') {
+            session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'running'
+            session.activity = session.pendingPermission?.title || session.pendingUserInput?.question || 'Continuing'
+          }
+          return true
+        }),
+        (error) => this.publishError(sessionId, error),
+      ).then((updated) => {
+        if (updated) this.publish(updated)
+      }).catch((error: unknown) => this.publishError(sessionId, error))
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    return (result) => {
+      signal.removeEventListener('abort', abort)
+      resolve(result)
+    }
   }
 
   private claudeQuestions(input: Record<string, unknown>): ClaudeQuestion[] {
@@ -2306,6 +2361,9 @@ export class ClaudeAgentService
       throw Object.assign(new Error('This user input request cannot be dismissed'), { statusCode: 409 })
     }
     if (!question.multiSelect) {
+      if (!input.wasFreeform && !question.options.includes(input.answer)) {
+        throw Object.assign(new Error(`Unknown option: ${input.answer}`), { statusCode: 400 })
+      }
       return input.answer
     }
     const selected = input.answers?.length ? input.answers : [input.answer]
@@ -2313,7 +2371,7 @@ export class ClaudeAgentService
       (value) => !question.options.includes(value),
     )
     if (unknown.length > 0) {
-      throw new Error(`Unknown option: ${unknown[0]}`)
+      throw Object.assign(new Error(`Unknown option: ${unknown[0]}`), { statusCode: 400 })
     }
     // The SDK expects multi-select answers as a comma-separated string.
     return [...new Set(selected)].join(', ')

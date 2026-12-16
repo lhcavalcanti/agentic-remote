@@ -813,6 +813,13 @@ describe('ClaudeAgentService', () => {
       question, choices, allowFreeform: true,
     }))
     const card = service.getSession(sessionId)!.pendingUserInput!
+    if (!wasFreeform) {
+      await expect(service.replyUserInput(sessionId, card.requestId, {
+        answer: 'Not an offered option',
+        wasFreeform: false,
+      })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('Unknown option') })
+      expect(service.getSession(sessionId)?.pendingUserInput?.requestId).toBe(card.requestId)
+    }
     await service.replyUserInput(sessionId, card.requestId, { answer, wasFreeform })
     await waitForIdle(service, sessionId)
     expect(decision).toEqual({
@@ -821,6 +828,56 @@ describe('ClaudeAgentService', () => {
     })
     expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined()
   })
+
+  it.each(['Bash', 'AskUserQuestion'] as const)(
+    'clears a provider-aborted %s card before the turn ends',
+    async (tool) => {
+      const request = new AbortController()
+      let sessionId = ''
+      let decision: unknown
+      let finish!: () => void
+      const holdTurn = new Promise<void>((resolve) => { finish = resolve })
+      const { directory, service } = await fixture(async function* (options) {
+        decision = await options.canUseTool?.(tool, tool === 'Bash'
+          ? { command: 'git status' }
+          : { questions: [
+              { question: 'Which folder?', options: [{ label: 'Docs' }] },
+              { question: 'Which format?', options: [{ label: 'Text' }] },
+            ] }, {
+          signal: request.signal, toolUseID: 'tool-prompt', requestId: 'native-prompt',
+        })
+        await holdTurn
+        yield* textResult(sessionId)
+      })
+      const { id } = await service.createSession(directory, false, false, 'claude')
+      sessionId = id
+      const key = tool === 'Bash' ? 'pendingPermission' : 'pendingUserInput'
+      try {
+        await service.sendMessage(id, 'Check the notes')
+        await vi.waitFor(() => expect(service.getSession(id)?.[key]).toBeDefined())
+        if (tool === 'AskUserQuestion') {
+          const first = service.getSession(id)!.pendingUserInput!
+          const next = await service.replyUserInput(id, first.requestId, { answer: 'Docs', wasFreeform: false })
+          expect(next.pendingUserInput?.question).toBe('Which format?')
+        }
+        const promptId = service.getSession(id)![key]!.requestId
+        vi.spyOn(service.store, 'updateIf').mockRejectedValueOnce(new Error('Fixture storage unavailable'))
+        request.abort()
+        await vi.waitFor(() => {
+          expect(decision).toMatchObject({ behavior: 'deny' })
+          expect(service.getSession(id)?.[key]).toBeUndefined()
+        })
+        expect(service.getSession(id)?.status).toBe('running')
+        const reply = tool === 'Bash'
+          ? service.replyPermission(id, promptId, 'allow-once')
+          : service.replyUserInput(id, promptId, { answer: 'Text', wasFreeform: false })
+        await expect(reply).rejects.toThrow('no longer pending')
+      } finally {
+        finish()
+      }
+      await waitForIdle(service, id)
+    },
+  )
 
   it('handles rename, clear, and delete before Claude creates a transcript', async () => {
     const fixtureResult = await fixture(async function* () {})

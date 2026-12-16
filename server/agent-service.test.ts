@@ -5142,6 +5142,43 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('clears only the live SDK question that Copilot reports completed', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    try {
+      const { id } = await service.createSession(directory)
+      const handler = client.createdConfigs.at(-1)!.onUserInputRequest!
+      const response = handler({
+        requestId: 'native-question', question: 'Choose a format', choices: ['Text', 'HTML'],
+      }, { sessionId: id })
+      await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeDefined())
+      const browserId = service.getSession(id)!.pendingUserInput!.requestId
+      const completed = (requestId: string): SessionEvent => ({
+        id: `completed-${requestId}`, parentId: null, timestamp: new Date().toISOString(),
+        type: 'user_input.completed', ephemeral: true, data: { requestId },
+      })
+
+      client.session.emit(completed('previous-question'))
+      expect((await service.store.readAfterWrites(id)).pendingUserInput?.requestId).toBe(browserId)
+
+      const clear = vi.spyOn(service.store, 'clearPendingRequest')
+        .mockRejectedValueOnce(new Error('Fixture storage unavailable'))
+      client.session.emit(completed('native-question'))
+      await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeUndefined())
+      expect(clear).toHaveBeenCalledTimes(2)
+      await expect(response).resolves.toEqual({ answer: '', wasFreeform: true })
+      await expect(service.replyUserInput(id, browserId, { answer: 'Text', wasFreeform: false }))
+        .rejects.toThrow('no longer pending')
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('reconstructs ask-user forms from assistant tool requests', () => {
     const event = {
       type: 'assistant.message',
@@ -14575,11 +14612,28 @@ describe('AgentService deletion', () => {
       service.store.get(client.session.sessionId)?.pendingUserInput,
     ).toEqual(request)
     expect(service.store.isManagedOpen(client.session.sessionId)).toBe(false)
-    const updated = await service.replyUserInput(
+    let finishPoll!: (value: typeof request) => void
+    terminal.pendingUserInput.mockImplementationOnce(() => new Promise((resolve) => { finishPoll = resolve }))
+    const poll = service['syncTerminalUserInput'](client.session.sessionId)
+    await vi.waitFor(() => expect(finishPoll).toBeDefined())
+
+    let finishReply!: (value: boolean) => void
+    terminal.replyUserInput.mockImplementationOnce(() => new Promise((resolve) => { finishReply = resolve }))
+    const replying = service.replyUserInput(
       client.session.sessionId,
       request.requestId,
       { answer: 'Blue', wasFreeform: false },
     )
+    await vi.waitFor(() => expect(finishReply).toBeDefined())
+    try {
+      finishPoll({ ...request, requestId: 'terminal:canonically-reclassified' })
+      await poll
+      expect(service.store.get(client.session.sessionId)?.pendingUserInput?.requestId).toBe(request.requestId)
+    } finally {
+      finishReply(true)
+      await replying
+    }
+    const updated = await replying
     expect(terminal.replyUserInput).toHaveBeenCalledWith(
       client.session.sessionId,
       request,

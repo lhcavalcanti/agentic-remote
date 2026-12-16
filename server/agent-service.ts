@@ -108,6 +108,7 @@ import {
   type TerminalHandoff,
   type TerminalQueueOutcome,
 } from './session-store.js'
+import { retryPromptSettlement } from './prompt-settlement.js'
 import { SessionAdmissions, type PendingQueueAdmission } from './session-admissions.js'
 import { isCliCanarySessionId } from './cli-canary.js'
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
@@ -264,6 +265,7 @@ interface PendingSdkPermission {
 
 interface PendingSdkUserInput {
   sessionId: string
+  providerRequestId?: string
   resolve: (response: UserInputResponse) => void
 }
 
@@ -9524,28 +9526,39 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!this.terminalController.replyUserInput) {
         throw new Error('Terminal user input is not available')
       }
+      const previous = this.answeredTerminalInputs.get(sessionId)
+      if (previous?.requestId === requestId && previous.expiresAt > Date.now()) {
+        throw Object.assign(new Error('A reply to this terminal question is already being processed'), { statusCode: 409 })
+      }
       const repliedAt = new Date().toISOString()
-      this.answeredTerminalInputs.set(sessionId, {
-        requestId,
-        expiresAt: Date.now() + 5_000,
-        repliedAt,
-      })
+      const receipt = { requestId, expiresAt: Infinity, repliedAt }
+      this.answeredTerminalInputs.set(sessionId, receipt)
       let replied = false
       try {
+        const latest = await this.store.readAfterWrites(sessionId)
+        if (latest.pendingUserInput?.requestId !== requestId || latest.pendingPermission) {
+          throw Object.assign(new Error('The terminal question changed before the reply'), { statusCode: 409 })
+        }
+        const events = this.externalSessionIds.has(sessionId)
+          ? await this.sessionEventReader(sessionId).catch(() => undefined)
+          : undefined
+        const reference = events && this.eventProjection(sessionId, events).pendingUserInput()
         replied = await this.terminalController.replyUserInput(
           sessionId,
           request,
           answer,
           input.wasFreeform,
+          ...(reference ? [reference] as const : []),
         )
       } catch (error) {
-        this.answeredTerminalInputs.delete(sessionId)
+        if (this.answeredTerminalInputs.get(sessionId) === receipt) this.answeredTerminalInputs.delete(sessionId)
         throw error
       }
       if (!replied) {
-        this.answeredTerminalInputs.delete(sessionId)
+        if (this.answeredTerminalInputs.get(sessionId) === receipt) this.answeredTerminalInputs.delete(sessionId)
         throw new Error('External terminal is no longer available')
       }
+      receipt.expiresAt = Date.now() + 5_000
       terminalReplied = true
       this.liveTranscriptWatermarks.set(sessionId, repliedAt)
       await this.store.claimTerminalRecovery(sessionId)
@@ -10971,23 +10984,33 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       if (updated) this.publish(updated)
     }
-    const pending = await this.terminalController.pendingUserInput?.(sessionId)
+    const answered = this.answeredTerminalInputs.get(sessionId)
+    if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
+    const pending = await this.terminalController.pendingUserInput?.(
+      sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
+      stored.userInputId, answered && answered.expiresAt > now ? answered.requestId : undefined,
+    )
+    const stillObserved = (session: SessionDetail) => {
+      const latestReply = this.answeredTerminalInputs.get(sessionId)
+      return !session.pendingPermission && session.pendingUserInput?.requestId === stored.userInputId &&
+        !(latestReply && latestReply.expiresAt > Date.now() &&
+          (latestReply.requestId === stored.userInputId || latestReply.requestId === pending?.requestId))
+    }
     if (pending) {
-      const answered = this.answeredTerminalInputs.get(sessionId)
-      if (answered && answered.expiresAt <= now) {
-        this.answeredTerminalInputs.delete(sessionId)
-      } else if (answered?.requestId === pending.requestId) {
+      if (answered && answered.expiresAt > now && answered.requestId === pending.requestId) {
         return
       }
       if (stored.userInputId === pending.requestId) {
         return
       }
-      const updated = await this.store.update(sessionId, (session) => {
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        if (!stillObserved(session)) return false
         session.pendingUserInput = pending
         session.status = 'waiting'
         session.activity = pending.question
+        return true
       })
-      this.publish(updated)
+      if (updated) this.publish(updated)
       return
     }
     if (stored.userInputId?.startsWith('terminal:')) {
@@ -10995,12 +11018,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId,
         this.answeredTerminalInputs.get(sessionId)?.repliedAt,
       )
-      const updated = await this.store.update(sessionId, (session) => {
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        if (!stillObserved(session)) return false
         session.pendingUserInput = undefined
         session.status = continuation.status
         session.activity = continuation.activity
+        return true
       })
-      this.publish(updated)
+      if (updated) this.publish(updated)
     }
   }
 
@@ -11701,6 +11726,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private handleSessionEvent(sessionId: string, event: SessionEvent): void {
+    if (event.type === 'user_input.completed') {
+      this.completeSdkUserInput(sessionId, event.data)
+      return
+    }
     const activePrompt = this.activePrompts.get(sessionId)
     const stored = this.store.get(sessionId)
     this.rememberLiveActivityEvent(sessionId, event)
@@ -13323,7 +13352,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       allowFreeform: request.allowFreeform ?? true,
     }
     return new Promise<UserInputResponse>((resolve) => {
-      const owner = { sessionId, resolve }
+      const owner = { sessionId, providerRequestId: request.requestId, resolve }
       this.userInputs.set(requestId, owner)
       void this.store
         .update(sessionId, (session) => {
@@ -13345,6 +13374,33 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.publishError(sessionId, error)
         })
     })
+  }
+
+  private completeSdkUserInput(
+    sessionId: string,
+    result: { requestId: string; answer?: string; wasFreeform?: boolean },
+  ): void {
+    if (!result.requestId || this.stopped || this.deletingSessions.has(sessionId)) return
+    for (const [requestId, owner] of this.userInputs) {
+      if (owner.sessionId !== sessionId || owner.providerRequestId !== result.requestId) continue
+      this.userInputs.delete(requestId)
+      void retryPromptSettlement(
+        () => !this.stopped && !this.deletingSessions.has(sessionId) && this.store.has(sessionId),
+        () => this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, (stored) => {
+          if (stored.status !== 'waiting') return { status: stored.status, activity: stored.activity }
+          return this.activePrompts.has(sessionId)
+            ? { status: 'running', activity: 'Continuing' }
+            : { status: 'idle' }
+        }),
+        (error) => this.publishError(sessionId, error),
+      ).then((updated) => {
+        if (!updated) return
+        this.publish(updated)
+        this.wakeSdkQueue(sessionId)
+      }).catch((error: unknown) => this.publishError(sessionId, error))
+      owner.resolve({ answer: result.answer ?? '', wasFreeform: result.wasFreeform ?? (result.answer === undefined) })
+      return
+    }
   }
 
   private publish(session: SessionDetail): void {

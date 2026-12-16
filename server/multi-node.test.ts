@@ -2536,6 +2536,35 @@ describe('multi-node hub', () => {
     }
   })
 
+  it.each(['hub', 'node'] as const)('preserves offered choice text through the %s user-input route', async (role) => {
+    const service = new FakeSessionService(session('question', 'Question'))
+    const reply = vi.spyOn(service, 'replyUserInput')
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-input-route'), logger: false, role, service,
+    })
+    const url = role === 'hub'
+      ? `/api/computers/${identity.info.id}/sessions/question/user-input/request`
+      : '/node-api/sessions/question/user-input/request'
+    const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    try {
+      const answer = '  Plain text  '
+      const clicked = await app.inject({
+        method: 'POST', url, headers, payload: { answer, answers: [answer] },
+      })
+      expect(clicked.statusCode, clicked.body).toBe(200)
+      expect(reply).toHaveBeenLastCalledWith('question', 'request', {
+        answer, answers: [answer], wasFreeform: false,
+      })
+      const typed = await app.inject({
+        method: 'POST', url, headers, payload: { answer: ' '.repeat(20_000) + answer, wasFreeform: true },
+      })
+      expect(typed.statusCode, typed.body).toBe(200)
+      expect(reply).toHaveBeenLastCalledWith('question', 'request', { answer: 'Plain text', wasFreeform: true })
+    } finally {
+      await app.close()
+    }
+  })
+
   it('seats a fork in its parent’s existing category without removing the parent', async () => {
     const service = new FakeSessionService(session('parent', 'Original'))
     const { app, identity } = await buildApp({

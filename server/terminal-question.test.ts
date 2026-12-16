@@ -61,7 +61,7 @@ describe('legacy terminal questions', () => {
       '  3. Other package managers',
     )
     expect(parseTerminalUserInput(pane)).toMatchObject({
-      choices: ['Stable releases with a longer support window', 'Other package managers'],
+      choices: ['Stable releases with a longer\nsupport window', 'Other package managers'],
       allowFreeform: true,
     })
   })
@@ -92,7 +92,7 @@ describe('legacy terminal questions', () => {
       '  2. Continue',
     ).replace('enter to confirm · esc cancel', 'enter to confirm\n│ · esc cancel')
     expect(parseTerminalUserInput(pane)).toMatchObject({
-      choices: ['Read section 2. on the checklist type your answer confirm the Enter description', 'Continue'],
+      choices: ['Read section\n2. on the checklist\ntype your answer\nconfirm the Enter description', 'Continue'],
       allowFreeform: false,
     })
   })
@@ -129,6 +129,54 @@ describe('legacy terminal questions', () => {
     expect(parseTerminalUserInput(pane)).toMatchObject({
       question: 'Enter the release channel, then confirm.', choices: ['Stable', 'Preview'],
     })
+  })
+
+  it('uses the logged label when wide glyphs make the painted columns differ from string length', () => {
+    const wide = '界'.repeat(12)
+    const pane = questionPane(`❯ 1. ${wide}`, '     id', '  2. Skip')
+    const source = {
+      requestId: 'native-wide-question', question: 'Which release channel should we use?',
+      choices: [`${wide}id`, 'Skip'], allowFreeform: false,
+    }
+    expect(parseTerminalUserInput(pane, source)?.choices).toEqual(source.choices)
+  })
+
+  it('does not identify a choice if its wrapped rows fit two canonical labels', () => {
+    const pane = questionPane('❯ 1. draft', '     File more', '  2. draftFi', '     le more')
+      .replace(/─+/gu, '─'.repeat(14))
+    const source = {
+      requestId: 'native-ambiguous-question', question: 'Which release channel should we use?',
+      choices: ['draft File more', 'draftFile more'], allowFreeform: false,
+    }
+    expect(parseTerminalUserInput(pane, source)).toBeUndefined()
+  })
+
+  it('answers an unchanged pane-only card when its matching log arrives before the reply', async () => {
+    vi.useFakeTimers()
+    const pane = questionPane('❯ 1. Stable', '  2. Preview')
+    const controller = controllerFor(pane, questionPane('  1. Stable', '❯ 2. Preview'))
+    const card = parseTerminalUserInput(pane)!
+    const source = { ...card, requestId: 'native-later-log' }
+    const attempted = controller.replyUserInput('synthetic-question', card, 'Preview', false, source)
+      .catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await attempted).toBe(true)
+    expect(terminal.keys).toContain('Enter')
+  })
+
+  it('does not paste text when a replacement question differs only in internal spacing', async () => {
+    vi.useFakeTimers()
+    const question = 'Which release channel should we use?'
+    const pane = questionPane('❯ 1. Stable', '  2. Other (type your answer)').replace(question, 'Describe release  candidate')
+    const editor = questionPane('❯ Type your answer...').replace(question, 'Describe release candidate')
+      .replace('↑/↓ to select · enter to confirm · esc cancel', 'enter to submit · esc cancel')
+    const controller = controllerFor(pane, editor)
+    const attempted = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'Custom', true)
+      .catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await attempted).toMatchObject({ message: expect.stringMatching(/answer in the terminal/i) })
+    expect(terminal.pastes).toBe(0)
+    expect(terminal.keys).not.toContain('Enter')
   })
 
   it('does not paste or submit text if a lookalike Other row never becomes a native text field', async () => {

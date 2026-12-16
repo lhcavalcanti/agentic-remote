@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronDown, Shield } from 'lucide-react'
 import type { Root } from 'mdast'
@@ -13,6 +13,8 @@ import type {
   UserInputReplyInput,
 } from '../../../shared/contracts'
 
+const answerInTerminalMessage = 'Answer this request in the Copilot terminal.'
+
 export function PermissionCard({
   permission,
   disabled,
@@ -24,6 +26,29 @@ export function PermissionCard({
   onReply: (optionId: string) => void
   uiV2?: boolean
 }) {
+  const { answerInTerminal, requestId } = permission
+  const guidance = useRef<HTMLParagraphElement>(null)
+  const announcement = useRef<HTMLSpanElement>(null)
+  const focusedRequest = useRef<string | undefined>(undefined)
+  const previous = useRef({ requestId, answerInTerminal })
+  const observeActions = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    focusedRequest.current = undefined
+    // Ref cleanup runs while the outgoing buttons are still attached.
+    return () => {
+      if (element.contains(element.ownerDocument.activeElement)) focusedRequest.current = requestId
+    }
+  }, [requestId])
+
+  useLayoutEffect(() => {
+    const changed = answerInTerminal && previous.current.requestId === requestId && !previous.current.answerInTerminal
+    previous.current = { requestId, answerInTerminal }
+    const moveFocus = changed && focusedRequest.current === requestId
+    if (announcement.current) announcement.current.textContent = changed && !moveFocus ? answerInTerminalMessage : ''
+    if (moveFocus) guidance.current?.focus()
+    focusedRequest.current = undefined
+  }, [answerInTerminal, requestId])
+
   return (
     <section className="permission-card">
       {uiV2 ? (
@@ -40,10 +65,10 @@ export function PermissionCard({
           <h3>{permission.title}</h3>
         </>
       )}
-      {permission.answerInTerminal ? (
-        <p className="permission-card__terminal">Answer this request in the Copilot terminal.</p>
+      {answerInTerminal ? (
+        <p className="permission-card__terminal" ref={guidance} tabIndex={-1}>{answerInTerminalMessage}</p>
       ) : (
-        <div className="permission-card__actions">
+        <div className="permission-card__actions" ref={observeActions}>
           {permission.options.map((option) => (
             <button
               className={
@@ -61,6 +86,7 @@ export function PermissionCard({
           ))}
         </div>
       )}
+      <span aria-live="polite" aria-atomic="true" className="visually-hidden" ref={announcement} />
     </section>
   )
 }

@@ -301,6 +301,43 @@ for (const viewport of uiViewports) {
   })
   test.describe(viewport.name, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
+    if (viewport.name !== 'foldable') {
+      test('v2 MCP terminal-only guidance preserves focused and unfocused transitions', async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation-mcp-permission')!.setup(page)
+        try {
+          const session = fixture.state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!
+          const permission = session.pendingPermission!
+          const terminalOnly = { ...permission, answerInTerminal: true as const, options: [] }
+          const show = (pendingPermission: typeof permission) => {
+            session.pendingPermission = pendingPermission
+            session.revision = (session.revision ?? 0) + 1
+            fixture.emit({ type: 'session.upserted', session })
+          }
+          const card = page.locator('.permission-card')
+          const allow = card.getByRole('button', { name: 'Allow once' })
+          const guidance = card.locator('.permission-card__terminal')
+          const announcement = card.locator('[aria-live="polite"]')
+          await page.keyboard.press('Tab')
+          await allow.focus()
+          await expect(allow).toBeFocused()
+          show(terminalOnly)
+          await expect(guidance).toBeFocused()
+          await expect(guidance).toHaveCSS('outline-style', 'solid')
+          await expect(announcement).toBeEmpty()
+
+          show(permission)
+          await expect(allow).toBeVisible()
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await message.focus()
+          await expect(message).toBeFocused()
+          show(terminalOnly)
+          await expect(announcement).toHaveText('Answer this request in the Copilot terminal.')
+          await expect(message).toBeFocused()
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
     for (const name of uiSceneNames) {
       test(`${name} stays visually locked`, async ({ page, baseURL }) => {
         const scene = createUIScenes(baseURL).find((scene) => scene.name === name)!

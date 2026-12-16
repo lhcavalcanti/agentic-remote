@@ -4576,6 +4576,11 @@ button {
   font-size: 13px;
 }
 
+.permission-card__terminal:focus-visible {
+  outline: 2px solid var(--accent-foreground);
+  outline-offset: -2px;
+}
+
 .recovery-card p:not(.eyebrow) {
   margin: 8px 0 14px;
   color: var(--text-secondary);

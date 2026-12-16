@@ -1474,6 +1474,23 @@ export function ManagerAssistant({
   const runtimeLabel = model
     ? `${model}${settings?.model ? settings.reasoningEffort ? ` · ${settings.reasoningEffort}` : '' : settings?.defaultReasoningEffort ? ` · ${settings.defaultReasoningEffort}` : ''}`
     : 'Copilot default model'
+  const showTranscript = transcript.length > 0 || Boolean(streaming || working)
+  const emptyConversation = showTranscript ? null : (
+    <div className="manager-empty">
+      <h3>Ask about your sessions</h3>
+      <p>
+        Oracle keeps track of every session on your computers and starts a new one for each piece
+        of work you hand it, so you can open it and steer it yourself.
+      </p>
+      <div className="manager-empty__suggestions">
+        {suggestions.map((suggestion) => (
+          <button className="secondary-button" key={suggestion} onClick={() => void send(suggestion, true)} type="button">
+            {suggestion}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
   let faceState: OracleFaceState = snapshot.status
   if (snapshot.status !== 'offline') {
     if (conversation.state === 'reconnecting') faceState = 'recovering'
@@ -1570,9 +1587,9 @@ export function ManagerAssistant({
           <button className="secondary-button" onClick={() => setConfirmReset(false)} type="button">Keep this one</button>
         </div>
       ) : null}
-      {transcript.length || streaming || working ? (
+      {showTranscript || preview ? (
         <div className="manager-transcript-frame">
-          <ol
+          {showTranscript ? <ol
             aria-label="Oracle conversation"
             className="manager-transcript"
             onScroll={transcriptScrolled}
@@ -1624,8 +1641,8 @@ export function ManagerAssistant({
                 {snapshot.status === 'recovering' ? 'Reconnecting…' : 'Thinking…'}
               </li>
             ) : null}
-          </ol>
-          {!followingLatest ? (
+          </ol> : emptyConversation}
+          {showTranscript && !followingLatest ? (
             <button
               aria-label="Scroll to latest"
               className="timeline-follow__button manager-transcript__follow"
@@ -1637,22 +1654,7 @@ export function ManagerAssistant({
             </button>
           ) : null}
         </div>
-      ) : (
-        <div className="manager-empty">
-          <h3>Ask about your sessions</h3>
-          <p>
-            Oracle keeps track of every session on your computers and starts a new one for each piece
-            of work you hand it, so you can open it and steer it yourself.
-          </p>
-          <div className="manager-empty__suggestions">
-            {suggestions.map((suggestion) => (
-              <button className="secondary-button" key={suggestion} onClick={() => void send(suggestion, true)} type="button">
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      ) : emptyConversation}
       {queue.length ? (
         <section aria-label="Queued for Oracle" className="oracle-queue">
           <p className="oracle-queue__title">

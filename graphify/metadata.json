@@ -949,7 +949,7 @@
     "e2e/hub-restart.pw.ts": "e871e864a35b069bfa852a756192b676b60c17b5c2e0e82e9de9a25af22f8af0",
     "e2e/installed-viewport.pw.ts": "1f810e9bfe3604c82aa979a57526c5b0ad59707582d2b24783a81ad0737bb079",
     "e2e/last-opened-session.pw.ts": "20d591bd29f105d015635713e96b8de90b0387c0fc8896a392c5bb4c1613dd34",
-    "e2e/live-dictation.pw.ts": "692ef551999ead955a4477035f2b9c6f3ee1ca7f49efbafb651fb0fa7e087382",
+    "e2e/live-dictation.pw.ts": "f6a78c06377788cc877f4292613ae4e5587a9b9da819a829c868874bcb74b2a3",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
@@ -1745,7 +1745,7 @@
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
     "src/ManagerAssistant.test.tsx": "c1eade581c901a4a37635bd7ea04e4f4797d5ccdaa7b162bb6acd263248468c0",
-    "src/ManagerAssistant.tsx": "550860808de46cb0499d63cfbb67a80b1954bc014f691360dd3562083439db0b",
+    "src/ManagerAssistant.tsx": "2a4a1760ee48751e4b6ddb010d57fa335a94b4c69a2d7c55cd0399967056f4ac",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -2459,28 +2459,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "bf11bd089efbc0365e92b3c38dbefc5f3ad27ef6f8ff555a624e397ebcdf6eab",
+    "GRAPH_REPORT.md": "b7dbeb891dcdf902e0f0a40a49a74469aea2c05cf523e69819c49b47d6bdc7c0",
     "communities.json": "86627dc43a5ded69c0c0c4d1f7579be165569e5afbb68c843aa71165d82ac0f1",
-    "graph.html": "7d623aae030ed7d4ace4610e384a11fa6ce32a147980a05d7758d61900e9eead",
-    "graph.json": "a1534c2449dd6058f135fe7113397db9b73001c49b7ecfa4f1e6a583a8ff4e69"
+    "graph.html": "cd13f30b05ac9ab3641c5661d677af3cda5df4be3649413404e23c951056e113",
+    "graph.json": "858f159f6ef84b09f198b828b6752af4a6586151ca36a978000ab6e8832dfdcb"
   },
   "schema_version": 1,
-  "source_commit": "9e3f6af623fb13020ef214f94681771c2d6fdb7c",
-  "source_fingerprint": "f3dcefd6226a7eb9814296b26b1e9d1a7c339e47ecb54a0372ddedd46808cb87",
+  "source_commit": "0424cd06967ddde4f85bde9dba662654d0674cca",
+  "source_fingerprint": "be94dd797d501ab6ab6a8dbcfab5eb74d7c7490ce16e1d9f94e3561689d05533",
   "working_tree_changes": [
-    "docs/voice.md",
     "e2e/live-dictation.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-light-chromium-linux.png",
-    "src/App.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/composer/ComposerActions.tsx",
-    "src/composer/types.ts",
-    "src/dictation/DictationStatus.tsx",
-    "src/dictation/ListeningVisual.tsx",
-    "src/settings/AppSettingsDialog.tsx",
-    "src/settings/sections.tsx",
-    "src/ui/v2/listening-visual.css"
+    "src/ManagerAssistant.tsx"
   ]
 }

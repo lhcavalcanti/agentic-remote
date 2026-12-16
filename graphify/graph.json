@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "9e3f6af623fb13020ef214f94681771c2d6fdb7c",
+  "built_at_commit": "0424cd06967ddde4f85bde9dba662654d0674cca",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -11429,7 +11429,7 @@
       "relation": "contains",
       "source": "e2e_live_dictation_pw",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L141",
+      "source_location": "L179",
       "target": "e2e_live_dictation_pw_open",
       "weight": 1.0
     },
@@ -11451,7 +11451,7 @@
       "relation": "contains",
       "source": "e2e_live_dictation_pw",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L167",
+      "source_location": "L205",
       "target": "e2e_live_dictation_pw_shot",
       "weight": 1.0
     },
@@ -11511,7 +11511,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_open",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L143",
+      "source_location": "L181",
       "target": "e2e_fixtures_fake_dictation_installfakedictationcapture",
       "weight": 1.0
     },
@@ -11523,7 +11523,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_open",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L144",
+      "source_location": "L182",
       "target": "e2e_workspace_fixtures_setupworkspacefixture",
       "weight": 1.0
     },
@@ -11535,7 +11535,7 @@
       "relation": "calls",
       "source": "e2e_live_dictation_pw_shot",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L170",
+      "source_location": "L208",
       "target": "e2e_fixture_frontend_captureoutputdirectory",
       "weight": 1.0
     },
@@ -338154,7 +338154,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L2031",
+      "source_location": "L2033",
       "target": "src_api_cancelmanager",
       "weight": 1.0
     },
@@ -338178,7 +338178,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1749",
+      "source_location": "L1751",
       "target": "src_api_removequeuedmanagermessage",
       "weight": 1.0
     },
@@ -338461,7 +338461,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1509",
+      "source_location": "L1526",
       "target": "src_managerassistant_statusline",
       "weight": 1.0
     },
@@ -338485,7 +338485,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L2059",
+      "source_location": "L2061",
       "target": "src_managerassistant_unavailablemodellabel",
       "weight": 1.0
     },
@@ -338545,7 +338545,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1668",
+      "source_location": "L1670",
       "target": "src_oracle_automatic_automaticturnsummary",
       "weight": 1.0
     },
@@ -338557,7 +338557,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1669",
+      "source_location": "L1671",
       "target": "src_oracle_automatic_automaticturntext",
       "weight": 1.0
     },
@@ -338641,7 +338641,7 @@
       "relation": "calls",
       "source": "src_managerassistant_managerassistant",
       "source_file": "src/ManagerAssistant.tsx",
-      "source_location": "L1809",
+      "source_location": "L1811",
       "target": "src_voice_recorder_recordingduration",
       "weight": 1.0
     },
@@ -391297,7 +391297,7 @@
       "label": "open()",
       "norm_label": "open()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L141"
+      "source_location": "L179"
     },
     {
       "_origin": "ast",
@@ -391320,7 +391320,7 @@
       "label": "shot()",
       "norm_label": "shot()",
       "source_file": "e2e/live-dictation.pw.ts",
-      "source_location": "L167"
+      "source_location": "L205"
     },
     {
       "_origin": "ast",

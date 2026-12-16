@@ -108,6 +108,45 @@ test.describe('v2-listening visuals on a phone', () => {
     }
   })
 
+  test('keeps Stop and Cancel above the keyboard in an empty Oracle thread with a multiline draft', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const { fixture } = await open(page, baseURL!, 'ready', state, undefined, true)
+    await page.route('**/api/manager', (route) => route.fulfill({ json: {
+      available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+    } }))
+    try {
+      await page.reload()
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: /^Oracle/ }).tap()
+      const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      await expect(oracle.getByRole('heading', { name: 'Ask about your sessions' })).toBeVisible()
+      const draft = Array.from({ length: 16 }, (_, index) => `Draft note ${index + 1}`).join('\n')
+      const editor = oracle.getByRole('textbox', { name: 'Message Oracle' })
+      await editor.fill(draft)
+      await oracle.getByRole('button', { name: 'Dictate to Oracle' }).tap()
+      await expect(oracle.locator('.listening-visual--bars')).toBeVisible()
+      await editor.focus()
+      const keyboardTop = 420
+      await page.evaluate((height) => {
+        const viewport = Object.defineProperties(window.visualViewport!, {
+          height: { configurable: true, value: height },
+          offsetTop: { configurable: true, value: 0 },
+        })
+        viewport.dispatchEvent(new Event('resize'))
+      }, keyboardTop)
+      await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+      const cancel = oracle.getByRole('button', { name: 'Cancel dictation', exact: true })
+      for (const button of [oracle.getByRole('button', { name: 'Stop dictation', exact: true }), cancel]) {
+        await expect.poll(async () => {
+          const bounds = (await button.boundingBox())!
+          return bounds.y + bounds.height
+        }, { message: `${await button.getAttribute('aria-label')} should clear the keyboard` }).toBeLessThanOrEqual(keyboardTop)
+      }
+      await cancel.tap()
+      await expect(editor).toHaveValue(draft)
+    } finally { fixture.assertHealthy() }
+  })
+
   test('v2-listening waits for a new metered stream if the preview turns on mid-dictation', async ({ page, baseURL }) => {
     const { fixture } = await open(page, baseURL!, 'ready', undefined, undefined, true)
     try {
@@ -130,7 +169,6 @@ test.describe('v2-listening visuals on a phone', () => {
       await page.getByRole('button', { name: 'Cancel dictation' }).tap()
     } finally { fixture.assertHealthy() }
   })
-
 })
 
 /**

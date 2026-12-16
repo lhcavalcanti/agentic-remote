@@ -97,18 +97,38 @@ describe('legacy terminal questions', () => {
     })
   })
 
-  it('reassembles a token hard-wrapped at the right edge of the question box', () => {
+  it.each(['', ' '])('preserves canonical choice spacing (%j) through a terminal resize', (separator) => {
+    const first = '/' + 'a'.repeat(23)
+    const label = `${first}${separator}other-half`
+    const source = { requestId: 'native-log-question', question: 'Which file?', choices: [label, 'Skip'], allowFreeform: false }
     const pane = [
       '╭' + '─'.repeat(30) + '╮',
       '│ Question',
       '│ Which file?',
-      '│ ❯ 1. ' + '/'.padEnd(24, 'a') + '│',
+      '│ ❯ 1. ' + first + '│',
       '│      other-half',
       '│   2. Skip',
       '│ ↑/↓ select · enter confirm',
       '╰' + '─'.repeat(30) + '╯',
     ].join('\n')
-    expect(parseTerminalUserInput(pane)?.choices).toEqual(['/' + 'a'.repeat(23) + 'other-half', 'Skip'])
+    const wide = [
+      '╭' + '─'.repeat(60) + '╮', '│ Question', '│ Which file?', `│ ❯ 1. ${label}`,
+      '│   2. Skip', '│ ↑/↓ select · enter confirm', '╰' + '─'.repeat(60) + '╯',
+    ].join('\n')
+    expect(parseTerminalUserInput(pane, source)?.choices).toEqual([label, 'Skip'])
+    expect(parseTerminalUserInput(wide, source)?.requestId).toBe(parseTerminalUserInput(pane, source)?.requestId)
+    expect(parseTerminalUserInput(pane)?.choices[0]).toBe(`${first}\nother-half`)
+    expect(parseTerminalUserInput(wide)?.requestId).not.toBe(parseTerminalUserInput(pane)?.requestId)
+    expect(parseTerminalUserInput(pane, { ...source, choices: ['Another file', 'Skip'] })?.choices[0])
+      .toBe(`${first}\nother-half`)
+  })
+
+  it('shows a question starting with Enter instead of treating it as a footer', () => {
+    const pane = questionPane('❯ 1. Stable', '  2. Preview')
+      .replace('Which release channel should we use?', 'Enter the release channel, then confirm.')
+    expect(parseTerminalUserInput(pane)).toMatchObject({
+      question: 'Enter the release channel, then confirm.', choices: ['Stable', 'Preview'],
+    })
   })
 
   it('does not paste or submit text if a lookalike Other row never becomes a native text field', async () => {

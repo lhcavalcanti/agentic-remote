@@ -9532,11 +9532,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       let replied = false
       try {
+        const events = this.externalSessionIds.has(sessionId)
+          ? await this.sessionEventReader(sessionId).catch(() => undefined)
+          : undefined
+        const reference = events && this.eventProjection(sessionId, events).pendingUserInput()
         replied = await this.terminalController.replyUserInput(
           sessionId,
           request,
           answer,
           input.wasFreeform,
+          ...(reference ? [reference] as const : []),
         )
       } catch (error) {
         this.answeredTerminalInputs.delete(sessionId)
@@ -10971,7 +10976,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       if (updated) this.publish(updated)
     }
-    const pending = await this.terminalController.pendingUserInput?.(sessionId)
+    const pending = await this.terminalController.pendingUserInput?.(
+      sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
+    )
     if (pending) {
       const answered = this.answeredTerminalInputs.get(sessionId)
       if (answered && answered.expiresAt <= now) {

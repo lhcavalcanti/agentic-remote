@@ -152,12 +152,13 @@ export interface TerminalSessionController {
     request: PendingPermission,
     optionId: string,
   ): Promise<boolean>
-  pendingUserInput?(sessionId: string): Promise<PendingUserInput | undefined>
+  pendingUserInput?(sessionId: string, reference?: PendingUserInput): Promise<PendingUserInput | undefined>
   replyUserInput?(
     sessionId: string,
     request: PendingUserInput,
     answer: string,
     wasFreeform: boolean,
+    reference?: PendingUserInput,
   ): Promise<boolean>
   updateNotice?(sessionId: string): Promise<string | undefined>
   /**
@@ -959,6 +960,7 @@ export class TmuxTerminalSessionController
 
   async pendingUserInput(
     sessionId: string,
+    reference?: PendingUserInput,
   ): Promise<PendingUserInput | undefined> {
     const target = await this.boundTarget(sessionId)
     if (!target) {
@@ -975,7 +977,7 @@ export class TmuxTerminalSessionController
         '-80',
       ])
     ).stdout
-    return parseTerminalUserInput(pane)
+    return parseTerminalUserInput(pane, reference)
   }
 
   async pendingPermission(
@@ -1095,6 +1097,7 @@ export class TmuxTerminalSessionController
     request: PendingUserInput,
     answer: string,
     wasFreeform: boolean,
+    reference?: PendingUserInput,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
@@ -1112,7 +1115,7 @@ export class TmuxTerminalSessionController
           '-80',
         ])
       ).stdout
-      const current = parseTerminalQuestion(await captureQuestion())
+      const current = parseTerminalQuestion(await captureQuestion(), reference)
       if (!current || current.request.requestId !== request.requestId) {
         throw new Error('The terminal question is no longer active')
       }
@@ -1134,10 +1137,10 @@ export class TmuxTerminalSessionController
       const latestOwner = await this.boundOwner(sessionId)
       const verified = latestOwner?.target === owner.target &&
         latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
-        ? parseTerminalQuestion(await captureQuestion())
+        ? parseTerminalQuestion(await captureQuestion(), reference)
         : undefined
       if (wasFreeform) {
-        if (!verified?.editable || verified.request.question !== current.request.question) {
+        if (!verified?.editable || !terminalLabelMatches(verified.request.question, current.request.question)) {
           throw new Error('The terminal text field could not be verified. Answer in the terminal.')
         }
         const buffer = `agentic-remote-answer-${randomUUID()}`
@@ -1157,7 +1160,7 @@ export class TmuxTerminalSessionController
           '-t',
           owner.target,
         ])
-      } else if (verified?.request.requestId !== request.requestId || verified.focusedRow !== row) {
+      } else if (verified?.request.requestId !== request.requestId || verified.focusedRow !== row || verified.editable) {
         throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
       }
       await execTmux(['send-keys', '-t', owner.target, 'Enter'])
@@ -4617,11 +4620,24 @@ export function parseTerminalFormActiveField(
 
 export function parseTerminalUserInput(
   pane: string,
+  reference?: PendingUserInput,
 ): PendingUserInput | undefined {
-  return parseTerminalQuestion(pane)?.request
+  return parseTerminalQuestion(pane, reference)?.request
 }
 
-function parseTerminalQuestion(pane: string): {
+function terminalLabelMatches(visible: string, canonical: string): boolean {
+  const expected = canonical.trim().replace(/\s+/gu, ' ')
+  let offset = 0
+  for (const part of visible.split('\n')) {
+    if (offset && expected[offset] === ' ') offset += 1
+    const text = part.replace(/\s+/gu, ' ')
+    if (!expected.startsWith(text, offset)) return false
+    offset += text.length
+  }
+  return offset === expected.length
+}
+
+function parseTerminalQuestion(pane: string, reference?: PendingUserInput): {
   request: PendingUserInput
   rows: (string | undefined)[]
   editable: boolean
@@ -4646,7 +4662,15 @@ function parseTerminalQuestion(pane: string): {
 
   const indent = (line: string) => line.replace(/^\s*│/u, '').match(/^ */)![0].length
   const margin = indent(activeRaw[activeHeader])
-  const footer = activeLines.findIndex((line, index) => index > activeHeader &&
+  const placeholder = /^type your answer(?:[. …]+)?$/iu
+  const isFocused = (line: string, index: number) => indent(activeRaw[index]) === margin && line.startsWith('❯ ')
+  const choiceAt = (line: string, index: number) => isFocused(line, index) || indent(activeRaw[index]) === margin + 2
+    ? line.match(/^(?:❯\s*)?(\d+)\.\s+(.+)$/u)
+    : undefined
+  const firstChoice = activeLines.findIndex((line, index) => index > activeHeader &&
+    (choiceAt(line, index) || (isFocused(line, index) && placeholder.test(line.slice(2)))))
+  if (firstChoice < 0) return undefined
+  const footer = activeLines.findIndex((line, index) => index > firstChoice &&
     indent(activeRaw[index]) <= margin && /^(?:↑\/↓|enter\b)/iu.test(line))
   if (footer < 0) return undefined
   const hints = activeLines.slice(footer).join(' ')
@@ -4655,20 +4679,22 @@ function parseTerminalQuestion(pane: string): {
   const questionLines: string[] = []
   const choiceLabels: string[] = []
   const contentEdge = activeRaw[0].indexOf('╮')
-  const placeholder = /^type your answer(?:[. …]+)?$/iu
+  const joinBoundary = (previous: number, next: string, index: number) =>
+    contentEdge > 0 && previous === index - 1 &&
+    next.split(' ')[0].length > contentEdge - activeRaw[previous].replace(/[\s│]+$/u, '').length
+      ? '\n' : ' '
   let standaloneEditor = false
   let focusedRow: number | undefined
   let lastLabelLine = -1
+  let lastQuestionLine = -1
   for (let index = activeHeader + 1; index < footer; index += 1) {
     const line = activeLines[index]
     if (!line || /^[─━]+$/u.test(line)) {
       continue
     }
     const column = indent(activeRaw[index])
-    const focused = column === margin && line.startsWith('❯ ')
-    const choice = focused || column === margin + 2
-      ? line.match(/^(?:❯\s*)?(\d+)\.\s+(.+)$/u)
-      : undefined
+    const focused = isFocused(line, index)
+    const choice = choiceAt(line, index)
     if (choice) {
       if (Number(choice[1]) !== choiceLabels.length + 1) return undefined
       if (focused) {
@@ -4689,19 +4715,30 @@ function parseTerminalQuestion(pane: string): {
     }
     if (lastLabelLine >= 0) {
       if (column <= margin + 2) return undefined
-      // Real terminal soft wraps are joined by capture-pane -J. A label that
-      // fills this drawn box to its edge can also be split by the CLI itself.
-      const hardWrap = contentEdge > 0 && lastLabelLine === index - 1 &&
-        activeRaw[lastLabelLine].replace(/[\s│]+$/u, '').length === contentEdge
-      choiceLabels[choiceLabels.length - 1] += hardWrap ? line : ` ${line}`
+      // When the next word could not fit, the pane cannot say if the CLI cut
+      // a token or broke at a space. Keep the break unless the log proves it.
+      choiceLabels[choiceLabels.length - 1] += joinBoundary(lastLabelLine, line, index) + line
       lastLabelLine = index
       continue
     }
-    questionLines.push(line)
+    questionLines.push((questionLines.length ? joinBoundary(lastQuestionLine, line, index) : '') + line)
+    lastQuestionLine = index
   }
-  const question = questionLines.join(' ').trim()
-  const rows = choiceLabels.map((label) =>
-    placeholder.test(label) || /^other\s*\(\s*type your answer\s*\)$/iu.test(label) ? undefined : label)
+  let question = questionLines.join('').trim()
+  let rows = choiceLabels.map((label) =>
+    placeholder.test(label) || terminalLabelMatches(label.toLowerCase(), 'other (type your answer)') ? undefined : label)
+  let chosenReference: string | undefined
+  if (reference && !reference.form && terminalLabelMatches(question, reference.question)) {
+    const nativeChoices = reference.allowFreeform ? rows.filter((row) => row !== undefined) : choiceLabels
+    if ((!reference.allowFreeform || rows.includes(undefined)) &&
+        nativeChoices.length === reference.choices.length &&
+        nativeChoices.every((label, index) => terminalLabelMatches(label, reference.choices[index]))) {
+      let next = 0
+      rows = (reference.allowFreeform ? rows : choiceLabels).map((label) => label === undefined ? undefined : reference.choices[next++])
+      question = reference.question
+      chosenReference = reference.requestId
+    }
+  }
   const choices = rows.filter((row): row is string => row !== undefined)
   const freeformIndex = rows.indexOf(undefined)
   const allowFreeform = freeformIndex >= 0
@@ -4713,7 +4750,7 @@ function parseTerminalQuestion(pane: string): {
     return undefined
   }
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ question, rows }))
+    .update(JSON.stringify({ question, rows, chosenReference }))
     .digest('hex')
     .slice(0, 24)
   return {

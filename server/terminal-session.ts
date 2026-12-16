@@ -1123,15 +1123,23 @@ export class TmuxTerminalSessionController
   private async sendMcpPermissionKeys(
     owner: TerminalOwner,
     keys: Array<'Up' | 'Down' | 'Escape' | 'Enter'>,
-    selectionGuard?: string,
+    frameGuard: string,
   ) {
     const pane = tmuxTargetId(owner.target)
+    if (!/^%\d+$/u.test(pane) || !Number.isSafeInteger(owner.rootPid)) {
+      throw new Error('The terminal permission target could not be verified')
+    }
     const paneGuard = `#{&&:#{==:#{pane_id},${pane}},#{&&:#{==:#{pane_pid},${owner.rootPid}},#{==:#{pane_in_mode},0}}}`
-    const guard = selectionGuard ? `#{&&:${paneGuard},${selectionGuard}}` : paneGuard
-    const { stdout } = await execTmux([
-      'if-shell', '-F', '-t', owner.target, guard,
-      `send-keys -t ${pane} ${keys.join(' ')} ; display-message -p sent`, 'display-message -p changed',
-    ], { timeout: 2_000 })
+    const guard = `#{&&:${paneGuard},${frameGuard}}`
+    // Send literal config bytes on stdin so displayed arguments do not enter
+    // process argv or acquire any tmux command syntax.
+    const literal = Array.from(Buffer.from(guard), (byte) => `\\${byte.toString(8).padStart(3, '0')}`).join('')
+    const command = execTmux(['source-file', '-'], { socket: tmuxTargetSocket(owner.target), timeout: 2_000 })
+    command.child.stdin?.on('error', () => undefined)
+    command.child.stdin?.end(
+      `if-shell -F -t ${pane} "${literal}" "send-keys -t ${pane} ${keys.join(' ')} ; display-message -p sent" "display-message -p changed"\n`,
+    )
+    const { stdout } = await command
     if (stdout.trim() !== 'sent') throw new Error('The terminal changed or entered copy mode before keyboard input')
   }
 
@@ -1214,10 +1222,10 @@ export class TmuxTerminalSessionController
             await new Promise((resolve) => setTimeout(resolve, 30))
           }
         }
-        if (!selected.keyGuard || !selected.allowGuard) {
+        if (!selected.keyGuard || !selected.selectedPlainYes) {
           throw new Error('The plain Yes row could not be verified immediately before input')
         }
-        await this.sendMcpPermissionKeys(owner, ['Enter'], `#{&&:${selected.keyGuard},${selected.allowGuard}}`)
+        await this.sendMcpPermissionKeys(owner, ['Enter'], selected.keyGuard)
         return { providerRequestId: active.binding.providerId }
       }
       const pane = await capture()
@@ -4976,7 +4984,7 @@ interface TerminalMcpDialog {
   allow: number
   selected: number
   keyGuard?: string
-  allowGuard?: string
+  selectedPlainYes: boolean
 }
 
 function normalizePermissionLabel(text: string): string {
@@ -5038,11 +5046,11 @@ function readTerminalMcpPermission(pane: string): TerminalMcpDialog | undefined 
   if (!server) return undefined
   const allow = yes[0].index
   const selected = selectedRows[0]
-  const keyGuard = mcpLiveMenuGuard(pane, raw, question, frame.end, selected)
+  const keyGuard = mcpFrameGuard(pane, raw, frame)
   return {
     toolHeading, menuTools, argumentRows, allow, selected,
     keyGuard,
-    allowGuard: selected === allow ? mcpAllowGuard(pane, raw, question.end, frame.end, allow) : undefined,
+    selectedPlainYes: selected === allow && hasPlainMcpSelection(lines, question.end, frame.end, allow),
     permission: {
       requestId: terminalPermissionId(['mcp', toolHeading, argumentRows, choices]),
       kind: 'mcp',
@@ -5056,42 +5064,37 @@ function readTerminalMcpPermission(pane: string): TerminalMcpDialog | undefined 
   }
 }
 
-function mcpLiveMenuGuard(
+function mcpFrameGuard(
   pane: string,
   raw: string[],
-  question: { start: number; end: number },
-  frameEnd: number,
-  selected: number,
+  frame: { start: number; end: number },
 ): string | undefined {
-  const row = raw.findIndex((line, index) => index > question.end && index < frameEnd &&
-    Number(/^❯\s*(\d+)[.]\s+/u.exec(cleanDialogLine(line))?.[1]) === selected)
-  if (row < 0) return undefined
   const offset = visiblePaneRowOffset(pane, raw)
-  const menuRow = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*❯[[:space:]]*${selected}[.]},${row + offset}}`
-  // The fragment is a prefix of our constant question, not terminal content
-  // interpolated into a tmux expression.
-  const questionPrefix = cleanDialogLine(raw[question.start])
-  if (!/^[ A-Za-z?]+$/u.test(questionPrefix) || !MCP_PERMISSION_QUESTION.startsWith(questionPrefix)) return undefined
-  const pattern = questionPrefix.replace(/[?]/gu, '[?]')
-  const prompt = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*${pattern}[[:space:]]+│[[:space:]]*$},${question.start + offset}}`
-  return `#{&&:${menuRow},${prompt}}`
+  const rows = new Set<string>()
+  const guards: string[] = []
+  for (let index = frame.start; index <= frame.end; index += 1) {
+    const row = raw[index].replace(/[ \t\r\v\f]+$/u, '')
+    if (!stripOuterFrameEdge(row)) continue
+    // tmux's search returns only the first matching visible row. A duplicate
+    // payload row cannot establish the position of its second occurrence.
+    if (rows.has(row) || /[\x00-\x1f\x7f]/u.test(row)) return undefined
+    rows.add(row)
+    const pattern = row.replace(/[\\.^$|?*+()[\]{}]/gu, '\\$&').replace(/[#{}:,]/gu, '#$&')
+    guards.push(`#{==:#{C/r:^${pattern}$},${offset + index}}`)
+  }
+  if (!guards.length || guards.length > 80) return undefined
+  // Keep nested format expansion shallow even in large panes.
+  const combine = (parts: string[]): string => {
+    if (parts.length === 1) return parts[0]
+    const middle = Math.floor(parts.length / 2)
+    return `#{&&:${combine(parts.slice(0, middle))},${combine(parts.slice(middle))}}`
+  }
+  return combine(guards)
 }
 
-function mcpAllowGuard(pane: string, raw: string[], questionEnd: number, frameEnd: number, allow: number): string | undefined {
-  const row = raw.findIndex((line, index) => index > questionEnd && index < frameEnd &&
-    cleanDialogLine(line) === `❯ ${allow}. Yes`)
-  if (row < 0) return undefined
-  const following = cleanDialogLine(raw[row + 1] ?? '')
-  const next = /^(\d+)\.\s+/u.exec(following)?.[1]
-  if (next === undefined && !/^↑\/↓/u.test(following)) return undefined
-  const yesLine = visiblePaneRowOffset(pane, raw) + row
-  // C searches tmux's visible grid from row one. Require both the exact
-  // selected label and the next control row, so a wrapped Yes, and ... cannot
-  // look like Yes. Only fixed menu syntax and row numbers enter the format.
-  const yes = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*❯[[:space:]]*${allow}[.][[:space:]]+Yes[[:space:]]+│[[:space:]]*$},${yesLine}}`
-  const boundary = next === undefined ? '↑/↓' : `${next}[.][[:space:]]+`
-  const after = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*${boundary}},${yesLine + 1}}`
-  return `#{&&:${yes},${after}}`
+function hasPlainMcpSelection(lines: string[], questionEnd: number, frameEnd: number, allow: number): boolean {
+  const row = lines.findIndex((line, index) => index > questionEnd && index < frameEnd && line === `❯ ${allow}. Yes`)
+  return row >= 0 && /^(?:\d+[.]\s+|↑\/↓)/u.test(lines[row + 1] ?? '')
 }
 
 function visiblePaneRowOffset(pane: string, controls: string[]): number {

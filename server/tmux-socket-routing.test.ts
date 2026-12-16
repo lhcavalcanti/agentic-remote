@@ -35,6 +35,14 @@ appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({
   args, tmux: process.env.TMUX ?? null, pane: process.env.TMUX_PANE ?? null,
 }) + '\\n')
 const socket = args[0] === '-L' || args[0] === '-S' ? args.shift() && args.shift() : 'default'
+if (args[0] === 'source-file' && args[1] === '-') {
+  const command = readFileSync(0, 'utf8').trimEnd()
+  const parsed = /^if-shell -F -t (%\\d+) "([^"]+)" "([^"]+)" "([^"]+)"$/.exec(command)
+  if (!parsed) process.exit(65)
+  const bytes = [...parsed[2].matchAll(/\\\\([0-3][0-7]{2})/g)].map((match) => parseInt(match[1], 8))
+  if (bytes.length * 4 !== parsed[2].length) process.exit(65)
+  args.splice(0, args.length, 'if-shell', '-F', '-t', parsed[1], Buffer.from(bytes).toString('utf8'), parsed[3], parsed[4])
+}
 if (args[0] === 'list-sessions') {
   if (process.env.FAKE_PREFLIGHT_ERROR) {
     console.error('fixture socket is unreadable')
@@ -62,10 +70,12 @@ else if (args[0] === 'if-shell' && args[4]?.includes('#{pane_in_mode}')) {
   const command = args[5].split(' ; ')[0].split(' ')
   const beforeEnter = process.env.FAKE_PANE_AT_ENTER
   if (beforeEnter && command.includes('Enter')) writeFileSync(process.env.FAKE_PANE, beforeEnter)
+  if (process.env.FAKE_PANE_AT_SEND) writeFileSync(process.env.FAKE_PANE, process.env.FAKE_PANE_AT_SEND)
   const rows = readFileSync(process.env.FAKE_PANE, 'utf8').trimEnd().split('\\n')
-  const rowMatches = [...args[4].matchAll(/#\\{==:#\\{C\\/r:([^}]+)\\},(\\d+)\\}/g)]
+  const rowMatches = [...args[4].matchAll(/#\\{==:#\\{C\\/r:((?:#[#{}:,]|[^#}])+?)\\},(\\d+)\\}/g)]
   const sameRows = rowMatches.every(([, pattern, at]) => {
-    const expression = new RegExp(pattern.replaceAll('[[:space:]]', '\\\\s').replaceAll('[[:digit:]]', '\\\\d'))
+    const expression = new RegExp(pattern.replace(/#([#{}:,])/g, '$1')
+      .replaceAll('[[:space:]]', '\\\\s').replaceAll('[[:digit:]]', '\\\\d'))
     return rows.findIndex((row) => expression.test(row.trimEnd())) + 1 === Number(at)
   })
   if (process.env.FAKE_COPY_MODE === '1' || process.env.FAKE_MODE_AT_SEND === '1' || !sameRows) console.log('changed')
@@ -178,6 +188,36 @@ it('guards Enter inside tmux if a persistent choice becomes highlighted after ca
   vi.stubEnv('FAKE_PANE_AT_ENTER', mcpPermissionPane(3, 2))
   await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).rejects.toThrow(/changed/u)
   expect(await keys()).toEqual([])
+})
+
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s into a same-layout replacement at commit', async (option) => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_PANE_AT_SEND', mcpPermissionPane(3, 1, 'another-repo'))
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it('guards the original bytes of a bidi-wrapped selection and sends the plain Yes', async () => {
+  const pane = mcpPermissionPane().replace('❯ 1.', '\u2067❯ 1.\u2069')
+  const { controller, keys } = await fakePermission(pane)
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests))
+    .resolves.toEqual({ providerRequestId: 'native-request' })
+  expect(await keys()).toEqual([['Enter']])
+})
+
+it('treats punctuation in a painted MCP argument as literal guard text', async () => {
+  const repository = '$report, {review} #notes'
+  const { controller, keys } = await fakePermission(mcpPermissionPane(3, 1, repository))
+  const requests = async () => (await mcpRequests()).map((value) => ({ ...value, args: { repository } }))
+  const request = await controller.pendingPermission('fixture', requests)
+  expect(request).toBeDefined()
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', requests))
+    .resolves.toEqual({ providerRequestId: 'native-request' })
+  expect(await keys()).toEqual([['Escape']])
 })
 
 it.each(['terminal:allow', 'terminal:stop'])('does not send %s if the pane changes during the event read', async (option) => {
@@ -337,7 +377,19 @@ it.each(['clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no a
           expect(await observedReply).toMatchObject({ message: expect.stringContaining('has not confirmed') })
           await service.refreshTranscripts()
           expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+          await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/already awaiting/u)
           expect(await keys()).toEqual([['Escape']])
+          events.push({
+            type: 'permission.completed', id: 'acked-late', parentId: 'opened', timestamp: new Date().toISOString(),
+            data: { requestId: native.requestId, result: { kind: 'cancelled' } },
+          }, {
+            type: 'permission.requested', id: 'next', parentId: 'acked-late', timestamp: new Date().toISOString(),
+            data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+          })
+          await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+          await service.refreshTranscripts()
+          expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+          expect(service.getSession(sessionId)?.status).toBe('waiting')
           return
         }
         await setPane(readyComposer())
@@ -357,6 +409,15 @@ it.each(['clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no a
         const answered = await reply
         expect(answered.pendingPermission).toBeUndefined()
         expect(answered.status).not.toBe('waiting')
+        events.push({
+          type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+          data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+        })
+        await setPane(mcpPermissionPane())
+        await vi.waitFor(async () => {
+          await service.refreshTranscripts()
+          expect(service.getSession(sessionId)?.pendingPermission?.kind).toBe('mcp')
+        }, { timeout: 4_000, interval: 200 })
       } finally {
         await observedReply
       }

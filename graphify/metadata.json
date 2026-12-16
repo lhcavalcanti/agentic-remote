@@ -827,9 +827,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 290,
+  "communities": 288,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33051,
+  "edges": 33052,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1871,7 +1871,7 @@
     "src/features/background-tasks/task-summary.ts": "23c6ec471a104c661c60c0a794c9c06484e7245bc796363caee7e6d3f4ed38f6",
     "src/features/events.ts": "53ecbfcaafc03c53f420fd0ba39e55877565c0701eb9747451deff846913a269",
     "src/features/prompts/PromptCards.test.tsx": "53427c6b4d7ff7ece561d930f35ea9921e2b75b11b487670660a0d00f5767479",
-    "src/features/prompts/PromptCards.tsx": "05e3761143e59820121f9bf6ca6b8f3ff910ff6c1c9be52127586da900adb158",
+    "src/features/prompts/PromptCards.tsx": "65cae9fa82725ff394b7be088755ac0cff01abb75af7cc636ecfe53199c40ae4",
     "src/features/registry.test.ts": "adb01b77d4785dd706992c3f015f2f5ed99a0110cd906f94299088e2d859fdb0",
     "src/features/registry.ts": "99c6cc90ad33a84b1daa11a61cf2c684959ed89fc5a1b68e7e2412a4d905135b",
     "src/held-messages.ts": "66d0aa376799d3803e54ea62c15adf7d4c5a047413b9b8f2825a3fa5a06b944b",
@@ -2030,7 +2030,7 @@
     "src/ui/v2/components/ConversationAttachment.tsx": "21f83fcc82c0b1186621ed85d978abf0aec4bcb8ba80d06991d84f231f23d241",
     "src/ui/v2/components/ConversationByline.test.tsx": "b2d4c6214f365023b580774479e6100b2b7f0fc92b269e73d4f4cb6ab69b1de6",
     "src/ui/v2/components/ConversationByline.tsx": "5c1d4cefd6e375c1b01d2065e6fcb43efb91e84ef7886d8b758a43e1c0a18aaa",
-    "src/ui/v2/components/ConversationPermission.test.tsx": "145d8f7f7ab11a361deabeeb89478f03e349881a02d82457a31b4e743bfbffe7",
+    "src/ui/v2/components/ConversationPermission.test.tsx": "8c759fd311fca5a07153a898ba858820c0236c2d3ac08e57b709bbf491b6a72f",
     "src/ui/v2/components/ConversationPermission.tsx": "9c4b41acce2b7188641f704648e5ed7325c91e3c777e9080ac613bacd28bc057",
     "src/ui/v2/components/DesktopRail.tsx": "e1878a669991c06d5f0721fa08614c9a0e685c1b90b9950e331edfdcc5fa75a8",
     "src/ui/v2/components/PhoneNavBar.test.tsx": "563c9e55fbe9b57aeecd2b637f6cccd173e9657b08d11b6d6fc3651456df88fd",
@@ -2477,17 +2477,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3563a9789cf33bdd7d4c160963195289438669cefc2658e1bd102879e56f4bb9",
-    "communities.json": "598ba7b9ddcf35584641d0aed0901336a166bf577337f3d3368787203adcb58a",
-    "graph.html": "05eed5d25110f64e61bf7ea105d4d92c84d9e3872f54b08788d80dc961efd089",
-    "graph.json": "550f9f1f29f76e6cdf020eac012952a44242bb9b707b5ed1c92a4b1aec6202c7"
+    "GRAPH_REPORT.md": "f43c3ac6345a85db019f6159c010ca11a496782b461f7d49b36abbbb5d201d99",
+    "communities.json": "4b1fe4f16f5f7d780851eec7cff53fc2459595d790b29af3d020d1251bbcc991",
+    "graph.html": "034987eefc2a57d6000b4a157d0d9b14ee63c514fef7230df4767f69f1b14025",
+    "graph.json": "807202b64f63c9724ee356ef9391ce4475ea8fd8fbfdfa84bb547fcb68ec72ba"
   },
   "schema_version": 1,
-  "source_commit": "eccf702c8248d0b2b2e69813dcb4c5e365ac8111",
-  "source_fingerprint": "2db13bde2a59117f954c0a962f7978ae212f0691a6fc3847c73480f65b5319cc",
+  "source_commit": "06079fe1e6333b08021780c20e77c1afdf2d3b01",
+  "source_fingerprint": "26b5e117025fa440a6b6dc26bee733420fa36bcd40b1b9fdb286bcf358aa7f42",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
     "src/features/prompts/PromptCards.tsx",
-    "src/index.css"
+    "src/ui/v2/components/ConversationPermission.test.tsx"
   ]
 }

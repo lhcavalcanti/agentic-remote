@@ -36,14 +36,14 @@ export function PermissionCard({
     if (!element) return
     // Ref cleanup runs before the outgoing focus target is detached.
     return () => {
-      if (element.contains(element.ownerDocument.activeElement)) focusedRequest.current = requestId
+      focusedRequest.current = element.contains(element.ownerDocument.activeElement) ? requestId : undefined
     }
   }, [requestId])
   const observeGuidance = useCallback((element: HTMLParagraphElement | null) => {
     guidance.current = element
     if (!element) return
     return () => {
-      if (element.ownerDocument.activeElement === element) focusedRequest.current = requestId
+      focusedRequest.current = element.ownerDocument.activeElement === element ? requestId : undefined
       guidance.current = null
     }
   }, [requestId])

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PendingPermission } from '../../../../shared/contracts'
 import { ConversationPermission } from './ConversationPermission'
@@ -15,6 +16,24 @@ const permission: PendingPermission = {
 }
 
 afterEach(cleanup)
+
+it('leaves focus with the reader after they leave terminal-only guidance in StrictMode', () => {
+  const onReply = vi.fn(async () => false)
+  const view = (current: PendingPermission) => (
+    <StrictMode>
+      <button type="button">Outside the card</button>
+      <ConversationPermission disabled={false} onReply={onReply} permission={current} transcriptEnd={0} />
+    </StrictMode>
+  )
+  const { rerender } = render(view(permission))
+  act(() => screen.getByRole('button', { name: 'Allow once' }).focus())
+  rerender(view({ ...permission, answerInTerminal: true, options: [] }))
+  expect(screen.getByText('Answer this request in the Copilot terminal.')).toHaveFocus()
+  const outside = screen.getByRole('button', { name: 'Outside the card' })
+  act(() => outside.focus())
+  rerender(view(permission))
+  expect(outside).toHaveFocus()
+})
 
 function deferredReply() {
   let resolve!: (confirmed: boolean) => void

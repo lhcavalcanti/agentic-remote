@@ -334,7 +334,9 @@ describe('hub provenance publication', () => {
       f.current.delete(launched.id)
       f.manager.emit('event', { type: 'session.removed', computerId: 'studio', sessionId: launched.id })
     } else {
-      await f.store.updateRegistry((registry) => { registry['studio:late-launch'].removedAt = launched.updatedAt })
+      // The store prunes tombstones against its clock, not the fixture's fixed session date.
+      await f.store.updateRegistry((registry) => { registry['studio:late-launch'].removedAt = new Date().toISOString() })
+      expect(f.store.isSessionRetired('studio', launched.id)).toBe(true)
     }
     f.messages.length = 0
     await recordScheduleProvenance(f.store, launched, {

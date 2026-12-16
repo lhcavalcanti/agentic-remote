@@ -1302,7 +1302,7 @@
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
-    "server/app-provenance.test.ts": "0bf04b798f99b678ac361f941dbe4fccb01adfc5889679ce780d34921a087087",
+    "server/app-provenance.test.ts": "be5008e2b4d9baa2ceafea294a22c4ab023c290907227c921ce23490147ce1c7",
     "server/app.ts": "d4863f2144b315273f0db911c4c64ae35325926c7c86571ace648e869aa023c7",
     "server/audio-owners.test.ts": "ff158507d51a8f972511b8046a3ca20ea9d33c683345a3848bd4ffca1a1fdde8",
     "server/audio-owners.ts": "9a16bfb851ad6aa85c071fab7fb72cd63874be4925ca740defcb318986b296b2",
@@ -2469,19 +2469,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "9525d4b14f603220ebb9312714dd97f50e145a82c2df145086a2cd91739cf55e",
+    "GRAPH_REPORT.md": "b8e817bdc9c6d6ca2f842152d7de63878fc777924aa3704002570acd1b4af5a6",
     "communities.json": "923ff8ec1a9e45b235031d7c433b337390a9cdaf99a5ecd8ccb46080233a5ddc",
-    "graph.html": "99d29cfa67081e087df27cea1c10ba864b2c79f14f2607333044d8034b269a36",
-    "graph.json": "466ea5142d515a096a980d55462674ab9b8ba94e303596e4a3f6d4cc60bf0da7"
+    "graph.html": "03019d4cdc2faaf48326c90d561124694ab2aa06ce08c45ac83f22f079956ef8",
+    "graph.json": "b66c0906f7d408a59a6f4996f0063515ff7af8fbf9c06967736758275a2d8bee"
   },
   "schema_version": 1,
-  "source_commit": "d3bc8a17687482f4cd6e2d2bf4e55c59b49d3dfb",
-  "source_fingerprint": "8972cb57d357a05ee9bb6def82f13acb026d3f223c4269e9f4743f8386f3b44e",
+  "source_commit": "9e3f6af623fb13020ef214f94681771c2d6fdb7c",
+  "source_fingerprint": "5fc65f766349cb2a6dc2ca100d2e91147cb9f93e909eaad828ef6d2fb7186165",
   "working_tree_changes": [
-    "server/cli-canary.test.ts",
-    "server/fast-tmux-guard.test.ts",
-    "server/fast-tmux-guard.ts",
-    "server/terminal-startup-deadline.test.ts",
-    "server/tmux-socket-routing.test.ts"
+    "server/app-provenance.test.ts"
   ]
 }

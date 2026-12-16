@@ -327,6 +327,9 @@ for (const viewport of uiViewports) {
 
           show(permission)
           await expect(allow).toBeVisible()
+          await expect(card.getByRole('heading')).toBeFocused()
+          await page.keyboard.press('Tab')
+          await expect(allow).toBeFocused()
           const message = page.getByRole('textbox', { name: 'Message', exact: true })
           await message.focus()
           await expect(message).toBeFocused()

@@ -27,25 +27,35 @@ export function PermissionCard({
   uiV2?: boolean
 }) {
   const { answerInTerminal, requestId } = permission
+  const heading = useRef<HTMLHeadingElement>(null)
   const guidance = useRef<HTMLParagraphElement>(null)
   const announcement = useRef<HTMLSpanElement>(null)
   const focusedRequest = useRef<string | undefined>(undefined)
   const previous = useRef({ requestId, answerInTerminal })
   const observeActions = useCallback((element: HTMLDivElement | null) => {
     if (!element) return
-    focusedRequest.current = undefined
-    // Ref cleanup runs while the outgoing buttons are still attached.
+    // Ref cleanup runs before the outgoing focus target is detached.
     return () => {
       if (element.contains(element.ownerDocument.activeElement)) focusedRequest.current = requestId
     }
   }, [requestId])
+  const observeGuidance = useCallback((element: HTMLParagraphElement | null) => {
+    guidance.current = element
+    if (!element) return
+    return () => {
+      if (element.ownerDocument.activeElement === element) focusedRequest.current = requestId
+      guidance.current = null
+    }
+  }, [requestId])
 
   useLayoutEffect(() => {
-    const changed = answerInTerminal && previous.current.requestId === requestId && !previous.current.answerInTerminal
+    const changed = previous.current.requestId === requestId && previous.current.answerInTerminal !== answerInTerminal
     previous.current = { requestId, answerInTerminal }
     const moveFocus = changed && focusedRequest.current === requestId
-    if (announcement.current) announcement.current.textContent = changed && !moveFocus ? answerInTerminalMessage : ''
-    if (moveFocus) guidance.current?.focus()
+    if (announcement.current) {
+      announcement.current.textContent = changed && answerInTerminal && !moveFocus ? answerInTerminalMessage : ''
+    }
+    if (moveFocus) (answerInTerminal ? guidance : heading).current?.focus()
     focusedRequest.current = undefined
   }, [answerInTerminal, requestId])
 
@@ -56,17 +66,17 @@ export function PermissionCard({
           <span className="permission-card__mark"><Shield aria-hidden="true" size={16} /></span>
           <div>
             <p className="permission-card__kind">Needs your OK</p>
-            <h3>{permission.title}</h3>
+            <h3 ref={heading} tabIndex={-1}>{permission.title}</h3>
           </div>
         </div>
       ) : (
         <>
           <p className="eyebrow">Permission needed</p>
-          <h3>{permission.title}</h3>
+          <h3 ref={heading} tabIndex={-1}>{permission.title}</h3>
         </>
       )}
       {answerInTerminal ? (
-        <p className="permission-card__terminal" ref={guidance} tabIndex={-1}>{answerInTerminalMessage}</p>
+        <p className="permission-card__terminal" ref={observeGuidance} tabIndex={-1}>{answerInTerminalMessage}</p>
       ) : (
         <div className="permission-card__actions" ref={observeActions}>
           {permission.options.map((option) => (

@@ -739,14 +739,20 @@ describe('ClaudeAgentService', () => {
   ])('round-trips a prompted Claude SDK $tool tool without persisting Allow once', async ({ tool, input, title }) => {
     let sessionId = ''
     const decisions: unknown[] = []
+    const steps = (['allow-once', 'deny'] as const).map((choice, index) => {
+      let advance = () => {}
+      const hold = new Promise<void>((resolve) => { advance = resolve })
+      return { choice, index, hold, advance }
+    })
     const { directory, service } = await fixture(async function* (options) {
-      for (const index of [1, 2]) {
+      for (const { index, hold } of steps) {
         decisions.push(await options.canUseTool!(tool, input, {
           signal: new AbortController().signal,
           toolUseID: `tool-${index}`,
           requestId: `permission-${index}`,
           suggestions: [{ type: 'addRules', rules: [{ toolName: tool }], behavior: 'allow', destination: 'session' }],
         }))
+        await hold
       }
       yield* textResult(sessionId)
     })
@@ -754,22 +760,29 @@ describe('ClaudeAgentService', () => {
     await service.sendMessage(sessionId, 'Check the synthetic preview.')
 
     let previousId: string | undefined
-    for (const choice of ['allow-once', 'deny']) {
-      const card = await vi.waitFor(() => {
-        const pending = service.getSession(sessionId)?.pendingPermission
-        expect(pending).toBeDefined()
-        expect(pending!.requestId).not.toBe(previousId)
-        return pending!
-      })
-      expect(card).toMatchObject({
-        kind: tool, title,
-        options: [
-          { optionId: 'allow-once', kind: 'allow_once' },
-          { optionId: 'deny', kind: 'reject_once' },
-        ],
-      })
-      previousId = card.requestId
-      await service.replyPermission(sessionId, card.requestId, choice)
+    try {
+      for (const { choice, advance } of steps) {
+        const card = await vi.waitFor(() => {
+          const pending = service.getSession(sessionId)?.pendingPermission
+          expect(pending).toBeDefined()
+          expect(pending!.requestId).not.toBe(previousId)
+          return pending!
+        })
+        expect(card).toMatchObject({
+          kind: tool, title,
+          options: [
+            { optionId: 'allow-once', kind: 'allow_once' },
+            { optionId: 'deny', kind: 'reject_once' },
+          ],
+        })
+        previousId = card.requestId
+        const updated = await service.replyPermission(sessionId, card.requestId, choice)
+        expect(updated).toMatchObject({ pendingPermission: undefined, status: 'running' })
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+        advance()
+      }
+    } finally {
+      for (const { advance } of steps) advance()
     }
     await waitForIdle(service, sessionId)
     expect(decisions).toEqual([
@@ -801,26 +814,35 @@ describe('ClaudeAgentService', () => {
       }],
     }
     let decision: unknown
+    let finish = () => {}
+    const holdTurn = new Promise<void>((resolve) => { finish = resolve })
     const { directory, service } = await fixture(async function* (options) {
       decision = await options.canUseTool!('AskUserQuestion', input, {
         signal: new AbortController().signal, toolUseID: 'tool-question', requestId: 'permission-question',
       })
+      await holdTurn
       yield* textResult(sessionId)
     })
     sessionId = (await service.createSession(directory, false, true, 'claude')).id
     await service.sendMessage(sessionId, 'Choose a database.')
-    await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toMatchObject({
-      question, choices, allowFreeform: true,
-    }))
-    const card = service.getSession(sessionId)!.pendingUserInput!
-    if (!wasFreeform) {
-      await expect(service.replyUserInput(sessionId, card.requestId, {
-        answer: 'Not an offered option',
-        wasFreeform: false,
-      })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('Unknown option') })
-      expect(service.getSession(sessionId)?.pendingUserInput?.requestId).toBe(card.requestId)
+    try {
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toMatchObject({
+        question, choices, allowFreeform: true,
+      }))
+      const card = service.getSession(sessionId)!.pendingUserInput!
+      if (!wasFreeform) {
+        await expect(service.replyUserInput(sessionId, card.requestId, {
+          answer: 'Not an offered option',
+          wasFreeform: false,
+        })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('Unknown option') })
+        expect(service.getSession(sessionId)?.pendingUserInput?.requestId).toBe(card.requestId)
+      }
+      const updated = await service.replyUserInput(sessionId, card.requestId, { answer, wasFreeform })
+      expect(updated).toMatchObject({ pendingUserInput: undefined, status: 'running' })
+      expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined()
+    } finally {
+      finish()
     }
-    await service.replyUserInput(sessionId, card.requestId, { answer, wasFreeform })
     await waitForIdle(service, sessionId)
     expect(decision).toEqual({
       behavior: 'allow',

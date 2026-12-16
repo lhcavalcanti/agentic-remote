@@ -4570,6 +4570,12 @@ button {
   overflow-wrap: anywhere;
 }
 
+.permission-card__terminal {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
 .recovery-card p:not(.eyebrow) {
   margin: 8px 0 14px;
   color: var(--text-secondary);

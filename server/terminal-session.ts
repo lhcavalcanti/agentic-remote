@@ -1100,6 +1100,7 @@ export class TmuxTerminalSessionController
         ...dialog.permission,
         requestId: terminalPermissionId([dialog.permission.requestId, owner, request.requestId]),
         title: `Use ${tool} from ${server}`,
+        ...(dialog.keyGuard ? {} : { options: [], answerInTerminal: true as const }),
       },
     }
   }
@@ -1174,6 +1175,7 @@ export class TmuxTerminalSessionController
     optionId: string,
     readMcpRequests?: ReadTerminalMcpRequests,
   ): Promise<boolean | TerminalMcpDelivery> {
+    if (request.answerInTerminal) throw new Error('This permission must be answered in the Copilot terminal')
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
       if (!owner) {
@@ -5070,7 +5072,8 @@ function mcpFrameGuard(
   frame: { start: number; end: number },
 ): string | undefined {
   const offset = visiblePaneRowOffset(pane, raw)
-  const rows = new Set<string>()
+  const rows = new Set(pane.split('\n').slice(0, offset + frame.start - 1)
+    .map((row) => row.replace(/[ \t\r\v\f]+$/u, '')))
   const guards: string[] = []
   for (let index = frame.start; index <= frame.end; index += 1) {
     const row = raw[index].replace(/[ \t\r\v\f]+$/u, '')
@@ -5079,7 +5082,7 @@ function mcpFrameGuard(
     // payload row cannot establish the position of its second occurrence.
     if (rows.has(row) || /[\x00-\x1f\x7f]/u.test(row)) return undefined
     rows.add(row)
-    const pattern = row.replace(/[\\.^$|?*+()[\]{}]/gu, '\\$&').replace(/[#{}:,]/gu, '#$&')
+    const pattern = row.replace(/[\\.^$|?*+()[\]{}]/gu, '\\$&').replace(/[#},]/gu, '#$&')
     guards.push(`#{==:#{C/r:^${pattern}$},${offset + index}}`)
   }
   if (!guards.length || guards.length > 80) return undefined

@@ -388,6 +388,9 @@ for (const viewport of uiViewports) {
               const card = timeline.locator(name === 'v2-conversation-approved' ? '.conversation-approval' : '.permission-card')
               if (name === 'v2-conversation-mcp-permission') {
                 await expect(card.getByRole('button')).toHaveText(['Allow once', 'Stop'])
+              } else if (name === 'v2-conversation-mcp-terminal-only') {
+                await expect(card.getByText('Answer this request in the Copilot terminal.')).toBeVisible()
+                await expect(card.getByRole('button')).toHaveCount(0)
               }
               await expect(card).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             }

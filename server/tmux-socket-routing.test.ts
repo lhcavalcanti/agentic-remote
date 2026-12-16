@@ -74,7 +74,7 @@ else if (args[0] === 'if-shell' && args[4]?.includes('#{pane_in_mode}')) {
   const rows = readFileSync(process.env.FAKE_PANE, 'utf8').trimEnd().split('\\n')
   const rowMatches = [...args[4].matchAll(/#\\{==:#\\{C\\/r:((?:#[#{}:,]|[^#}])+?)\\},(\\d+)\\}/g)]
   const sameRows = rowMatches.every(([, pattern, at]) => {
-    const expression = new RegExp(pattern.replace(/#([#{}:,])/g, '$1')
+    const expression = new RegExp(pattern.replace(/#([#{},])/g, '$1')
       .replaceAll('[[:space:]]', '\\\\s').replaceAll('[[:digit:]]', '\\\\d'))
     return rows.findIndex((row) => expression.test(row.trimEnd())) + 1 === Number(at)
   })
@@ -220,6 +220,22 @@ it('treats punctuation in a painted MCP argument as literal guard text', async (
   expect(await keys()).toEqual([['Escape']])
 })
 
+it('offers a terminal handoff rather than unusable buttons when identity rows repeat', async () => {
+  const marker = mcpPermissionPane().split('\n').find((row) => row.includes('"repository"'))!
+  const rows = ['    {', '      "a": 1', '    },', '    {', '      "b": 2', '    },', '    {', '      "c": 3', '    }']
+  const pane = mcpPermissionPane().replace(marker, [
+    '│ │   "items": [ │',
+    ...rows.map((row) => `│ │ ${row} │`),
+    '│ │   ] │',
+  ].join('\n'))
+  const { controller, keys } = await fakePermission(pane)
+  const requests = async () => (await mcpRequests()).map((value) => ({ ...value, args: { items: [{ a: 1 }, { b: 2 }, { c: 3 }] } }))
+  const request = await controller.pendingPermission('fixture', requests)
+  expect(request).toMatchObject({ kind: 'mcp', answerInTerminal: true, options: [] })
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', requests)).rejects.toThrow(/terminal/u)
+  expect(await keys()).toEqual([])
+})
+
 it.each(['terminal:allow', 'terminal:stop'])('does not send %s if the pane changes during the event read', async (option) => {
   const { controller, setPane, keys } = await fakePermission(mcpPermissionPane())
   const request = await controller.pendingPermission('fixture', mcpRequests)
@@ -325,7 +341,10 @@ it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved p
   },
 )
 
-it.each(['clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no acknowledgment'] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
+it.each([
+  'clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no acknowledgment',
+  'aborted without acknowledgment', 'projection raced', 'log error after acknowledgment',
+] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
   const sessionId = randomUUID()
@@ -364,21 +383,35 @@ it.each(['clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no a
         status: 'waiting', pendingPermission: { kind: 'mcp', title: 'Use List branches from Source Control' },
       })
     }, { timeout: 4_000, interval: 200 })
-    if (scenario === 'provider acknowledgment' || scenario === 'no acknowledgment') {
+    if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
-      const option = scenario === 'no acknowledgment' ? 'terminal:stop' : 'terminal:allow'
+      const noAck = scenario === 'no acknowledgment' || scenario === 'aborted without acknowledgment'
+      const option = noAck ? 'terminal:stop' : 'terminal:allow'
       let completed = false
       const reply = service.replyPermission(sessionId, requestId, option).finally(() => { completed = true })
       const observedReply = reply.catch((error: unknown) => error)
       try {
         await vi.waitFor(async () => expect(await keys()).toEqual([[option === 'terminal:stop' ? 'Escape' : 'Enter']]))
         await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/already awaiting/u)
-        if (scenario === 'no acknowledgment') {
+        if (noAck) {
           expect(await observedReply).toMatchObject({ message: expect.stringContaining('has not confirmed') })
           await service.refreshTranscripts()
           expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
           await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/already awaiting/u)
           expect(await keys()).toEqual([['Escape']])
+          if (scenario === 'aborted without acknowledgment') {
+            events.push({
+              type: 'abort', id: 'aborted', parentId: 'opened', timestamp: new Date().toISOString(),
+              data: { reason: 'user_initiated' },
+            })
+            await setPane(readyComposer())
+            await service.refreshTranscripts()
+            expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+            expect(service.getSession(sessionId)?.status).toBe('idle')
+            await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/no longer pending/u)
+            expect(await keys()).toEqual([['Escape']])
+            return
+          }
           events.push({
             type: 'permission.completed', id: 'acked-late', parentId: 'opened', timestamp: new Date().toISOString(),
             data: { requestId: native.requestId, result: { kind: 'cancelled' } },
@@ -402,12 +435,34 @@ it.each(['clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no a
         })
         await service.refreshTranscripts()
         expect(completed).toBe(false)
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment') {
+          let reads = 0
+          Object.assign(service, {
+            sessionEventReader: async () => {
+              const snapshot = events.slice()
+              if (snapshot.at(-1)?.id === 'acked' && ++reads === 2) {
+                if (scenario === 'log error after acknowledgment') throw new Error('Temporary read failure')
+                events.push({
+                  type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+                  data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+                })
+                await service.refreshTranscripts()
+              }
+              return snapshot
+            },
+          })
+          await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+        }
         events.push({
           type: 'permission.completed', id: 'acked', parentId: 'unrelated', timestamp: new Date().toISOString(),
           data: { requestId: native.requestId, result: { kind: 'approved' } },
         })
         const answered = await reply
         expect(answered.pendingPermission).toBeUndefined()
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment') {
+          expect(answered.status).toBe(scenario === 'projection raced' ? 'waiting' : 'running')
+          return
+        }
         expect(answered.status).not.toBe('waiting')
         events.push({
           type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),

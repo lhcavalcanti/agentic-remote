@@ -47,6 +47,7 @@ export const uiSceneNames = [
   'v2-conversation-density',
   'v2-conversation-permission',
   'v2-conversation-mcp-permission',
+  'v2-conversation-mcp-terminal-only',
   'v2-conversation-approved',
   'activity-runs',
   'activity-runs-open',
@@ -258,7 +259,8 @@ export function createUIScenes(
       const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
       const v2ConversationDensity = name === 'v2-conversation-density'
-      const v2McpPermission = name === 'v2-conversation-mcp-permission'
+      const v2McpTerminalOnly = name === 'v2-conversation-mcp-terminal-only'
+      const v2McpPermission = name === 'v2-conversation-mcp-permission' || v2McpTerminalOnly
       const v2Permission = v2McpPermission || name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
@@ -293,10 +295,11 @@ export function createUIScenes(
           requestId: 'terminal-permission:fixture-mcp',
           title: 'Use List branches from Source Control',
           kind: 'mcp',
-          options: [
+          options: v2McpTerminalOnly ? [] : [
             { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
             { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
           ],
+          ...(v2McpTerminalOnly ? { answerInTerminal: true as const } : {}),
         }
       }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus

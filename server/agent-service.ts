@@ -8151,6 +8151,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async cancel(sessionId: string): Promise<void> {
     const permission = this.terminalMcpCard(sessionId)
     if (permission) {
+      if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
       await this.replyPermissionInternal(sessionId, permission.requestId, 'terminal:stop', true)
       return
     }
@@ -8921,6 +8922,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { statusCode: 409 },
       )
     }
+    if (request.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
     if (!request.options.some((option) => option.optionId === optionId)) {
       throw new Error('The selected permission option is not available')
     }
@@ -9045,6 +9047,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw new Error('Session is no longer available')
       }
       const completed = await this.terminalPermissionCompletion(sessionId, providerRequestId)
+      if (completed === 'turn-ended') throw queueConflict('Copilot ended the turn without confirming the permission response.')
       if (completed) {
         if (Date.parse(completed.timestamp) >= initiatedAt) return completed.data.result.kind
         throw queueConflict('Copilot had already completed this terminal permission request.')
@@ -9058,20 +9061,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async terminalPermissionCompletion(sessionId: string, providerRequestId: string) {
     const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+    let turnEnded = false
     for (let index = events.length - 1; index >= 0; index -= 1) {
       const event = events[index]
-      if (event.type === 'session.start' || event.type === 'session.resume') break
+      if (event.type === 'session.start' || event.type === 'session.resume') return 'turn-ended' as const
       if (event.type === 'permission.completed' && event.data.requestId === providerRequestId) return event
-      if (event.type === 'permission.requested' && event.data.requestId === providerRequestId) break
+      if (event.type === 'permission.requested' && event.data.requestId === providerRequestId) {
+        return turnEnded ? 'turn-ended' as const : undefined
+      }
+      if (isForegroundCompletionEvent(event)) turnEnded = true
     }
     return undefined
   }
 
-  private async terminalMcpContinuationState(sessionId: string, since?: string): Promise<{ status: SessionStatus; activity?: string }> {
-    if ((await this.terminalMcpRequests(sessionId)).some((request) => !request.completed)) {
-      return { status: 'waiting' }
-    }
-    return this.terminalContinuationState(sessionId, since)
+  private async terminalMcpContinuationState(sessionId: string, since?: string) {
+    const projected = this.eventLogFingerprints.get(sessionId)
+    const continuation = await this.terminalContinuationState(sessionId, since, true)
+    return () => this.eventLogFingerprints.get(sessionId) !== projected &&
+      this.eventProjections.get(sessionId)?.status() === 'waiting'
+      ? { status: 'waiting' as const }
+      : continuation
   }
 
   async replyUserInput(
@@ -11113,8 +11122,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private async terminalMcpRequests(sessionId: string): Promise<TerminalMcpRequest[]> {
-    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+  private async terminalMcpRequests(sessionId: string, observedEvents?: SessionEvent[]): Promise<TerminalMcpRequest[]> {
+    const events = observedEvents ?? this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const seen = new Set<string>()
     const completed = new Set<string>()
     const requests: TerminalMcpRequest[] = []
@@ -11142,9 +11151,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async terminalContinuationState(
     sessionId: string,
     since?: string,
+    preservePendingMcp = false,
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
       const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+      if (preservePendingMcp && (await this.terminalMcpRequests(sessionId, events)).some((request) => !request.completed)) {
+        return { status: 'waiting' }
+      }
       const relevant = since
         ? events.filter(
             (event) =>

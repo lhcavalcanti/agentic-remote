@@ -40,23 +40,27 @@ export function PermissionCard({
           <h3>{permission.title}</h3>
         </>
       )}
-      <div className="permission-card__actions">
-        {permission.options.map((option) => (
-          <button
-            className={
-              option.kind.startsWith('allow')
-                ? 'primary-button'
-                : 'secondary-button'
-            }
-            disabled={disabled}
-            key={option.optionId}
-            onClick={() => onReply(option.optionId)}
-            type="button"
-          >
-            {option.name}
-          </button>
-        ))}
-      </div>
+      {permission.answerInTerminal ? (
+        <p className="permission-card__terminal">Answer this request in the Copilot terminal.</p>
+      ) : (
+        <div className="permission-card__actions">
+          {permission.options.map((option) => (
+            <button
+              className={
+                option.kind.startsWith('allow')
+                  ? 'primary-button'
+                  : 'secondary-button'
+              }
+              disabled={disabled}
+              key={option.optionId}
+              onClick={() => onReply(option.optionId)}
+              type="button"
+            >
+              {option.name}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

@@ -54,6 +54,21 @@ else if (args[0] === 'list-panes') {
     : format === '#{pane_id}\\t#{pane_pid}' ? '%0\\t' + pid : pid + '\\t%0')
 }
 else if (args[0] === 'capture-pane') console.log(process.env.FAKE_PANE ? readFileSync(process.env.FAKE_PANE, 'utf8') : socket)
+else if (args[0] === 'display-message' && args[4]?.includes('#{pane_in_mode}')) {
+  console.log(args[3] + '\\t42\\t' + (process.env.FAKE_COPY_MODE || '0'))
+  if (args.includes('capture-pane')) console.log(readFileSync(process.env.FAKE_PANE, 'utf8'))
+}
+else if (args[0] === 'if-shell' && args[4]?.includes('#{pane_in_mode}')) {
+  if (process.env.FAKE_COPY_MODE === '1' || process.env.FAKE_MODE_AT_SEND === '1') console.log('changed')
+  else {
+    const command = args[5].split(' ; ')[0].split(' ')
+    appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({ args: command }) + '\\n')
+    if (process.env.FAKE_MOVED_PANE && command.some((key) => key === 'Up' || key === 'Down')) {
+      writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
+    }
+    console.log('sent')
+  }
+}
 else if (args[0] === 'send-keys') {
   if (process.env.FAKE_PANE && process.env.FAKE_MOVED_PANE && args.some((key) => key === 'Up' || key === 'Down')) {
     writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
@@ -147,6 +162,71 @@ it('does not press Enter when navigation has brought up another MCP dialog', asy
   expect(await keys()).toEqual([['Down', 'Down', 'Down']])
 })
 
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s if the pane changes during the event read', async (option) => {
+  const { controller, setPane, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  await expect(controller.replyPermission('fixture', request!, option, async () => {
+    await setPane(mcpPermissionPane(3, 2, 'other'))
+    return mcpRequests()
+  })).rejects.toThrow(/no longer active/u)
+  expect(await keys()).toEqual([])
+})
+
+it('does not send permission keys when the pane is in tmux copy mode', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_COPY_MODE', '1')
+  await expect(controller.pendingPermission('fixture', mcpRequests)).resolves.toBeUndefined()
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', mcpRequests)).rejects.toThrow()
+  expect(await keys()).toEqual([])
+  vi.stubEnv('FAKE_COPY_MODE', '0')
+  vi.stubEnv('FAKE_MODE_AT_SEND', '1')
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).rejects.toThrow(/copy mode/u)
+  expect(await keys()).toEqual([])
+})
+
+it('reports an unverified MCP Stop without sending generic Escape', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  await expect(controller.cancel('fixture')).rejects.toThrow(/terminal/u)
+  expect(await keys()).toEqual([])
+})
+
+it('does not ignore significant spaces when an MCP argument string wraps', async () => {
+  const pane = mcpPermissionPane(3, 1, 'a b')
+    .replace('"a b"', '"a │ │\n│ │ b"')
+  const { controller } = await fakePermission(pane)
+  await expect(controller.pendingPermission('fixture', async () =>
+    (await mcpRequests()).map((value) => ({ ...value, args: { repository: 'a  b' } })),
+  )).resolves.toBeUndefined()
+})
+
+it('matches hard-wrapped tool and server names to the structured request', async () => {
+  const pane = mcpPermissionPane(3, 1, 'example', { tool: 'ListBranches', server: 'RepoSource' })
+    .replaceAll('ListBranches', 'List │\n│ Branches')
+    .replaceAll('RepoSource', 'Repo │\n│ Source')
+  const { controller } = await fakePermission(pane)
+  await expect(controller.pendingPermission('fixture', async () =>
+    (await mcpRequests()).map((value) => ({ ...value, toolTitle: 'ListBranches', serverDisplayName: 'RepoSource' })),
+  )).resolves.toMatchObject({ title: 'Use ListBranches from RepoSource' })
+})
+
+it('does not relabel an unchanged MCP frame across events until it sees the composer', async () => {
+  const pane = mcpPermissionPane()
+  const { controller, setPane } = await fakePermission(pane)
+  const prior = await controller.pendingPermission('fixture', mcpRequests)
+  expect(prior).toBeDefined()
+  const successor = async () => (await mcpRequests()).map((request) => ({ ...request, requestId: 'next-turn' }))
+  await expect(controller.pendingPermission('fixture', successor)).resolves.toBeUndefined()
+  await setPane(readyComposer())
+  await expect(controller.pendingPermission('fixture', successor)).resolves.toBeUndefined()
+  await setPane(pane)
+  const next = await controller.pendingPermission('fixture', successor)
+  expect(next).toBeDefined()
+  expect(next?.requestId).not.toBe(prior?.requestId)
+})
+
 it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved pane'] as const)(
   'sends Escape for MCP Stop only when the pane and live request still match (%s)', async (change) => {
     const { controller, setPane, keys, owner } = await fakePermission(mcpPermissionPane())
@@ -165,7 +245,7 @@ it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved p
   },
 )
 
-it('binds the MCP card to the live event and clears it when Copilot completes the request', async () => {
+it.each(['clipped and replaced', 'fenced Stop'] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
   const sessionId = randomUUID()
@@ -204,6 +284,30 @@ it('binds the MCP card to the live event and clears it when Copilot completes th
         status: 'waiting', pendingPermission: { kind: 'mcp', title: 'Use List branches from Source Control' },
       })
     }, { timeout: 4_000, interval: 200 })
+    if (scenario === 'fenced Stop') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const stopping = service.cancelWithAck(sessionId, 3_000)
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.launchStopping).toBe(true))
+      await expect(service.replyPermission(sessionId, requestId, 'terminal:allow')).rejects.toThrow(/stopping/u)
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+      await setPane(readyComposer())
+      events.push({
+        type: 'assistant.turn_end', id: 'stopped', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { turnId: 'fixture-turn' },
+      })
+      await expect(stopping).resolves.toMatchObject({ outcome: 'stopped' })
+      expect(await keys()).toEqual([['Escape']])
+      return
+    }
+    await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    expect(service.getSession(sessionId)?.status).toBe('waiting')
+    await setPane(mcpPermissionPane())
+    await vi.waitFor(async () => {
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission?.kind).toBe('mcp')
+    }, { timeout: 4_000, interval: 200 })
     events.push({
       type: 'permission.completed', id: 'completed', parentId: 'opened', timestamp,
       data: { requestId: native.requestId, result: { kind: 'approved' } },
@@ -212,6 +316,18 @@ it('binds the MCP card to the live event and clears it when Copilot completes th
     await service.refreshTranscripts()
     expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
     expect(service.getSession(sessionId)?.status).not.toBe('waiting')
+    events.push({
+      type: 'permission.requested', id: 'next', parentId: 'completed', timestamp,
+      data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+    })
+    await vi.waitFor(async () => {
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.status).toBe('waiting')
+    })
+    // The old pane is still painted; let the discovery throttle lapse as well.
+    await new Promise((resolve) => setTimeout(resolve, 2_100))
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
     expect(await keys()).toEqual([])
   } finally {
     await service.stop()

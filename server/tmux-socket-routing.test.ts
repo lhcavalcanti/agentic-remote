@@ -344,6 +344,7 @@ it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved p
 it.each([
   'clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no acknowledgment',
   'aborted without acknowledgment', 'projection raced', 'log error after acknowledgment',
+  'projected successor before log error', 'same-ID control changes',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -383,6 +384,24 @@ it.each([
         status: 'waiting', pendingPermission: { kind: 'mcp', title: 'Use List branches from Source Control' },
       })
     }, { timeout: 4_000, interval: 200 })
+    if (scenario === 'same-ID control changes') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const pane = mcpPermissionPane()
+      const duplicate = pane.split('\n').find((row) => row.includes('"repository"'))!
+      await setPane(`${duplicate}\n${pane}`)
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission).toMatchObject({
+        requestId, answerInTerminal: true, options: [],
+      })
+      await setPane(pane)
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission).toMatchObject({
+        requestId, options: expect.arrayContaining([expect.objectContaining({ optionId: 'terminal:allow' })]),
+      })
+      expect(service.getSession(sessionId)?.pendingPermission?.answerInTerminal).toBeUndefined()
+      expect(await keys()).toEqual([])
+      return
+    }
     if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
       const noAck = scenario === 'no acknowledgment' || scenario === 'aborted without acknowledgment'
@@ -435,11 +454,23 @@ it.each([
         })
         await service.refreshTranscripts()
         expect(completed).toBe(false)
-        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment') {
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' ||
+            scenario === 'projected successor before log error') {
           let reads = 0
+          let successorProjected = false
           Object.assign(service, {
             sessionEventReader: async () => {
               const snapshot = events.slice()
+              if (scenario === 'projected successor before log error' && snapshot.at(-1)?.id === 'acked') {
+                events.push({
+                  type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+                  data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+                })
+                await service.refreshTranscripts()
+                successorProjected = true
+                return snapshot
+              }
+              if (successorProjected) throw new Error('Temporary read failure after projecting successor')
               if (snapshot.at(-1)?.id === 'acked' && ++reads === 2) {
                 if (scenario === 'log error after acknowledgment') throw new Error('Temporary read failure')
                 events.push({
@@ -459,8 +490,9 @@ it.each([
         })
         const answered = await reply
         expect(answered.pendingPermission).toBeUndefined()
-        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment') {
-          expect(answered.status).toBe(scenario === 'projection raced' ? 'waiting' : 'running')
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' ||
+            scenario === 'projected successor before log error') {
+          expect(answered.status).toBe(scenario === 'log error after acknowledgment' ? 'running' : 'waiting')
           return
         }
         expect(answered.status).not.toBe('waiting')

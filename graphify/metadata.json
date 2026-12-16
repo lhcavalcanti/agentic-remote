@@ -827,9 +827,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 322,
+  "communities": 294,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33047,
+  "edges": 33048,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1302,7 +1302,7 @@
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
     "server/agent-service.test.ts": "410821cccea444720c1dddb08fe1554d266e1aca2ab84fd27e51b45e4c2c76c4",
-    "server/agent-service.ts": "81151341ad3468fc25ab4897aae3b19345451f6663ccacb992d2814c577fe58d",
+    "server/agent-service.ts": "446ed62a31e58a27de5c0d758dc85396fa0339c936b752854083ea77254c0de5",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1641,7 +1641,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "6e63bc505020547a13f9b5ef89e92b5e495c25d8601c1f9e6c1acade51d7fa52",
+    "server/tmux-socket-routing.test.ts": "24159f2e1e8c086116c4d1d18760dc3c5155adf3a839c744022af4c8c6204fa2",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2067,7 +2067,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11324,
+  "nodes": 11325,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2477,44 +2477,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "74d879dd28248011603f16454c5d5eba623aa78485df0c750832e2fdacebda27",
-    "communities.json": "778533f77c7f265dafd1984d2383b8abf5e4d3d80a648adb4c772c0c8a1dfad4",
-    "graph.html": "030f8b7a731e3e7776abf68724b313e30cbd53c34921d25a380de5e9b66c3060",
-    "graph.json": "ca1f6b2c9d4944b457d348ddea70a129331c678e216505a98bc9fca619ea2b52"
+    "GRAPH_REPORT.md": "152accc119fc40e1a338098f66743ef349d0fd5a1d2b5da89989fde859a48a05",
+    "communities.json": "9355aae034148121ba5c2348d649e55092f755bf1ce3be3c72299b1d61697d90",
+    "graph.html": "411d9f3e3a7d1b6c509863e144d152106fcc5d7e25736a4ec36bb245eaa40f9e",
+    "graph.json": "d17831c9260f3c63556cf821ebde78213e7c15555689f9b2883cbb2f2bd7b2f0"
   },
   "schema_version": 1,
-  "source_commit": "17fdeaaa603f491f3b25e78155ae616da3b3e526",
-  "source_fingerprint": "9ffca4cb99cf3a9452c245037313dd63fe76a8ae8f635bc6f65b95b617f63ab6",
+  "source_commit": "fedb5fedc5a5b47f49598024005932888a911adc",
+  "source_fingerprint": "6ce9ec04edefbff5fe488e08aa72e60bd9e97cff294831075da4cfe105a552a8",
   "working_tree_changes": [
-    "docs/voice.md",
-    "e2e/live-dictation.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-settings-light-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-settings-light-chromium-linux.png",
-    "package.json",
-    "server/agent-service.test.ts",
     "server/agent-service.ts",
-    "server/app-provenance.test.ts",
-    "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts",
-    "server/hub-routes.ts",
-    "server/multi-node.test.ts",
-    "server/node-routes.ts",
-    "server/prompt-settlement.ts",
-    "server/terminal-question.test.ts",
-    "server/terminal-session.ts",
-    "server/user-input-reply.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.tsx",
-    "src/ManagerAssistant.tsx",
-    "src/composer/ComposerActions.tsx",
-    "src/composer/types.ts",
-    "src/dictation/DictationStatus.tsx",
-    "src/dictation/ListeningVisual.tsx",
-    "src/settings/AppSettingsDialog.tsx",
-    "src/settings/sections.tsx",
-    "src/ui/v2/listening-visual.css"
+    "server/tmux-socket-routing.test.ts"
   ]
 }

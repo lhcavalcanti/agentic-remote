@@ -1112,25 +1112,22 @@ export class TmuxTerminalSessionController
           '-80',
         ])
       ).stdout
-      const current = parseTerminalUserInput(pane)
-      if (!current || current.requestId !== request.requestId) {
+      const current = parseTerminalQuestion(pane)
+      if (!current || current.request.requestId !== request.requestId) {
         throw new Error('The terminal question is no longer active')
       }
-      const choiceIndex = current.choices.indexOf(answer)
-      if (wasFreeform && !current.allowFreeform) {
+      const row = current.rows.indexOf(wasFreeform ? undefined : answer)
+      if (row < 0 && wasFreeform) {
         throw new Error('This question does not allow a freeform response')
       }
-      if (!wasFreeform && choiceIndex < 0) {
+      if (row < 0) {
         throw new Error('The selected answer is not available')
       }
-      const resetCount =
-        current.choices.length + (current.allowFreeform ? 1 : 0)
-      for (let index = 0; index < resetCount; index += 1) {
+      for (let index = 0; index < current.rows.length; index += 1) {
         await execTmux(['send-keys', '-t', owner.target, 'Up'])
         await new Promise((resolve) => setTimeout(resolve, 30))
       }
-      const downCount = wasFreeform ? current.choices.length : choiceIndex
-      for (let index = 0; index < downCount; index += 1) {
+      for (let index = 0; index < row; index += 1) {
         await execTmux(['send-keys', '-t', owner.target, 'Down'])
         await new Promise((resolve) => setTimeout(resolve, 40))
       }
@@ -4611,6 +4608,13 @@ export function parseTerminalFormActiveField(
 export function parseTerminalUserInput(
   pane: string,
 ): PendingUserInput | undefined {
+  return parseTerminalQuestion(pane)?.request
+}
+
+function parseTerminalQuestion(pane: string): {
+  request: PendingUserInput
+  rows: (string | undefined)[]
+} | undefined {
   const rawLines = pane.split('\n')
   const lines = rawLines.map(cleanDialogLine)
   const questionHeader = lines.findLastIndex((line) => line === 'Question')
@@ -4628,28 +4632,24 @@ export function parseTerminalUserInput(
   }
 
   const questionLines: string[] = []
-  const choices: string[] = []
-  let allowFreeform = false
+  const choiceLines: string[][] = []
   let hasFooter = false
   for (const line of activeLines.slice(activeHeader + 1)) {
     if (!line || /^[─━]+$/u.test(line)) {
       continue
     }
-    if (/^(?:❯\s*)?type your answer/i.test(line)) {
-      allowFreeform = true
-      continue
-    }
     const choice = line.match(/^(?:❯\s*)?(\d+)\.\s+(.+)$/u)
     if (choice) {
-      const label = choice[2].trim()
-      if (/type your answer/i.test(label)) {
-        allowFreeform = true
-      } else {
-        choices.push(label)
-      }
+      if (Number(choice[1]) !== choiceLines.length + 1) return undefined
+      choiceLines.push([choice[2].trim()])
       continue
     }
-    if (choices.length > 0 || allowFreeform) {
+    const text = line.replace(/^❯\s*/u, '')
+    if (/^type your answer(?:[. …]+)?$/iu.test(text)) {
+      choiceLines.push([text])
+      continue
+    }
+    if (choiceLines.length > 0) {
       if (
         /select|confirm|cancel|submit/i.test(line) &&
         /enter|esc|↑|↓/i.test(line)
@@ -4657,27 +4657,35 @@ export function parseTerminalUserInput(
         hasFooter = true
         break
       }
+      choiceLines.at(-1)!.push(line)
       continue
     }
     questionLines.push(line)
   }
   const question = questionLines.join(' ').trim()
+  const rows = choiceLines.map((parts) => {
+    const label = parts.join(' ')
+    return /^(?:other\s*\(\s*type your answer\s*\)|type your answer(?:[. …]+)?)$/iu.test(label)
+      ? undefined
+      : label
+  })
+  const choices = rows.filter((row): row is string => row !== undefined)
+  const freeformIndex = rows.indexOf(undefined)
+  const allowFreeform = freeformIndex >= 0
   if (
-    !question ||
-    !hasFooter ||
-    (choices.length === 0 && !allowFreeform)
+    !question || !hasFooter || rows.length === 0 ||
+    (allowFreeform && rows.lastIndexOf(undefined) !== freeformIndex) ||
+    new Set(choices).size !== choices.length
   ) {
     return undefined
   }
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ question, choices, allowFreeform }))
+    .update(JSON.stringify({ question, rows }))
     .digest('hex')
     .slice(0, 24)
   return {
-    requestId: `terminal:${fingerprint}`,
-    question,
-    choices,
-    allowFreeform,
+    request: { requestId: `terminal:${fingerprint}`, question, choices, allowFreeform },
+    rows,
   }
 }
 

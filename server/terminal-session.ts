@@ -252,6 +252,7 @@ interface TerminalMcpBinding {
   owner: TerminalOwner
   subject: string
   providerId: string
+  completedBeforePaint: ReadonlySet<string>
   cleared?: boolean
 }
 
@@ -1070,15 +1071,23 @@ export class TmuxTerminalSessionController
     const binding = {
       owner, providerId: request.requestId,
       subject: terminalPermissionId([tool, server, args]),
+      completedBeforePaint: new Set(requests.filter((entry) => entry.completed).map((entry) => entry.requestId)),
     }
     const previous = this.mcpBindings.get(sessionId)
-    const sameSubject = previous && matchesTerminalOwner(previous.owner, owner) && previous.subject === binding.subject
-    const completed = matches.find((entry) => entry.request.completed)?.request
+    const sameOwner = previous && matchesTerminalOwner(previous.owner, owner)
+    const sameSubject = sameOwner && previous.subject === binding.subject
     // Ink can leave the old frame painted after the event log advances. A
-    // different provider ID alone cannot make that same frame actionable.
+    // different provider ID needs an intervening composer or another verified
+    // dialog painted after the matching completion was already in the log.
     if (!sameSubject || previous.providerId !== binding.providerId) {
-      if (sameSubject && !previous.cleared ||
-          completed && !(sameSubject && previous.cleared && previous.providerId === completed.requestId)) return undefined
+      if (sameSubject && !previous.cleared) return undefined
+      const couldBeStale = matches.some(({ request }) => request.completed && !(
+        sameOwner && (
+          previous.completedBeforePaint.has(request.requestId) ||
+          (sameSubject && previous.cleared && previous.providerId === request.requestId)
+        )
+      ))
+      if (couldBeStale) return undefined
     }
     return {
       ...dialog,

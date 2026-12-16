@@ -227,6 +227,28 @@ it('does not relabel an unchanged MCP frame across events until it sees the comp
   expect(next?.requestId).not.toBe(prior?.requestId)
 })
 
+it('allows a repeated MCP request after a different verified dialog, but not after an unseen identical request', async () => {
+  const [first] = await mcpRequests()
+  const other = { ...first, requestId: 'other', args: { repository: 'other' } }
+  const repeat = { ...first, requestId: 'repeat' }
+  const { controller, setPane } = await fakePermission(mcpPermissionPane())
+  const original = await controller.pendingPermission('fixture', async () => [first])
+  expect(original).toBeDefined()
+
+  await setPane(mcpPermissionPane(3, 1, 'other'))
+  await expect(controller.pendingPermission('fixture', async () => [other, { ...first, completed: true }]))
+    .resolves.toMatchObject({ kind: 'mcp' })
+
+  await setPane(mcpPermissionPane())
+  const unseen = { ...first, requestId: 'unseen', completed: true }
+  const completed = [{ ...other, completed: true }, { ...first, completed: true }]
+  await expect(controller.pendingPermission('fixture', async () => [repeat, unseen, ...completed])).resolves.toBeUndefined()
+  await expect(controller.pendingPermission('fixture', async () => [repeat, ...completed, unseen])).resolves.toBeUndefined()
+  const visible = await controller.pendingPermission('fixture', async () => [repeat, ...completed])
+  expect(visible).toBeDefined()
+  expect(visible?.requestId).not.toBe(original?.requestId)
+})
+
 it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved pane'] as const)(
   'sends Escape for MCP Stop only when the pane and live request still match (%s)', async (change) => {
     const { controller, setPane, keys, owner } = await fakePermission(mcpPermissionPane())

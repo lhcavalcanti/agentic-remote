@@ -72,7 +72,7 @@ export function mcpPermissionPane(
       }),
       '↑/↓ to navigate · enter to select',
       '· esc to cancel',
-    ].map((line) => `│ ${line} │`),
+    ].map((line) => `│ ${line.padEnd(40)} │`),
     '╰──────────────────────────────────────────╯',
   ].join('\n')
 }

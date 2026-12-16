@@ -460,6 +460,7 @@ function isUncertainDelivery(error: unknown): boolean {
 // The watcher's pass over every session, and how often a session's event log
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
+const TERMINAL_PERMISSION_ACK_MS = 3_000
 const TRANSCRIPT_WAKE_MS = 100
 const TRANSCRIPT_SYNC_CONCURRENCY = 4
 // A session whose changes keep coming is taken in again no sooner than this
@@ -8954,12 +8955,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         throw new Error('Terminal permission reply is not available')
       }
       const repliedAt = new Date().toISOString()
+      if (request.kind === 'mcp' && this.answeredTerminalPermissions.get(sessionId)?.requestId === requestId) {
+        throw queueConflict('A terminal permission response is already awaiting confirmation.')
+      }
       this.answeredTerminalPermissions.set(sessionId, {
         requestId,
         expiresAt: Date.now() + 5_000,
         repliedAt,
       })
-      let replied = false
+      let replied: Awaited<ReturnType<NonNullable<TerminalSessionController['replyPermission']>>> = false
       try {
         replied = await this.terminalController.replyPermission(
           sessionId,
@@ -8975,9 +8979,31 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.answeredTerminalPermissions.delete(sessionId)
         throw new Error('External terminal is no longer available')
       }
+      let unexpectedOutcome = false
+      if (request.kind === 'mcp') {
+        if (typeof replied !== 'object') {
+          this.answeredTerminalPermissions.delete(sessionId)
+          throw queueConflict('Copilot did not identify the terminal permission response.')
+        }
+        try {
+          const outcome = await this.waitForTerminalPermissionCompletion(sessionId, replied.providerRequestId, repliedAt)
+          unexpectedOutcome = optionId === 'terminal:allow'
+            ? outcome !== 'approved'
+            : outcome !== 'cancelled' && outcome !== 'denied-interactively-by-user'
+        } catch (error) {
+          this.answeredTerminalPermissions.delete(sessionId)
+          throw error
+        }
+      }
       terminalReplied = true
       this.liveTranscriptWatermarks.set(sessionId, repliedAt)
       await this.store.claimTerminalRecovery(sessionId)
+      if (unexpectedOutcome) {
+        const continuation = await this.terminalContinuationState(sessionId, repliedAt)
+        const updated = await this.store.clearPendingRequest(sessionId, 'pendingPermission', requestId, continuation)
+        this.publish(updated)
+        throw queueConflict('Copilot completed the request with a different permission outcome.')
+      }
     }
 
     const folderTrust = terminalReplied && isTerminalFolderTrustPermission(request)
@@ -8999,6 +9025,30 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.wakeTerminalQueue(sessionId)
     }
     return this.publicSession(updated)
+  }
+
+  private async waitForTerminalPermissionCompletion(sessionId: string, providerRequestId: string, sentSince: string) {
+    const deadline = Date.now() + TERMINAL_PERMISSION_ACK_MS
+    const initiatedAt = Date.parse(sentSince)
+    do {
+      if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.has(sessionId)) {
+        throw new Error('Session is no longer available')
+      }
+      const events = await this.sessionEventReader(sessionId)
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index]
+        if (event.type === 'session.start' || event.type === 'session.resume') break
+        if (event.type === 'permission.completed' && event.data.requestId === providerRequestId) {
+          if (Date.parse(event.timestamp) >= initiatedAt) return event.data.result.kind
+          throw queueConflict('Copilot had already completed this terminal permission request.')
+        }
+        if (event.type === 'permission.requested' && event.data.requestId === providerRequestId) break
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) break
+      await new Promise((resolve) => setTimeout(resolve, Math.min(75, remaining)))
+    } while (Date.now() < deadline)
+    throw queueConflict('Copilot has not confirmed the permission response. Check the Copilot terminal.')
   }
 
   async replyUserInput(
@@ -10949,6 +10999,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     this.terminalUserInputChecks.set(sessionId, now)
+    const inFlight = this.answeredTerminalPermissions.get(sessionId)
+    if (stored.permissionKind === 'mcp' && inFlight?.requestId === stored.permissionId) return
     let mcpRequests: Promise<TerminalMcpRequest[]> | undefined
     const readMcpRequests = () => mcpRequests ??= this.terminalMcpRequests(sessionId)
     const permission =

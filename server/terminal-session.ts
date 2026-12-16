@@ -125,6 +125,10 @@ export interface TerminalMcpRequest {
 
 type ReadTerminalMcpRequests = () => Promise<readonly TerminalMcpRequest[]>
 
+interface TerminalMcpDelivery {
+  providerRequestId: string
+}
+
 export interface TerminalSessionController {
   listSessionPaneRoots?(): Promise<SessionPaneRoot[]>
   create?(
@@ -164,7 +168,7 @@ export interface TerminalSessionController {
     request: PendingPermission,
     optionId: string,
     readMcpRequests?: ReadTerminalMcpRequests,
-  ): Promise<boolean>
+  ): Promise<boolean | TerminalMcpDelivery>
   pendingUserInput?(sessionId: string): Promise<PendingUserInput | undefined>
   replyUserInput?(
     sessionId: string,
@@ -1108,7 +1112,7 @@ export class TmuxTerminalSessionController
   private async captureMcpInput(owner: TerminalOwner): Promise<string | undefined> {
     const { stdout } = await execTmux([
       'display-message', '-p', '-t', owner.target, '#{pane_id}\t#{pane_pid}\t#{pane_in_mode}',
-      ';', 'capture-pane', '-J', '-p', '-t', owner.target, '-S', '-80',
+      ';', 'capture-pane', '-p', '-t', owner.target,
     ], { timeout: 2_000 })
     const endOfIdentity = stdout.indexOf('\n')
     if (endOfIdentity < 0 ||
@@ -1116,9 +1120,14 @@ export class TmuxTerminalSessionController
     return stdout.slice(endOfIdentity + 1)
   }
 
-  private async sendMcpPermissionKeys(owner: TerminalOwner, keys: Array<'Up' | 'Down' | 'Escape' | 'Enter'>) {
+  private async sendMcpPermissionKeys(
+    owner: TerminalOwner,
+    keys: Array<'Up' | 'Down' | 'Escape' | 'Enter'>,
+    selectionGuard?: string,
+  ) {
     const pane = tmuxTargetId(owner.target)
-    const guard = `#{&&:#{==:#{pane_id},${pane}},#{&&:#{==:#{pane_pid},${owner.rootPid}},#{==:#{pane_in_mode},0}}}`
+    const paneGuard = `#{&&:#{==:#{pane_id},${pane}},#{&&:#{==:#{pane_pid},${owner.rootPid}},#{==:#{pane_in_mode},0}}}`
+    const guard = selectionGuard ? `#{&&:${paneGuard},${selectionGuard}}` : paneGuard
     const { stdout } = await execTmux([
       'if-shell', '-F', '-t', owner.target, guard,
       `send-keys -t ${pane} ${keys.join(' ')} ; display-message -p sent`, 'display-message -p changed',
@@ -1156,7 +1165,7 @@ export class TmuxTerminalSessionController
     request: PendingPermission,
     optionId: string,
     readMcpRequests?: ReadTerminalMcpRequests,
-  ): Promise<boolean> {
+  ): Promise<boolean | TerminalMcpDelivery> {
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
       if (!owner) {
@@ -1186,25 +1195,30 @@ export class TmuxTerminalSessionController
           return active
         }
         const active = await recheck()
+        if (!active.keyGuard) throw new Error('The active terminal permission menu could not be verified immediately before input')
         if (optionId === 'terminal:stop') {
-          await this.sendMcpPermissionKeys(owner, ['Escape'])
-          return true
+          await this.sendMcpPermissionKeys(owner, ['Escape'], active.keyGuard)
+          return { providerRequestId: active.binding.providerId }
         }
         if (optionId !== 'terminal:allow') throw new Error('The selected permission option is not available')
         const offset = active.allow - active.selected
+        let selected = active
         if (offset) {
           const keys = Array<'Down' | 'Up'>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
-          await this.sendMcpPermissionKeys(owner, keys)
+          await this.sendMcpPermissionKeys(owner, keys, active.keyGuard)
           // A redraw or ignored arrow must not submit a broader approval.
           for (let attempt = 0; ; attempt += 1) {
-            const current = await recheck()
-            if (current.selected === current.allow) break
+            selected = await recheck()
+            if (selected.selected === selected.allow) break
             if (attempt === 10) throw new Error('The terminal MCP allow-once selection could not be confirmed')
             await new Promise((resolve) => setTimeout(resolve, 30))
           }
         }
-        await this.sendMcpPermissionKeys(owner, ['Enter'])
-        return true
+        if (!selected.keyGuard || !selected.allowGuard) {
+          throw new Error('The plain Yes row could not be verified immediately before input')
+        }
+        await this.sendMcpPermissionKeys(owner, ['Enter'], `#{&&:${selected.keyGuard},${selected.allowGuard}}`)
+        return { providerRequestId: active.binding.providerId }
       }
       const pane = await capture()
       const folderTrust = await this.folderTrustInPane(pane, owner)
@@ -4961,6 +4975,8 @@ interface TerminalMcpDialog {
   argumentRows: string[]
   allow: number
   selected: number
+  keyGuard?: string
+  allowGuard?: string
 }
 
 function normalizePermissionLabel(text: string): string {
@@ -5020,8 +5036,13 @@ function readTerminalMcpPermission(pane: string): TerminalMcpDialog | undefined 
   })
   const server = menuTools[0]?.server.join(' ')
   if (!server) return undefined
+  const allow = yes[0].index
+  const selected = selectedRows[0]
+  const keyGuard = mcpLiveMenuGuard(pane, raw, question, frame.end, selected)
   return {
-    toolHeading, menuTools, argumentRows, allow: yes[0].index, selected: selectedRows[0],
+    toolHeading, menuTools, argumentRows, allow, selected,
+    keyGuard,
+    allowGuard: selected === allow ? mcpAllowGuard(pane, raw, question.end, frame.end, allow) : undefined,
     permission: {
       requestId: terminalPermissionId(['mcp', toolHeading, argumentRows, choices]),
       kind: 'mcp',
@@ -5033,6 +5054,49 @@ function readTerminalMcpPermission(pane: string): TerminalMcpDialog | undefined 
       ],
     },
   }
+}
+
+function mcpLiveMenuGuard(
+  pane: string,
+  raw: string[],
+  question: { start: number; end: number },
+  frameEnd: number,
+  selected: number,
+): string | undefined {
+  const row = raw.findIndex((line, index) => index > question.end && index < frameEnd &&
+    Number(/^❯\s*(\d+)[.]\s+/u.exec(cleanDialogLine(line))?.[1]) === selected)
+  if (row < 0) return undefined
+  const offset = visiblePaneRowOffset(pane, raw)
+  const menuRow = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*❯[[:space:]]*${selected}[.]},${row + offset}}`
+  // The fragment is a prefix of our constant question, not terminal content
+  // interpolated into a tmux expression.
+  const questionPrefix = cleanDialogLine(raw[question.start])
+  if (!/^[ A-Za-z?]+$/u.test(questionPrefix) || !MCP_PERMISSION_QUESTION.startsWith(questionPrefix)) return undefined
+  const pattern = questionPrefix.replace(/[?]/gu, '[?]')
+  const prompt = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*${pattern}[[:space:]]+│[[:space:]]*$},${question.start + offset}}`
+  return `#{&&:${menuRow},${prompt}}`
+}
+
+function mcpAllowGuard(pane: string, raw: string[], questionEnd: number, frameEnd: number, allow: number): string | undefined {
+  const row = raw.findIndex((line, index) => index > questionEnd && index < frameEnd &&
+    cleanDialogLine(line) === `❯ ${allow}. Yes`)
+  if (row < 0) return undefined
+  const following = cleanDialogLine(raw[row + 1] ?? '')
+  const next = /^(\d+)\.\s+/u.exec(following)?.[1]
+  if (next === undefined && !/^↑\/↓/u.test(following)) return undefined
+  const yesLine = visiblePaneRowOffset(pane, raw) + row
+  // C searches tmux's visible grid from row one. Require both the exact
+  // selected label and the next control row, so a wrapped Yes, and ... cannot
+  // look like Yes. Only fixed menu syntax and row numbers enter the format.
+  const yes = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*❯[[:space:]]*${allow}[.][[:space:]]+Yes[[:space:]]+│[[:space:]]*$},${yesLine}}`
+  const boundary = next === undefined ? '↑/↓' : `${next}[.][[:space:]]+`
+  const after = `#{==:#{C/r:^[[:space:]]*│[[:space:]]*${boundary}},${yesLine + 1}}`
+  return `#{&&:${yes},${after}}`
+}
+
+function visiblePaneRowOffset(pane: string, controls: string[]): number {
+  // tmux's search format returns a one-based row in the visible pane.
+  return pane.split('\n').findLastIndex((line) => Boolean(line.trim())) + 2 - controls.length
 }
 
 function hasTerminalCommandPermissionQuestion(pane: string): boolean {

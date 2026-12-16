@@ -10976,14 +10976,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       if (updated) this.publish(updated)
     }
+    const answered = this.answeredTerminalInputs.get(sessionId)
+    if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
     const pending = await this.terminalController.pendingUserInput?.(
       sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
+      stored.userInputId ?? (answered && answered.expiresAt > now ? answered.requestId : undefined),
     )
     if (pending) {
-      const answered = this.answeredTerminalInputs.get(sessionId)
-      if (answered && answered.expiresAt <= now) {
-        this.answeredTerminalInputs.delete(sessionId)
-      } else if (answered?.requestId === pending.requestId) {
+      if (answered && answered.expiresAt > now && answered.requestId === pending.requestId) {
         return
       }
       if (stored.userInputId === pending.requestId) {

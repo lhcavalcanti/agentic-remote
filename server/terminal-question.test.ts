@@ -44,6 +44,7 @@ function controllerFor(pane: string, afterNavigation = '') {
   terminal.pastes = 0
   const controller = new TmuxTerminalSessionController()
   controller['boundOwner'] = vi.fn(async () => ({ pid: 4242, target: '%1', rootPid: 4242 }))
+  controller['boundTarget'] = vi.fn(async () => '%1')
   return controller
 }
 
@@ -97,7 +98,7 @@ describe('legacy terminal questions', () => {
     })
   })
 
-  it.each(['', ' '])('preserves canonical choice spacing (%j) through a terminal resize', (separator) => {
+  it.each(['', ' ', '  '])('preserves canonical choice spacing (%j) through a terminal resize', (separator) => {
     const first = '/' + 'a'.repeat(23)
     const label = `${first}${separator}other-half`
     const source = { requestId: 'native-log-question', question: 'Which file?', choices: [label, 'Skip'], allowFreeform: false }
@@ -155,8 +156,9 @@ describe('legacy terminal questions', () => {
     vi.useFakeTimers()
     const pane = questionPane('❯ 1. Stable', '  2. Preview')
     const controller = controllerFor(pane, questionPane('  1. Stable', '❯ 2. Preview'))
-    const card = parseTerminalUserInput(pane)!
+    const card = (await controller.pendingUserInput('synthetic-question'))!
     const source = { ...card, requestId: 'native-later-log' }
+    expect(await controller.pendingUserInput('synthetic-question', source, card.requestId)).toEqual(card)
     const attempted = controller.replyUserInput('synthetic-question', card, 'Preview', false, source)
       .catch((error: unknown) => error)
     await vi.runAllTimersAsync()
@@ -212,5 +214,17 @@ describe('legacy terminal questions', () => {
 
   it('does not present two indistinguishable labels as answerable choices', () => {
     expect(parseTerminalUserInput(questionPane('❯ 1. Stable', '  2. Stable'))).toBeUndefined()
+  })
+
+  it('does not show indistinguishable buttons when the browser collapses a wrap to a space', () => {
+    expect(parseTerminalUserInput(questionPane('❯ 1. Stable channel', '  2. Stable', '     channel')))
+      .toBeUndefined()
+  })
+
+  it('still dismisses a native question whose labels cannot safely be answered from a card', async () => {
+    const pane = questionPane('❯ 1. Stable', '  2. Stable').replace(' · esc cancel', '')
+    const controller = controllerFor(pane)
+    await controller.cancel('synthetic-question')
+    expect(terminal.keys).toEqual(['Escape'])
   })
 })

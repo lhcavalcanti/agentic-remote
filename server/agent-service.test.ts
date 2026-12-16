@@ -8,6 +8,7 @@ import type {
   GetAuthStatusResponse,
   GetStatusResponse,
   ModelInfo,
+  PermissionRequest,
   ResumeSessionConfig,
   SessionConfig,
   SessionEvent,
@@ -5102,7 +5103,17 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('handles SDK ask-user requests through the session UI state', async () => {
+  const nativeOptionPrefix = 'Keep the preview environment read-only while checking the generated index. '.repeat(5)
+  it.each([
+    { scenario: 'offered choice', choices: ['Production', 'Staging'], answer: 'Staging', wasFreeform: false },
+    { scenario: 'free text', choices: ['Production', 'Staging'], answer: 'Use Preview instead.\nKeep the archive read-only.', wasFreeform: true },
+    {
+      scenario: 'long offered choice',
+      choices: [`${nativeOptionPrefix}Report only missing entries.`, `${nativeOptionPrefix}Report only stale entries.`],
+      answer: `${nativeOptionPrefix}Report only stale entries.`,
+      wasFreeform: false,
+    },
+  ])('round-trips a Copilot SDK ask-user $scenario without changing the answer', async ({ choices, answer, wasFreeform }) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -5113,44 +5124,22 @@ describe('AgentService deletion', () => {
       async () => undefined,
     )
     await service.start()
-    const created = await service.createSession(directory)
-    const handler = client.createdConfigs.at(-1)?.onUserInputRequest
-    if (!handler) {
-      throw new Error('User input handler was not configured')
+    try {
+      const { id } = await service.createSession(directory)
+      const handler = client.createdConfigs.at(-1)!.onUserInputRequest!
+      const question = 'Which environment?'
+      const response = handler({ question, choices, allowFreeform: true }, { sessionId: id })
+      await service.store.readAfterWrites(id)
+      const card = service.getSession(id)?.pendingUserInput
+      expect(card).toMatchObject({ question, choices, allowFreeform: true })
+      const updated = await service.replyUserInput(id, card!.requestId, { answer, wasFreeform })
+
+      await expect(response).resolves.toEqual({ answer, wasFreeform })
+      expect(updated).toMatchObject({ pendingUserInput: undefined, status: 'idle' })
+      expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    } finally {
+      await service.stop()
     }
-
-    const response = handler(
-      {
-        question: 'Which environment?',
-        choices: ['Production', 'Staging'],
-        allowFreeform: true,
-      },
-      { sessionId: created.id },
-    )
-    await vi.waitFor(() =>
-      expect(service.store.get(created.id)?.pendingUserInput).toMatchObject({
-        question: 'Which environment?',
-        choices: ['Production', 'Staging'],
-      }),
-    )
-    const requestId = service.store.get(created.id)?.pendingUserInput?.requestId
-    if (!requestId) {
-      throw new Error('User input request was not stored')
-    }
-
-    const updated = await service.replyUserInput(created.id, requestId, {
-      answer: 'Staging',
-      wasFreeform: false,
-    })
-
-    await expect(response).resolves.toEqual({
-      answer: 'Staging',
-      wasFreeform: false,
-    })
-    expect(updated.pendingUserInput).toBeUndefined()
-    expect(service['activePrompts'].has(created.id)).toBe(false)
-    expect(updated.status).toBe('idle')
-    await service.stop()
   })
 
   it('clears only the live SDK question that Copilot reports completed', async () => {
@@ -5403,6 +5392,70 @@ describe('AgentService deletion', () => {
 
     await service.stop()
   })
+
+  const copilotPermissionFixtures: Array<{ prompt: PermissionRequest; title: string }> = [
+    { prompt: {
+      kind: 'shell', fullCommandText: 'echo preview', intention: 'Inspect the preview',
+      commands: [], possiblePaths: [], possibleUrls: [], hasWriteFileRedirection: false, canOfferSessionApproval: true,
+    }, title: 'Inspect the preview' },
+    { prompt: {
+      kind: 'write', fileName: 'preview.txt', intention: 'Update the preview notes',
+      diff: '', newFileContents: 'Synthetic preview', canOfferSessionApproval: true,
+    }, title: 'Update the preview notes' },
+    { prompt: { kind: 'read', path: 'preview.txt', intention: 'Read the preview notes' }, title: 'Read the preview notes' },
+    { prompt: {
+      kind: 'mcp', serverName: 'preview-index', toolName: 'list_entries', toolTitle: 'List preview entries',
+      readOnly: true, args: { folder: 'samples' },
+    }, title: 'Use List preview entries' },
+    { prompt: {
+      kind: 'url', url: 'https://example.test/preview', intention: 'Open the preview page',
+    }, title: 'Open the preview page' },
+    { prompt: { kind: 'memory', fact: 'The preview index is read-only.', subject: 'Preview index' }, title: 'Preview index' },
+    { prompt: {
+      kind: 'custom-tool', toolName: 'check_preview', toolDescription: 'Check the preview index', args: {},
+    }, title: 'Check the preview index' },
+  ]
+  it.each(copilotPermissionFixtures)(
+    'round-trips Copilot SDK $prompt.kind permission without persisting Allow once',
+    async ({ prompt, title }) => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+      )
+      await service.start()
+      try {
+        const { id } = await service.createSession(directory, false, false)
+        const handler = client.createdConfigs.at(-1)!.onPermissionRequest!
+        let previousId: string | undefined
+        for (const [choice, result] of [
+          ['allow-once', { kind: 'approve-once' }],
+          ['reject', { kind: 'reject', feedback: 'Rejected from Agentic Remote' }],
+        ] as const) {
+          const decision = handler(prompt, { sessionId: id })
+          await service.store.readAfterWrites(id)
+          const card = service.getSession(id)?.pendingPermission
+          expect(card).toMatchObject({
+            kind: prompt.kind, title,
+            options: [
+              { optionId: 'allow-once', kind: 'allow_once' },
+              { optionId: 'reject', kind: 'reject_once' },
+            ],
+          })
+          expect(card!.requestId).not.toBe(previousId)
+          previousId = card!.requestId
+          await service.replyPermission(id, card!.requestId, choice)
+          await expect(decision).resolves.toEqual(result)
+          expect(service.getSession(id)).toMatchObject({
+            pendingPermission: undefined, status: 'idle', runtime: { allowAllPermissions: false },
+          })
+        }
+      } finally {
+        await service.stop()
+      }
+    },
+  )
 
   it('applies requested runtime defaults to new SDK sessions', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))

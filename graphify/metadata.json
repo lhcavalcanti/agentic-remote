@@ -1301,7 +1301,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
-    "server/agent-service.test.ts": "410821cccea444720c1dddb08fe1554d266e1aca2ab84fd27e51b45e4c2c76c4",
+    "server/agent-service.test.ts": "9d599c3151a8149dd81eccc7be7ff7c3cfe29bf45f2d74207cd5e69d1a2d1aee",
     "server/agent-service.ts": "7e5fe696b3fabd3842d96d7d62db04bff42d2c94398903fc2da9c4fab33a69bf",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
@@ -1315,7 +1315,7 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "1890055d234a471df6aee2f6737f10f0456e385ecc69389fcdb6e56ca3c7b17c",
+    "server/claude-agent-service.test.ts": "a14ea719b5f1709aecc4b743aa3148ed7eb3ecc7b7df829a50cab632f877b848",
     "server/claude-agent-service.ts": "331bf6800f261946b0fff4c798befa041127a3bbf2a5c78d2f356759233829b8",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
@@ -2477,16 +2477,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "06653bd7f0599baad0806df30073b9409f07884139cc17363f92b85e5a352329",
+    "GRAPH_REPORT.md": "cb04f3247195e64bc09a1703aa956e988b8d031ad2b08a0075b4e42a57d0c5e4",
     "communities.json": "598ba7b9ddcf35584641d0aed0901336a166bf577337f3d3368787203adcb58a",
-    "graph.html": "e75c0583eb1a69606e7bac6e18b8bea4a073849f71f41f142538ab27924eebe3",
-    "graph.json": "0b9a329eea43818acc002f4646be82e8d7395b22d6c440cf7813fae7bf14d64c"
+    "graph.html": "8602dc7da02572a2450e59c81a29c4af9eedf18a9c09f1d9480ef637c0fe20ff",
+    "graph.json": "d504f4d056fe68a00f5a8f98d8c80c6e6e13a4dd383a49bf4d94849208ec9b1f"
   },
   "schema_version": 1,
-  "source_commit": "8b9f134b29f0e4f5d063ec9877a10bba9db50023",
-  "source_fingerprint": "3be5c58903b3eb829e4c31ea1fc2e8a50072ae76578fb923eacb0aa17b99148e",
+  "source_commit": "15ff16859c6819568a1b933ceadb87aed55e21e4",
+  "source_fingerprint": "fd76b3079357da254e6fa8ff3393da340ab497a1c5b783ce989376ad587277b8",
   "working_tree_changes": [
-    "server/agent-service.ts",
-    "server/tmux-socket-routing.test.ts"
+    "server/agent-service.test.ts",
+    "server/claude-agent-service.test.ts"
   ]
 }

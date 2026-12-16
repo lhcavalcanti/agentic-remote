@@ -166,6 +166,27 @@ describe('legacy terminal questions', () => {
     expect(terminal.keys).toContain('Enter')
   })
 
+  it('updates the pane-only card when the log proves Other is a fixed choice', async () => {
+    vi.useFakeTimers()
+    const literal = 'Other (type your answer)'
+    const pane = questionPane('❯ 1. Stable', `  2. ${literal}`)
+    const controller = controllerFor(pane, questionPane('  1. Stable', `❯ 2. ${literal}`))
+    const card = (await controller.pendingUserInput('synthetic-question'))!
+    expect(card).toMatchObject({ choices: ['Stable'], allowFreeform: true })
+    const source = {
+      ...card, requestId: 'native-fixed-options', choices: ['Stable', literal], allowFreeform: false,
+    }
+    const updated = (await controller.pendingUserInput('synthetic-question', source, card.requestId))!
+    expect(updated).toMatchObject({ choices: ['Stable', literal], allowFreeform: false })
+    expect(updated.requestId).not.toBe(card.requestId)
+    const attempted = controller.replyUserInput('synthetic-question', updated, literal, false, source)
+      .catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await attempted).toBe(true)
+    expect(terminal.pastes).toBe(0)
+    expect(terminal.keys).toContain('Enter')
+  })
+
   it('does not paste text when a replacement question differs only in internal spacing', async () => {
     vi.useFakeTimers()
     const question = 'Which release channel should we use?'

@@ -983,7 +983,9 @@ export class TmuxTerminalSessionController
       ])
     ).stdout
     const parsed = parseTerminalQuestion(pane, reference)
-    return parsed?.paneRequest && parsed.paneRequest.requestId === listedRequestId
+    // Keep an open card through log discovery unless the log changes how a row can be answered.
+    return parsed?.paneRequest && parsed.paneRequest.requestId === listedRequestId &&
+      parsed.rows.every((row, index) => (row === undefined) === (parsed.paneRows[index] === undefined))
       ? parsed.paneRequest
       : parsed?.request
   }

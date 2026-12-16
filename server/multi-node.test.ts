@@ -2556,7 +2556,7 @@ describe('multi-node hub', () => {
         answer, answers: [answer], wasFreeform: false,
       })
       const typed = await app.inject({
-        method: 'POST', url, headers, payload: { answer, wasFreeform: true },
+        method: 'POST', url, headers, payload: { answer: ' '.repeat(20_000) + answer, wasFreeform: true },
       })
       expect(typed.statusCode, typed.body).toBe(200)
       expect(reply).toHaveBeenLastCalledWith('question', 'request', { answer: 'Plain text', wasFreeform: true })

@@ -1441,7 +1441,7 @@
     "server/manager-tools.ts": "56b700588c4e6d7b5b428c2097de704ffd4917b1388556fc3a02ce7e4f343760",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "143700e66a0c230013c7708f7b4406d418b9a002443b9fee24899bf13f1ced3a",
+    "server/multi-node.test.ts": "9bea9278c524fb1391585498b0640b2de5dbf3842ef5331b1ca1f6420d03622a",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "7cb772fc997ab1be3632c8ad6bae9ca226ab37b3decf95b76fffb1f6cf1c7e1a",
@@ -1656,7 +1656,7 @@
     "server/transcription-service.test.ts": "ada9ddfa3c007c0a237e0b3621ae5aaaae03e2ab37f8c7947bd82191c6e604f2",
     "server/transcription-service.ts": "0608f4f59473e31f7e3bade3790c2b3bc8a6ede04d7ff4c7aaf54c638ad4fa5b",
     "server/upload-storage.ts": "cba85d6849e19f40f9ecd67e4080f04e656e589c7a89a8de0a4892b1673434a3",
-    "server/user-input-reply.ts": "ef2875e0f85bb1fee796d13bd89ec5a7ab04314fd72ba7ec564de9e5c269f820",
+    "server/user-input-reply.ts": "7b203683ae5616584df5000cdd55025547bd06328757e333adff3ead18bbb865",
     "server/version-policy.test.ts": "1271c2e5892d773ca0790997f3d7504fc0dec1b99e8671193d80af11c951c2d2",
     "server/voice-model-setup.test.ts": "fd9ef99b5ee59740c26854871440bb6c70a9fd8bec3f3fc11c2d2d0e73e71210",
     "server/word-error-rate.test.ts": "1155d1b95c7c4ef1d8206b84a47a73519ac725feb2a91b48b83d8ffb8d8ccca0",
@@ -2473,21 +2473,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "837986f2c4de4b33cf293db44418615279985d888ede1905760838b516476b0c",
+    "GRAPH_REPORT.md": "d1a1827c6620269c50e255642a0962cc21a6817da98906db33d30e98ba18c039",
     "communities.json": "e4b604f1736af3911bf234ed7d586c399d05810e89777e552b1e8e710ebeac28",
-    "graph.html": "76c7d5b9afd9b11d053b4ff1454214e7907966df98774dc83879c53dc841c288",
-    "graph.json": "e6a5dab323997d78ee86516a0d7ccd784c99407228f33bde6cbd247a76094331"
+    "graph.html": "2a577792b8b643c5dd6d7409eed473a7737472178d6a16dede72b62ee826549e",
+    "graph.json": "06f52de4022687ebe5e7eacf26fda93d5de989ace945b400706d68fe76df6181"
   },
   "schema_version": 1,
-  "source_commit": "642e229b8843dd7a69ab96eb25ba701eb76aff86",
-  "source_fingerprint": "bc151a928618cb99ae9081bba53eab87efbb3ff8b676ab7669446cfc84f4590a",
+  "source_commit": "48e08b29b7c84bcf8ee07c9fc4bb305e1353d11b",
+  "source_fingerprint": "8166e2e1a4cd9e3f70755da2aa6db894814184b84c8c6f4e76c9680589c4aaf4",
   "working_tree_changes": [
-    "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts",
-    "server/hub-routes.ts",
     "server/multi-node.test.ts",
-    "server/node-routes.ts",
-    "server/prompt-settlement.ts",
     "server/user-input-reply.ts"
   ]
 }

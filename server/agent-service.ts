@@ -9524,14 +9524,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!this.terminalController.replyUserInput) {
         throw new Error('Terminal user input is not available')
       }
+      const previous = this.answeredTerminalInputs.get(sessionId)
+      if (previous?.requestId === requestId && previous.expiresAt > Date.now()) {
+        throw Object.assign(new Error('A reply to this terminal question is already being processed'), { statusCode: 409 })
+      }
       const repliedAt = new Date().toISOString()
-      this.answeredTerminalInputs.set(sessionId, {
-        requestId,
-        expiresAt: Date.now() + 5_000,
-        repliedAt,
-      })
+      const receipt = { requestId, expiresAt: Infinity, repliedAt }
+      this.answeredTerminalInputs.set(sessionId, receipt)
       let replied = false
       try {
+        const latest = await this.store.readAfterWrites(sessionId)
+        if (latest.pendingUserInput?.requestId !== requestId || latest.pendingPermission) {
+          throw Object.assign(new Error('The terminal question changed before the reply'), { statusCode: 409 })
+        }
         const events = this.externalSessionIds.has(sessionId)
           ? await this.sessionEventReader(sessionId).catch(() => undefined)
           : undefined
@@ -9544,13 +9549,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           ...(reference ? [reference] as const : []),
         )
       } catch (error) {
-        this.answeredTerminalInputs.delete(sessionId)
+        if (this.answeredTerminalInputs.get(sessionId) === receipt) this.answeredTerminalInputs.delete(sessionId)
         throw error
       }
       if (!replied) {
-        this.answeredTerminalInputs.delete(sessionId)
+        if (this.answeredTerminalInputs.get(sessionId) === receipt) this.answeredTerminalInputs.delete(sessionId)
         throw new Error('External terminal is no longer available')
       }
+      receipt.expiresAt = Date.now() + 5_000
       terminalReplied = true
       this.liveTranscriptWatermarks.set(sessionId, repliedAt)
       await this.store.claimTerminalRecovery(sessionId)
@@ -10980,8 +10986,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
     const pending = await this.terminalController.pendingUserInput?.(
       sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
-      stored.userInputId ?? (answered && answered.expiresAt > now ? answered.requestId : undefined),
+      stored.userInputId, answered && answered.expiresAt > now ? answered.requestId : undefined,
     )
+    const stillObserved = (session: SessionDetail) => {
+      const latestReply = this.answeredTerminalInputs.get(sessionId)
+      return !session.pendingPermission && session.pendingUserInput?.requestId === stored.userInputId &&
+        !(latestReply && latestReply.expiresAt > Date.now() &&
+          (latestReply.requestId === stored.userInputId || latestReply.requestId === pending?.requestId))
+    }
     if (pending) {
       if (answered && answered.expiresAt > now && answered.requestId === pending.requestId) {
         return
@@ -10989,12 +11001,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (stored.userInputId === pending.requestId) {
         return
       }
-      const updated = await this.store.update(sessionId, (session) => {
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        if (!stillObserved(session)) return false
         session.pendingUserInput = pending
         session.status = 'waiting'
         session.activity = pending.question
+        return true
       })
-      this.publish(updated)
+      if (updated) this.publish(updated)
       return
     }
     if (stored.userInputId?.startsWith('terminal:')) {
@@ -11002,12 +11016,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         sessionId,
         this.answeredTerminalInputs.get(sessionId)?.repliedAt,
       )
-      const updated = await this.store.update(sessionId, (session) => {
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        if (!stillObserved(session)) return false
         session.pendingUserInput = undefined
         session.status = continuation.status
         session.activity = continuation.activity
+        return true
       })
-      this.publish(updated)
+      if (updated) this.publish(updated)
     }
   }
 

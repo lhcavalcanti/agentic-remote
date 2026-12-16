@@ -156,6 +156,7 @@ export interface TerminalSessionController {
     sessionId: string,
     reference?: PendingUserInput,
     listedRequestId?: string,
+    answeredRequestId?: string,
   ): Promise<PendingUserInput | undefined>
   replyUserInput?(
     sessionId: string,
@@ -966,6 +967,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     reference?: PendingUserInput,
     listedRequestId?: string,
+    answeredRequestId?: string,
   ): Promise<PendingUserInput | undefined> {
     const target = await this.boundTarget(sessionId)
     if (!target) {
@@ -983,9 +985,13 @@ export class TmuxTerminalSessionController
       ])
     ).stdout
     const parsed = parseTerminalQuestion(pane, reference)
-    // Keep an open card through log discovery unless the log changes how a row can be answered.
-    return parsed?.paneRequest && parsed.paneRequest.requestId === listedRequestId &&
-      parsed.rows.every((row, index) => (row === undefined) === (parsed.paneRows[index] === undefined))
+    // A reply already in progress owns the same physical question, even when
+    // the log would now change the kind of one of its rows.
+    return parsed?.paneRequest && (
+      parsed.paneRequest.requestId === answeredRequestId ||
+      (parsed.paneRequest.requestId === listedRequestId &&
+        parsed.rows.every((row, index) => (row === undefined) === (parsed.paneRows[index] === undefined)))
+    )
       ? parsed.paneRequest
       : parsed?.request
   }

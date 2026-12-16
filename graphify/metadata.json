@@ -827,9 +827,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 316,
+  "communities": 297,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32973,
+  "edges": 32974,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1298,8 +1298,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
-    "server/agent-service.test.ts": "a8c5bac90bbb4ccad76ad34556337cc02ecfa313027c132ce8fd25fc4286f501",
-    "server/agent-service.ts": "6e25071e06b8eee7eaea2eaf8e3dc1c82a6a5a6d9dc085fd9fdba1c6d9675aec",
+    "server/agent-service.test.ts": "b2db8e4d88e4f0dd49b67a4d16fad7d0c33c9d540daf5779bb925ef76eae707a",
+    "server/agent-service.ts": "c020a11ffd677c78487a0298016d05ef8ba680e9a3c0681602f33b44f435f46f",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1624,11 +1624,11 @@
     "server/terminal-form-deadline.test.ts": "4abe7cd75cba5123c99150dad748baeb8b8ed29e3a3f5ecff9eea094799695a9",
     "server/terminal-form-viewport.test.ts": "c4c91c1faf204c76fabfd853b89820af6a168e7cfe2aa4490bdb64efbc25dab7",
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
-    "server/terminal-question.test.ts": "38ea0c4cef1b3b97ab04a40d489c44ce1f3720329a6f7f7df3c125fda9c3e928",
+    "server/terminal-question.test.ts": "b9abee901f6788aa907b09ab3e64b337d1de58d2c717b42e7bc4943421cda4e8",
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "73979f9076baceeb3fb2abe29d3f02ca08fbab38e1292b1b0cb43921b3316ccc",
-    "server/terminal-session.ts": "7e12e9f143559bf1a30ce55bb343b1601c588748db666ab42252e2159210bc7d",
+    "server/terminal-session.ts": "882ee3719e79f754c1fd7a6d61b88d219c333202b9a480dc9a6f5be1d28be66b",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "321d717dda5957ee1b55363144635229050833d51933e4c1e9b34db99d7af598",
@@ -2471,15 +2471,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5640ae0327633c50117de42e620713b8543b115ac0740a5af42eca1a15a10b4a",
-    "communities.json": "f04e0bd7ab7d8be001bdacbc0b8747ec103b62b5c250498114fa98e8725ab41e",
-    "graph.html": "8c912fa7aae98ba55f8fff1f3f9b2b8147b334271121f9be64db3eb9249900d3",
-    "graph.json": "56c4418626fe73ae0f11ebef2291813a71d039a9344d6110d2390ef85dd22e35"
+    "GRAPH_REPORT.md": "5c709a21cbf0db6374dc79b4ebe22515dd396ce1e3d0177c87cf388ddcfbb58a",
+    "communities.json": "c537340514c1163862b6be8d1eda46a618864af18d38625968bb446b07b0a617",
+    "graph.html": "6b0481ecc8d9db38ddf8dd11448cd0a9462be3b5527278f6c336fca70df600e1",
+    "graph.json": "709daa2e6845ed08172efb47901b9651fd291093425a9aca649fc57fadbbe992"
   },
   "schema_version": 1,
-  "source_commit": "e9c9fd6d93768f880f51f2239a90c95275498d47",
-  "source_fingerprint": "9e249a6289ceffe74e196887363fdc8949dba9953a439ac726339aa250533400",
+  "source_commit": "6be6db41bd71cd8308dce495f2d8d6ec02265f61",
+  "source_fingerprint": "0c26ec1f93ae9a43d16d45b46525049cb7b835389bfc5aa0ef2440e98f6d5796",
   "working_tree_changes": [
+    "server/agent-service.test.ts",
+    "server/agent-service.ts",
     "server/terminal-question.test.ts",
     "server/terminal-session.ts"
   ]

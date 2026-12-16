@@ -176,6 +176,8 @@ describe('legacy terminal questions', () => {
     const source = {
       ...card, requestId: 'native-fixed-options', choices: ['Stable', literal], allowFreeform: false,
     }
+    expect(await controller.pendingUserInput('synthetic-question', source, card.requestId, card.requestId))
+      .toEqual(card)
     const updated = (await controller.pendingUserInput('synthetic-question', source, card.requestId))!
     expect(updated).toMatchObject({ choices: ['Stable', literal], allowFreeform: false })
     expect(updated.requestId).not.toBe(card.requestId)

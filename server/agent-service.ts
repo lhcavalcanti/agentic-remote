@@ -180,6 +180,7 @@ import {
   TerminalFormReplyError,
   type BackgroundShellsEvidence,
   type TerminalFormStep,
+  type TerminalMcpRequest,
   type TerminalSendOptions,
   type TerminalSessionController,
 } from './terminal-session.js'
@@ -8138,6 +8139,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   async cancel(sessionId: string): Promise<void> {
+    const permission = this.store.inspect(sessionId, ({ pendingPermission }) => pendingPermission)
+    if (permission?.kind === 'mcp' && permission.requestId.startsWith('terminal-permission:')) {
+      await this.replyPermission(sessionId, permission.requestId, 'terminal:stop')
+      return
+    }
     if (
       await this.terminalController.cancel(sessionId, {
         turnOpen: () => this.terminalTurnOpen(sessionId),
@@ -8946,6 +8952,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           sessionId,
           request,
           optionId,
+          ...(request.kind === 'mcp' ? [() => this.pendingTerminalMcpRequests(sessionId)] as const : []),
         )
       } catch (error) {
         this.answeredTerminalPermissions.delete(sessionId)
@@ -10929,7 +10936,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.terminalUserInputChecks.set(sessionId, now)
     const permission =
-      await this.terminalController.pendingPermission?.(sessionId)
+      await this.terminalController.pendingPermission?.(sessionId, () => this.pendingTerminalMcpRequests(sessionId))
     if (permission) {
       const answered = this.answeredTerminalPermissions.get(sessionId)
       if (answered && answered.expiresAt <= now) {
@@ -11002,6 +11009,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       this.publish(updated)
     }
+  }
+
+  private async pendingTerminalMcpRequests(sessionId: string): Promise<TerminalMcpRequest[]> {
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+    const seen = new Set<string>()
+    const pending: TerminalMcpRequest[] = []
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) break
+      if (event.type !== 'permission.requested' && event.type !== 'permission.completed') continue
+      const { requestId } = event.data
+      if (!requestId || seen.has(requestId)) continue
+      seen.add(requestId)
+      if (event.type !== 'permission.requested' || event.data.resolvedByHook) continue
+      const request = event.data.permissionRequest
+      if (request?.kind === 'mcp' && request.toolName && request.serverName) {
+        pending.push({ ...request, requestId })
+      }
+    }
+    return pending
   }
 
   private async terminalContinuationState(

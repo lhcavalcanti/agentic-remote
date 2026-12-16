@@ -37,6 +37,46 @@ export const scrolledFolderTrustPane = clippedFolderTrustPane.split('\n')
   .toSpliced(20, 0, '│ ❯ 3. No (Esc)                                                                │')
   .join('\n')
 
+const mcpOnce = 'Yes'
+const mcpDeny = 'No, and tell Copilot what to do differently (Esc)'
+
+// Synthetic panes follow the Copilot CLI 1.0.128 dialog templates, including
+// the nested arguments box. The longer menus exercise non-first Yes rows.
+export function mcpPermissionPane(
+  count = 3,
+  selected = 1,
+  repo = 'example',
+  { tool = 'List branches', server = 'Source Control' } = {},
+): string {
+  const mcpAlways = `Yes, and don't ask again for tool "${tool}" from "${server}" in this directory`
+  const mcpTool = `Yes, and approve tool "${tool}" from server "${server}" for the rest of the running session`
+  const mcpServer = `Yes, and approve all tools from server "${server}" for the rest of the running session`
+  const choices = count === 3 ? [mcpOnce, mcpAlways, mcpDeny]
+    : count === 4 ? [mcpTool, mcpOnce, mcpServer, mcpDeny]
+      : [mcpAlways, mcpTool, mcpServer, mcpOnce, mcpDeny]
+  return [
+    '╭──────────────────────────────────────────╮',
+    ...[
+      tool,
+      '────────────────────────────────────────',
+      '╭──────────────────────────────────────╮',
+      '│ {',
+      `│   "repository": "${repo}"`,
+      '│ }',
+      '╰──────────────────────────────────────╯',
+      'Do you want to use',
+      'this tool?',
+      ...choices.flatMap((label, index) => {
+        const words = label.match(/.{1,36}(?:\s|$)/gu) ?? []
+        return words.map((row, part) => part ? `     ${row}` : `${selected === index + 1 ? '❯' : ' '} ${index + 1}. ${row}`)
+      }),
+      '↑/↓ to navigate · enter to select',
+      '· esc to cancel',
+    ].map((line) => `│ ${line} │`),
+    '╰──────────────────────────────────────────╯',
+  ].join('\n')
+}
+
 export function readyComposer(text = '', working = false): string {
   return [
     '╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄',

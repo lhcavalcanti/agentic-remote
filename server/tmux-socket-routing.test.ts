@@ -5,11 +5,15 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { SessionEvent } from '@github/copilot-sdk'
 import { findActiveCopilotProcesses, findActiveCopilotSessions, stopActiveCopilotSession } from './active-sessions.js'
+import { AgentService, type CopilotClientLike } from './agent-service.js'
 import { allowFastTmuxMock } from './fast-tmux-guard.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
-import { TmuxTerminalSessionController } from './terminal-session.js'
+import { SessionStore } from './session-store.js'
+import { parseTerminalPermission, TmuxTerminalSessionController } from './terminal-session.js'
+import { mcpPermissionPane, readyComposer } from './terminal-test-fixtures.js'
 import { launchTmuxSocket, tmuxSockets, tmuxTarget } from './tmux-socket-routing.js'
 
 const roots: string[] = []
@@ -25,7 +29,7 @@ async function fakeTmux() {
   const log = path.join(root, 'commands.jsonl')
   const binary = path.join(root, 'tmux')
   await writeFile(binary, `#!${process.execPath}
-const { appendFileSync } = require('node:fs')
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
 appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({
   args, tmux: process.env.TMUX ?? null, pane: process.env.TMUX_PANE ?? null,
@@ -49,8 +53,13 @@ else if (args[0] === 'list-panes') {
   console.log(format === '#{pane_pid}' ? pid
     : format === '#{pane_id}\\t#{pane_pid}' ? '%0\\t' + pid : pid + '\\t%0')
 }
-else if (args[0] === 'capture-pane') console.log(socket)
-else if (args[0] === 'send-keys') console.log('sent')
+else if (args[0] === 'capture-pane') console.log(process.env.FAKE_PANE ? readFileSync(process.env.FAKE_PANE, 'utf8') : socket)
+else if (args[0] === 'send-keys') {
+  if (process.env.FAKE_PANE && process.env.FAKE_MOVED_PANE && args.some((key) => key === 'Up' || key === 'Down')) {
+    writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
+  }
+  console.log('sent')
+}
 else { process.stderr.write('end of fake launch\\n'); process.exitCode = 1 }
 `)
   await chmod(binary, 0o700)
@@ -64,6 +73,150 @@ else { process.stderr.write('end of fake launch\\n'); process.exitCode = 1 }
     args: string[]; tmux: string | null; pane: string | null
   }[]
 }
+
+const mcpRequests = async () => [{
+  requestId: 'native-request',
+  toolName: 'list_branches', toolTitle: 'List branches',
+  serverName: 'source-control', serverDisplayName: 'Source Control',
+  args: { repository: 'example' },
+}]
+
+async function fakePermission(pane: string) {
+  const calls = await fakeTmux()
+  const file = path.join(roots.at(-1)!, 'permission-pane')
+  const setPane = (frame: string) => writeFile(file, frame)
+  await setPane(pane)
+  vi.stubEnv('FAKE_PANE', file)
+  const owner = vi.fn(async () => ({ pid: 123, rootPid: 42, target: tmuxTarget('%1', 'managed-test') }))
+  const controller = new TmuxTerminalSessionController()
+  Object.assign(controller, { owner })
+  const keys = async () => (await calls()).flatMap(({ args }) => {
+    const send = args.indexOf('send-keys')
+    return send < 0 ? [] : [args.slice(send + 3)]
+  })
+  return { controller, setPane, keys, owner }
+}
+
+it.each([3, 4, 5])('recognizes the live native %i-choice MCP permission only', (count) => {
+  const pane = mcpPermissionPane(count)
+  expect(parseTerminalPermission(pane)).toMatchObject({
+    kind: 'mcp',
+    title: expect.stringMatching(/List branches.*Source Control/u),
+    options: [
+      { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+      { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+    ],
+  })
+  expect(parseTerminalPermission(`${pane}\n${readyComposer()}`)).toBeUndefined()
+  expect(parseTerminalPermission(`${pane}\n╭─────╮\n│ Help │\n╰─────╯`)).toBeUndefined()
+  expect(parseTerminalPermission(pane.replace('· esc to cancel', ''))).toBeUndefined()
+})
+
+it('does not interpret quoted MCP frames or persistent-only menus as actionable', () => {
+  const pane = mcpPermissionPane()
+  const quoted = ['╭────────╮', '│ Earlier pane output:', ...pane.split('\n').map((line) => `│ ${line} │`), '╰────────╯'].join('\n')
+  expect(parseTerminalPermission(quoted)).toBeUndefined()
+  expect(parseTerminalPermission(pane.replace('❯ 1. Yes ', '❯ 1. Yes, and approve forever '))).toBeUndefined()
+})
+
+it('preserves RTL tool and server text without treating bidi controls as menu characters', () => {
+  const pane = mcpPermissionPane(3, 1, 'example', {
+    tool: '\u2067عرض الفروع\u2069', server: '\u2067מקור\u2069',
+  }).replace('❯ 1.', '\u2067❯ 1.\u2069')
+  expect(parseTerminalPermission(pane)?.title).toBe('Use عرض الفروع from מקור')
+})
+
+it.each([[3, 2, 1, ['Up']], [4, 1, 2, ['Down']], [5, 1, 4, ['Down', 'Down', 'Down']]] as const)(
+  'allows only the plain Yes in a %i-choice MCP permission', async (count, selected, wanted, move) => {
+    const pane = mcpPermissionPane(count, selected)
+    const { controller, keys } = await fakePermission(pane)
+    const request = await controller.pendingPermission('fixture', mcpRequests)
+    expect(request).toBeDefined()
+    vi.stubEnv('FAKE_MOVED_PANE', mcpPermissionPane(count, wanted))
+    await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).resolves.toBe(true)
+    expect(await keys()).toEqual([move, ['Enter']])
+  },
+)
+
+it('does not press Enter when navigation has brought up another MCP dialog', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane(5))
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_MOVED_PANE', mcpPermissionPane(5, 4, 'different-repository'))
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).rejects.toThrow(/no longer active/u)
+  expect(await keys()).toEqual([['Down', 'Down', 'Down']])
+})
+
+it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved pane'] as const)(
+  'sends Escape for MCP Stop only when the pane and live request still match (%s)', async (change) => {
+    const { controller, setPane, keys, owner } = await fakePermission(mcpPermissionPane())
+    const request = await controller.pendingPermission('fixture', mcpRequests)
+    expect(request).toBeDefined()
+    if (change === 'different arguments') await setPane(mcpPermissionPane(3, 1, 'other'))
+    if (change === 'gone') await setPane(readyComposer())
+    if (change === 'moved pane') owner.mockResolvedValueOnce({ pid: 123, rootPid: 42, target: tmuxTarget('%2', 'managed-test') })
+    const readRequests = change === 'new provider request'
+      ? async () => (await mcpRequests()).map((value) => ({ ...value, requestId: 'replacement' }))
+      : mcpRequests
+    const stop = controller.replyPermission('fixture', request!, 'terminal:stop', readRequests)
+    if (change === 'same') await expect(stop).resolves.toBe(true)
+    else await expect(stop).rejects.toThrow(/no longer active/u)
+    expect(await keys()).toEqual(change === 'same' ? [['Escape']] : [])
+  },
+)
+
+it('binds the MCP card to the live event and clears it when Copilot completes the request', async () => {
+  const { controller, keys, setPane } = await fakePermission(readyComposer())
+  const root = roots.at(-1)!
+  const sessionId = randomUUID()
+  const timestamp = new Date().toISOString()
+  const events: SessionEvent[] = []
+  const client: CopilotClientLike = {
+    start: async () => {}, stop: async () => [],
+    listSessions: async () => [], deleteSession: async () => {},
+    createSession: async () => { throw new Error('SDK session was created') },
+    resumeSession: async () => { throw new Error('SDK session was resumed') },
+    rpc: {
+      commands: { list: async () => ({ commands: [] }) },
+      models: { list: async () => ({ models: [{ id: 'fixture', name: 'Fixture', capabilities: {} }] }) },
+    },
+  }
+  const [native] = await mcpRequests()
+  const service = new AgentService(
+    new SessionStore(path.join(root, 'state')), client,
+    async () => [{ id: sessionId, cwd: root, updatedAt: timestamp, title: 'Review branches' }],
+    async () => {}, async () => events, async () => String(events.length), controller,
+    async () => undefined, async () => undefined,
+  )
+  try {
+    await service.start()
+    events.push({
+      type: 'permission.requested', id: 'opened', parentId: null, timestamp,
+      data: { requestId: native.requestId, permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+    })
+    await setPane(mcpPermissionPane(3, 1, 'stale-repo'))
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    await setPane(mcpPermissionPane())
+    await vi.waitFor(async () => {
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)).toMatchObject({
+        status: 'waiting', pendingPermission: { kind: 'mcp', title: 'Use List branches from Source Control' },
+      })
+    }, { timeout: 4_000, interval: 200 })
+    events.push({
+      type: 'permission.completed', id: 'completed', parentId: 'opened', timestamp,
+      data: { requestId: native.requestId, result: { kind: 'approved' } },
+    })
+    await expect(service.cancel(sessionId)).rejects.toThrow(/no longer active/u)
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    expect(service.getSession(sessionId)?.status).not.toBe('waiting')
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
 
 it.each([
   [undefined, undefined, ['-S', '/unrelated/link/../tmux']],

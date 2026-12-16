@@ -113,6 +113,17 @@ export interface TerminalLaunchOptions extends TmuxLaunchScope {
   onLaunchAttempt?: () => void
 }
 
+export interface TerminalMcpRequest {
+  requestId: string
+  toolName: string
+  toolTitle?: string
+  serverName: string
+  serverDisplayName?: string
+  args?: unknown
+}
+
+type ReadTerminalMcpRequests = () => Promise<readonly TerminalMcpRequest[]>
+
 export interface TerminalSessionController {
   listSessionPaneRoots?(): Promise<SessionPaneRoot[]>
   create?(
@@ -146,11 +157,12 @@ export interface TerminalSessionController {
   restart?(sessionId: string, cwd: string): Promise<boolean>
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
-  pendingPermission?(sessionId: string): Promise<PendingPermission | undefined>
+  pendingPermission?(sessionId: string, readMcpRequests?: ReadTerminalMcpRequests): Promise<PendingPermission | undefined>
   replyPermission?(
     sessionId: string,
     request: PendingPermission,
     optionId: string,
+    readMcpRequests?: ReadTerminalMcpRequests,
   ): Promise<boolean>
   pendingUserInput?(sessionId: string): Promise<PendingUserInput | undefined>
   replyUserInput?(
@@ -980,6 +992,7 @@ export class TmuxTerminalSessionController
 
   async pendingPermission(
     sessionId: string,
+    readMcpRequests?: ReadTerminalMcpRequests,
   ): Promise<PendingPermission | undefined> {
     const owner = await this.boundOwner(sessionId)
     if (!owner) {
@@ -996,10 +1009,29 @@ export class TmuxTerminalSessionController
         '-80',
       ])
     ).stdout
-    const permission = parseTerminalPermission(pane)
+    const mcp = readTerminalMcpPermission(pane)
+    if (mcp) return (await this.bindMcpPermission(mcp, owner, readMcpRequests))?.permission
+    const permission = parseNonMcpTerminalPermission(pane)
     return permission && isTerminalFolderTrustPermission(permission) && permission.title.includes('\n')
       ? (await this.folderTrustInPane(pane, owner))?.permission
       : permission
+  }
+
+  private async bindMcpPermission(
+    dialog: TerminalMcpDialog,
+    owner: TerminalOwner,
+    readRequests?: ReadTerminalMcpRequests,
+  ): Promise<TerminalMcpDialog | undefined> {
+    // The title can repeat for a different call. Bind the painted arguments,
+    // the still-pending event, and the pane owner into one reply identity.
+    const matching = (await readRequests?.() ?? []).filter((request) =>
+      normalizePermissionLabel(request.toolTitle?.trim() || request.toolName) === dialog.tool &&
+      normalizePermissionLabel(request.serverDisplayName?.trim() || request.serverName) === dialog.server &&
+      matchesRenderedArguments(request.args, dialog.argumentRows),
+    )
+    if (matching.length !== 1) return undefined
+    const requestId = terminalPermissionId([dialog.permission.requestId, owner, matching[0].requestId])
+    return { ...dialog, permission: { ...dialog.permission, requestId } }
   }
 
   private async folderTrustInPane(pane: string, owner: TerminalOwner) {
@@ -1031,6 +1063,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     request: PendingPermission,
     optionId: string,
+    readMcpRequests?: ReadTerminalMcpRequests,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
@@ -1048,9 +1081,42 @@ export class TmuxTerminalSessionController
           '-80',
         ])
       ).stdout
+      if (request.kind === 'mcp') {
+        const recheck = async () => {
+          if (!(await this.sameOwner(sessionId, owner))) {
+            throw new Error('The terminal permission request is no longer active')
+          }
+          const dialog = readTerminalMcpPermission(await capture())
+          const active = dialog && await this.bindMcpPermission(dialog, owner, readMcpRequests)
+          if (!active || active.permission.requestId !== request.requestId) {
+            throw new Error('The terminal permission request is no longer active')
+          }
+          return active
+        }
+        const active = await recheck()
+        if (optionId === 'terminal:stop') {
+          await execTmux(['send-keys', '-t', owner.target, 'Escape'])
+          return true
+        }
+        if (optionId !== 'terminal:allow') throw new Error('The selected permission option is not available')
+        const offset = active.allow - active.selected
+        if (offset) {
+          const keys = Array<string>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up')
+          await execTmux(['send-keys', '-t', owner.target, ...keys])
+          // A redraw or ignored arrow must not submit a broader approval.
+          for (let attempt = 0; ; attempt += 1) {
+            const current = await recheck()
+            if (current.selected === current.allow) break
+            if (attempt === 10) throw new Error('The terminal MCP allow-once selection could not be confirmed')
+            await new Promise((resolve) => setTimeout(resolve, 30))
+          }
+        }
+        await execTmux(['send-keys', '-t', owner.target, 'Enter'])
+        return true
+      }
       const pane = await capture()
       const folderTrust = await this.folderTrustInPane(pane, owner)
-      const current = folderTrust?.permission ?? parseTerminalPermission(pane)
+      const current = folderTrust?.permission ?? parseNonMcpTerminalPermission(pane)
       if (!current || current.requestId !== request.requestId) {
         throw new Error('The terminal permission request is no longer active')
       }
@@ -1802,6 +1868,8 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
+      // An MCP dialog is answered through its event-bound permission card.
+      if (terminalMcpPermissionFrame(pane)) return true
       if (
         isTerminalOverlay(pane) ||
         isTerminalSessionInUsePrompt(pane) ||
@@ -3014,7 +3082,7 @@ function containsCopiedInteractiveFrame(lines: string[]): boolean {
         content.some((line) => FOLDER_TRUST_HEADING.test(line))) &&
       /esc\s+(?:to\s+)?cancel/i.test(normalized)
     const copiedCommand =
-      /Do you want to run this command\?/i.test(normalized) &&
+      /Do you want to (?:run this command|use this tool)\?/i.test(normalized) &&
       /esc\s+(?:to\s+)?cancel/i.test(normalized)
     const copiedQuestion =
       /\bQuestion\b/i.test(copied) &&
@@ -4684,6 +4752,10 @@ export function parseTerminalUserInput(
 export function parseTerminalPermission(
   pane: string,
 ): PendingPermission | undefined {
+  return readTerminalMcpPermission(pane)?.permission ?? parseNonMcpTerminalPermission(pane)
+}
+
+function parseNonMcpTerminalPermission(pane: string): PendingPermission | undefined {
   const sessionInUse = parseTerminalSessionInUse(pane)
   if (sessionInUse) {
     return sessionInUse
@@ -4788,6 +4860,98 @@ export function parseTerminalPermission(
       { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
     ],
   }
+}
+
+const MCP_PERMISSION_QUESTION = 'Do you want to use this tool?'
+const PERMISSION_MENU_FOOTER = /^↑\/↓\s+(?:to\s+)?navigate\s*·\s*(?:(pgup\/pgdn\s+(?:to\s+)?scroll)\s*·\s*)?enter\s+(?:to\s+)?select\s*·\s*esc\s+(?:to\s+)?cancel$/iu
+
+interface TerminalMcpDialog {
+  permission: PendingPermission
+  tool: string
+  server: string
+  argumentRows: string[]
+  allow: number
+  selected: number
+}
+
+function normalizePermissionLabel(text: string): string {
+  return text.replace(/\p{Bidi_Control}/gu, '').replace(/\s+/gu, ' ').trim()
+}
+
+function terminalPermissionId(identity: readonly unknown[]): string {
+  const hash = createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 24)
+  return `terminal-permission:${hash}`
+}
+
+function terminalMcpPermissionFrame(pane: string) {
+  const raw = terminalControlLines(pane)
+  const lines = raw.map((line) => normalizePermissionLabel(cleanDialogLine(line)))
+  const question = findTerminalWrappedText(lines, MCP_PERMISSION_QUESTION)
+  if (!question) return undefined
+  const frame = activeBottomFrame(raw, question.start)
+  if (!frame || findTerminalWrappedText(lines.slice(frame.start, frame.end), 'Do you want to run this command?')) return undefined
+  return { raw, lines, frame, question }
+}
+
+function readTerminalMcpPermission(pane: string): TerminalMcpDialog | undefined {
+  const active = terminalMcpPermissionFrame(pane)
+  if (!active) return undefined
+  const { raw, lines, frame, question } = active
+  const header = lines.slice(frame.start + 1, question.start)
+  const divider = header.findIndex((line) => /^[─━]+$/u.test(line))
+  if (divider < 1) return undefined
+  const tool = header.slice(0, divider).filter(Boolean).join(' ')
+  if (!tool) return undefined
+  const argumentBox = raw.slice(frame.start + divider + 2, question.start)
+    .map(stripOuterFrameEdge).filter(Boolean)
+  if (!/^╭─+╮$/u.test(argumentBox[0] ?? '') || !/^╰─+╯$/u.test(argumentBox.at(-1) ?? '')) return undefined
+  const argumentRows = argumentBox.slice(1, -1).map(stripOuterFrameEdge)
+  const control = lines.slice(question.end + 1, frame.end)
+  const footer = control.findLastIndex((line) => /^↑\/↓/u.test(line))
+  if (footer < 0 || !PERMISSION_MENU_FOOTER.test(control.slice(footer).filter(Boolean).join(' '))) return undefined
+  const menu = control.slice(0, footer)
+  const choices = terminalDialogChoices(menu)
+  const selectedRows = menu.flatMap((line) => {
+    const marker = /^❯\s*(\d+)\.\s+/u.exec(line)
+    return marker ? [Number(marker[1])] : []
+  })
+  const yes = choices.filter(({ label }) => label === 'Yes')
+  const reject = /^No, and tell Copilot what to do differently \(Esc(?: to stop)?\)$/u
+  if (
+    yes.length !== 1 || selectedRows.length !== 1 ||
+    !choices.some(({ index }) => index === selectedRows[0]) ||
+    choices.some(({ index, label }, position) =>
+      index !== position + 1 || !(label === 'Yes' || label.startsWith('Yes, and ') || reject.test(label))) ||
+    choices.filter(({ label }) => reject.test(label)).length !== 1
+  ) return undefined
+  const tools = choices.flatMap(({ label }) => {
+    const match = /^Yes, and (?:don't ask again for tool "([^"]+)" from "([^"]+)"(?: .+)?|approve tool "([^"]+)" from server "([^"]+)" for the rest of the running session)$/u.exec(label)
+    return match ? [{ tool: match[1] ?? match[3], server: match[2] ?? match[4] }] : []
+  })
+  const server = tools[0]?.server
+  if (!server || tools.some((choice) => choice.tool !== tool || choice.server !== server)) return undefined
+  return {
+    tool, server, argumentRows, allow: yes[0].index, selected: selectedRows[0],
+    permission: {
+      requestId: terminalPermissionId(['mcp', tool, server, argumentRows, choices]),
+      kind: 'mcp',
+      title: `Use ${tool} from ${server}`,
+      choiceCount: choices.length,
+      options: [
+        { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+      ],
+    },
+  }
+}
+
+function matchesRenderedArguments(args: unknown, rows: string[]): boolean {
+  let remaining = (JSON.stringify(args, null, 2) ?? '').trimStart()
+  for (const row of rows) {
+    if (!remaining.startsWith(row)) return false
+    remaining = remaining.slice(row.length).trimStart()
+  }
+  return remaining.length === 0
 }
 
 function hasTerminalCommandPermissionQuestion(pane: string): boolean {
@@ -4974,7 +5138,7 @@ function readTerminalFolderTrust(pane: string): { folderLines: string[]; selecte
   const selection = dialog.filter((line) => /^❯\s*\d+\.\s/u.test(line))
   const selected = Number(/^❯\s*(\d+)\./u.exec(selection[0] || '')?.[1])
   const instructions = lines.slice(menuEnd).join(' ').replace(/\s+/gu, ' ').trim()
-  const footerMatch = /^↑\/↓\s+(?:to\s+)?navigate\s*·\s*(?:(pgup\/pgdn\s+(?:to\s+)?scroll)\s*·\s*)?enter\s+(?:to\s+)?select\s*·\s*esc\s+(?:to\s+)?cancel$/iu.exec(instructions)
+  const footerMatch = PERMISSION_MENU_FOOTER.exec(instructions)
   if (
     !footerMatch || selection.length !== 1 ||
     choices.length > FOLDER_TRUST_CHOICES.length ||

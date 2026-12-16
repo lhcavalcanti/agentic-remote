@@ -385,7 +385,10 @@ for (const viewport of uiViewports) {
               await expect(stack).toBeInViewport({ ratio: 1 })
               await expect(stack).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             } else {
-              const card = timeline.locator(name === 'v2-conversation-permission' ? '.permission-card' : '.conversation-approval')
+              const card = timeline.locator(name === 'v2-conversation-approved' ? '.conversation-approval' : '.permission-card')
+              if (name === 'v2-conversation-mcp-permission') {
+                await expect(card.getByRole('button')).toHaveText(['Allow once', 'Stop'])
+              }
               await expect(card).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             }
             return

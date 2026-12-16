@@ -49,6 +49,7 @@ import {
   validateSessionDirectory,
 } from './session-directory.js'
 import type { SessionService } from './session-service.js'
+import { retryPromptSettlement } from './prompt-settlement.js'
 import {
   assertSessionNotRetained, SessionReplacementCleanupError, SessionStore, StaleQueuedPromptReservationError,
   type QueuedPromptReservation, type TranscriptObservation,
@@ -2297,18 +2298,20 @@ export class ClaudeAgentService
       const pending = kind === 'pendingPermission' ? this.permissions : this.userInputs
       for (const id of cancelled) pending.delete(id)
       resolve({ behavior: 'deny', message: 'Claude cancelled this request' })
-      if (this.stopped || this.deletingSessions.has(sessionId)) return
-      void this.store.updateIf(sessionId, (session) => {
-        const id = session[kind]?.requestId
-        if (!id || !cancelled.has(id)) return false
-        session[kind] = undefined
-        if (session.status === 'waiting') {
-          const activity = session.pendingPermission?.title || session.pendingUserInput?.question
-          session.status = activity ? 'waiting' : 'running'
-          session.activity = activity || 'Continuing'
-        }
-        return true
-      }).then((updated) => {
+      void retryPromptSettlement(
+        () => !this.stopped && !this.deletingSessions.has(sessionId) && this.store.has(sessionId),
+        () => this.store.updateIf(sessionId, (session) => {
+          const id = session[kind]?.requestId
+          if (!id || !cancelled.has(id)) return false
+          session[kind] = undefined
+          if (session.status === 'waiting') {
+            session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'running'
+            session.activity = session.pendingPermission?.title || session.pendingUserInput?.question || 'Continuing'
+          }
+          return true
+        }),
+        (error) => this.publishError(sessionId, error),
+      ).then((updated) => {
         if (updated) this.publish(updated)
       }).catch((error: unknown) => this.publishError(sessionId, error))
     }
@@ -2359,7 +2362,7 @@ export class ClaudeAgentService
     }
     if (!question.multiSelect) {
       if (!input.wasFreeform && !question.options.includes(input.answer)) {
-        throw new Error(`Unknown option: ${input.answer}`)
+        throw Object.assign(new Error(`Unknown option: ${input.answer}`), { statusCode: 400 })
       }
       return input.answer
     }
@@ -2368,7 +2371,7 @@ export class ClaudeAgentService
       (value) => !question.options.includes(value),
     )
     if (unknown.length > 0) {
-      throw new Error(`Unknown option: ${unknown[0]}`)
+      throw Object.assign(new Error(`Unknown option: ${unknown[0]}`), { statusCode: 400 })
     }
     // The SDK expects multi-select answers as a comma-separated string.
     return [...new Set(selected)].join(', ')

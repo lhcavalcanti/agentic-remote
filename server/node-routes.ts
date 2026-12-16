@@ -8,6 +8,7 @@ import { NODE_EVENT_IDENTITY_HEADER, nodeEventIdentity } from '../shared/event-s
 import type WebSocket from 'ws'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
+import { userInputReplySchema } from './user-input-reply.js'
 import { HOST_TELEMETRY_CAPABILITY_VERSION } from '../shared/host-telemetry.js'
 import type { HostTelemetryService } from './host-telemetry/service.js'
 import { registerHostTelemetryRoutes } from './host-telemetry/routes.js'
@@ -133,21 +134,6 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
-})
-
-const userInputValueSchema = z.union([
-  z.string().max(20_000),
-  z.number().finite(),
-  z.boolean(),
-  z.array(z.string().max(20_000)).max(32),
-])
-
-const userInputReplySchema = z.object({
-  answer: z.string().trim().max(20_000).default(''),
-  wasFreeform: z.boolean().default(false),
-  answers: z.array(z.string().trim().min(1).max(20_000)).min(1).max(32).optional(),
-  values: z.record(z.string(), userInputValueSchema).optional(),
-  action: z.enum(['accept', 'decline', 'cancel']).optional(),
 })
 
 const executeCommandSchema = z.object({

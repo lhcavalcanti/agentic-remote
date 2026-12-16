@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
+import { userInputReplySchema } from './user-input-reply.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
   SIDE_QUESTION_EARLIER_LIMIT,
@@ -154,21 +155,6 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
-})
-
-const userInputValueSchema = z.union([
-  z.string().max(20_000),
-  z.number().finite(),
-  z.boolean(),
-  z.array(z.string().max(20_000)).max(32),
-])
-
-const userInputReplySchema = z.object({
-  answer: z.string().trim().max(20_000).default(''),
-  wasFreeform: z.boolean().default(false),
-  answers: z.array(z.string().trim().min(1).max(20_000)).min(1).max(32).optional(),
-  values: z.record(z.string(), userInputValueSchema).optional(),
-  action: z.enum(['accept', 'decline', 'cancel']).optional(),
 })
 
 const updateQueuedPromptSchema = z.object({

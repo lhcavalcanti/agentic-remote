@@ -281,6 +281,7 @@
     "server/promotion-setup-execution.test.ts",
     "server/promotion-setup.test.ts",
     "server/prompt-form-layout.test.ts",
+    "server/prompt-settlement.ts",
     "server/provider-session-service.test.ts",
     "server/provider-session-service.ts",
     "server/push-notification-service.test.ts",
@@ -443,6 +444,7 @@
     "server/transcription-service.test.ts",
     "server/transcription-service.ts",
     "server/upload-storage.ts",
+    "server/user-input-reply.ts",
     "server/version-policy.test.ts",
     "server/voice-model-setup.test.ts",
     "server/word-error-rate.test.ts",
@@ -826,9 +828,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 282,
+  "communities": 313,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32957,
+  "edges": 32964,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1311,8 +1313,8 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "1876d724e6ff28364e7081d9cc177afa221303099dc28aaecfa6c2d3c672a47a",
-    "server/claude-agent-service.ts": "7962888f3de77b72dc675dc9802f2bf1ee572efa73c3369b25b5b8029ecc40cd",
+    "server/claude-agent-service.test.ts": "1890055d234a471df6aee2f6737f10f0456e385ecc69389fcdb6e56ca3c7b17c",
+    "server/claude-agent-service.ts": "331bf6800f261946b0fff4c798befa041127a3bbf2a5c78d2f356759233829b8",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
     "server/cli-canary.ts": "1ab306ea62e008f9cff86beec56da20a3cd97d9c635a1bf93872f495c8589aad",
@@ -1393,7 +1395,7 @@
     "server/host-telemetry/transport.test.ts": "10eacd86c8f668abac081bfcdad0fc9113249933f959982f1bdf9e0dca451e1d",
     "server/hub-health.test.ts": "51beab60a3106fe84ccc8c42a9ad9bafa2afed45b6408a88d85766ab086d136b",
     "server/hub-routes.test.ts": "34e7345239d24539d6b3700c32f78c712e2397e7c6ae98526cbf98085cb97c79",
-    "server/hub-routes.ts": "6b9a165812195fef12c8ba5ff392c0b88a99291a2e4ff175ac4d07a99e195857",
+    "server/hub-routes.ts": "e208c3456d02c1be3e861ad6504b831e59eb5d453fa83ab100519415072b00c1",
     "server/index.ts": "b1189fbad8cdf82b6df96a6571a9c6fcf28b4caae96ac2f35c5d7532b33b9b29",
     "server/knowledge-store.test.ts": "ba5a5577bad3226997a4b64b370b20e31c9aead220cb9667a4afc31f8643b111",
     "server/knowledge-store.ts": "3f8d66b1b7b496ebf2812e0d13ba707b47d0203612072feeefa5ee18a55c7606",
@@ -1439,10 +1441,10 @@
     "server/manager-tools.ts": "56b700588c4e6d7b5b428c2097de704ffd4917b1388556fc3a02ce7e4f343760",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
-    "server/multi-node.test.ts": "d18003891a2119c4431f4d20bba703dab4f3339e745e2062b42a0b5d8a7244a1",
+    "server/multi-node.test.ts": "143700e66a0c230013c7708f7b4406d418b9a002443b9fee24899bf13f1ced3a",
     "server/node-identity.test.ts": "83b029e63c5eef064c506261f2d73d7addcf5d2b02b4b3d709bb9c3896e4cf09",
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
-    "server/node-routes.ts": "1d029b1e68ef1f7d4b4594a55d6bec835dd22f6ab4ee3c8aecfc4e5ba1a5ea51",
+    "server/node-routes.ts": "7cb772fc997ab1be3632c8ad6bae9ca226ab37b3decf95b76fffb1f6cf1c7e1a",
     "server/notification-center-service.ts": "9c3bfd782ccc1234f17f3287b737d4db6c979da79c38c6dea470bf679127ed74",
     "server/notification-center.integration.test.ts": "3809150b3be65381515fc96d28f8a84b220adabaa79aca379733d5addf8fe476",
     "server/notification-classifier.test.ts": "b47a44cc82c64eff5db1a6da4609600f107eeb4b860f39cdc2d2bb8fe5fec547",
@@ -1491,6 +1493,7 @@
     "server/promotion-setup-execution.test.ts": "1ad58247e5311d1e4f3621361dbd93f73f8dc2fc230cdc93c57a548381affdaf",
     "server/promotion-setup.test.ts": "25f34d3d8b4200c26d37b186a9615b970a5365814c5dd19497042c57a5eead31",
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
+    "server/prompt-settlement.ts": "fc495cc4ccb1394f8ef78d876e968cdbd3bebe253c0a10278fce36126e7a0127",
     "server/provider-session-service.test.ts": "9858522f1fc384034c2c737dca572e34037f0cd8be8887a5db94329ffdb0d29a",
     "server/provider-session-service.ts": "d8423a6def3e1f901c41a5c7e185c2aa24a90cc47a868c5b577867c7064bf5cc",
     "server/push-notification-service.test.ts": "cba8f5103833660380291fc3d377e7de7c4cf6441eddff372de544767a319f26",
@@ -1653,6 +1656,7 @@
     "server/transcription-service.test.ts": "ada9ddfa3c007c0a237e0b3621ae5aaaae03e2ab37f8c7947bd82191c6e604f2",
     "server/transcription-service.ts": "0608f4f59473e31f7e3bade3790c2b3bc8a6ede04d7ff4c7aaf54c638ad4fa5b",
     "server/upload-storage.ts": "cba85d6849e19f40f9ecd67e4080f04e656e589c7a89a8de0a4892b1673434a3",
+    "server/user-input-reply.ts": "ef2875e0f85bb1fee796d13bd89ec5a7ab04314fd72ba7ec564de9e5c269f820",
     "server/version-policy.test.ts": "1271c2e5892d773ca0790997f3d7504fc0dec1b99e8671193d80af11c951c2d2",
     "server/voice-model-setup.test.ts": "fd9ef99b5ee59740c26854871440bb6c70a9fd8bec3f3fc11c2d2d0e73e71210",
     "server/word-error-rate.test.ts": "1155d1b95c7c4ef1d8206b84a47a73519ac725feb2a91b48b83d8ffb8d8ccca0",
@@ -2062,7 +2066,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11300,
+  "nodes": 11301,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2469,16 +2473,21 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c8e32188bc677e0d0ea154b95b8de9ab03014a16b122e84597bcdf9138309b38",
-    "communities.json": "beee32c3f9d531b4e7fe3be649ea416d2613b539788fa9580baf43965755f836",
-    "graph.html": "d7a0968afc57f04f520f99aba3eafb38d74cbbf8d77dbf6f0364f617aff06446",
-    "graph.json": "292b60d06f3c08800c69306b431f8be689c7374c868a847435776a93f56bdc62"
+    "GRAPH_REPORT.md": "837986f2c4de4b33cf293db44418615279985d888ede1905760838b516476b0c",
+    "communities.json": "e4b604f1736af3911bf234ed7d586c399d05810e89777e552b1e8e710ebeac28",
+    "graph.html": "76c7d5b9afd9b11d053b4ff1454214e7907966df98774dc83879c53dc841c288",
+    "graph.json": "e6a5dab323997d78ee86516a0d7ccd784c99407228f33bde6cbd247a76094331"
   },
   "schema_version": 1,
-  "source_commit": "9e3f6af623fb13020ef214f94681771c2d6fdb7c",
-  "source_fingerprint": "88cc3ba58de893ef3bec75ba0bcbcc6a238aef4c7915157133aac8d102f57e06",
+  "source_commit": "642e229b8843dd7a69ab96eb25ba701eb76aff86",
+  "source_fingerprint": "bc151a928618cb99ae9081bba53eab87efbb3ff8b676ab7669446cfc84f4590a",
   "working_tree_changes": [
     "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts"
+    "server/claude-agent-service.ts",
+    "server/hub-routes.ts",
+    "server/multi-node.test.ts",
+    "server/node-routes.ts",
+    "server/prompt-settlement.ts",
+    "server/user-input-reply.ts"
   ]
 }

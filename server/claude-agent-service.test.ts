@@ -816,7 +816,7 @@ describe('ClaudeAgentService', () => {
     await expect(service.replyUserInput(sessionId, request!.requestId, {
       answer: 'Not an offered option',
       wasFreeform: false,
-    })).rejects.toThrow('Unknown option')
+    })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('Unknown option') })
     expect(service.getSession(sessionId)?.pendingUserInput?.requestId).toBe(request!.requestId)
     await service.replyUserInput(sessionId, request?.requestId || '', {
       answer: 'PostgreSQL',
@@ -857,6 +857,7 @@ describe('ClaudeAgentService', () => {
           expect(next.pendingUserInput?.question).toBe('Which format?')
         }
         const promptId = service.getSession(id)![key]!.requestId
+        vi.spyOn(service.store, 'updateIf').mockRejectedValueOnce(new Error('Fixture storage unavailable'))
         request.abort()
         await vi.waitFor(() => {
           expect(decision).toMatchObject({ behavior: 'deny' })

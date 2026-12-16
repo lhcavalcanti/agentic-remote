@@ -5153,6 +5153,40 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('clears only the live SDK question that Copilot reports completed', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+    await service.start()
+    try {
+      const { id } = await service.createSession(directory)
+      const handler = client.createdConfigs.at(-1)!.onUserInputRequest!
+      const response = handler({
+        requestId: 'native-question', question: 'Choose a format', choices: ['Text', 'HTML'],
+      }, { sessionId: id })
+      await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeDefined())
+      const browserId = service.getSession(id)!.pendingUserInput!.requestId
+      const completed = (requestId: string): SessionEvent => ({
+        id: `completed-${requestId}`, parentId: null, timestamp: new Date().toISOString(),
+        type: 'user_input.completed', ephemeral: true, data: { requestId },
+      })
+
+      client.session.emit(completed('previous-question'))
+      expect((await service.store.readAfterWrites(id)).pendingUserInput?.requestId).toBe(browserId)
+
+      client.session.emit(completed('native-question'))
+      await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeUndefined())
+      await expect(response).resolves.toEqual({ answer: '', wasFreeform: true })
+      await expect(service.replyUserInput(id, browserId, { answer: 'Text', wasFreeform: false }))
+        .rejects.toThrow('no longer pending')
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('reconstructs ask-user forms from assistant tool requests', () => {
     const event = {
       type: 'assistant.message',

@@ -264,6 +264,7 @@ interface PendingSdkPermission {
 
 interface PendingSdkUserInput {
   sessionId: string
+  providerRequestId?: string
   resolve: (response: UserInputResponse) => void
 }
 
@@ -11701,6 +11702,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private handleSessionEvent(sessionId: string, event: SessionEvent): void {
+    if (event.type === 'user_input.completed') {
+      this.completeSdkUserInput(sessionId, event.data)
+      return
+    }
     const activePrompt = this.activePrompts.get(sessionId)
     const stored = this.store.get(sessionId)
     this.rememberLiveActivityEvent(sessionId, event)
@@ -13323,7 +13328,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       allowFreeform: request.allowFreeform ?? true,
     }
     return new Promise<UserInputResponse>((resolve) => {
-      const owner = { sessionId, resolve }
+      const owner = { sessionId, providerRequestId: request.requestId, resolve }
       this.userInputs.set(requestId, owner)
       void this.store
         .update(sessionId, (session) => {
@@ -13345,6 +13350,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.publishError(sessionId, error)
         })
     })
+  }
+
+  private completeSdkUserInput(
+    sessionId: string,
+    result: { requestId: string; answer?: string; wasFreeform?: boolean },
+  ): void {
+    if (!result.requestId || this.stopped || this.deletingSessions.has(sessionId)) return
+    for (const [requestId, owner] of this.userInputs) {
+      if (owner.sessionId !== sessionId || owner.providerRequestId !== result.requestId) continue
+      this.userInputs.delete(requestId)
+      void this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, (stored) => {
+        if (stored.status !== 'waiting') return { status: stored.status, activity: stored.activity }
+        return this.activePrompts.has(sessionId)
+          ? { status: 'running', activity: 'Continuing' }
+          : { status: 'idle' }
+      }).then((updated) => {
+        this.publish(updated)
+        this.wakeSdkQueue(sessionId)
+      }).catch((error: unknown) => this.publishError(sessionId, error))
+      owner.resolve({ answer: result.answer ?? '', wasFreeform: result.wasFreeform ?? (result.answer === undefined) })
+      return
+    }
   }
 
   private publish(session: SessionDetail): void {

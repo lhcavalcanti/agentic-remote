@@ -14559,11 +14559,28 @@ describe('AgentService deletion', () => {
       service.store.get(client.session.sessionId)?.pendingUserInput,
     ).toEqual(request)
     expect(service.store.isManagedOpen(client.session.sessionId)).toBe(false)
-    const updated = await service.replyUserInput(
+    let finishPoll!: (value: typeof request) => void
+    terminal.pendingUserInput.mockImplementationOnce(() => new Promise((resolve) => { finishPoll = resolve }))
+    const poll = service['syncTerminalUserInput'](client.session.sessionId)
+    await vi.waitFor(() => expect(finishPoll).toBeDefined())
+
+    let finishReply!: (value: boolean) => void
+    terminal.replyUserInput.mockImplementationOnce(() => new Promise((resolve) => { finishReply = resolve }))
+    const replying = service.replyUserInput(
       client.session.sessionId,
       request.requestId,
       { answer: 'Blue', wasFreeform: false },
     )
+    await vi.waitFor(() => expect(finishReply).toBeDefined())
+    try {
+      finishPoll({ ...request, requestId: 'terminal:canonically-reclassified' })
+      await poll
+      expect(service.store.get(client.session.sessionId)?.pendingUserInput?.requestId).toBe(request.requestId)
+    } finally {
+      finishReply(true)
+      await replying
+    }
+    const updated = await replying
     expect(terminal.replyUserInput).toHaveBeenCalledWith(
       client.session.sessionId,
       request,

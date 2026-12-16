@@ -890,6 +890,12 @@
     "docs/design/oracle-durable-ux.md": "a8c54d5090f2bd23cdae442d99d59cd269ab041ea627ff2e798b1a462cc50ea9",
     "docs/design/oracle-proactive-inbox.md": "a30559dc2f1ae16617aaa320fa4e40c9bc6704cfcac194b1e0bcdb014b8a0365",
     "docs/design/pairing-replacement.md": "25c1ff066786f096b3de5f16b783aa1c14cf86dc2a23818e7c2d11a72ecce11c",
+    "docs/design/previews/944-plan-review/claude-sdk-desktop.png": "6213c99ba535cd2a0e17074cce2d3c7beb0ab3ebaf426c033565d2a4ca35e246",
+    "docs/design/previews/944-plan-review/claude-sdk-phone.png": "a1fde88b215541e03b9476b054d816083a6719dae983710250916dc0cafa47c9",
+    "docs/design/previews/944-plan-review/copilot-sdk-desktop.png": "033ae7875e9dcfee6135bb3993314ed848012e697d136d94b496df0c82ab0122",
+    "docs/design/previews/944-plan-review/copilot-sdk-phone.png": "d562a00f4306ce004eac7ed98f5c766d4482e80901811024c36a982c6d5e10c4",
+    "docs/design/previews/944-plan-review/copilot-terminal-fallback-desktop.png": "dd80c6ae190efda5713ead46c535bc95d6de993cc1137db265344b8561e3135b",
+    "docs/design/previews/944-plan-review/copilot-terminal-fallback-phone.png": "7cab88dc0314ba945417ad95fb0ba9341751c4bca82e36539ba120ee65cb03c5",
     "docs/design/scheduler.md": "db826ad72e86f67df4768804424677eea7a1b5c0dd88d1c24cc3d0e4978e0a75",
     "docs/design/sdk-first-sessions.md": "529531e589a8c2562b2c02faa586e6b3ad428cb23967c236afe121347783a4de",
     "docs/design/session-manager.md": "f24bbfa4ab892cfff3be0158d9182ca3aebac4d888f5c16a3f0b56cd159cb85a",
@@ -2114,6 +2120,12 @@
     "docs/design/oracle-durable-ux.md",
     "docs/design/oracle-proactive-inbox.md",
     "docs/design/pairing-replacement.md",
+    "docs/design/previews/944-plan-review/claude-sdk-desktop.png",
+    "docs/design/previews/944-plan-review/claude-sdk-phone.png",
+    "docs/design/previews/944-plan-review/copilot-sdk-desktop.png",
+    "docs/design/previews/944-plan-review/copilot-sdk-phone.png",
+    "docs/design/previews/944-plan-review/copilot-terminal-fallback-desktop.png",
+    "docs/design/previews/944-plan-review/copilot-terminal-fallback-phone.png",
     "docs/design/scheduler.md",
     "docs/design/sdk-first-sessions.md",
     "docs/design/session-manager.md",
@@ -2465,18 +2477,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8c9804356318f021afffd8bfc9d84517aa071538cb7ac0f50b65243dfe196611",
+    "GRAPH_REPORT.md": "8aa078b2d5a7b8fde44ce8f2d3ee243936037f9499dcbf9e954a7fb55ccfabfe",
     "communities.json": "cd525ad8f0d74b0d4d713626ccb0a653826d47643ce23b761bea849e255a469e",
-    "graph.html": "713ff2c691fce8cf1e9e4a1a4ce36d428c31cb5e43cb4c2b85b92959b7272b7b",
-    "graph.json": "e74aff69c1027d48d465280159d73550e07eb7fa0e6c441a21f3b89e7d295ead"
+    "graph.html": "56f68b3133fdd508b02e2556d24ca1daeeeaaf2ab2f296ef0431d6baa949a15c",
+    "graph.json": "3561ba24f178b47bda86cdc348675cdddd1e9ddae801db85394976e1bd9b98f1"
   },
   "schema_version": 1,
-  "source_commit": "1f676bb9dcb6875267f2336ab162551c0c9f8595",
-  "source_fingerprint": "a6cf0251151de2a8e897d970956b4d7c1c20f4dc4b64b562c69e34714adb98f0",
+  "source_commit": "f6605305f48d0548dbe6891010969151edca900c",
+  "source_fingerprint": "a1de225003caba9e02d7064b2896ee093950e173f5befd7875f2e51095c0d1f1",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "docs/design/previews/944-plan-review/claude-sdk-desktop.png",
+    "docs/design/previews/944-plan-review/claude-sdk-phone.png",
+    "docs/design/previews/944-plan-review/copilot-sdk-desktop.png",
+    "docs/design/previews/944-plan-review/copilot-sdk-phone.png",
+    "docs/design/previews/944-plan-review/copilot-terminal-fallback-desktop.png",
+    "docs/design/previews/944-plan-review/copilot-terminal-fallback-phone.png"
   ]
 }

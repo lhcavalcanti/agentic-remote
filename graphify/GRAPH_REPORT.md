@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `a6cf0251151de2a8e897d970956b4d7c1c20f4dc4b64b562c69e34714adb98f0`
+Snapshot: `a1de225003caba9e02d7064b2896ee093950e173f5befd7875f2e51095c0d1f1`
 
-Source checkout: `1f676bb9dcb6875267f2336ab162551c0c9f8595`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `f6605305f48d0548dbe6891010969151edca900c`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -1462,6 +1462,12 @@ _Questions this graph is uniquely positioned to answer:_
 - `docs/design/oracle-durable-ux.md`
 - `docs/design/oracle-proactive-inbox.md`
 - `docs/design/pairing-replacement.md`
+- `docs/design/previews/944-plan-review/claude-sdk-desktop.png`
+- `docs/design/previews/944-plan-review/claude-sdk-phone.png`
+- `docs/design/previews/944-plan-review/copilot-sdk-desktop.png`
+- `docs/design/previews/944-plan-review/copilot-sdk-phone.png`
+- `docs/design/previews/944-plan-review/copilot-terminal-fallback-desktop.png`
+- `docs/design/previews/944-plan-review/copilot-terminal-fallback-phone.png`
 - `docs/design/scheduler.md`
 - `docs/design/sdk-first-sessions.md`
 - `docs/design/session-manager.md`

@@ -13,7 +13,6 @@ import type { AgentProviderCapability, ManagedSession, QueuedPrompt, SlashComman
 import type { HeldQueue } from '../held-messages'
 import type { SessionResourceTab } from '../session-resource-commands'
 import type { ListeningLevelSource } from '../dictation/level'
-import type { ListeningVisualChoice } from '../dictation/listening-visual-setting'
 
 export type ComposerAttachment = {
   id: string
@@ -33,7 +32,7 @@ export type ComposerAttachment = {
 export type ComposerDictation = {
   status: 'connecting' | 'listening' | 'finishing'
   seconds: number
-  visual?: { variant: ListeningVisualChoice; source: ListeningLevelSource }
+  listeningLevel?: ListeningLevelSource
 }
 
 export type ComposerProps = {
@@ -70,7 +69,6 @@ export type ComposerProps = {
   recordingSeconds: number
   /** Live dictation into this composer, while it runs. */
   dictation?: ComposerDictation
-  dictationMicRef?: RefObject<HTMLButtonElement | null>
   cancelling: boolean
   readonlyResourceCommand?: { tab: SessionResourceTab; filter: string }
   composerDraftRecovered: boolean

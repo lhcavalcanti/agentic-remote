@@ -31,7 +31,7 @@ export function DictationStatus({
   return (
     <span className={`dictation-status dictation-status--${status} ${className}`.trim()}>
       {status === 'listening' && bars
-        ? <ListeningVisual source={bars} variant="bars" />
+        ? <ListeningVisual source={bars} />
         : <i aria-hidden="true" />}
       {dictationStatusLabel(status, seconds)}
     </span>

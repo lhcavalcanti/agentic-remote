@@ -16,6 +16,10 @@ while listening stops and sends the final words. The hub relays the stream to
 the selected transcription computer, which decodes it with the warm worker;
 audio and text stay in memory and are never logged.
 
+With UI v2 on, bars beside **Listening** show the microphone level from
+the same audio capture. Reduced motion uses a segmented level meter instead
+of a scrolling waveform.
+
 One live stream runs at a time per transcription computer. With that computer
 offline or on an older release, with another stream running, or in a browser
 without AudioWorklet, the microphone records and uploads as before. Without a

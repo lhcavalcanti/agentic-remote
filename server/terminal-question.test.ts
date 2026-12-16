@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseTerminalUserInput, TmuxTerminalSessionController } from './terminal-session.js'
 
-const terminal = vi.hoisted(() => ({ pane: '', keys: [] as string[] }))
+const terminal = vi.hoisted(() => ({
+  pane: '', afterNavigation: '', keys: [] as string[], pastes: 0,
+}))
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()
@@ -11,9 +13,12 @@ vi.mock('node:child_process', async (importOriginal) => {
     {
       [promisify.custom]: async (file: string, args: string[]) => {
         if (file !== 'tmux') throw new Error(`Unexpected process ${file}`)
-        if (args[0] === 'capture-pane') return { stdout: terminal.pane, stderr: '' }
+        if (args[0] === 'capture-pane') {
+          return { stdout: terminal.keys.length && terminal.afterNavigation || terminal.pane, stderr: '' }
+        }
         if (args[0] === 'send-keys') terminal.keys.push(args.at(-1)!)
-        else if (args[0] !== 'set-buffer' && args[0] !== 'paste-buffer') {
+        else if (args[0] === 'paste-buffer') terminal.pastes += 1
+        else if (args[0] !== 'set-buffer') {
           throw new Error(`Unexpected tmux operation ${args[0]}`)
         }
         return { stdout: '', stderr: '' }
@@ -32,9 +37,11 @@ const questionPane = (...rows: string[]) => [
   '╰───────────────────────────────────────────────────────────╯',
 ].join('\n')
 
-function controllerFor(pane: string) {
+function controllerFor(pane: string, afterNavigation = '') {
   terminal.pane = pane
+  terminal.afterNavigation = afterNavigation
   terminal.keys = []
+  terminal.pastes = 0
   const controller = new TmuxTerminalSessionController()
   controller['boundOwner'] = vi.fn(async () => ({ pid: 4242, target: '%1', rootPid: 4242 }))
   return controller
@@ -65,11 +72,66 @@ describe('legacy terminal questions', () => {
   ] as const)('uses the visible row for %s when Other is not last', async (answer, wasFreeform, keys) => {
     vi.useFakeTimers()
     const pane = questionPane('❯ 1. Stable', '  2. Other (type your answer)', '  3. Preview')
-    const controller = controllerFor(pane)
+    const editor = questionPane('❯ Type your answer...')
+      .replace('↑/↓ to select · enter to confirm · esc cancel', 'enter to submit · esc cancel')
+    const preview = questionPane('  1. Stable', '  2. Other (type your answer)', '❯ 3. Preview')
+    const controller = controllerFor(pane, wasFreeform ? editor : preview)
     const reply = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, answer, wasFreeform)
     await vi.runAllTimersAsync()
     await expect(reply).resolves.toBe(true)
     expect(terminal.keys).toEqual(keys)
+    expect(terminal.pastes).toBe(wasFreeform ? 1 : 0)
+  })
+
+  it('distinguishes numbers, placeholders and control-like words inside wrapped choices', () => {
+    const pane = questionPane(
+      '❯ 1. Read section',
+      '     2. on the checklist',
+      '     type your answer',
+      '     confirm the Enter description',
+      '  2. Continue',
+    ).replace('enter to confirm · esc cancel', 'enter to confirm\n│ · esc cancel')
+    expect(parseTerminalUserInput(pane)).toMatchObject({
+      choices: ['Read section 2. on the checklist type your answer confirm the Enter description', 'Continue'],
+      allowFreeform: false,
+    })
+  })
+
+  it('reassembles a token hard-wrapped at the right edge of the question box', () => {
+    const pane = [
+      '╭' + '─'.repeat(30) + '╮',
+      '│ Question',
+      '│ Which file?',
+      '│ ❯ 1. ' + '/'.padEnd(24, 'a') + '│',
+      '│      other-half',
+      '│   2. Skip',
+      '│ ↑/↓ select · enter confirm',
+      '╰' + '─'.repeat(30) + '╯',
+    ].join('\n')
+    expect(parseTerminalUserInput(pane)?.choices).toEqual(['/' + 'a'.repeat(23) + 'other-half', 'Skip'])
+  })
+
+  it('does not paste or submit text if a lookalike Other row never becomes a native text field', async () => {
+    vi.useFakeTimers()
+    const pane = questionPane('❯ 1. Stable', '  2. Other (type your', '     answer)')
+    const controller = controllerFor(pane, pane.replace('❯ 1.', '  1.').replace('  2.', '❯ 2.'))
+    const attempted = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'Custom', true)
+      .catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await attempted).toMatchObject({ message: expect.stringMatching(/answer in the terminal/i) })
+    expect(terminal.pastes).toBe(0)
+    expect(terminal.keys).not.toContain('Enter')
+  })
+
+  it('does not submit if navigation leaves a different choice highlighted', async () => {
+    vi.useFakeTimers()
+    const pane = questionPane('❯ 1. Stable', '  2. Preview')
+    const controller = controllerFor(pane)
+    const attempted = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'Preview', false)
+      .catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await attempted).toMatchObject({ message: expect.stringMatching(/answer in the terminal/i) })
+    expect(terminal.keys).not.toContain('Enter')
   })
 
   it('rejects a reply if the same labels have moved around the Other row', async () => {

@@ -281,6 +281,7 @@
     "server/promotion-setup-execution.test.ts",
     "server/promotion-setup.test.ts",
     "server/prompt-form-layout.test.ts",
+    "server/prompt-settlement.ts",
     "server/provider-session-service.test.ts",
     "server/provider-session-service.ts",
     "server/push-notification-service.test.ts",
@@ -826,9 +827,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 289,
+  "communities": 288,
   "community_algorithm": "louvain-seed-42",
-  "edges": 32957,
+  "edges": 32962,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1297,8 +1298,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
-    "server/agent-service.test.ts": "08b62563ea7e2b1d06295d2e3c5d0bb6dc24df75f6772f99f8649c1e5bc83a83",
-    "server/agent-service.ts": "163fdba4d52fef8cb7e44d2098b159fcc99ba4353f0fe257f016339fb5582359",
+    "server/agent-service.test.ts": "a6b3d412d22d49ec3c0cf4f9d09afcf53efda9d393b3477f4e39b0213013546c",
+    "server/agent-service.ts": "ef58b221a5cb46978f776c1b86d52e4b2cd14ddfc0de0810f0b9fcda4889faa9",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1491,6 +1492,7 @@
     "server/promotion-setup-execution.test.ts": "1ad58247e5311d1e4f3621361dbd93f73f8dc2fc230cdc93c57a548381affdaf",
     "server/promotion-setup.test.ts": "25f34d3d8b4200c26d37b186a9615b970a5365814c5dd19497042c57a5eead31",
     "server/prompt-form-layout.test.ts": "74ae644b07a6a745c1541c4106492b27b24729dffdbe9d90f111125b06373ce6",
+    "server/prompt-settlement.ts": "fc495cc4ccb1394f8ef78d876e968cdbd3bebe253c0a10278fce36126e7a0127",
     "server/provider-session-service.test.ts": "9858522f1fc384034c2c737dca572e34037f0cd8be8887a5db94329ffdb0d29a",
     "server/provider-session-service.ts": "d8423a6def3e1f901c41a5c7e185c2aa24a90cc47a868c5b577867c7064bf5cc",
     "server/push-notification-service.test.ts": "cba8f5103833660380291fc3d377e7de7c4cf6441eddff372de544767a319f26",
@@ -2062,7 +2064,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11300,
+  "nodes": 11302,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2469,16 +2471,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c828718c5cd936b6d1bb93af5e49fcceec82c6fe1894deb9307e439884cd85af",
-    "communities.json": "866234f13ab4e52003eb16d38207fb1f346f453130c19d801eb6afaf66c307aa",
-    "graph.html": "605942b973bdaa1117859f01ff3b7855d1ac8cd893ca9c86379b1bed591c3b82",
-    "graph.json": "1f6757459edf29be8c448f6c6edfc1f09b76d5a975702efe6ea791dd30f54c95"
+    "GRAPH_REPORT.md": "393dd940126cb905113d204f33e110d1fdb25d0edd8de94d34f1faa00183a3cb",
+    "communities.json": "add33fcb1947d21b8adbe2cd78bf0d712131bac4a9399b7c78c9536749eb4e55",
+    "graph.html": "e1beb18a5bc8a1cbddb09caabddd426667953d0750674c1bb5db82f5259c2ce9",
+    "graph.json": "e6e9e88f2841fde0ae7f46262151153347ab3b9281eb0bc8bafa537b939749f1"
   },
   "schema_version": 1,
-  "source_commit": "9e3f6af623fb13020ef214f94681771c2d6fdb7c",
-  "source_fingerprint": "f928f8d894d453cce4387b6b601087a5a5defef450063a95d609f82b56db6255",
+  "source_commit": "15aa0303b54099e1dc9322bc535152e2c6ba3f52",
+  "source_fingerprint": "d86cf82db20eda46925a9bec778309500c8ed1abab12e3709570c476fb8f9894",
   "working_tree_changes": [
     "server/agent-service.test.ts",
-    "server/agent-service.ts"
+    "server/agent-service.ts",
+    "server/prompt-settlement.ts"
   ]
 }

@@ -108,6 +108,7 @@ import {
   type TerminalHandoff,
   type TerminalQueueOutcome,
 } from './session-store.js'
+import { retryPromptSettlement } from './prompt-settlement.js'
 import { SessionAdmissions, type PendingQueueAdmission } from './session-admissions.js'
 import { isCliCanarySessionId } from './cli-canary.js'
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
@@ -13360,12 +13361,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     for (const [requestId, owner] of this.userInputs) {
       if (owner.sessionId !== sessionId || owner.providerRequestId !== result.requestId) continue
       this.userInputs.delete(requestId)
-      void this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, (stored) => {
-        if (stored.status !== 'waiting') return { status: stored.status, activity: stored.activity }
-        return this.activePrompts.has(sessionId)
-          ? { status: 'running', activity: 'Continuing' }
-          : { status: 'idle' }
-      }).then((updated) => {
+      void retryPromptSettlement(
+        () => !this.stopped && !this.deletingSessions.has(sessionId) && this.store.has(sessionId),
+        () => this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, (stored) => {
+          if (stored.status !== 'waiting') return { status: stored.status, activity: stored.activity }
+          return this.activePrompts.has(sessionId)
+            ? { status: 'running', activity: 'Continuing' }
+            : { status: 'idle' }
+        }),
+        (error) => this.publishError(sessionId, error),
+      ).then((updated) => {
+        if (!updated) return
         this.publish(updated)
         this.wakeSdkQueue(sessionId)
       }).catch((error: unknown) => this.publishError(sessionId, error))

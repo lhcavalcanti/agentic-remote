@@ -5177,8 +5177,11 @@ describe('AgentService deletion', () => {
       client.session.emit(completed('previous-question'))
       expect((await service.store.readAfterWrites(id)).pendingUserInput?.requestId).toBe(browserId)
 
+      const clear = vi.spyOn(service.store, 'clearPendingRequest')
+        .mockRejectedValueOnce(new Error('Fixture storage unavailable'))
       client.session.emit(completed('native-question'))
       await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeUndefined())
+      expect(clear).toHaveBeenCalledTimes(2)
       await expect(response).resolves.toEqual({ answer: '', wasFreeform: true })
       await expect(service.replyUserInput(id, browserId, { answer: 'Text', wasFreeform: false }))
         .rejects.toThrow('no longer pending')

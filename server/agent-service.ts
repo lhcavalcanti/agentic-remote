@@ -469,6 +469,7 @@ interface TerminalPermissionReplyState {
   expiresAt: number
   repliedAt: string
   lateMcpRequestId?: string
+  projectedRequestIds?: readonly string[]
 }
 const TRANSCRIPT_WAKE_MS = 100
 const TRANSCRIPT_SYNC_CONCURRENCY = 4
@@ -1138,7 +1139,7 @@ export class SessionEventProjection {
   private readonly lifecycle = createStatusTracker(() =>
     this.backgroundTasks.tasks(Infinity).some(isLiveTask))
   private readonly runtimeTracker = createRuntimeTracker()
-  private readonly pendingMcpPermissions = new Set<string>()
+  private readonly pendingTerminalPermissions = new Set<string>()
   private cwd?: string
   private changedFolder = false
   private latestTurnEvidence = -Infinity
@@ -1185,12 +1186,11 @@ export class SessionEventProjection {
     this.lifecycle.apply(events)
     for (const event of events) {
       if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) {
-        this.pendingMcpPermissions.clear()
-      } else if (event.type === 'permission.requested' && event.data.permissionRequest?.kind === 'mcp' &&
-          event.data.requestId && !event.data.resolvedByHook) {
-        this.pendingMcpPermissions.add(event.data.requestId)
+        this.pendingTerminalPermissions.clear()
+      } else if (event.type === 'permission.requested' && event.data.requestId && !event.data.resolvedByHook) {
+        this.pendingTerminalPermissions.add(event.data.requestId)
       } else if (event.type === 'permission.completed') {
-        this.pendingMcpPermissions.delete(event.data.requestId)
+        this.pendingTerminalPermissions.delete(event.data.requestId)
       }
       if (eventAgentId(event)) continue
       if (event.type === 'session.start' || event.type === 'session.resume') {
@@ -1227,8 +1227,8 @@ export class SessionEventProjection {
     return this.question.pending()
   }
 
-  hasOtherPendingMcpPermission(answeredRequestId: string): boolean {
-    return this.pendingMcpPermissions.size > Number(this.pendingMcpPermissions.has(answeredRequestId))
+  terminalPermissionRequestIds(): readonly string[] {
+    return [...this.pendingTerminalPermissions]
   }
 
   status(): SessionStatus {
@@ -1975,6 +1975,19 @@ function hasUnresolvedPermissionEvent(events: SessionEvent[]): boolean {
     else pending.delete(requestId)
   }
   return pending.size > 0
+}
+
+function hasOtherPendingTerminalPermission(events: readonly SessionEvent[], answeredRequestId: string): boolean {
+  const completed = new Set<string>()
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) break
+    if (event.type === 'permission.completed') completed.add(event.data.requestId)
+    if (event.type === 'permission.requested' && !event.data.resolvedByHook &&
+        event.data.requestId && event.data.requestId !== answeredRequestId &&
+        !completed.has(event.data.requestId)) return true
+  }
+  return false
 }
 
 function isForegroundCompletionEvent(event: SessionEvent): boolean {
@@ -8984,6 +8997,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         requestId,
         expiresAt: Date.now() + 5_000,
         repliedAt,
+        ...(request.kind === 'mcp' ? {
+          projectedRequestIds: this.eventProjections.get(sessionId)?.terminalPermissionRequestIds() ?? [],
+        } : {}),
       }
       this.answeredTerminalPermissions.set(sessionId, answer)
       let replied: Awaited<ReturnType<NonNullable<TerminalSessionController['replyPermission']>>> = false
@@ -9092,14 +9108,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async terminalMcpContinuationState(sessionId: string, providerRequestId: string, since?: string) {
-    const projected = this.eventLogFingerprints.get(sessionId)
+    const reply = this.answeredTerminalPermissions.get(sessionId)
+    const projected = reply?.projectedRequestIds
     let readSucceeded = false
     const continuation = await this.terminalContinuationState(sessionId, since, {
       providerRequestId,
       onRead: () => { readSucceeded = true },
     })
-    return () => (!readSucceeded || this.eventLogFingerprints.get(sessionId) !== projected) &&
-      this.eventProjections.get(sessionId)?.hasOtherPendingMcpPermission(providerRequestId)
+    return () => (!readSucceeded || reply?.projectedRequestIds !== projected) &&
+      reply?.projectedRequestIds?.some((requestId) => requestId !== providerRequestId)
       ? { status: 'waiting' as const }
       : continuation
   }
@@ -10733,6 +10750,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     const loggedStatus = projection ? projection.status() : statusFromEvents(metadata)
+    const permissionReply = this.answeredTerminalPermissions.get(sessionId)
+    if (projection && permissionReply?.projectedRequestIds) {
+      // The reply may outlive this session's slot in the transcript LRU.
+      permissionReply.projectedRequestIds = projection.terminalPermissionRequestIds()
+    }
     const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
@@ -11167,8 +11189,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private async terminalMcpRequests(sessionId: string, observedEvents?: SessionEvent[]): Promise<TerminalMcpRequest[]> {
-    const events = observedEvents ?? this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+  private async terminalMcpRequests(sessionId: string): Promise<TerminalMcpRequest[]> {
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const seen = new Set<string>()
     const completed = new Set<string>()
     const requests: TerminalMcpRequest[] = []
@@ -11201,8 +11223,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     try {
       const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       if (mcp) {
-        const stillWaiting = (await this.terminalMcpRequests(sessionId, events))
-          .some((request) => !request.completed && request.requestId !== mcp.providerRequestId)
+        const stillWaiting = hasOtherPendingTerminalPermission(events, mcp.providerRequestId)
         mcp.onRead()
         if (stillWaiting) return { status: 'waiting' }
       }

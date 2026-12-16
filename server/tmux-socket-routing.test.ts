@@ -344,7 +344,8 @@ it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved p
 it.each([
   'clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no acknowledgment',
   'aborted without acknowledgment', 'projection raced', 'log error after acknowledgment',
-  'projected successor before log error', 'same-ID control changes',
+  'projected successor before log error', 'projected successor evicted before log error',
+  'shell successor projected during cleanup', 'same-ID control changes',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -454,29 +455,39 @@ it.each([
         })
         await service.refreshTranscripts()
         expect(completed).toBe(false)
-        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' ||
-            scenario === 'projected successor before log error') {
+        const preprojected = scenario === 'projected successor before log error' ||
+          scenario === 'projected successor evicted before log error'
+        const shellSuccessor = scenario === 'shell successor projected during cleanup'
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected || shellSuccessor) {
           let reads = 0
           let successorProjected = false
+          const nextRequest: SessionEvent = {
+            type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+            data: {
+              requestId: 'next-request',
+              permissionRequest: shellSuccessor ? {
+                kind: 'shell', commands: [], fullCommandText: 'printf fixture', intention: 'Print fixture',
+                hasWriteFileRedirection: false, possiblePaths: [], possibleUrls: [], canOfferSessionApproval: false,
+              } : { ...native, kind: 'mcp', readOnly: true },
+            },
+          }
           Object.assign(service, {
             sessionEventReader: async () => {
               const snapshot = events.slice()
-              if (scenario === 'projected successor before log error' && snapshot.at(-1)?.id === 'acked') {
-                events.push({
-                  type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
-                  data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
-                })
+              if (preprojected && snapshot.at(-1)?.id === 'acked') {
+                events.push(nextRequest)
                 await service.refreshTranscripts()
+                if (scenario === 'projected successor evicted before log error') {
+                  const projections = Reflect.get(service, 'eventProjections') as Map<string, unknown>
+                  projections.delete(sessionId)
+                }
                 successorProjected = true
                 return snapshot
               }
               if (successorProjected) throw new Error('Temporary read failure after projecting successor')
               if (snapshot.at(-1)?.id === 'acked' && ++reads === 2) {
                 if (scenario === 'log error after acknowledgment') throw new Error('Temporary read failure')
-                events.push({
-                  type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
-                  data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
-                })
+                events.push(nextRequest)
                 await service.refreshTranscripts()
               }
               return snapshot
@@ -490,8 +501,7 @@ it.each([
         })
         const answered = await reply
         expect(answered.pendingPermission).toBeUndefined()
-        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' ||
-            scenario === 'projected successor before log error') {
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected || shellSuccessor) {
           expect(answered.status).toBe(scenario === 'log error after acknowledgment' ? 'running' : 'waiting')
           return
         }

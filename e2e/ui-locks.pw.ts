@@ -58,6 +58,7 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
         allowFreeform: false,
         form: { fields: [
           { name: 'factor', title: 'Preview scale', type: 'number', required: true },
+          { name: 'copies', title: 'Preview copies', type: 'integer', minimum: 1.5, maximum: 3.5, required: true },
           { name: 'label', title: 'Short label', type: 'string', required: true, minLength: 1, maxLength: 1 },
           { name: 'extras', title: 'Extras', type: 'array', required: false, minItems: 1,
             options: [{ value: 'notes', label: 'Notes' }] },
@@ -74,8 +75,8 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       await page.route('**/user-input/fixture-mcp-form', async (route) => {
         expect(route.request().method()).toBe('POST')
         expect(route.request().postDataJSON()).toEqual({
-          answer: '{"factor":1.5,"label":"🙂"}',
-          wasFreeform: false, values: { factor: 1.5, label: '🙂' },
+          answer: '',
+          wasFreeform: false, values: { factor: 1.5, copies: 2, label: '🙂' },
         })
         session.pendingUserInput = undefined
         session.status = 'running'
@@ -92,6 +93,7 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       await expect(card.getByText('Use exactly 1 character.')).toBeVisible()
       await assertNoHorizontalOverflow(page)
       await card.getByRole('spinbutton', { name: 'Preview scale' }).fill('1.5')
+      await card.getByRole('spinbutton', { name: 'Preview copies' }).fill('2')
       await card.getByRole('textbox', { name: 'Short label' }).fill('🙂')
       await testInfo.attach('synthetic MCP form', { body: await card.screenshot(), contentType: 'image/png' })
       await card.getByRole('button', { name: 'Submit' }).click()

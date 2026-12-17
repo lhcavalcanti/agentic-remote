@@ -466,7 +466,7 @@ export function UserInputFieldControl({
         disabled={disabled}
         max={field.maximum}
         maxLength={codePointLimits ? undefined : field.maxLength}
-        min={field.minimum}
+        min={field.type === 'integer' && field.minimum !== undefined ? Math.ceil(field.minimum) : field.minimum}
         minLength={codePointLimits ? undefined : field.minLength}
         onChange={(event) => {
           const next = event.target.value
@@ -631,7 +631,7 @@ export function UserInputCard({
               }
             }
             onReply({
-              answer: JSON.stringify(content),
+              answer: mcpServer ? '' : JSON.stringify(content),
               wasFreeform: false,
               values: content,
             })

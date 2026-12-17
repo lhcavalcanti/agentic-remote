@@ -157,8 +157,41 @@ describe('agent question Markdown', () => {
     expect(label).not.toHaveAttribute('maxlength')
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     expect(onReply).toHaveBeenCalledExactlyOnceWith({
-      answer: '{"factor":1.5,"label":"🙂"}',
+      answer: '',
       values: { factor: 1.5, label: '🙂' }, wasFreeform: false,
     })
+  })
+
+  it('lets an integer field submit an integer above a fractional minimum', () => {
+    const onReply = vi.fn()
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields: [
+        { name: 'copies', title: 'Preview copies', type: 'integer', required: true, minimum: 1.5, maximum: 3.5 },
+      ] },
+    }} disabled={false} onReply={onReply} />)
+    const copies = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Preview copies' })
+    fireEvent.change(copies, { target: { value: '2' } })
+    expect(copies.validity.stepMismatch).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({ answer: '', values: { copies: 2 }, wasFreeform: false })
+  })
+
+  it('does not duplicate large MCP form values into the limited plain-answer field', () => {
+    const onReply = vi.fn()
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields: [
+        { name: 'first', title: 'First note', type: 'string', required: true },
+        { name: 'second', title: 'Second note', type: 'string', required: true },
+      ] },
+    }} disabled={false} onReply={onReply} />)
+    const first = 'a'.repeat(11_000)
+    const second = 'b'.repeat(11_000)
+    fireEvent.change(screen.getByRole('textbox', { name: 'First note' }), { target: { value: first } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Second note' }), { target: { value: second } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onReply.mock.calls[0]?.[0].answer.length).toBe(0)
+    expect(onReply.mock.calls[0]?.[0].values.first).toBe(first)
+    expect(onReply.mock.calls[0]?.[0].values.second).toBe(second)
+    expect(onReply).toHaveBeenCalledOnce()
   })
 })

@@ -4,6 +4,7 @@ import { TERMINAL_STARTUP_TIMEOUT_MS } from '../shared/terminal-timing.js'
 import { lstat, readFile, readlink, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
+import stringWidth from 'string-width'
 import {
   findActiveCopilotProcesses,
   isDirectCopilotSessionProcess,
@@ -5572,9 +5573,8 @@ function matchesCompletedTerminalPlan(
       offset += 1
     } else if (offset < markdown.length) {
       const nextToken = /^\S+/u.exec(markdown.slice(offset))?.[0] ?? ''
-      // Count only columns we can prove, without guessing widths for Unicode.
-      const minimumColumns = offset - rowEnd + nextToken.replace(/[^!-~]/gu, '').length
-      if (!row || minimumColumns <= frame.freeColumns[index]) return false
+      const neededColumns = offset - rowEnd + stringWidth(nextToken)
+      if (!row || neededColumns <= frame.freeColumns[index]) return false
     }
   }
   return offset === markdown.length

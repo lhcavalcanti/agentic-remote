@@ -174,7 +174,7 @@ const terminalPlanPane = (plan = reviewPlan, selected = 1, width = 104) => [
     `${selected === 1 ? '❯' : ' '} 1. Exit plan only`,
     `${selected === 2 ? '❯' : ' '} 2. Accept plan and continue in Autopilot execution mode`,
     '↑/↓ to navigate · enter to select · esc to cancel',
-  ].map((line) => `│ ${line.padEnd(width)} │`),
+  ].map((line) => `│ ${line.padEnd(width - (line.match(/漢/gu)?.length ?? 0))} │`),
   '╰' + '─'.repeat(width + 2) + '╯',
 ].join('\n')
 const planRequested = (requestId = 'native-plan', planContent = reviewPlan): SessionEvent => ({
@@ -345,11 +345,11 @@ it('does not restore a completed native plan menu when the hub has no in-memory 
   }
 })
 
-it.each(['words', 'long token'] as const)('clears a completed terminal plan after a resize wraps %s', async (wrap) => {
+it.each(['words', 'long token', 'CJK token'] as const)('clears a completed terminal plan after a resize wraps %s', async (wrap) => {
   const title = '# Review archive references'
   const line = wrap === 'words'
     ? 'Keep archived notes read-only. '.repeat(4).trimEnd()
-    : `ArchiveReference-${'x'.repeat(100)}`
+    : wrap === 'CJK token' ? '漢'.repeat(50) : `ArchiveReference-${'x'.repeat(100)}`
   const markdown = `${title}\n${line}`
   const { controller, setPane, keys } = await fakePermission(terminalPlanPane(markdown, 1, 140))
   const id = randomUUID()
@@ -358,7 +358,7 @@ it.each(['words', 'long token'] as const)('clears a completed terminal plan afte
   try {
     await service.start()
     expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
-    const split = wrap === 'words' ? line.lastIndexOf(' ', 80) : 80
+    const split = wrap === 'words' ? line.lastIndexOf(' ', 80) : wrap === 'CJK token' ? 40 : 80
     const wrapped = `${title}\n${line.slice(0, split)}\n${line.slice(split).trimStart()}`
     await setPane(terminalPlanPane(wrapped, 1, 80))
     await service.refreshTranscripts()

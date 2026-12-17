@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net'
 import { z } from 'zod'
 import type { UserInputField, UserInputFieldOption, UserInputFieldValue, UserInputForm } from '../shared/contracts.js'
 import { USER_INPUT_ARRAY_LIMIT, USER_INPUT_REPLY_BODY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../shared/contracts.js'
@@ -154,10 +155,22 @@ function validMcpFormat(field: UserInputField, value: string): boolean {
     const at = value.lastIndexOf('@')
     if (at < 1 || value !== value.trim()) return false
     const local = value.slice(0, at)
-    if (options && /^"(?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\[\x20-\x7e])*"$/.test(local)) {
-      return z.regexes.html5Email.test(`a${value.slice(at)}`)
+    const domain = value.slice(at + 1)
+    if (!options) return z.regexes.html5Email.test(value) && !/(^\.|\.\.|\.$)/.test(local)
+
+    const quoted = /^"(?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\[\x20-\x7e])*"$/.test(local)
+    if (!quoted && (!z.regexes.html5Email.test(`${local}@a`) || /(^\.|\.\.|\.$)/.test(local))) return false
+    // Dropdowns can return SMTP address literals that a native email input rejects.
+    if (domain.startsWith('[') && domain.endsWith(']')) {
+      const literal = domain.slice(1, -1)
+      if (/^IPv6:/i.test(literal)) {
+        const address = literal.slice(5)
+        return !address.includes('%') && isIPv6(address)
+      }
+      return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(literal) &&
+        literal.split('.').every((octet) => Number(octet) <= 255)
     }
-    return z.regexes.html5Email.test(value) && !/(^\.|\.\.|\.$)/.test(local)
+    return z.regexes.html5Email.test(`a@${domain}`)
   }
   if (format === 'uri') return validMcpUri(value)
   return true

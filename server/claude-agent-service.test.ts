@@ -1164,6 +1164,7 @@ describe('ClaudeAgentService', () => {
   it.each([
     ['date', '2025-02-29', '2024-02-29'],
     ['email', 'not-an-email', 'preview@example.test'],
+    ['email', 'preview@[127.0.0.1]', 'preview@example.test'],
     ['uri', 'relative/preview', 'urn:preview:summary'],
     ['uri', 'https://example.test/%ZZ', 'https://example.test/a%20b'],
     ['uri', 'https:example.test/preview', 'https://example.test/preview'],
@@ -1198,19 +1199,32 @@ describe('ClaudeAgentService', () => {
   it.each([
     ['the tightest numeric reply fits the JSON body limit', minimumBodySchema(7895, {
       type: 'number', minimum: 0.112345678901, maximum: 0.25,
-    }), undefined],
+    }), undefined, undefined],
     ['all choices on an optional field are unusable', {
       type: 'object', required: ['note'], properties: {
         note: { type: 'string' },
         tone: { type: 'string', minLength: 2, enum: ['a'] },
       },
-    }, [{ name: 'note' }]],
+    }, [{ name: 'note' }], undefined],
     ['an email choice has a quoted local part', {
       type: 'object', required: ['email'], properties: {
         email: { type: 'string', format: 'email', enum: ['"a b"@example.test', 'preview@example.test'] },
       },
-    }, [{ name: 'email', options: [{ value: '"a b"@example.test' }, { value: 'preview@example.test' }] }]],
-  ])('publishes a Claude MCP form when %s', async (_label, requestedSchema, fields) => {
+    }, [{ name: 'email', options: [{ value: '"a b"@example.test' }, { value: 'preview@example.test' }] }],
+    '"a b"@example.test'],
+    ['the only valid email choice has an IPv4 domain literal', {
+      type: 'object', required: ['email'], properties: {
+        email: { type: 'string', format: 'email', enum: ['user@[127.0.0.1]', 'user@[300.0.0.1]'] },
+      },
+    }, [{ name: 'email', options: [{ value: 'user@[127.0.0.1]' }] }], 'user@[127.0.0.1]'],
+    ['a quoted email choice has an IPv6 domain literal', {
+      type: 'object', required: ['email'], properties: {
+        email: { type: 'string', format: 'email', enum: [
+          '"a b"@[IPv6:2001:db8::1]', '"a b"@[IPv6:2001::db8::1]', '"a b"@[IPv6:fe80::1%test]',
+        ] },
+      },
+    }, [{ name: 'email', options: [{ value: '"a b"@[IPv6:2001:db8::1]' }] }], '"a b"@[IPv6:2001:db8::1]'],
+  ])('publishes a Claude MCP form when %s', async (_label, requestedSchema, fields, email) => {
     let sessionId = ''
     const native = vi.fn()
     const { directory, service } = await fixture(async function* (options) {
@@ -1227,8 +1241,8 @@ describe('ClaudeAgentService', () => {
     const card = service.getSession(sessionId)?.pendingUserInput
     expect(card).toBeDefined()
     if (fields) expect(card!.form!.fields).toMatchObject(fields)
-    if ('email' in requestedSchema.properties) {
-      const values = { email: '"a b"@example.test' }
+    if (email) {
+      const values = { email }
       await service.replyUserInput(sessionId, card!.requestId, { answer: '', wasFreeform: false, values })
       await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
     }

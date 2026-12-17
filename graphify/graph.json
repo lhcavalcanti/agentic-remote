@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "fed887418e2ce0aab161d756d946ae29fa5f4897",
+  "built_at_commit": "c59e0f1268af540c0e724b42224616acd9738004",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -275433,7 +275433,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L107",
+      "source_location": "L108",
       "target": "server_user_input_form_fieldrules",
       "weight": 1.0
     },
@@ -275444,7 +275444,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L118",
+      "source_location": "L119",
       "target": "server_user_input_form_hasonlykeys",
       "weight": 1.0
     },
@@ -275455,7 +275455,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L5",
+      "source_location": "L6",
       "target": "server_user_input_form_isrecord",
       "weight": 1.0
     },
@@ -275466,7 +275466,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L239",
+      "source_location": "L252",
       "target": "server_user_input_form_mcpuserinputformfromschema",
       "weight": 1.0
     },
@@ -275477,7 +275477,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L115",
+      "source_location": "L116",
       "target": "server_user_input_form_metadata",
       "weight": 1.0
     },
@@ -275488,7 +275488,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L178",
+      "source_location": "L191",
       "target": "server_user_input_form_minimummcpnumberbytes",
       "weight": 1.0
     },
@@ -275499,7 +275499,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L225",
+      "source_location": "L238",
       "target": "server_user_input_form_minimummcpreplyfits",
       "weight": 1.0
     },
@@ -275510,7 +275510,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L206",
+      "source_location": "L219",
       "target": "server_user_input_form_minimummcpvaluebytes",
       "weight": 1.0
     },
@@ -275521,7 +275521,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L173",
+      "source_location": "L186",
       "target": "server_user_input_form_minmcptextlength",
       "weight": 1.0
     },
@@ -275532,7 +275532,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L17",
+      "source_location": "L18",
       "target": "server_user_input_form_numbervalue",
       "weight": 1.0
     },
@@ -275543,7 +275543,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L116",
+      "source_location": "L117",
       "target": "server_user_input_form_optionrules",
       "weight": 1.0
     },
@@ -275554,7 +275554,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L9",
+      "source_location": "L10",
       "target": "server_user_input_form_recordvalue",
       "weight": 1.0
     },
@@ -275565,7 +275565,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L13",
+      "source_location": "L14",
       "target": "server_user_input_form_stringvalue",
       "weight": 1.0
     },
@@ -275576,7 +275576,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L122",
+      "source_location": "L123",
       "target": "server_user_input_form_supportedoptions",
       "weight": 1.0
     },
@@ -275587,7 +275587,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L166",
+      "source_location": "L179",
       "target": "server_user_input_form_usablemcptext",
       "weight": 1.0
     },
@@ -275598,7 +275598,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L21",
+      "source_location": "L22",
       "target": "server_user_input_form_userinputformat",
       "weight": 1.0
     },
@@ -275609,7 +275609,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L45",
+      "source_location": "L46",
       "target": "server_user_input_form_userinputformfromschema",
       "weight": 1.0
     },
@@ -275620,7 +275620,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L25",
+      "source_location": "L26",
       "target": "server_user_input_form_userinputoptions",
       "weight": 1.0
     },
@@ -275631,7 +275631,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L307",
+      "source_location": "L320",
       "target": "server_user_input_form_validateuserinputform",
       "weight": 1.0
     },
@@ -275642,7 +275642,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L146",
+      "source_location": "L147",
       "target": "server_user_input_form_validmcpformat",
       "weight": 1.0
     },
@@ -275653,7 +275653,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L135",
+      "source_location": "L136",
       "target": "server_user_input_form_validmcpuri",
       "weight": 1.0
     },
@@ -275665,7 +275665,7 @@
       "relation": "imports_from",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L3",
+      "source_location": "L4",
       "target": "shared_contracts",
       "type_only": true,
       "weight": 1.0
@@ -275678,7 +275678,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L3",
+      "source_location": "L4",
       "target": "shared_contracts_user_input_array_limit",
       "weight": 1.0
     },
@@ -275690,7 +275690,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L3",
+      "source_location": "L4",
       "target": "shared_contracts_user_input_reply_body_limit",
       "weight": 1.0
     },
@@ -275702,7 +275702,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L3",
+      "source_location": "L4",
       "target": "shared_contracts_user_input_text_limit",
       "weight": 1.0
     },
@@ -275714,7 +275714,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L2",
+      "source_location": "L3",
       "target": "shared_contracts_userinputfield",
       "weight": 1.0
     },
@@ -275726,7 +275726,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L2",
+      "source_location": "L3",
       "target": "shared_contracts_userinputfieldoption",
       "weight": 1.0
     },
@@ -275738,7 +275738,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L2",
+      "source_location": "L3",
       "target": "shared_contracts_userinputfieldvalue",
       "weight": 1.0
     },
@@ -275750,7 +275750,7 @@
       "relation": "imports",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L2",
+      "source_location": "L3",
       "target": "shared_contracts_userinputform",
       "weight": 1.0
     },
@@ -275762,7 +275762,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L243",
+      "source_location": "L256",
       "target": "server_user_input_form_hasonlykeys",
       "weight": 1.0
     },
@@ -275774,7 +275774,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L240",
+      "source_location": "L253",
       "target": "server_user_input_form_isrecord",
       "weight": 1.0
     },
@@ -275786,7 +275786,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L304",
+      "source_location": "L317",
       "target": "server_user_input_form_minimummcpreplyfits",
       "weight": 1.0
     },
@@ -275798,7 +275798,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L280",
+      "source_location": "L293",
       "target": "server_user_input_form_minmcptextlength",
       "weight": 1.0
     },
@@ -275810,7 +275810,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L252",
+      "source_location": "L265",
       "target": "server_user_input_form_recordvalue",
       "weight": 1.0
     },
@@ -275822,7 +275822,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L259",
+      "source_location": "L272",
       "target": "server_user_input_form_supportedoptions",
       "weight": 1.0
     },
@@ -275834,7 +275834,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L274",
+      "source_location": "L287",
       "target": "server_user_input_form_usablemcptext",
       "weight": 1.0
     },
@@ -275846,7 +275846,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L248",
+      "source_location": "L261",
       "target": "server_user_input_form_userinputformfromschema",
       "weight": 1.0
     },
@@ -275858,7 +275858,7 @@
       "relation": "calls",
       "source": "server_user_input_form_minimummcpreplyfits",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L229",
+      "source_location": "L242",
       "target": "server_user_input_form_minimummcpvaluebytes",
       "weight": 1.0
     },
@@ -275870,7 +275870,7 @@
       "relation": "calls",
       "source": "server_user_input_form_minimummcpvaluebytes",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L222",
+      "source_location": "L235",
       "target": "server_user_input_form_minimummcpnumberbytes",
       "weight": 1.0
     },
@@ -275882,7 +275882,7 @@
       "relation": "calls",
       "source": "server_user_input_form_minimummcpvaluebytes",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L220",
+      "source_location": "L233",
       "target": "server_user_input_form_minmcptextlength",
       "weight": 1.0
     },
@@ -275894,7 +275894,7 @@
       "relation": "calls",
       "source": "server_user_input_form_recordvalue",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L10",
+      "source_location": "L11",
       "target": "server_user_input_form_isrecord",
       "weight": 1.0
     },
@@ -275906,7 +275906,7 @@
       "relation": "calls",
       "source": "server_user_input_form_supportedoptions",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L132",
+      "source_location": "L133",
       "target": "server_user_input_form_hasonlykeys",
       "weight": 1.0
     },
@@ -275918,7 +275918,7 @@
       "relation": "calls",
       "source": "server_user_input_form_supportedoptions",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L132",
+      "source_location": "L133",
       "target": "server_user_input_form_isrecord",
       "weight": 1.0
     },
@@ -275930,7 +275930,7 @@
       "relation": "calls",
       "source": "server_user_input_form_usablemcptext",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L167",
+      "source_location": "L180",
       "target": "server_user_input_form_validmcpformat",
       "weight": 1.0
     },
@@ -275942,7 +275942,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L47",
+      "source_location": "L48",
       "target": "server_user_input_form_isrecord",
       "weight": 1.0
     },
@@ -275954,7 +275954,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L70",
+      "source_location": "L71",
       "target": "server_user_input_form_numbervalue",
       "weight": 1.0
     },
@@ -275966,7 +275966,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L46",
+      "source_location": "L47",
       "target": "server_user_input_form_recordvalue",
       "weight": 1.0
     },
@@ -275978,7 +275978,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L57",
+      "source_location": "L58",
       "target": "server_user_input_form_stringvalue",
       "weight": 1.0
     },
@@ -275990,7 +275990,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L64",
+      "source_location": "L65",
       "target": "server_user_input_form_userinputformat",
       "weight": 1.0
     },
@@ -276002,7 +276002,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L62",
+      "source_location": "L63",
       "target": "server_user_input_form_userinputoptions",
       "weight": 1.0
     },
@@ -276014,7 +276014,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputoptions",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L38",
+      "source_location": "L39",
       "target": "server_user_input_form_recordvalue",
       "weight": 1.0
     },
@@ -276026,7 +276026,7 @@
       "relation": "calls",
       "source": "server_user_input_form_userinputoptions",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L39",
+      "source_location": "L40",
       "target": "server_user_input_form_stringvalue",
       "weight": 1.0
     },
@@ -276038,7 +276038,7 @@
       "relation": "calls",
       "source": "server_user_input_form_validateuserinputform",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L327",
+      "source_location": "L340",
       "target": "server_user_input_form_validmcpformat",
       "weight": 1.0
     },
@@ -276050,7 +276050,7 @@
       "relation": "calls",
       "source": "server_user_input_form_validmcpformat",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L162",
+      "source_location": "L175",
       "target": "server_user_input_form_validmcpuri",
       "weight": 1.0
     },
@@ -480392,7 +480392,7 @@
       "label": "fieldRules",
       "norm_label": "fieldrules",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L107"
+      "source_location": "L108"
     },
     {
       "_callable": true,
@@ -480404,7 +480404,7 @@
       "label": "hasOnlyKeys()",
       "norm_label": "hasonlykeys()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L118"
+      "source_location": "L119"
     },
     {
       "_callable": true,
@@ -480416,7 +480416,7 @@
       "label": "isRecord()",
       "norm_label": "isrecord()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L5"
+      "source_location": "L6"
     },
     {
       "_callable": true,
@@ -480428,7 +480428,7 @@
       "label": "mcpUserInputFormFromSchema()",
       "norm_label": "mcpuserinputformfromschema()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L239"
+      "source_location": "L252"
     },
     {
       "_origin": "ast",
@@ -480439,7 +480439,7 @@
       "label": "metadata",
       "norm_label": "metadata",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L115"
+      "source_location": "L116"
     },
     {
       "_callable": true,
@@ -480451,7 +480451,7 @@
       "label": "minimumMcpNumberBytes()",
       "norm_label": "minimummcpnumberbytes()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L178"
+      "source_location": "L191"
     },
     {
       "_callable": true,
@@ -480463,7 +480463,7 @@
       "label": "minimumMcpReplyFits()",
       "norm_label": "minimummcpreplyfits()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L225"
+      "source_location": "L238"
     },
     {
       "_callable": true,
@@ -480475,7 +480475,7 @@
       "label": "minimumMcpValueBytes()",
       "norm_label": "minimummcpvaluebytes()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L206"
+      "source_location": "L219"
     },
     {
       "_callable": true,
@@ -480487,7 +480487,7 @@
       "label": "minMcpTextLength()",
       "norm_label": "minmcptextlength()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L173"
+      "source_location": "L186"
     },
     {
       "_callable": true,
@@ -480499,7 +480499,7 @@
       "label": "numberValue()",
       "norm_label": "numbervalue()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L17"
+      "source_location": "L18"
     },
     {
       "_origin": "ast",
@@ -480510,7 +480510,7 @@
       "label": "optionRules",
       "norm_label": "optionrules",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L116"
+      "source_location": "L117"
     },
     {
       "_callable": true,
@@ -480522,7 +480522,7 @@
       "label": "recordValue()",
       "norm_label": "recordvalue()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L9"
+      "source_location": "L10"
     },
     {
       "_callable": true,
@@ -480534,7 +480534,7 @@
       "label": "stringValue()",
       "norm_label": "stringvalue()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L13"
+      "source_location": "L14"
     },
     {
       "_callable": true,
@@ -480546,7 +480546,7 @@
       "label": "supportedOptions()",
       "norm_label": "supportedoptions()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L122"
+      "source_location": "L123"
     },
     {
       "_callable": true,
@@ -480558,7 +480558,7 @@
       "label": "usableMcpText()",
       "norm_label": "usablemcptext()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L166"
+      "source_location": "L179"
     },
     {
       "_callable": true,
@@ -480570,7 +480570,7 @@
       "label": "userInputFormat()",
       "norm_label": "userinputformat()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L21"
+      "source_location": "L22"
     },
     {
       "_callable": true,
@@ -480582,7 +480582,7 @@
       "label": "userInputFormFromSchema()",
       "norm_label": "userinputformfromschema()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L45"
+      "source_location": "L46"
     },
     {
       "_callable": true,
@@ -480594,7 +480594,7 @@
       "label": "userInputOptions()",
       "norm_label": "userinputoptions()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L25"
+      "source_location": "L26"
     },
     {
       "_callable": true,
@@ -480606,7 +480606,7 @@
       "label": "validateUserInputForm()",
       "norm_label": "validateuserinputform()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L307"
+      "source_location": "L320"
     },
     {
       "_callable": true,
@@ -480618,7 +480618,7 @@
       "label": "validMcpFormat()",
       "norm_label": "validmcpformat()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L146"
+      "source_location": "L147"
     },
     {
       "_callable": true,
@@ -480630,7 +480630,7 @@
       "label": "validMcpUri()",
       "norm_label": "validmcpuri()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L135"
+      "source_location": "L136"
     },
     {
       "_origin": "ast",

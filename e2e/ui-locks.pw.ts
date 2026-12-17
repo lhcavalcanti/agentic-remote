@@ -64,6 +64,7 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
             options: [{ value: 'notes', label: 'Notes' }] },
           { name: 'tone', title: 'Preview tone', type: 'string', required: false, default: 'plain',
             options: [{ value: 'plain', label: 'Plain' }, { value: 'detailed', label: 'Detailed' }] },
+          { name: 'note', title: 'Optional note', type: 'string', required: false, maxLength: 0, default: '' },
         ] },
       }
       const fixture = await setupWorkspaceFixture(page, {
@@ -78,7 +79,7 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
         expect(route.request().method()).toBe('POST')
         expect(route.request().postDataJSON()).toEqual({
           answer: '',
-          wasFreeform: false, values: { factor: 1.5, copies: 2, label: '🙂' },
+          wasFreeform: false, values: { factor: 1.5, copies: 2, label: '🙂', note: '' },
         })
         session.pendingUserInput = undefined
         session.status = 'running'
@@ -106,6 +107,12 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       await toneMenu.press('Enter')
       await expect(tone).toBeFocused()
       await expect(tone).toHaveText('Leave unanswered')
+      const omit = card.getByRole('checkbox', { name: 'Leave blank defaults unanswered' })
+      await omit.press('Space')
+      await expect(omit).toBeChecked()
+      await omit.press('Space')
+      await expect(omit).not.toBeChecked()
+      await expect(omit).toBeFocused()
       await testInfo.attach('synthetic MCP form', { body: await card.screenshot(), contentType: 'image/png' })
       await card.getByRole('button', { name: 'Submit' }).click()
       await expect(card).toBeHidden()

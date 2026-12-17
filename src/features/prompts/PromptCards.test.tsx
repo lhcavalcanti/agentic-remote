@@ -273,9 +273,12 @@ describe('agent question Markdown', () => {
       values: { ...Object.fromEntries(notes.map(({ name }) => [name, text])), tail },
     })
 
-    fireEvent.click(omit)
-    expect(submit).toBeDisabled()
     fireEvent.change(screen.getByRole('textbox', { name: 'Tail' }), { target: { value: 'Short note' } })
+    omit.focus()
+    fireEvent.click(omit)
+    expect(omit).not.toBeChecked()
+    expect(omit).toHaveFocus()
+    expect(submit).toBeEnabled()
     fireEvent.click(submit)
     expect(onReply.mock.lastCall?.[0].values).toHaveProperty('blank', '')
   })

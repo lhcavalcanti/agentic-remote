@@ -647,7 +647,7 @@ export function UserInputCard({
     const oversized = mcpReply !== undefined &&
       new TextEncoder().encode(JSON.stringify(mcpReply)).byteLength > USER_INPUT_REPLY_BODY_LIMIT
     const canSubmit = validFields && !oversized
-    const canOmitBlankDefaults = mcpServer && (oversized || omitBlankDefaults) && fields.some(hasBlankDefault)
+    const canOmitBlankDefaults = mcpServer && fields.some(hasBlankDefault)
     return (
       <section className="user-input-card">
         <p className="eyebrow">Agent input</p>

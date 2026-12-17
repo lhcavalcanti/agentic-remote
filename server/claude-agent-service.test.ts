@@ -1023,6 +1023,24 @@ describe('ClaudeAgentService', () => {
     ['a required zero-length string', { ...mcpFormRequest, requestedSchema: {
       type: 'object', required: ['label'], properties: { label: { type: 'string', maxLength: 0 } },
     } }],
+    ['a required string minimum above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: { label: { type: 'string', minLength: 20_001 } },
+    } }],
+    ['a required string choice above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: {
+        label: { type: 'string', enum: ['🙂'.repeat(10_001)] },
+      },
+    } }],
+    ['a required checklist choice above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['labels'], properties: {
+        labels: { type: 'array', minItems: 2, items: { type: 'string', enum: ['Preview', '🙂'.repeat(10_001)] } },
+      },
+    } }],
+    ['a checklist default above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: {
+        labels: { type: 'array', default: ['🙂'.repeat(10_001)], items: { type: 'string', enum: ['Preview'] } },
+      },
+    } }],
   ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
     let sessionId = ''
     const native = vi.fn()
@@ -1034,6 +1052,10 @@ describe('ClaudeAgentService', () => {
     const events: unknown[] = []
     service.on('event', (event) => events.push(event))
     await service.sendMessage(sessionId, 'Read the preview.')
+    await vi.waitFor(() => {
+      expect(Boolean(service.getSession(sessionId)?.pendingUserInput) || native.mock.calls.length > 0).toBe(true)
+    })
+    expect(Boolean(service.getSession(sessionId)?.pendingUserInput)).toBe(false)
     await waitForIdle(service, sessionId)
     expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'decline' })
     expect(events).toContainEqual(expect.objectContaining({ type: 'error', sessionId, message: expect.stringMatching(/unsupported/i) }))

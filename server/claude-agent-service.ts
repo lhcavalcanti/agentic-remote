@@ -2444,7 +2444,7 @@ export class ClaudeAgentService
       const values = input.values
       try {
         if (!values) throw new Error('Structured elicitation values are required')
-        validateUserInputForm(pending.form, values)
+        validateUserInputForm(pending.form, values, { codePointLimits: true })
       } catch (error) {
         throw Object.assign(error instanceof Error ? error : new Error('Invalid elicitation response'), { statusCode: 400 })
       }

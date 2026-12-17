@@ -7,6 +7,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
 import { remarkSafeBreaks } from '../../remark-safe-breaks'
+import { USER_INPUT_TEXT_LIMIT } from '../../../shared/contracts'
 import type {
   PendingPermission,
   PendingUserInput,
@@ -195,7 +196,10 @@ export function UserInputFieldControl({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const limitId = useId()
-  const limitHint = codePointLimits && field.type === 'string' ? characterLimitHint(field) : undefined
+  const overReplyLimit = codePointLimits && typeof value === 'string' && value.length > USER_INPUT_TEXT_LIMIT
+  const limitHint = overReplyLimit
+    ? 'Shorten this answer to fit the reply limit.'
+    : codePointLimits && field.type === 'string' ? characterLimitHint(field) : undefined
   const requiredMark = field.required ? ' *' : ''
   const options = field.options || []
   const selectedIndex =
@@ -502,6 +506,7 @@ export function UserInputFieldControl({
       </span>
       <input
         aria-describedby={limitHint ? limitId : undefined}
+        aria-invalid={overReplyLimit || undefined}
         aria-label={field.title}
         disabled={disabled}
         max={field.maximum}
@@ -612,11 +617,13 @@ export function UserInputCard({
     const canSubmit = request.form.fields.every((field) => {
       const value = submittedValue(field)
       if (mcpServer && typeof value === 'string') {
+        if (value.length > USER_INPUT_TEXT_LIMIT) return false
         const length = Array.from(value).length
         if (length < (field.minLength ?? 0) || length > (field.maxLength ?? Infinity)) return false
       }
       if (mcpServer && Array.isArray(value)) {
-        return value.length >= (field.minItems ?? 0) && value.length <= (field.maxItems ?? Infinity)
+        return value.length >= (field.minItems ?? 0) && value.length <= (field.maxItems ?? Infinity) &&
+          value.every((entry) => entry.length <= USER_INPUT_TEXT_LIMIT)
       }
       return !field.required || userInputFieldHasValue(field, value)
     })

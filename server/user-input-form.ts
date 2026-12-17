@@ -1,5 +1,5 @@
 import type { UserInputField, UserInputFieldOption, UserInputFieldValue, UserInputForm } from '../shared/contracts.js'
-import { USER_INPUT_ARRAY_LIMIT } from '../shared/contracts.js'
+import { USER_INPUT_ARRAY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../shared/contracts.js'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -145,10 +145,15 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
   if (!form) return undefined
   for (const field of form.fields) {
     const raw = recordValue(properties[field.name])
+    const initial = field.default
     if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
         !hasOnlyKeys(raw, ['type', 'default', ...metadata, ...fieldRules[field.type]])) return undefined
+    if (field.options?.some(({ value }) => value.length > USER_INPUT_TEXT_LIMIT) ||
+        (typeof initial === 'string' && initial.length > USER_INPUT_TEXT_LIMIT) ||
+        (Array.isArray(initial) && initial.some((value) => value.length > USER_INPUT_TEXT_LIMIT))) return undefined
     if (field.type === 'string' && (
       (field.required && field.maxLength === 0) ||
+      (field.minLength ?? 0) > USER_INPUT_TEXT_LIMIT ||
       (raw.format !== undefined && (!field.format || field.format === 'date-time')) ||
       !supportedOptions(raw, field.options)
     )) return undefined
@@ -172,7 +177,11 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
   return form
 }
 
-export function validateUserInputForm(form: UserInputForm, values: Record<string, UserInputFieldValue>): void {
+export function validateUserInputForm(
+  form: UserInputForm,
+  values: Record<string, UserInputFieldValue>,
+  { codePointLimits = false }: { codePointLimits?: boolean } = {},
+): void {
   const fields = new Map(form.fields.map((field) => [field.name, field]))
   for (const name of Object.keys(values)) {
     if (!fields.has(name)) throw new Error(`Unknown elicitation field: ${name}`)
@@ -188,7 +197,7 @@ export function validateUserInputForm(form: UserInputForm, values: Record<string
     const invalid = () => new Error(`Invalid value for elicitation field: ${field.title}`)
     if (field.type === 'string') {
       if (typeof value !== 'string' || (options && !options.has(value))) throw invalid()
-      const length = Array.from(value).length
+      const length = codePointLimits ? Array.from(value).length : value.length
       if (field.minLength !== undefined && length < field.minLength) throw new Error(`Elicitation field is too short: ${field.title}`)
       if (field.maxLength !== undefined && length > field.maxLength) throw new Error(`Elicitation field is too long: ${field.title}`)
     } else if (field.type === 'array') {

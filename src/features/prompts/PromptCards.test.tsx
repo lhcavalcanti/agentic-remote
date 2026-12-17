@@ -194,4 +194,27 @@ describe('agent question Markdown', () => {
     expect(onReply.mock.calls[0]?.[0].values.second).toBe(second)
     expect(onReply).toHaveBeenCalledOnce()
   })
+
+  it('explains why an MCP text value over the reply limit cannot be submitted', () => {
+    const onReply = vi.fn()
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields: [
+        { name: 'note', title: 'Preview note', type: 'string', required: true, maxLength: 15_000 },
+      ] },
+    }} disabled={false} onReply={onReply} />)
+    const note = screen.getByRole('textbox', { name: 'Preview note' })
+    const submit = screen.getByRole('button', { name: 'Submit' })
+    const fits = '🙂'.repeat(10_000)
+    fireEvent.change(note, { target: { value: `${fits}🙂` } })
+    expect(submit).toBeDisabled()
+    expect(note).toHaveAccessibleDescription(/shorten.*reply limit/i)
+    fireEvent.submit(note.closest('form')!)
+    expect(onReply).not.toHaveBeenCalled()
+
+    fireEvent.change(note, { target: { value: fits } })
+    expect(submit).toBeEnabled()
+    expect(note).toHaveAccessibleDescription('Use at most 15000 characters.')
+    fireEvent.click(submit)
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({ answer: '', values: { note: fits }, wasFreeform: false })
+  })
 })

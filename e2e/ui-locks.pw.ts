@@ -84,6 +84,8 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       const card = page.locator('.user-input-card')
       await expect(card.getByText(recipient, { exact: true })).toBeVisible()
       await expect(card.getByRole('img')).toHaveCount(0)
+      await expect(card.getByRole('textbox', { name: 'Short label' })).toHaveAccessibleDescription('Use exactly 1 character.')
+      await expect(card.getByText('Use exactly 1 character.')).toBeVisible()
       await assertNoHorizontalOverflow(page)
       await card.getByRole('spinbutton', { name: 'Preview scale' }).fill('1.5')
       await card.getByRole('textbox', { name: 'Short label' }).fill('🙂')

@@ -125,6 +125,16 @@ function userInputFieldHasValue(
   return true
 }
 
+function characterLimitHint({ minLength, maxLength }: UserInputField): string | undefined {
+  const characters = (count: number) => `${count} ${count === 1 ? 'character' : 'characters'}`
+  if (maxLength !== undefined) {
+    if (minLength === maxLength) return `Use exactly ${characters(maxLength)}.`
+    if (minLength) return `Use ${minLength} to ${characters(maxLength)}.`
+    return `Use at most ${characters(maxLength)}.`
+  }
+  if (minLength) return `Use at least ${characters(minLength)}.`
+}
+
 export function UserInputFieldControl({
   field,
   value,
@@ -142,6 +152,8 @@ export function UserInputFieldControl({
   const [menuOpen, setMenuOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const limitId = useId()
+  const limitHint = codePointLimits && field.type === 'string' ? characterLimitHint(field) : undefined
   const requiredMark = field.required ? ' *' : ''
   const options = field.options || []
   const selectedIndex =
@@ -364,9 +376,11 @@ export function UserInputFieldControl({
             {requiredMark}
           </strong>
           {field.description ? <small>{field.description}</small> : null}
+          {limitHint ? <small id={limitId}>{limitHint}</small> : null}
         </span>
         <div className="user-input-card__select">
           <button
+            aria-describedby={limitHint ? limitId : undefined}
             aria-expanded={menuOpen}
             aria-haspopup="listbox"
             aria-label={field.title}
@@ -442,8 +456,10 @@ export function UserInputFieldControl({
           {requiredMark}
         </strong>
         {field.description ? <small>{field.description}</small> : null}
+        {limitHint ? <small id={limitId}>{limitHint}</small> : null}
       </span>
       <input
+        aria-describedby={limitHint ? limitId : undefined}
         aria-label={field.title}
         disabled={disabled}
         max={field.maximum}

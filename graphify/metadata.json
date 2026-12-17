@@ -828,9 +828,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 299,
+  "communities": 292,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33005,
+  "edges": 33007,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -986,7 +986,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "51ad27878ee377e95cb207ad2e4561374056fd2afdf8fd3bf8875d42ceabec1e",
+    "e2e/ui-locks.pw.ts": "78fb9ea8a76edd9d6272fc406e3b6a1b314bfae6aa802c7a90089f31c30bd4fe",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1866,8 +1866,8 @@
     "src/features/background-tasks/task-order.ts": "556d47763909bbd8a86525a838155bb6abedb1f08bfe6b00a58f94c1f61ddbc0",
     "src/features/background-tasks/task-summary.ts": "23c6ec471a104c661c60c0a794c9c06484e7245bc796363caee7e6d3f4ed38f6",
     "src/features/events.ts": "53ecbfcaafc03c53f420fd0ba39e55877565c0701eb9747451deff846913a269",
-    "src/features/prompts/PromptCards.test.tsx": "5746e34abfe5119616c750493b47ee21c3159935743317ebf0980ad4778d332b",
-    "src/features/prompts/PromptCards.tsx": "a0e35c724638f8ff7ca475f25e0e68de9bfc2de003d7270b07b3406e4c97e062",
+    "src/features/prompts/PromptCards.test.tsx": "aceb3e758dd029eaccdc4688d490e09661758d5a91f3b6c374e71380d2fa1a1b",
+    "src/features/prompts/PromptCards.tsx": "dc0ef93cfc49c8fc26cc94862ca4b196099950b72ab06b4e8d55f81f0060b496",
     "src/features/registry.test.ts": "adb01b77d4785dd706992c3f015f2f5ed99a0110cd906f94299088e2d859fdb0",
     "src/features/registry.ts": "99c6cc90ad33a84b1daa11a61cf2c684959ed89fc5a1b68e7e2412a4d905135b",
     "src/held-messages.ts": "66d0aa376799d3803e54ea62c15adf7d4c5a047413b9b8f2825a3fa5a06b944b",
@@ -2063,7 +2063,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11313,
+  "nodes": 11314,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2467,23 +2467,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "34ed421d2a11687e8ada4888955fe12f682768e90d8698cfd53b941020c88604",
-    "communities.json": "d1437d3633f9b37125e5b8797ef869e10eaf4bc585edb4d3ffb390a10e0cb741",
-    "graph.html": "6598dae98c5c0dd1fd231b6765de77a6717ddda510ba431f77c02bfdd1afd8f1",
-    "graph.json": "bc57d2ac810e25ea99df8880c460333d7538fcd00e0956f87eed53f77e58c25b"
+    "GRAPH_REPORT.md": "b1d478a7e05a56e583273ccd383c654ead37dcde54f6b228172ab15a8fe751df",
+    "communities.json": "370556e03da71589bbe32ecfc4213e7e8b92569693282ee375fc1b491350148d",
+    "graph.html": "272e3b3d440843bf50d05df680d4a7faafdc58ac9c83341382408152c9d1eb14",
+    "graph.json": "b3b9dca07e1f147924d50f73de0540ce5036d9178ca30cd7acb77b699a5e01ef"
   },
   "schema_version": 1,
-  "source_commit": "da4c0080618caebe2c278d07b11ad33d8f32925e",
-  "source_fingerprint": "dcb3777ac732e32ae36bf8a9a57d8dcd9e7f1bf95dc89c4bc708184d2b85a438",
+  "source_commit": "489dfe40748f955a4976b5e326661b8c514cb5b0",
+  "source_fingerprint": "760d708adb967d4d93c2a06333729cbfd50f26308cf8e36a422a265e2414b504",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts",
-    "server/user-input-form.ts",
-    "server/user-input-reply.ts",
-    "shared/contracts.ts",
     "src/features/prompts/PromptCards.test.tsx",
-    "src/features/prompts/PromptCards.tsx",
-    "src/index.css"
+    "src/features/prompts/PromptCards.tsx"
   ]
 }

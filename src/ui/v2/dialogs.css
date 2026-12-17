@@ -353,7 +353,7 @@
   z-index: 1;
   inset-inline: 0;
   inset-block-start: calc(100% + var(--space-1));
-  max-block-size: min(8rem, 26dvh);
+  max-block-size: min(8rem, 26dvh, max(0px, calc(var(--setup-detail-room, 0px) - var(--space-1))));
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -375,10 +375,8 @@
   font-size: var(--font-size-xs);
 }
 
-@media (max-height: 520px) {
-  :root[data-ui="v2"] .new-session-dialog__detail-popover {
-    inset-block: auto calc(100% + var(--space-1));
-  }
+:root[data-ui="v2"] .new-session-dialog__detail-popover[data-above] {
+  inset-block: auto calc(100% + var(--space-1));
 }
 
 :root[data-ui="v2"] .new-session-dialog--fit .folder-picker {
@@ -406,9 +404,17 @@
   scroll-padding: var(--space-1);
 }
 
-/* Preserve three rows; short viewports can scroll the form instead. */
+/* Preserve up to three rows; short viewports can scroll the form instead. */
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list:has(> button) {
+  min-block-size: calc(var(--folder-min-rows, 1) * var(--folder-row-height) + 2 * var(--space-1) + 1px);
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list:has(> button:nth-child(2)) {
+  --folder-min-rows: 2;
+}
+
 :root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list:has(> button:nth-child(3)) {
-  min-block-size: calc(3 * var(--folder-row-height) + 2 * var(--space-1) + 1px);
+  --folder-min-rows: 3;
 }
 
 :root[data-ui="v2"] .dialog.new-session-dialog--fit .folder-picker__list > button {

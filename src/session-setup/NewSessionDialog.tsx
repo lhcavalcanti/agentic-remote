@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ChevronDown,
@@ -64,17 +64,47 @@ function SessionSetupDetail({ kind, label, value, openDetail, onDetailChange, ch
   const id = useId()
   const wrapper = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const popover = useRef<HTMLDivElement>(null)
   const expanded = openDetail === kind
   const folder = kind === 'folder'
 
+  useLayoutEffect(() => {
+    const button = trigger.current
+    const overlay = popover.current
+    const form = button?.form
+    const actions = form?.querySelector('.dialog__actions')
+    if (!expanded || !button || !overlay || !form || !actions) return
+
+    const place = () => {
+      const { top, bottom } = button.getBoundingClientRect()
+      const port = form.getBoundingClientRect()
+      // The action row bounds the space below, including in an overflowing form.
+      const above = top - port.top
+      const below = Math.min(port.bottom, actions.getBoundingClientRect().top) - bottom
+      overlay.toggleAttribute('data-above', above > below)
+      overlay.style.setProperty('--setup-detail-room', `${Math.floor(Math.max(0, above, below))}px`)
+    }
+
+    place()
+    const resize = new ResizeObserver(place)
+    for (const element of [form, button, actions]) resize.observe(element)
+    form.addEventListener('scroll', place, { passive: true })
+    return () => {
+      resize.disconnect()
+      form.removeEventListener('scroll', place)
+    }
+  }, [expanded])
+
   useEffect(() => {
     if (!expanded) return
-    const close = () => {
+    const close = (restoreFocus = true) => {
       onDetailChange(null)
-      trigger.current?.focus({ preventScroll: true })
+      if (restoreFocus) trigger.current?.focus({ preventScroll: true })
     }
     const onOutsideClick = (event: MouseEvent) => {
-      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) close()
+      if (event.target instanceof Element && !wrapper.current?.contains(event.target)) {
+        close(!event.target.closest('button, input, select, textarea, a[href], label, [tabindex]:not([tabindex="-1"])'))
+      }
     }
     const onBackdropPress = (event: MouseEvent) => {
       if (event.target !== wrapper.current?.closest('.dialog-backdrop')) return
@@ -99,7 +129,15 @@ function SessionSetupDetail({ kind, label, value, openDetail, onDetailChange, ch
   }, [expanded, onDetailChange])
 
   return (
-    <div className={`new-session-dialog__detail ${folder ? 'new-session-dialog__folder' : 'field__hint'}`} ref={wrapper}>
+    <div
+      className={`new-session-dialog__detail ${folder ? 'new-session-dialog__folder' : 'field__hint'}`}
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (expanded && next && next !== event.currentTarget.closest('.new-session-dialog') &&
+            !event.currentTarget.contains(next)) onDetailChange(null)
+      }}
+      ref={wrapper}
+    >
       <button
         aria-controls={id}
         aria-expanded={expanded}
@@ -120,6 +158,7 @@ function SessionSetupDetail({ kind, label, value, openDetail, onDetailChange, ch
         className="new-session-dialog__detail-popover"
         hidden={!expanded}
         id={id}
+        ref={popover}
         role="region"
         tabIndex={0}
       >

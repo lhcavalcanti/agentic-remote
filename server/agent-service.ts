@@ -10960,6 +10960,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!stored || this.deletedSessionIds.has(sessionId)) {
       return
     }
+    if (logChanged && this.store.terminalPlanDelivery(sessionId)) {
+      await this.observeTerminalPlan(sessionId, true)
+    }
     const now = Date.now()
     const lastCheck = this.terminalUserInputChecks.get(sessionId) || 0
     if (
@@ -11050,7 +11053,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
     const wasPlan = stored.userInputId?.startsWith(TERMINAL_PLAN_REQUEST_PREFIX)
     const livePlan = wasPlan || stored.planMode || stored.waiting || stored.status === 'running' || logChanged
-      ? await this.terminalController.pendingPlanApproval?.(sessionId, () => this.observeTerminalPlan(sessionId, logChanged))
+      ? await this.terminalController.pendingPlanApproval?.(sessionId, () => this.observeTerminalPlan(sessionId))
       : undefined
     const pending = livePlan?.card ?? await this.terminalController.pendingUserInput?.(
       sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
@@ -11103,8 +11106,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async observeTerminalPlan(sessionId: string, reclaim = false): Promise<TerminalPlanObservation> {
     const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const completed = new Set<string>()
+    const completedInLatestTurn = new Set<string>()
     const priorPlans = new Set<string>()
     let active: TerminalPlanRequest | undefined
+    let latestTurn = true
     let currentTurn = true
     let terminalEnded = false
     let ambiguous = false
@@ -11117,10 +11122,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         currentTurn = false
       }
       if (event.type === 'assistant.turn_start') {
+        latestTurn = false
         if (!currentTurn && priorPlans.size) break
         currentTurn = false
       }
-      if (event.type === 'exit_plan_mode.completed') completed.add(event.data.requestId)
+      if (event.type === 'exit_plan_mode.completed') {
+        completed.add(event.data.requestId)
+        if (latestTurn) completedInLatestTurn.add(event.data.requestId)
+      }
       if (event.type !== 'exit_plan_mode.requested') continue
       const { requestId, planContent, actions } = event.data
       if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 256 ||
@@ -11152,7 +11161,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.store.reclaimTerminalPlanDeliveries(sessionId, completed)
     }
     return {
-      active, priorPlans: [...priorPlans], terminalEnded,
+      active, priorPlans: [...priorPlans], completedInLatestTurn, terminalEnded,
       delivery: this.store.terminalPlanDelivery(sessionId, active?.id),
       deliveryLimitReached: this.store.terminalPlanDeliveryLimitReached(sessionId),
     }

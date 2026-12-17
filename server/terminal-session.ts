@@ -141,6 +141,7 @@ export interface TerminalPlanRequest {
 export interface TerminalPlanObservation {
   active?: TerminalPlanRequest
   priorPlans: readonly string[]
+  completedInLatestTurn: ReadonlySet<string>
   terminalEnded: boolean
   delivery?: TerminalPlanDelivery
   deliveryLimitReached: boolean
@@ -1224,9 +1225,11 @@ export class TmuxTerminalSessionController
       if (sameOwner) previous.cleared = true
       return undefined
     }
-    const { active: request, priorPlans, terminalEnded, delivery, deliveryLimitReached } = await read()
+    const { active: request, priorPlans, completedInLatestTurn, terminalEnded, delivery, deliveryLimitReached } = await read()
     if (!request) {
-      if (!outline || (terminalEnded && sameOwner && !previous.cleared && previous.frameId === frame?.id)) return undefined
+      const completedRepaint = sameOwner && previous.frameId === frame?.id &&
+        (completedInLatestTurn.has(previous.request.id) || (terminalEnded && !previous.cleared))
+      if (!outline || completedRepaint) return undefined
       return { card: terminalPlanCard(
         terminalPermissionId([owner, frame?.id ?? outline.heading, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
       ) }
@@ -5496,10 +5499,21 @@ function readTerminalPlanFrame(pane: string) {
   const raw = terminalControlLines(pane)
   const lines = raw.map(stripOuterFrameEdge)
   const start = raw.findLastIndex((line) => /^\s*╭─+╮\s*$/u.test(line))
+  const hasSidewalls = (line: string) => /^\s*│.*│\s*$/u.test(line)
+  if (start < 0) {
+    const first = raw.findIndex((line) => line.trim())
+    const heading = lines[first]
+    const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
+    if (!heading || !planMenuHeading.test(heading) || footer <= first ||
+        !/^\s*╰─+╯\s*$/u.test(raw.at(-1) ?? '') || !raw.slice(first, -1).every(hasSidewalls) ||
+        !PERMISSION_MENU_FOOTER.test(lines.slice(footer, -1).filter(Boolean).join(' '))) return undefined
+    // The remaining dialog identifies a handoff, not a frame safe for keys.
+    return { raw, lines, heading, frame: undefined }
+  }
   const heading = lines[start + 1]
-  if (start < 0 || !heading || !planMenuHeading.test(heading)) return undefined
+  if (!heading || !planMenuHeading.test(heading)) return undefined
   const frame = activeBottomFrame(raw, start + 1)
-  if (!frame && !raw.slice(start + 1).every((line) => /^\s*│.*│\s*$/u.test(line))) return undefined
+  if (!frame && !raw.slice(start + 1).every(hasSidewalls)) return undefined
   return { raw, lines, heading, frame }
 }
 

@@ -226,19 +226,24 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
     await setPane(readyComposer())
     await service.refreshTranscripts()
     expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    expect(service.store.terminalPlanDelivery(id, 'native-plan')).toBeUndefined()
   } finally {
     await service.stop()
   }
 })
 
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
-  'clipped unlogged footer', 'unlogged repeat of a completed plan', 'identical request after completion',
+  'clipped unlogged footer', 'clipped unlogged top border', 'clipped logged top border',
+  'unlogged repeat of a completed plan', 'identical request after completion',
   'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
   async (scenario) => {
     let pane = terminalPlanPane(scenario === 'mismatched plan' ? '# Different plan' : reviewPlan, scenario === 'ambiguous selection' ? 0 : 1)
     if (scenario === 'clipped footer') pane = pane.replace(' · esc to cancel', '')
     if (scenario === 'clipped unlogged footer') pane = pane.split('\n').slice(0, -2).join('\n')
+    if (scenario === 'clipped unlogged top border' || scenario === 'clipped logged top border') {
+      pane = pane.split('\n').slice(1).join('\n')
+    }
     if (scenario === 'hidden extra row') {
       pane = pane.split('\n').flatMap((line) => line.includes('↑/↓')
         ? [`│ ${'Press Enter to confirm'.padEnd(104)} │`, `│ ${'  3. Approve all'.padEnd(104)} │`, line] : [line]).join('\n')
@@ -248,7 +253,8 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
       vi.stubEnv('FAKE_PANE_AT_ENTER', terminalPlanPane('# Different plan'))
     }
     const id = randomUUID()
-    const events = scenario === 'missing request' || scenario === 'clipped unlogged footer' ? [] : [planRequested()]
+    const events = scenario === 'missing request' || scenario === 'clipped unlogged footer' ||
+      scenario === 'clipped unlogged top border' ? [] : [planRequested()]
     if (scenario === 'unlogged repeat of a completed plan') events.push(planCompleted('native-plan'))
     if (scenario === 'identical request after completion') {
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
@@ -281,6 +287,47 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     }
   },
 )
+
+it('clears a completed terminal plan even when the same menu remains painted', async () => {
+  const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
+    events.push(planCompleted('native-plan'))
+    await setPane(terminalPlanPane(reviewPlan, 2))
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
+
+it('offers only a handoff when a later unlogged terminal plan repeats a previously bound plan', async () => {
+  const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
+    events.push(planCompleted('native-plan'), {
+      type: 'assistant.turn_start', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+      data: { turnId: 'new-turn' },
+    })
+    await setPane(terminalPlanPane(reviewPlan, 2))
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval).toMatchObject({
+      terminalState: 'review-in-terminal', actions: [],
+    })
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
 
 it('verifies a plan containing an ordered list using the native menu at the footer', async () => {
   const markdown = `${reviewPlan}\n\n1. Group the release notes.\n2. Check missing headings.`

@@ -48,6 +48,7 @@ export const uiSceneNames = [
   'v2-conversation-permission',
   'v2-conversation-mcp-permission',
   'v2-conversation-mcp-terminal-only',
+  'v2-conversation-tmux-write-permission',
   'v2-conversation-approved',
   'activity-runs',
   'activity-runs-open',
@@ -261,7 +262,9 @@ export function createUIScenes(
       const v2ConversationDensity = name === 'v2-conversation-density'
       const v2McpTerminalOnly = name === 'v2-conversation-mcp-terminal-only'
       const v2McpPermission = name === 'v2-conversation-mcp-permission' || v2McpTerminalOnly
-      const v2Permission = v2McpPermission || name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
+      const v2TmuxWrite = name === 'v2-conversation-tmux-write-permission'
+      const v2Permission = v2McpPermission || v2TmuxWrite ||
+        name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
       const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
@@ -285,16 +288,17 @@ export function createUIScenes(
         const selected = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         selected.pendingPermission = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!.pendingPermission
       }
-      if (v2McpPermission) {
+      if (v2McpPermission || v2TmuxWrite) {
         const session = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!
-        session.title = 'Review branches'
+        session.title = v2TmuxWrite ? 'Update the review report' : 'Review branches'
         session.provider = 'copilot'
         session.executionMode = 'tmux'
-        session.messages[0].content = 'I can list the branches next, once you approve the tool call.'
+        session.messages[0].content = v2TmuxWrite ? 'I can update the review report once you approve the edit.'
+          : 'I can list the branches next, once you approve the tool call.'
         session.pendingPermission = {
-          requestId: 'terminal-permission:fixture-mcp',
-          title: 'Use List branches from Source Control',
-          kind: 'mcp',
+          requestId: v2TmuxWrite ? 'terminal-permission:event:fixture-write' : 'terminal-permission:fixture-mcp',
+          title: v2TmuxWrite ? 'Edit /workspace/reviews/quarterly-report.md' : 'Use List branches from Source Control',
+          kind: v2TmuxWrite ? 'write' : 'mcp',
           options: v2McpTerminalOnly ? [] : [
             { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
             { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
@@ -607,7 +611,8 @@ export function createUIScenes(
       if (v2Permission) {
         await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
         await expect(page.getByRole('heading', {
-          name: v2McpPermission ? 'Use List branches from Source Control' : 'Allow the document validation command?',
+          name: v2TmuxWrite ? 'Edit /workspace/reviews/quarterly-report.md'
+            : v2McpPermission ? 'Use List branches from Source Control' : 'Allow the document validation command?',
         })).toBeVisible()
       } else {
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()

@@ -20,6 +20,7 @@ import type {
   ActivityKind,
 } from '../shared/contracts.js'
 import { resolveDataDirectory } from './paths.js'
+import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
 import {
@@ -615,6 +616,13 @@ function serializeSessions(sessions: Record<string, StoredSession>): Buffer[] {
           sdkAcceptedReply: _sdkAcceptedReply,
           ...publiclySafeSession
         } = session
+        // Native approvals are reconstructed from the provider journal and a fresh pane.
+        if (isNativeTerminalApproval(publiclySafeSession.pendingPermission)) {
+          if (publiclySafeSession.activity === publiclySafeSession.pendingPermission?.title) {
+            publiclySafeSession.activity = permissionActivity(publiclySafeSession.pendingPermission)
+          }
+          delete publiclySafeSession.pendingPermission
+        }
         serialized = encode(publiclySafeSession)
       } else {
         serialized = encode(session)
@@ -695,7 +703,7 @@ function cloneSession(session: StoredSession): SessionDetail {
   }
   if (restartRecovery?.state === 'waiting-permission' && detail.pendingPermission) {
     detail.status = 'waiting'
-    detail.activity = detail.pendingPermission.title
+    detail.activity = permissionActivity(detail.pendingPermission)
   }
   if (recoverySeed?.state === 'failed') {
     detail.status = 'error'
@@ -1405,7 +1413,7 @@ export class SessionStore {
         : newerTerminalDispatch
           ? 'running'
           : status
-      session.activity = session.pendingPermission?.title ||
+      session.activity = permissionActivity(session.pendingPermission) ||
         session.pendingUserInput?.question ||
         (newerTerminalDispatch ? session.activity : activity)
       if (nextRuntime) {
@@ -2829,7 +2837,7 @@ export class SessionStore {
           message.id !== admission.assistantId && message.id !== admission.userId)
         if (canBecomeIdle()) {
           session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
-          session.activity = session.pendingPermission?.title || session.pendingUserInput?.question
+          session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
         }
       }
       if (session.failedPrompt?.failedAt === admission.startedAt) session.failedPrompt = undefined
@@ -2853,7 +2861,7 @@ export class SessionStore {
       assistant.content = failure?.message || 'Not sent: the session service stopped before provider dispatch.'
       if (canBecomeIdle()) {
         session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
-        session.activity = session.pendingPermission?.title || session.pendingUserInput?.question
+        session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
       }
       if (!session.failedPrompt) {
         const failedAt = new Date(Math.max(
@@ -2885,7 +2893,7 @@ export class SessionStore {
       session.sdkQueueAdmission = undefined
       if (canBecomeIdle()) {
         session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'error'
-        session.activity = session.pendingPermission?.title || session.pendingUserInput?.question
+        session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
       }
     }, (session) => session.sdkQueueAdmission?.assistantId === assistantId)
   }
@@ -3001,7 +3009,7 @@ export class SessionStore {
       stored.queueDispatchAt = undefined
       stored.foregroundTurnActive = false
       stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting' : 'idle'
-      stored.activity = stored.pendingPermission?.title || stored.pendingUserInput?.question
+      stored.activity = permissionActivity(stored.pendingPermission) || stored.pendingUserInput?.question
     })
   }
 
@@ -3276,7 +3284,7 @@ export class SessionStore {
       session.recoveryResend = undefined
       if (session.status === 'error') {
         session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
-        session.activity = session.pendingPermission?.title || session.pendingUserInput?.question
+        session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
       }
     })
   }
@@ -3718,7 +3726,7 @@ export class SessionStore {
         session.status = session.pendingPermission || session.pendingUserInput
           ? 'waiting'
           : next.status
-        session.activity = session.pendingPermission?.title ||
+        session.activity = permissionActivity(session.pendingPermission) ||
           session.pendingUserInput?.question ||
           next.activity
       }

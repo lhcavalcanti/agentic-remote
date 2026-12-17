@@ -13,6 +13,7 @@ import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
 import { SessionStore } from './session-store.js'
 import { parseTerminalPermission, TmuxTerminalSessionController } from './terminal-session.js'
+import { terminalApprovalFixtures, terminalApprovalPane } from './terminal-approval-fixtures.js'
 import { mcpPermissionPane, readyComposer } from './terminal-test-fixtures.js'
 import { launchTmuxSocket, tmuxSockets, tmuxTarget } from './tmux-socket-routing.js'
 
@@ -145,6 +146,377 @@ async function fakePermission(pane: string) {
   })
   return { controller, setPane, keys, owner }
 }
+
+function fakePermissionService(root: string, controller: TmuxTerminalSessionController, sessionId: string, events: SessionEvent[]) {
+  const client: CopilotClientLike = {
+    start: async () => {}, stop: async () => [],
+    listSessions: async () => [], deleteSession: async () => {},
+    createSession: async () => { throw new Error('SDK session was created') },
+    resumeSession: async () => { throw new Error('SDK session was resumed') },
+    rpc: {
+      commands: { list: async () => ({ commands: [] }) },
+      models: { list: async () => ({ models: [{ id: 'fixture', name: 'Fixture', capabilities: {} }] }) },
+    },
+  }
+  return new AgentService(
+    new SessionStore(path.join(root, 'state')), client,
+    async () => [{ id: sessionId, cwd: root, updatedAt: new Date().toISOString(), title: 'Review fixture' }],
+    async () => {}, async () => events, async () => String(events.length), controller,
+    async () => undefined, async () => undefined,
+  )
+}
+
+it.each(terminalApprovalFixtures)('binds native $name to its event and never selects a broader approval', async (fixture) => {
+  const pane = terminalApprovalPane(fixture)
+  const { controller, keys, setPane } = await fakePermission(pane)
+  const sessionId = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(roots.at(-1)!, controller, sessionId, events)
+  try {
+    await service.start()
+    const request = service.getSession(sessionId)?.pendingPermission
+    expect(request).toMatchObject({
+      title: fixture.title,
+      options: [
+        { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+      ],
+    })
+    const yes = fixture.choices.indexOf('Yes') + 1
+    vi.stubEnv('FAKE_MOVED_PANE', terminalApprovalPane(fixture, yes))
+    const reply = service.replyPermission(sessionId, request!.requestId, 'terminal:allow')
+    const observed = reply.catch((error: unknown) => error)
+    try {
+      await vi.waitFor(async () => expect(await keys()).toEqual(yes === 1 ? [['Enter']] : [['Down'], ['Enter']]))
+      events.push({
+        type: 'permission.completed', id: 'done', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { requestId: 'native', result: { kind: 'approved' } },
+      })
+      expect((await reply).pendingPermission).toBeUndefined()
+    } finally { await observed }
+    // The test intentionally leaves the answered dialog on screen.
+    await setPane(pane)
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+  } finally { await service.stop() }
+})
+
+it.each(['wrong path', 'different edit at the same path', 'literal trailing diff border', 'composer', 'clipped footer'] as const)(
+  'shows a terminal-only card when a pending approval has a %s pane', async (scenario) => {
+  const edited = scenario === 'different edit at the same path' || scenario === 'literal trailing diff border'
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === (edited ? 'edit' : 'read'))!
+  const pane = terminalApprovalPane(fixture)
+  const visible = scenario === 'wrong path' ? pane.replace('/workspace/report.md', '/workspace/other.md')
+    : scenario === 'different edit at the same path' ? pane.replace('\u00a0\u00a0new', '\u00a0\u00a0other edit')
+      : scenario === 'literal trailing diff border' ? pane.replace('\u00a0\u00a0new', '\u00a0\u00a0new│')
+      : scenario === 'composer' ? `${pane}\n${readyComposer()}` : pane.replace('· esc to cancel', '')
+  const { controller, keys } = await fakePermission(visible)
+  const id = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const request = service.getSession(id)?.pendingPermission
+    expect(request).toMatchObject({ title: fixture.title, answerInTerminal: true, options: [] })
+    await expect(service.replyPermission(id, request!.requestId, 'terminal:allow')).rejects.toThrow(/terminal/u)
+    await expect(service.cancel(id)).rejects.toThrow(/terminal/u)
+    expect(await keys()).toEqual([])
+  } finally { await service.stop() }
+})
+
+it.each(['closed frame', 'missing corner', 'wrapped footer', 'only controls', 'only footer'] as const)(
+  'does not send generic Escape into a clipped native approval (%s)', async (clip) => {
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane(fixture)
+    const rows = pane.split('\n')
+    let visible = pane.replace('· esc to cancel', '')
+    if (clip === 'missing corner') visible = visible.split('\n').slice(0, -1).join('\n')
+    if (clip === 'wrapped footer' || clip === 'only controls' || clip === 'only footer') {
+      visible = [
+        ...rows.slice(clip === 'only footer' ? -2 : clip === 'only controls' ? -5 : 0, -2),
+        '│ ↑/↓ to navigate · enter to select · esc to │',
+        '│ can',
+      ].join('\n')
+    }
+    const { controller, keys } = await fakePermission(visible)
+    await expect(controller.cancel('fixture')).rejects.toThrow(/answer it in the terminal/iu)
+    expect(await keys()).toEqual([])
+  },
+)
+
+it.each(['open frame', 'without corners', 'closed frame', 'interrupt text in body'] as const)(
+  'does not interrupt a clipped approval body before its event arrives (%s)', async (clip) => {
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane(clip === 'interrupt text in body'
+      ? { ...fixture, body: ['Working - esc interrupt'] }
+      : fixture).split('\n')
+    const firstOption = pane.findIndex((row) => row.includes('❯ 1.'))
+    const body = pane.slice(clip === 'without corners' ? 1 : 0, firstOption)
+    if (clip === 'closed frame') body.push(pane.at(-1)!)
+    const { controller, keys } = await fakePermission(body.join('\n'))
+    const turnOpen = vi.fn(async () => true)
+    await expect(controller.cancel('fixture', { turnOpen })).rejects.toThrow(/answer it in the terminal/iu)
+    expect(await keys()).toEqual([])
+    expect(turnOpen).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  ['prose', ['Press Enter to confirm and Esc to close the example dialog.']],
+  ['split prose', ['The example screenshot says Enter to confirm.', 'Esc to close the sample view.']],
+  ['footer-shaped text', ['❯ Example picker item', '↑/↓ navigate · enter confirm · esc close']],
+  ['footer-shaped text in a closed box', ['❯ Example picker item', '↑/↓ navigate · enter confirm · esc close']],
+  ['legacy footer-shaped text', ['> Example picker item', 'esc close · enter select']],
+] as const)('does not send Escape when a clipped approval body contains %s', async (label, body) => {
+  const hook = terminalApprovalFixtures.find(({ name }) => name === 'hook')!
+  const rows = terminalApprovalPane({ ...hook, body: [...body] }).split('\n')
+  const question = rows.findIndex((row) => row.includes(hook.question!))
+  const region = rows.slice(0, question)
+  if (label === 'footer-shaped text in a closed box') region.push(rows.at(-1)!)
+  const { controller, keys } = await fakePermission(region.join('\n'))
+  await expect(controller.cancel('fixture', { turnOpen: async () => true })).rejects.toThrow(/answer it in the terminal/iu)
+  expect(await keys()).toEqual([])
+})
+
+it('still interrupts unframed work when only the event log shows the turn is open', async () => {
+  const { controller, keys } = await fakePermission([
+    ' /workspace                                         Session: 0 AIC used',
+    '────────────────────────────────────────────────────────────',
+    '❯',
+    '────────────────────────────────────────────────────────────',
+    ' ◉ Working · 52.1 KiB · esc to stop',
+  ].join('\n'))
+  const turnOpen = vi.fn(async () => true)
+  await expect(controller.cancel('fixture', { turnOpen })).resolves.toBe(true)
+  expect(turnOpen).toHaveBeenCalledOnce()
+  expect(await keys()).toEqual([['-H', '03']])
+})
+
+it('keeps Stop working for a legacy shell approval with a file-operation title', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'sandbox command')!
+  const { controller, keys } = await fakePermission(terminalApprovalPane({
+    ...fixture,
+    heading: 'Update file',
+    body: ['printf fixture'],
+    question: 'Do you want to run this command?',
+    choices: ['Yes', 'No, and tell Copilot what to do differently'],
+  }))
+  await expect(controller.pendingPermission('fixture')).resolves.toMatchObject({ title: 'Update file' })
+  await expect(controller.cancel('fixture')).resolves.toBe(true)
+  expect(await keys()).toEqual([['Escape']])
+})
+
+it('dismisses the current non-approval overlay above an older approval frame', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const { controller, keys } = await fakePermission([
+    terminalApprovalPane(fixture),
+    '╭─────────────────────────────────────╮',
+    '│ Select a model                      │',
+    '│ ❯ 1. Example model                  │',
+    '│ ↑/↓ navigate · enter select · esc back │',
+    '╰─────────────────────────────────────╯',
+  ].join('\n'))
+  await expect(controller.cancel('fixture')).resolves.toBe(true)
+  expect(await keys()).toEqual([['Escape']])
+})
+
+it.each([
+  ['model', [
+    '❯ Auto                       —          —',
+    '❯  Search models…',
+    '↑/↓ to navigate · ←/→ reasoning effort · tab context window ·',
+    'recommended · enter to select · esc to cancel',
+  ]],
+  ['legacy model', [
+    ' Select a model',
+    ' > alternate-provider-model',
+    '   fixture-model',
+    ' esc close · enter select',
+  ]],
+  ['session', ['Select a session', '- session one', '↑/↓ to navigate · enter to select · esc to cancel']],
+  ['settings', ['Settings', '❯ allowedUrls (default)', '/ search · ↑/↓ navigate · tab switch scope · enter edit', 'esc close']],
+] as const)('dismisses the %s picker with unnumbered options', async (_label, rows) => {
+  const { controller, keys } = await fakePermission(rows.join('\n'))
+  await expect(controller.cancel('fixture')).resolves.toBe(true)
+  expect(await keys()).toEqual([['Escape']])
+})
+
+it.each(['Continue with the fixture report?', 'Do you want to use this tool?'])(
+  'dismisses an Ask User question with numbered Yes and No answers: %s', async (question) => {
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane({
+      ...fixture,
+      heading: 'Question',
+      body: [],
+      question,
+      choices: ['Yes', 'No'],
+    }).replace('↑/↓ to navigate · enter to select', '↑/↓ to select · enter to confirm')
+    const { controller, keys } = await fakePermission(pane)
+    await expect(controller.cancel('fixture')).resolves.toBe(true)
+    expect(await keys()).toEqual([['Escape']])
+  },
+)
+
+it.each(['form', 'working', 'native approval', 'clipped approval', 'only approval body', 'MCP approval'] as const)(
+  'only uses a form footer to dismiss the active controls: %s', async (active) => {
+    const form = ['Copilot needs information.', 'Choose a target.', 'Target:', '↑/↓ select · enter accept', '· esc cancel']
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane(fixture)
+    if (active === 'working') form.push('Working - esc interrupt')
+    if (active === 'native approval') form.push(pane)
+    if (active === 'clipped approval') form.push(pane.replace('· esc to cancel', '').split('\n').slice(0, -1).join('\n'))
+    if (active === 'only approval body') {
+      const rows = pane.split('\n')
+      form.push(rows.slice(0, rows.findIndex((row) => row.includes('❯ 1.'))).join('\n'))
+    }
+    if (active === 'MCP approval') form.push(mcpPermissionPane())
+    const { controller, keys } = await fakePermission(form.join('\n'))
+    if (active === 'form' || active === 'working') {
+      await expect(controller.cancel('fixture')).resolves.toBe(true)
+      expect(await keys()).toEqual(active === 'form' ? [['Escape']] : [['-H', '03']])
+    } else {
+      await expect(controller.cancel('fixture', { turnOpen: async () => true })).rejects.toThrow(/answer it in the terminal/iu)
+      expect(await keys()).toEqual([])
+    }
+  },
+)
+
+it.each(['form with boxed field', 'hook body', 'hook body without top border'] as const)(
+  'distinguishes top-level form controls from matching text inside a box: %s', async (active) => {
+    const form = ['Copilot needs information.', 'Choose a target.', 'Target:']
+    if (active === 'form with boxed field') {
+      form.push('╭────────╮', '│ value  │', '╰────────╯', 'enter accept · tab next · esc cancel')
+    } else {
+      form.push('enter accept · esc cancel')
+      const hook = terminalApprovalFixtures.find(({ name }) => name === 'hook')!
+      const rows = terminalApprovalPane({
+        ...hook,
+        body: ['enter accept · tab next', '· esc cancel'],
+      }).split('\n')
+      form.push(...rows.slice(active === 'hook body' ? 0 : 1, rows.findIndex((row) => row.includes(hook.question!))))
+    }
+    const { controller, keys } = await fakePermission(form.join('\n'))
+    if (active === 'form with boxed field') {
+      await expect(controller.cancel('fixture')).resolves.toBe(true)
+      expect(await keys()).toEqual([['Escape']])
+    } else {
+      await expect(controller.cancel('fixture', { turnOpen: async () => true })).rejects.toThrow(/answer it in the terminal/iu)
+      expect(await keys()).toEqual([])
+    }
+  },
+)
+
+it('keeps native card text in the live snapshot only and the same ID when it clips', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const pane = terminalApprovalPane(fixture)
+  const { controller, keys, setPane } = await fakePermission(pane)
+  const root = roots.at(-1)!
+  const id = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(root, controller, id, events)
+  try {
+    await service.start()
+    const request = service.getSession(id)?.pendingPermission
+    expect(request?.title).toBe(fixture.title)
+    const disk = JSON.parse(await readFile(path.join(root, 'state', 'state.json'), 'utf8'))
+    expect(disk.sessions[id].pendingPermission).toBeUndefined()
+    expect(disk.sessions[id].activity ?? '').not.toContain('example.invalid')
+    await setPane(pane.replace('· esc to cancel', ''))
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingPermission).toMatchObject({
+      requestId: request!.requestId, answerInTerminal: true, options: [],
+    })
+    await setPane(pane)
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingPermission).toEqual(request)
+    expect(await keys()).toEqual([])
+  } finally { await service.stop() }
+})
+
+it.each(['pane', 'choices'] as const)('does not reuse a native card after its %s changes', async (change) => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const { controller, setPane, keys, owner } = await fakePermission(terminalApprovalPane(fixture))
+  const read = async () => [{ ...fixture.request, requestId: 'native' }]
+  const request = await controller.pendingPermission('fixture', read)
+  expect(request?.options.length).toBe(2)
+  if (change === 'pane') {
+    owner.mockResolvedValue({ pid: 123, rootPid: 42, target: tmuxTarget('%2', 'managed-test') })
+  } else {
+    await setPane(terminalApprovalPane({ ...fixture, choices: [fixture.choices[1], fixture.choices[0], fixture.choices[2]] }))
+  }
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', read)).rejects.toThrow(/no longer active/u)
+  expect(await keys()).toEqual([])
+})
+
+it.each(['repeated path spaces', 'truncated command title'] as const)('does not expose keys when the title has %s', async (variant) => {
+  const name = variant === 'repeated path spaces' ? 'read' : 'sandbox command'
+  const fixture = terminalApprovalFixtures.find((item) => item.name === name)!
+  const pathRequest = variant === 'repeated path spaces'
+  const original = pathRequest ? '/workspace/report.md' : 'printf fixture'
+  const replacement = pathRequest ? '/workspace/report  draft.md' : `printf ${'fixture'.repeat(60)}`
+  const permissionRequest = fixture.request.permissionRequest
+  const data = {
+    ...fixture.request,
+    permissionRequest: permissionRequest.kind === 'read' ? { ...permissionRequest, path: replacement }
+      : permissionRequest.kind === 'shell' ? { ...permissionRequest, fullCommandText: replacement } : permissionRequest,
+    requestId: 'native',
+  }
+  const { controller, keys } = await fakePermission(terminalApprovalPane(fixture).replace(original, replacement))
+  const request = await controller.pendingPermission('fixture', async () => [data])
+  expect(request).toMatchObject({ answerInTerminal: true, options: [] })
+  expect(await keys()).toEqual([])
+})
+
+it('denies a verified URL request only after the pane and event are rechecked', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const { controller, keys, setPane } = await fakePermission(terminalApprovalPane(fixture))
+  const id = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const request = service.getSession(id)?.pendingPermission
+    expect(request?.options.length).toBe(2)
+    await setPane(terminalApprovalPane(fixture).replace('https://example.invalid/report', 'https://example.invalid/other'))
+    await expect(service.replyPermission(id, request!.requestId, 'terminal:stop')).rejects.toThrow(/no longer active/u)
+    expect(await keys()).toEqual([])
+    await setPane(terminalApprovalPane(fixture))
+    const stop = service.replyPermission(id, request!.requestId, 'terminal:stop')
+    const observed = stop.catch((error: unknown) => error)
+    try {
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+      events.push({
+        type: 'permission.completed', id: 'done', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { requestId: 'native', result: { kind: 'cancelled' } },
+      })
+
+      expect((await stop).pendingPermission).toBeUndefined()
+    } finally { await observed }
+  } finally { await service.stop() }
+})
+
+it('does not turn a verified policy-wide approval into Allow once', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const pane = terminalApprovalPane({ ...fixture, choices: fixture.choices.filter((choice) => choice !== 'Yes') })
+  const { controller, keys } = await fakePermission(pane)
+  const read = async () => [{ ...fixture.request, requestId: 'native' }]
+  const request = await controller.pendingPermission('fixture', read)
+  expect(request?.options.map(({ optionId }) => optionId)).toEqual(['terminal:stop'])
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', read)).rejects.toThrow(/not available/u)
+  expect(await keys()).toEqual([])
+})
 
 it.each([3, 4, 5])('recognizes the live native %i-choice MCP permission only', (count) => {
   const pane = mcpPermissionPane(count)
@@ -431,6 +803,10 @@ it.each([
   )
   try {
     await service.start()
+    // These races drive each refresh explicitly; a timer must not consume
+    // the staged journal read or join the re-entrant refresh.
+    clearInterval(service['transcriptTimer'])
+    clearInterval(service['transcriptWakeTimer'])
     events.push({
       type: 'permission.requested', id: 'opened', parentId: null, timestamp,
       data: { requestId: native.requestId, permissionRequest: { ...native, kind: 'mcp', readOnly: true } },

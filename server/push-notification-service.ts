@@ -22,6 +22,7 @@ import {
   type NotificationPayload,
   type NotificationScope,
 } from '../shared/notifications.js'
+import { permissionActivity } from './terminal-approval-events.js'
 
 interface HubEventSource {
   on(event: 'event', listener: (event: HubEvent) => void): unknown
@@ -552,7 +553,7 @@ export class PushNotificationService {
     const action = session.pendingPermission
       ? {
           key: `${prefix}permission:${session.pendingPermission.requestId}`,
-          brief: session.pendingPermission.title,
+          brief: permissionActivity(session.pendingPermission) ?? '',
         }
       : session.pendingUserInput
         ? {

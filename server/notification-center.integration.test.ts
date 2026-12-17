@@ -87,6 +87,44 @@ describe('hub notification center', () => {
     await expect(stat(path.join(dataDirectory, 'notifications'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('keeps native approval details in the live card, not in notification records or push briefs', async () => {
+    const { runtime, sender, emit, list } = await hub('on')
+    await runtime.pushService!.subscribe({
+      endpoint: 'https://push.example.test/device', expirationTime: null,
+      keys: { p256dh: 'public', auth: 'auth' },
+    })
+    await runtime.app.ready()
+    const socket = await runtime.app.injectWS('/api/events', { headers: trusted })
+    const events: HubEvent[] = []
+    socket.on('message', (raw) => events.push(JSON.parse(String(raw)) as HubEvent))
+    try {
+      const approval = {
+        requestId: 'terminal-permission:event:fixture-fetch', title: 'Fetch https://example.invalid/private-report',
+        kind: 'url', options: [],
+      }
+      emit({ type: 'session.upserted', session: { ...session('native'), status: 'waiting', pendingPermission: approval } })
+      emit({ type: 'session.upserted', session: { ...session('sdk'), status: 'waiting',
+        pendingPermission: { requestId: 'sdk-request', title: 'Run the check?', options: [] } } })
+      expect(await list('?sessionId=native')).toEqual([
+        expect.objectContaining({ kind: 'session.needs-input', body: 'Worker · Waiting for permission' }),
+      ])
+      expect(await list('?sessionId=sdk')).toEqual([
+        expect.objectContaining({ kind: 'session.needs-input', body: 'Worker · Run the check?' }),
+      ])
+      expect(await readFile(runtime.notificationCenter!.store.statePath, 'utf8')).not.toContain('private-report')
+      await vi.waitFor(() => {
+        expect(events).toContainEqual(expect.objectContaining({
+          type: 'session.upserted', session: expect.objectContaining({ id: 'native', pendingPermission: approval }),
+        }))
+        expect(sender).toHaveBeenCalledTimes(2)
+      })
+      expect(sender.mock.calls.map(([, payload]) => JSON.parse(String(payload)))).toEqual(expect.arrayContaining([
+        expect.objectContaining({ tag: 'agentic-action-computer-native', body: 'Worker · Waiting for permission' }),
+        expect.objectContaining({ tag: 'agentic-action-computer-sdk', body: 'Worker · Run the check?' }),
+      ]))
+    } finally { socket.terminate() }
+  })
+
   it('validates bulk bounds before mutating and admits a single batch', async () => {
     const { runtime } = await hub('on')
     const store = runtime.notificationCenter!.store

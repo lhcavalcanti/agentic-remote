@@ -829,9 +829,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 284,
+  "communities": 315,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33180,
+  "edges": 33186,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1453,9 +1453,9 @@
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "7cb772fc997ab1be3632c8ad6bae9ca226ab37b3decf95b76fffb1f6cf1c7e1a",
     "server/notification-center-service.ts": "9c3bfd782ccc1234f17f3287b737d4db6c979da79c38c6dea470bf679127ed74",
-    "server/notification-center.integration.test.ts": "3809150b3be65381515fc96d28f8a84b220adabaa79aca379733d5addf8fe476",
+    "server/notification-center.integration.test.ts": "e6359522a4c69d830aebbed079b2a4ad6b9cb7a871cc49adf3f3e9b87525485f",
     "server/notification-classifier.test.ts": "b47a44cc82c64eff5db1a6da4609600f107eeb4b860f39cdc2d2bb8fe5fec547",
-    "server/notification-classifier.ts": "d6b2c0085fb4ed64d0ba6b711bed6c9c935690c59397a8a8eb4d11102a5ac41b",
+    "server/notification-classifier.ts": "eb071115121857546c31c98169ede9125fae0b8ca442b7222f5116b7a332b85b",
     "server/notification-routes.ts": "8ee691ec627588ccb4ccb2d3909848e1788170c64fffd715c75f7b89b127b3ca",
     "server/notification-scope.integration.test.ts": "9ef0280e899e478c51b21e8933ed67d0e64fa8c17064864d19f58e0412e1440f",
     "server/notification-store.test.ts": "91f77548b8765e7271a61dc564e8b7b9c17d83a8465f8d7b2c0d9cb442d59b20",
@@ -1504,7 +1504,7 @@
     "server/provider-session-service.test.ts": "9858522f1fc384034c2c737dca572e34037f0cd8be8887a5db94329ffdb0d29a",
     "server/provider-session-service.ts": "d8423a6def3e1f901c41a5c7e185c2aa24a90cc47a868c5b577867c7064bf5cc",
     "server/push-notification-service.test.ts": "cba8f5103833660380291fc3d377e7de7c4cf6441eddff372de544767a319f26",
-    "server/push-notification-service.ts": "961ff7929b2bcb5a95f152010e5b684c229a9eea8f3a89b626a766c3f924af31",
+    "server/push-notification-service.ts": "3a96c7ddd6048e1ddb2f49f15fe0a3075bb84efcdadce964d4178be7436826f5",
     "server/push-routes.test.ts": "d150b6f4a6122d23f8cd1f4acf8e7662ef0fab0496e8afbf2c860f3ce0750495",
     "server/push-routes.ts": "a997cde3a9a8f6e9e6287421625689665fb2080a3f3dc9407b36d8ce178dd5a7",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
@@ -1639,7 +1639,7 @@
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "73979f9076baceeb3fb2abe29d3f02ca08fbab38e1292b1b0cb43921b3316ccc",
-    "server/terminal-session.ts": "cdfbd0e072fd4d255c9eb4ef33a4f5d0e54ab55fe5c5f435c08ec607311e0e9c",
+    "server/terminal-session.ts": "314ea8060cfa48b8c8bb19a8f1cf88cf11e842761b955b2efdeec57c85b761da",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -1648,7 +1648,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "8a0764b7336e82cc746671b4dee9cedcb5170162e3e7730eda44bb3b519c76ee",
+    "server/tmux-socket-routing.test.ts": "ae30e7eef8a267de01c3e5012e3f1eb267341e1e1aff857df02eeadf1afbb066",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2487,17 +2487,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e73315b4613746b7523d75ca9d3faf17ab00e10695c7300798984ec2a5247455",
-    "communities.json": "18034b31cebf4bb075c966000198c7d62285b742c1968a77dec5c2396e70c012",
-    "graph.html": "c376872a59b0ecdabc159865bad1f5eeeae920cab23ff17ac76f9a4d68803bf7",
-    "graph.json": "532273d584e6af535e7a411f113a185e8eabdd0745f30a4aa829da72abc40d84"
+    "GRAPH_REPORT.md": "d8c20a97822a2e9c2519b5c9c53f6bbcffb6dcab9369bd263085cb1237f34cf3",
+    "communities.json": "59e65dfd8c57ecae5416c5bf7726d29f9366e7c9f66efb413bce9c1241212199",
+    "graph.html": "f9b413bfe0b7f057e551a13d55492a5e5ced48945d1e3104828039307fbcce90",
+    "graph.json": "ebe4318c011da7a52ee037b52fb054395c9c3f6564f9d3bf3cb1b0afac35f660"
   },
   "schema_version": 1,
-  "source_commit": "b95163e5dd5b0357690fef96fb60adb43deb9ed1",
-  "source_fingerprint": "ebd041aaaabb34c1456cb3d9b1da55a1de7b833e8e56d27efc52488b99169eb0",
+  "source_commit": "f3270df9ff42cc3a435a1663d808ca39aad71992",
+  "source_fingerprint": "90bad265cc4e0a8bf16ec43eb23f0069ce05f3c0d47f3c2dc429def5d9cba78b",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "src/features/prompts/PromptCards.tsx",
-    "src/index.css"
+    "server/notification-center.integration.test.ts",
+    "server/notification-classifier.ts",
+    "server/push-notification-service.ts",
+    "server/terminal-session.ts",
+    "server/tmux-socket-routing.test.ts"
   ]
 }

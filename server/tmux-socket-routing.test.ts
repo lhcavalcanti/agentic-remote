@@ -250,6 +250,37 @@ it.each(['closed frame', 'missing corner', 'wrapped footer', 'only controls', 'o
   },
 )
 
+it.each(['open frame', 'without corners', 'closed frame', 'interrupt text in body'] as const)(
+  'does not interrupt a clipped approval body before its event arrives (%s)', async (clip) => {
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane(clip === 'interrupt text in body'
+      ? { ...fixture, body: ['Working - esc interrupt'] }
+      : fixture).split('\n')
+    const firstOption = pane.findIndex((row) => row.includes('❯ 1.'))
+    const body = pane.slice(clip === 'without corners' ? 1 : 0, firstOption)
+    if (clip === 'closed frame') body.push(pane.at(-1)!)
+    const { controller, keys } = await fakePermission(body.join('\n'))
+    const turnOpen = vi.fn(async () => true)
+    await expect(controller.cancel('fixture', { turnOpen })).rejects.toThrow(/answer it in the terminal/iu)
+    expect(await keys()).toEqual([])
+    expect(turnOpen).not.toHaveBeenCalled()
+  },
+)
+
+it('still interrupts unframed work when only the event log shows the turn is open', async () => {
+  const { controller, keys } = await fakePermission([
+    ' /workspace                                         Session: 0 AIC used',
+    '────────────────────────────────────────────────────────────',
+    '❯',
+    '────────────────────────────────────────────────────────────',
+    ' ◉ Working · 52.1 KiB · esc to stop',
+  ].join('\n'))
+  const turnOpen = vi.fn(async () => true)
+  await expect(controller.cancel('fixture', { turnOpen })).resolves.toBe(true)
+  expect(turnOpen).toHaveBeenCalledOnce()
+  expect(await keys()).toEqual([['-H', '03']])
+})
+
 it('keeps Stop working for a legacy shell approval with a file-operation title', async () => {
   const fixture = terminalApprovalFixtures.find(({ name }) => name === 'sandbox command')!
   const { controller, keys } = await fakePermission(terminalApprovalPane({

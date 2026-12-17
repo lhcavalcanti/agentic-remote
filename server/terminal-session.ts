@@ -2069,7 +2069,8 @@ export class TmuxTerminalSessionController
         (form && formFooter !== undefined && !boxedFormFooter)
       const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
       // Even before its event is logged, an approval is not a generic overlay.
-      const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || (form && !overlay && !working))
+      const bodyOnly = !overlay && (controls.framed || /^\s*[│┃]|[│┃]\s*$/u.test(controls.rows.at(-1) ?? ''))
+      const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || bodyOnly || (form && !overlay && !working))
       if (!userInput && (terminalMcpPermissionFrame(pane) || boxedFormFooter || unverified)) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
@@ -5205,7 +5206,7 @@ function terminalBottomControlRegion(raw: string[]) {
   const bottom = raw.findLastIndex((line) => /^\s*╰[─━]*╯?\s*$/u.test(line))
   const closed = bottom >= 0 && bottom === raw.length - 1
   const start = Math.max(top, closed ? -1 : bottom) + 1
-  const framed = top >= 0 && (closed || top > bottom)
+  const framed = closed || top > bottom
   return { raw, start, framed, rows: raw.slice(start, closed ? bottom : raw.length) }
 }
 

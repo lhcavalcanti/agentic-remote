@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "c59e0f1268af540c0e724b42224616acd9738004",
+  "built_at_commit": "02ccffda4636227d8598f0519f7a498482474d68",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -275631,7 +275631,7 @@
       "relation": "contains",
       "source": "server_user_input_form",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L320",
+      "source_location": "L319",
       "target": "server_user_input_form_validateuserinputform",
       "weight": 1.0
     },
@@ -275786,7 +275786,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L317",
+      "source_location": "L316",
       "target": "server_user_input_form_minimummcpreplyfits",
       "weight": 1.0
     },
@@ -275798,7 +275798,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L293",
+      "source_location": "L292",
       "target": "server_user_input_form_minmcptextlength",
       "weight": 1.0
     },
@@ -275822,7 +275822,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L272",
+      "source_location": "L270",
       "target": "server_user_input_form_supportedoptions",
       "weight": 1.0
     },
@@ -275834,7 +275834,7 @@
       "relation": "calls",
       "source": "server_user_input_form_mcpuserinputformfromschema",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L287",
+      "source_location": "L285",
       "target": "server_user_input_form_usablemcptext",
       "weight": 1.0
     },
@@ -276038,7 +276038,7 @@
       "relation": "calls",
       "source": "server_user_input_form_validateuserinputform",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L340",
+      "source_location": "L339",
       "target": "server_user_input_form_validmcpformat",
       "weight": 1.0
     },
@@ -480606,7 +480606,7 @@
       "label": "validateUserInputForm()",
       "norm_label": "validateuserinputform()",
       "source_file": "server/user-input-form.ts",
-      "source_location": "L320"
+      "source_location": "L319"
     },
     {
       "_callable": true,

@@ -266,8 +266,6 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
     if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
         !hasOnlyKeys(raw, ['type', 'default', ...metadata, ...fieldRules[field.type]])) return undefined
     if (field.type === 'string' && (
-      (field.required && field.maxLength === 0) ||
-      (field.minLength ?? 0) > USER_INPUT_TEXT_LIMIT ||
       (raw.format !== undefined && (!field.format || field.format === 'date-time')) ||
       !supportedOptions(raw, field.options)
     )) return undefined
@@ -289,11 +287,12 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
         if (field.required) return undefined
         continue
       }
-    } else if (field.type === 'string' && field.required && (
-      minMcpTextLength(field) > (field.maxLength ?? Infinity) ||
-      (field.format === 'date' && minMcpTextLength(field) > 10)
-    )) {
-      return undefined
+    } else if (field.type === 'string') {
+      const maxLength = Math.min(field.maxLength ?? Infinity, field.format === 'date' ? 10 : USER_INPUT_TEXT_LIMIT)
+      if (minMcpTextLength(field) > maxLength) {
+        if (field.required) return undefined
+        continue
+      }
     }
     const optionValues = field.options && new Set(field.options.map(({ value }) => value))
     const initial = field.default

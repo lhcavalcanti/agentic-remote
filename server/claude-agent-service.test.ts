@@ -1206,6 +1206,14 @@ describe('ClaudeAgentService', () => {
         tone: { type: 'string', minLength: 2, enum: ['a'] },
       },
     }, [{ name: 'note' }], undefined],
+    ['optional text fields have impossible length limits', {
+      type: 'object', required: ['note'], properties: {
+        note: { type: 'string' },
+        details: { type: 'string', minLength: 20_001 },
+        start: { type: 'string', format: 'date', minLength: 11 },
+        end: { type: 'string', format: 'date', maxLength: 9 },
+      },
+    }, [{ name: 'note' }], undefined],
     ['an email choice has a quoted local part', {
       type: 'object', required: ['email'], properties: {
         email: { type: 'string', format: 'email', enum: ['"a b"@example.test', 'preview@example.test'] },

@@ -380,6 +380,7 @@ it.each([
   'shell successor projected during cleanup', 'same-ID control changes',
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
   'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
+  'continuation read sees newer successor',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -557,8 +558,9 @@ it.each([
           scenario === 'projected successor evicted before log error'
         const shellSuccessor = scenario === 'shell successor projected during cleanup'
         const endedSuccessor = scenario === 'successor ended during cleanup'
+        const newerRead = scenario === 'continuation read sees newer successor'
         if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected ||
-            shellSuccessor || endedSuccessor) {
+            shellSuccessor || endedSuccessor || newerRead) {
           let reads = 0
           let successorProjected = false
           const nextRequest: SessionEvent = {
@@ -597,6 +599,11 @@ it.each([
               }
               if (snapshot.at(-1)?.id === 'acked' && ++reads === 2) {
                 if (scenario === 'log error after acknowledgment') throw new Error('Temporary read failure')
+                if (newerRead) {
+                  await service.refreshTranscripts()
+                  events.push(nextRequest)
+                  return events.slice()
+                }
                 events.push(nextRequest)
                 await service.refreshTranscripts()
               }
@@ -621,7 +628,8 @@ it.each([
           expect(answered.status).toBe('idle')
           return
         }
-        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected || shellSuccessor) {
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected ||
+            shellSuccessor || newerRead) {
           expect(answered.status).toBe(scenario === 'log error after acknowledgment' ? 'running' : 'waiting')
           return
         }

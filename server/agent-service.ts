@@ -471,7 +471,11 @@ interface TerminalPermissionReplyState {
   repliedAt: string
   reconcilingMcpRequestId?: string
   mcpStop?: true
-  projectedPermissions?: { requestIds: readonly string[]; status?: SessionStatus }
+  projectedPermissions?: {
+    requestIds: readonly string[]
+    status?: SessionStatus
+    log?: { count: number; firstId?: string; lastId?: string }
+  }
 }
 const TRANSCRIPT_WAKE_MS = 100
 const TRANSCRIPT_SYNC_CONCURRENCY = 4
@@ -9115,14 +9119,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async terminalMcpContinuationState(sessionId: string, providerRequestId: string, since?: string) {
     const reply = this.answeredTerminalPermissions.get(sessionId)
     const projected = reply?.projectedPermissions
-    let readSucceeded = false
+    let read: { count: number; events: readonly SessionEvent[] } | undefined
     const continuation = await this.terminalContinuationState(sessionId, since, {
       providerRequestId,
-      onRead: () => { readSucceeded = true },
+      onRead: (events) => { read = { count: events.length, events } },
     })
     return (): typeof continuation => {
       const latest = reply?.projectedPermissions
-      if (!latest || (readSucceeded && latest === projected)) return continuation
+      if (!latest) return continuation
+      const log = latest.log
+      // Publication order can differ from journal order. The projection
+      // cannot override a read that contains its entire observed prefix.
+      if (read && (latest === projected || (log && log.count <= read.count &&
+          (log.count === 0 ||
+            (read.events[0]?.id === log.firstId && read.events[log.count - 1]?.id === log.lastId))))) {
+        return continuation
+      }
       if (latest.requestIds.some((requestId) => requestId !== providerRequestId)) return { status: 'waiting' }
       if (!latest.status) return continuation
       return latest.status === 'waiting' || latest.status === 'running'
@@ -10772,7 +10784,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const permissionReply = this.answeredTerminalPermissions.get(sessionId)
     if (projection && permissionReply?.projectedPermissions) {
       // The reply may outlive this session's slot in the transcript LRU.
-      permissionReply.projectedPermissions = { requestIds: projection.terminalPermissionRequestIds(), status: loggedStatus }
+      permissionReply.projectedPermissions = {
+        requestIds: projection.terminalPermissionRequestIds(), status: loggedStatus,
+        log: { count: events.length, firstId: events[0]?.id, lastId: events.at(-1)?.id },
+      }
     }
     const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later
@@ -11241,13 +11256,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async terminalContinuationState(
     sessionId: string,
     since?: string,
-    mcp?: { providerRequestId: string; onRead: () => void },
+    mcp?: { providerRequestId: string; onRead: (events: readonly SessionEvent[]) => void },
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
-      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+      const log = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, log)
       if (mcp) {
         const stillWaiting = hasOtherPendingTerminalPermission(events, mcp.providerRequestId)
-        mcp.onRead()
+        mcp.onRead(log)
         if (stillWaiting) return { status: 'waiting' }
       }
       const relevant = since

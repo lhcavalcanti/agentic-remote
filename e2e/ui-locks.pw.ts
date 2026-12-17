@@ -633,7 +633,7 @@ for (const viewport of uiViewports) {
           if (sessionsSurface) {
             await expect(page.locator('html')).toHaveAttribute('data-ui', 'v2')
             await expect(sessionsSurface).toHaveScreenshot(snapshot, lockedScreenshot)
-          } else if (name === 'v2-dialogs-new-session' || name === 'v2-dialogs-close-session-light') {
+          } else if (name.startsWith('v2-dialogs-new-session') || name === 'v2-dialogs-close-session-light') {
             const dialog = page.getByRole('dialog')
             const phoneLayout = viewport.viewport.width <= 960
             await expect(dialog).toHaveCSS('border-top-left-radius', phoneLayout ? '16px' : '12px')
@@ -1818,10 +1818,97 @@ test.describe('v2-dialogs keyboard and contrast', () => {
   })
 })
 
+for (const [width, height] of [
+  [375, 667], [390, 844], [402, 874], [1280, 720], [1366, 650], [1440, 780], [1440, 900],
+] as const) {
+  test.describe(`v2 New session fit at ${width}x${height}`, () => {
+    const phone = width < 960
+    test.use({ viewport: { width, height }, isMobile: phone, hasTouch: phone })
+    test('fits the actions and scrolls only the folder list', async ({ page, baseURL }, testInfo) => {
+      const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session-many-folders')
+      try {
+        const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        await expect(folders.getByRole('option')).toHaveCount(30)
+        const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+        await expect(create).toHaveAccessibleDescription('The session will start in /home/demo.')
+        const defaults = dialog.getByText('Defaults: fixture-model · high effort · default context · Plan mode')
+        await expect(defaults).toBeVisible()
+        await expect(defaults).toHaveCSS('white-space', 'nowrap')
+        for (const name of [
+          'Create in tmux Opens a new window that remains accessible from SSH.',
+          'Allow all permissions Runs tools without asking for individual approval.',
+        ]) {
+          const checkbox = dialog.getByRole('checkbox', { name, exact: true })
+          await expect(checkbox).toBeChecked()
+          expect((await checkbox.locator('xpath=..').boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        }
+        const geometry = await dialog.evaluate((panel) => {
+          const form = panel.querySelector('form')!
+          const list = panel.querySelector<HTMLElement>('.folder-picker__list')!
+          const row = list.querySelector('button')!.getBoundingClientRect()
+          const buttons = Array.from(form.querySelectorAll('.dialog__actions > button'), (button) => {
+            const { x, y, width, height } = button.getBoundingClientRect()
+            return { x, y, width, height }
+          })
+          const fields = Array.from(form.querySelectorAll('select'), (select) => ({
+            y: select.getBoundingClientRect().y, font: getComputedStyle(select).fontSize,
+          }))
+          const listStyle = getComputedStyle(list)
+          return {
+            panelOverflow: panel.scrollHeight - panel.clientHeight,
+            formOverflow: form.scrollHeight - form.clientHeight,
+            formHeight: form.clientHeight,
+            folderHeight: list.clientHeight,
+            folderContent: list.scrollHeight,
+            rowHeight: row.height,
+            listScrollable: ['auto', 'scroll'].includes(listStyle.overflowY),
+            formBottom: form.getBoundingClientRect().bottom,
+            buttons,
+            fields,
+          }
+        })
+        await testInfo.attach('layout measurements', { body: JSON.stringify(geometry), contentType: 'application/json' })
+        expect.soft(geometry.panelOverflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1)
+        expect.soft(geometry.formOverflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1)
+        expect.soft(geometry.folderHeight).toBeGreaterThanOrEqual(geometry.rowHeight * 3)
+        expect.soft(geometry.folderContent).toBeGreaterThan(geometry.folderHeight)
+        expect.soft(geometry.listScrollable).toBe(true)
+        expect.soft(geometry.fields[0]!.y).toBeCloseTo(geometry.fields[1]!.y, 0)
+        for (const button of geometry.buttons) {
+          expect.soft(button.y).toBeGreaterThanOrEqual(0)
+          expect.soft(button.y + button.height).toBeLessThanOrEqual(Math.min(height, geometry.formBottom) + 1)
+        }
+        if (phone) {
+          expect.soft(geometry.buttons[0]!.y).toBeCloseTo(geometry.buttons[1]!.y, 0)
+          expect.soft(geometry.fields.map(({ font }) => font)).toEqual(['16px', '16px'])
+        }
+
+        const last = folders.getByRole('option', { name: 'project-30' })
+        await folders.getByRole('option', { name: 'project-29' }).focus()
+        await page.keyboard.press('Tab')
+        await expect(last).toBeFocused()
+        const [scrollTop, formTop] = await folders.evaluate((list) => [list.scrollTop, list.closest('form')!.scrollTop])
+        expect.soft(scrollTop).toBeGreaterThan(0)
+        expect.soft(formTop).toBe(0)
+        await expect(last).toHaveCSS('outline-offset', '-2px')
+        if (width === 375) {
+          await page.keyboard.press('Enter')
+          await expect(folders).toContainText('No subfolders here.')
+          await expect(dialog.locator('.folder-picker__path')).toHaveText('/home/demo/project-30')
+          await expect(create).toHaveAccessibleDescription('The session will start in /home/demo/project-30.')
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
+
 test.describe('v2-dialogs on a narrow touch viewport', () => {
   test.use({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('puts Cancel above Create session and dismisses without submitting', async ({ page, baseURL }) => {
+  test('puts Cancel beside Create session and dismisses without submitting', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
     try {
       const dialog = page.getByRole('dialog')
@@ -1830,8 +1917,8 @@ test.describe('v2-dialogs on a narrow touch viewport', () => {
       await cancel.scrollIntoViewIfNeeded()
       const cancelBox = (await cancel.boundingBox())!
       const createBox = (await create.boundingBox())!
-      expect(cancelBox.y + cancelBox.height).toBeLessThan(createBox.y)
-      expect(cancelBox.width).toBe(createBox.width)
+      expect(cancelBox.y).toBeCloseTo(createBox.y, 0)
+      expect(cancelBox.x + cancelBox.width).toBeLessThan(createBox.x)
       await expectTouchTargets([cancel, create], { width: 44, height: 44 })
       await cancel.focus()
       await page.keyboard.press('Tab')

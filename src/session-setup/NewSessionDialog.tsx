@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   ChevronLeft,
@@ -90,6 +90,9 @@ export function NewSessionDialog({
   const [terminalBacked, setTerminalBacked] = useState(true)
   const [allowAllPermissions, setAllowAllPermissions] = useState(true)
   const [mode, setMode] = useState<'new' | 'previous'>('new')
+  const startsInId = useId()
+  const compact = uiV2 && mode === 'new'
+  const Selectors = compact ? 'div' : Fragment
   const [history, setHistory] = useState<ManagedSession[]>([])
   const [historyKey, setHistoryKey] = useState('')
   const [loadingHistory, setLoadingHistory] = useState(false)
@@ -363,8 +366,16 @@ export function NewSessionDialog({
     ? normalizedRuntimeSelection(savedDefaultRuntime, providerRuntimeModels)
     : savedDefaultRuntime
   const defaultModel = defaultRuntime?.model.trim() || ''
+  const runtimeSummary = [
+    defaultModel,
+    defaultModel && defaultRuntime?.reasoningEffort && `${defaultRuntime.reasoningEffort} effort`,
+    defaultModel && `${defaultRuntime?.contextTier.replace('_', ' ')} context`,
+    savedDefaultRuntime.mode && `${agentModeName(savedDefaultRuntime.mode, provider)} mode`,
+  ].filter(Boolean).join(' · ')
+  const unavailableReason = !selectedProvider?.available ? selectedProvider?.unavailableReason : undefined
   const submitButton = (
     <button
+      aria-describedby={compact ? startsInId : undefined}
       className={uiV2 ? 'primary-button' : 'primary-button dialog__submit'}
       disabled={
         submitting ||
@@ -392,7 +403,7 @@ export function NewSessionDialog({
 
   return (
     <DialogFrame
-      className="new-session-dialog"
+      className={compact ? 'new-session-dialog new-session-dialog--fit' : 'new-session-dialog'}
       eyebrow={uiV2 ? undefined : 'Conversation'}
       onClose={onClose}
       title={mode === 'previous' ? 'Open previous session' : uiV2 ? 'New session' : 'Choose a folder'}
@@ -422,84 +433,92 @@ export function NewSessionDialog({
             Open previous
           </button>
         </div>
-        <label className="field">
-          <span>Computer</span>
-          <select
-            className="dialog-select"
-            onChange={(event) => {
-              const nextComputerId = event.target.value
-              directoryRequest.current += 1
-              setComputerId(nextComputerId)
-              setProvider(DEFAULT_SESSION_PROVIDER)
-              setHistoryKey('')
-              setCwd(defaultSessionFolders[nextComputerId]?.trim() || '~')
-              setDirectoryListing(undefined)
-              setDirectoryComputerId(nextComputerId || undefined)
-              setLoadingDirectories(Boolean(nextComputerId))
-            }}
-            value={computerId}
-          >
-            {available.map((computer) => (
-              <option key={computer.id} value={computer.id}>
-                {computer.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {mode === 'new' ? (
+        <Selectors {...(compact ? { className: 'new-session-dialog__selectors' } : {})}>
           <label className="field">
-            <span>Agent provider</span>
+            <span>Computer</span>
             <select
-              aria-label="Agent provider"
               className="dialog-select"
-              onChange={(event) =>
-                setProvider(event.target.value as AgentProvider)
-              }
-              value={provider}
+              onChange={(event) => {
+                const nextComputerId = event.target.value
+                directoryRequest.current += 1
+                setComputerId(nextComputerId)
+                setProvider(DEFAULT_SESSION_PROVIDER)
+                setHistoryKey('')
+                setCwd(defaultSessionFolders[nextComputerId]?.trim() || '~')
+                setDirectoryListing(undefined)
+                setDirectoryComputerId(nextComputerId || undefined)
+                setLoadingDirectories(Boolean(nextComputerId))
+              }}
+              value={computerId}
             >
-              {providers.map((entry) => (
-                <option
-                  disabled={!entry.available}
-                  key={entry.id}
-                  value={entry.id}
-                >
-                  {entry.name}
-                  {entry.available ? '' : ' — unavailable'}
+              {available.map((computer) => (
+                <option key={computer.id} value={computer.id}>
+                  {computer.name}
                 </option>
               ))}
             </select>
-            {!selectedProvider?.available && selectedProvider?.unavailableReason ? (
-              <small className="field__hint">
-                {selectedProvider.unavailableReason}
-              </small>
-            ) : null}
-            {defaultModel ? (
-              <small className="field__hint">
-                New sessions use <strong>{defaultModel}</strong> with{' '}
-                {defaultRuntime?.reasoningEffort ? (
-                  <>
-                    <strong>{defaultRuntime.reasoningEffort}</strong> effort and{' '}
-                  </>
-                ) : null}
-                <strong>
-                  {defaultRuntime?.contextTier.replace('_', ' ')}
-                </strong>{' '}
-                context.
-              </small>
-            ) : null}
-            {savedDefaultRuntime.mode ? (
-              <small className="field__hint">
-                New sessions start in{' '}
-                <strong>{agentModeName(savedDefaultRuntime.mode, provider)}</strong>{' '}
-                mode.
-              </small>
-            ) : null}
-            {runtimeError ? (
-              <small className="field__hint">{runtimeError}</small>
-            ) : null}
           </label>
+          {mode === 'new' ? (
+            <label className="field">
+              <span>Agent provider</span>
+              <select
+                aria-label="Agent provider"
+                className="dialog-select"
+                onChange={(event) =>
+                  setProvider(event.target.value as AgentProvider)
+                }
+                value={provider}
+              >
+                {providers.map((entry) => (
+                  <option
+                    disabled={!entry.available}
+                    key={entry.id}
+                    value={entry.id}
+                  >
+                    {entry.name}
+                    {entry.available ? '' : ' — unavailable'}
+                  </option>
+                ))}
+              </select>
+              {!compact && unavailableReason ? (
+                <small className="field__hint">
+                  {unavailableReason}
+                </small>
+              ) : null}
+              {!compact && defaultModel ? (
+                <small className="field__hint">
+                  New sessions use <strong>{defaultModel}</strong> with{' '}
+                  {defaultRuntime?.reasoningEffort ? (
+                    <>
+                      <strong>{defaultRuntime.reasoningEffort}</strong> effort and{' '}
+                    </>
+                  ) : null}
+                  <strong>
+                    {defaultRuntime?.contextTier.replace('_', ' ')}
+                  </strong>{' '}
+                  context.
+                </small>
+              ) : null}
+              {!compact && savedDefaultRuntime.mode ? (
+                <small className="field__hint">
+                  New sessions start in{' '}
+                  <strong>{agentModeName(savedDefaultRuntime.mode, provider)}</strong>{' '}
+                  mode.
+                </small>
+              ) : null}
+              {!compact && runtimeError ? (
+                <small className="field__hint">{runtimeError}</small>
+              ) : null}
+            </label>
+          ) : null}
+        </Selectors>
+        {compact && runtimeSummary ? (
+          <p className="field__hint new-session-dialog__defaults" title={`Defaults: ${runtimeSummary}`}>
+            Defaults: {runtimeSummary}
+          </p>
         ) : null}
-        {uiV2 && mode === 'new' ? <p className="new-session-dialog__folder-label field">Folder</p> : null}
+        {compact && unavailableReason ? <p className="field__hint">{unavailableReason}</p> : null}
+        {compact && runtimeError ? <p className="field__hint" role="alert">{runtimeError}</p> : null}
         {mode === 'new' ? (
           <div className="folder-picker">
             <div className="folder-picker__toolbar">
@@ -515,8 +534,10 @@ export function NewSessionDialog({
                 <ChevronLeft size={18} />
               </button>
               <div className="folder-picker__path">
-                <Folder size={15} />
-                <strong>{directoryListing?.path || '~'}</strong>
+                <Folder aria-hidden={compact ? true : undefined} size={15} />
+                <strong title={compact ? cwd || '~' : undefined}>
+                  {compact ? cwd || '~' : directoryListing?.path || '~'}
+                </strong>
               </div>
             </div>
             <div
@@ -546,12 +567,13 @@ export function NewSessionDialog({
                 <p>No subfolders here.</p>
               )}
             </div>
-            <p className="folder-picker__hint">
+            <p className={compact ? 'visually-hidden' : 'folder-picker__hint'} id={compact ? startsInId : undefined}>
               The session will start in <strong>{cwd || '~'}</strong>.
             </p>
             {selectedProvider?.terminalBacked ? (
               <label className="tmux-session-option">
                 <input
+                  aria-label={compact ? 'Create in tmux Opens a new window that remains accessible from SSH.' : undefined}
                   checked={terminalBacked}
                   onChange={(event) => setTerminalBacked(event.target.checked)}
                   type="checkbox"
@@ -559,13 +581,14 @@ export function NewSessionDialog({
                 <span>
                   <strong>Create in tmux</strong>
                   <small>
-                    Opens a new window that remains accessible from SSH.
+                    {compact ? 'Window stays accessible from SSH.' : 'Opens a new window that remains accessible from SSH.'}
                   </small>
                 </span>
               </label>
             ) : null}
             <label className="tmux-session-option">
               <input
+                aria-label={compact ? 'Allow all permissions Runs tools without asking for individual approval.' : undefined}
                 checked={allowAllPermissions}
                 onChange={(event) =>
                   setAllowAllPermissions(event.target.checked)
@@ -575,7 +598,7 @@ export function NewSessionDialog({
               <span>
                 <strong>Allow all permissions</strong>
                 <small>
-                  Runs tools without asking for individual approval.
+                  {compact ? 'Runs tools without asking.' : 'Runs tools without asking for individual approval.'}
                 </small>
               </span>
             </label>

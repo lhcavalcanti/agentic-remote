@@ -10,7 +10,9 @@ import {
   processStartTimeMs,
 } from './active-sessions.js'
 import { hasCliCanaryProbeMarker } from './cli-canary.js'
-import { terminalApprovalPresentation, type TerminalNativeApproval } from './terminal-approval-events.js'
+import {
+  isNativeTerminalApproval, terminalApprovalPresentation, terminalEventPermissionPrefix, type TerminalNativeApproval,
+} from './terminal-approval-events.js'
 import { tmuxNotInstalled } from './tmux-errors.js'
 import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket, type TmuxLaunchScope } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
@@ -127,18 +129,20 @@ export interface TerminalMcpRequest {
 export type TerminalApprovalRequest = TerminalMcpRequest | TerminalNativeApproval
 type ReadTerminalApprovals = () => Promise<readonly TerminalApprovalRequest[]>
 
-const terminalEventPermissionPrefix = 'terminal-permission:event:'
-
 export function isEventBackedTerminalPermission(permission: PendingPermission) {
-  return permission.requestId.startsWith(terminalEventPermissionPrefix) ||
+  return isNativeTerminalApproval(permission) ||
     (permission.kind === 'mcp' && permission.requestId.startsWith('terminal-permission:'))
+}
+
+function nativeTerminalApprovalId(providerId: string): string {
+  return terminalPermissionId([providerId], terminalEventPermissionPrefix)
 }
 
 export function terminalOnlyApproval(request: TerminalNativeApproval): PendingPermission | undefined {
   const presentation = terminalApprovalPresentation(request)
   if (!presentation || request.completed) return undefined
   return {
-    requestId: terminalPermissionId(['unverified', request.requestId], terminalEventPermissionPrefix),
+    requestId: nativeTerminalApprovalId(request.requestId),
     title: terminalApprovalTitle(presentation.title),
     kind: presentation.kind,
     answerInTerminal: true,
@@ -292,6 +296,7 @@ interface TerminalApprovalBinding {
   owner: TerminalOwner
   subject: string
   providerId: string
+  advertisedFrame?: string
   completedBeforePaint: ReadonlySet<string>
   cleared?: boolean
 }
@@ -1117,13 +1122,16 @@ export class TmuxTerminalSessionController
     const pending = matches.filter(({ request }) => !request.completed)
     if (pending.length !== 1) return undefined
     const { request, dialog, subject } = pending[0]
-    const binding = {
-      owner, providerId: request.requestId,
-      subject,
-      completedBeforePaint: new Set(requests.filter((entry) => entry.completed).map((entry) => entry.requestId)),
-    }
+    const nativeRequest = 'permissionRequest' in request
     const previous = this.approvalBindings.get(sessionId)
     const sameOwner = previous && matchesTerminalOwner(previous.owner, owner)
+    const advertised = nativeRequest && previous?.providerId === request.requestId ? previous.advertisedFrame : undefined
+    if (advertised && (!sameOwner || advertised !== dialog.permission.requestId)) return undefined
+    const binding: TerminalApprovalBinding = {
+      owner, providerId: request.requestId,
+      subject, advertisedFrame: advertised ?? (nativeRequest && dialog.keyGuard ? dialog.permission.requestId : undefined),
+      completedBeforePaint: new Set(requests.filter((entry) => entry.completed).map((entry) => entry.requestId)),
+    }
     const sameSubject = sameOwner && previous.subject === binding.subject
     // Ink can leave the old frame painted after the event log advances. A
     // different provider ID needs an intervening composer or another verified
@@ -1143,8 +1151,8 @@ export class TmuxTerminalSessionController
       binding,
       permission: {
         ...dialog.permission,
-        requestId: terminalPermissionId([dialog.permission.requestId, owner, request.requestId],
-          'permissionRequest' in request ? terminalEventPermissionPrefix : undefined),
+        requestId: nativeRequest ? nativeTerminalApprovalId(request.requestId)
+          : terminalPermissionId([dialog.permission.requestId, owner, request.requestId]),
         ...(dialog.keyGuard ? {} : { options: [], answerInTerminal: true as const }),
       },
     }
@@ -1242,13 +1250,17 @@ export class TmuxTerminalSessionController
         ])
       ).stdout
       if (isEventBackedTerminalPermission(request)) {
+        const native = isNativeTerminalApproval(request)
+        const expected = this.approvalBindings.get(sessionId)
         const recheck = async () => {
           const requests = await readApprovals?.() ?? []
           if (!(await this.sameOwner(sessionId, owner))) {
             throw new Error('The terminal permission request is no longer active')
           }
           const active = this.bindTerminalApproval(sessionId, await this.captureApprovalInput(owner), owner, requests)
-          if (!active || active.permission.requestId !== request.requestId) {
+          if (!active || active.permission.requestId !== request.requestId ||
+              (native && (!expected?.advertisedFrame || expected.advertisedFrame !== active.binding.advertisedFrame ||
+                expected.providerId !== active.binding.providerId || !matchesTerminalOwner(expected.owner, active.binding.owner)))) {
             throw new Error('The terminal permission request is no longer active')
           }
           return active
@@ -2046,9 +2058,8 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
-      // An MCP dialog is answered through its event-bound permission card.
-      if (terminalMcpPermissionFrame(pane) ||
-          (readNativeApprovalMenu(pane) && !parseNonMcpTerminalPermission(pane))) {
+      // Even before its event is logged, an approval is not a generic overlay.
+      if (terminalMcpPermissionFrame(pane) || hasNativeApprovalControls(pane)) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
       if (
@@ -5174,6 +5185,50 @@ function matchMcpApproval(dialog: TerminalMcpDialog | undefined, request: Termin
   }
 }
 
+function hasNativeApprovalControls(pane: string): boolean {
+  const raw = terminalControlLines(pane)
+  const lines = raw.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
+  const footer = lines.findLastIndex((line) => /^↑\/↓\s+(?:to\s+)?navigate\b/u.test(line))
+  const choice = lines.findLastIndex((line) => /^(?:❯\s*)?\d+\.\s+(?:Yes\b|No\b)/u.test(line))
+  const frame = activeBottomFrame(raw, Math.max(footer, choice))
+  // A cut-off frame can lose a corner or the rest of its footer.
+  const clipped = footer > choice && choice >= 0 && /^\s*│/u.test(raw[choice]) &&
+    lines.slice(footer + 1).every((line) => /^(?:[╰─╯\s]*|(?:enter|esc)\b.*)$/iu.test(line))
+  if (!frame && !clipped) return false
+  const start = frame?.start ?? raw.findLastIndex((line, index) => index < choice && /^\s*╭─/u.test(line))
+  const controls = lines.slice(start + 1, frame?.end ?? lines.length)
+  const body = controls.join(' ')
+  const nativeHeading = /^(?:File operation|(?:Create|Delete|Edit|Move(?: and update)?|Update|Write) file|Read files|Read file:.*|List directory:.*|Allow path access|(?:Store(?: User| Repository)?|Curate) Memory|Run extension tool ".*"|Hook permission request)$/u
+  const nativeQuestion = /(?:Do you want to (?:use this tool|run this command outside the sandbox|read this (?:path|file)|list this directory|allow this(?: access| tool call)?|ignore the policy and fetch this URL anyway)\b|Allow Copilot to (?:store|curate) this memory\b)/u
+  const approvalChoice = controls.some((line) => /^(?:❯\s*)?\d+\.\s+(?:Yes\b|No\b)/u.test(line))
+  if (!approvalChoice) return false
+  if (nativeHeading.test(controls.find(Boolean) ?? '') || nativeQuestion.test(body)) return true
+  return /(?:^| )\d+\.\s+No\b.*\bEsc\b/u.test(body) && !parseNonMcpTerminalPermission(pane)
+}
+
+function nativeApprovalBody(lines: readonly string[]): string[] | undefined {
+  const body: string[] = []
+  let boxWidth: number | undefined
+  const heading = lines.findIndex(Boolean)
+  for (const [index, line] of lines.entries()) {
+    if (boxWidth !== undefined) {
+      if (/^╰─+╯$/u.test(line) && line.length === boxWidth) {
+        boxWidth = undefined
+      } else if (/^│(?: .* )?│$/u.test(line)) {
+        const text = stripOuterFrameEdge(line)
+        if (text) body.push(text)
+      } else {
+        return undefined
+      }
+    } else if (/^╭─+╮$/u.test(line)) {
+      boxWidth = line.length
+    } else if (line && !(index === heading + 1 && /^[─━]+$/u.test(line))) {
+      body.push(line)
+    }
+  }
+  return boxWidth === undefined ? body : undefined
+}
+
 function readNativeApprovalMenu(pane: string) {
   const raw = terminalControlLines(pane)
   const top = raw.map(stripOuterFrameEdge)
@@ -5197,8 +5252,10 @@ function readNativeApprovalMenu(pane: string) {
         index !== position + 1 || !(label === 'Yes' || /^Yes,\s/u.test(label) || label === 'No' || reject.test(label)))) {
     return undefined
   }
-  const body = top.slice(frame.start + 1, start).filter((line) =>
-    line && !/^(?:[─━]+|╭[─━]+╮|╰[─━]+╯)$/u.test(line)).map(stripOuterFrameEdge).filter(Boolean)
+  const contents = raw.slice(frame.start + 1, start)
+  if (contents.some((line) => !/^│(?: .* )?│$/u.test(line.trim()))) return undefined
+  const body = nativeApprovalBody(top.slice(frame.start + 1, start))
+  if (!body) return undefined
   return {
     body, choices, allow: yes[0]?.index, selected: selected[0],
     selectedPlainYes: yes.length === 1 && selected[0] === yes[0].index &&
@@ -5211,12 +5268,13 @@ function matchNativeApproval(menu: ReturnType<typeof readNativeApprovalMenu>, re
   if (!menu) return undefined
   const presentation = terminalApprovalPresentation(request)
   if (!presentation?.rows || !isDeepStrictEqual(presentation.rows, menu.body)) return undefined
+  const title = terminalApprovalTitle(presentation.title)
   const dialog: TerminalApprovalSelection = {
     allow: menu.allow, selected: menu.selected, selectedPlainYes: menu.selectedPlainYes,
-    keyGuard: terminalApprovalFrameGuard(menu.pane, menu.raw, menu.frame),
+    keyGuard: title === presentation.title ? terminalApprovalFrameGuard(menu.pane, menu.raw, menu.frame) : undefined,
     permission: {
       requestId: terminalPermissionId([menu.body, menu.choices]),
-      kind: presentation.kind, title: terminalApprovalTitle(presentation.title),
+      kind: presentation.kind, title,
       choiceCount: menu.choices.length,
       options: [
         ...(menu.allow === undefined ? [] : [{ optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' }]),

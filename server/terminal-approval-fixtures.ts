@@ -41,6 +41,13 @@ export const terminalApprovalFixtures: Fixture[] = [
     request: { permissionRequest: { ...write, intention: 'Edit file', diff: `${diffHeader}@@ -1 +1 @@\n-old\n+new\n` } },
   },
   {
+    name: 'delete', title: `Delete ${file}`, heading: 'Delete file',
+    question: `Do you want to delete ${file}?`,
+    body: ['report.md +0 -1', '/workspace', '1 - \u00a0\u00a0old'],
+    choices: writeMenu,
+    request: { permissionRequest: { ...write, intention: 'Delete file', diff: `${diffHeader}@@ -1 +0,0 @@\n-old\n` } },
+  },
+  {
     name: 'move', title: `Move /workspace/draft.md to ${file}`, heading: 'Move file',
     question: `Do you want to move /workspace/draft.md to ${file}?`, body: [],
     choices: writeMenu,

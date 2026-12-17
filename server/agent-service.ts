@@ -188,7 +188,7 @@ import {
   type TerminalSendOptions,
   type TerminalSessionController,
 } from './terminal-session.js'
-import { terminalApprovalPresentation } from './terminal-approval-events.js'
+import { permissionActivity, terminalApprovalPresentation } from './terminal-approval-events.js'
 import { launchTmuxSocket } from './tmux-socket-routing.js'
 import { buildRecoveryBrief } from './recovery-context.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
@@ -11205,7 +11205,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         session.pendingPermission = permission
         session.pendingUserInput = undefined
         session.status = 'waiting'
-        session.activity = permission.title
+        session.activity = permissionActivity(permission)
         return true
       })
       if (updated) this.publish(updated)

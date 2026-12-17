@@ -301,9 +301,13 @@ for (const viewport of uiViewports) {
   })
   test.describe(viewport.name, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
-    if (viewport.name !== 'foldable') {
-      test('v2 MCP terminal-only guidance preserves focused and unfocused transitions', async ({ page, baseURL }) => {
-        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation-mcp-permission')!.setup(page)
+    for (const [label, name] of [
+      ['MCP', 'v2-conversation-mcp-permission'],
+      ['tmux write', 'v2-conversation-tmux-write-permission'],
+    ] as const) {
+      if (viewport.name === 'foldable') continue
+      test(`v2 ${label} terminal-only guidance preserves focused and unfocused transitions`, async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
         try {
           const session = fixture.state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!
           const permission = session.pendingPermission!

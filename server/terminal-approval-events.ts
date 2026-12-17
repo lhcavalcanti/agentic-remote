@@ -1,7 +1,18 @@
 import type { PermissionRequestedData } from '@github/copilot-sdk'
 import path from 'node:path'
+import type { PendingPermission } from '../shared/contracts.js'
 
 export type TerminalNativeApproval = PermissionRequestedData & { completed?: boolean }
+
+export const terminalEventPermissionPrefix = 'terminal-permission:event:'
+
+export function isNativeTerminalApproval(permission: PendingPermission | undefined): boolean {
+  return permission?.requestId.startsWith(terminalEventPermissionPrefix) ?? false
+}
+
+export function permissionActivity(permission: PendingPermission | undefined): string | undefined {
+  return isNativeTerminalApproval(permission) ? 'Waiting for permission' : permission?.title
+}
 
 interface Presentation {
   kind: string
@@ -104,10 +115,13 @@ export function terminalApprovalPresentation(data: PermissionRequestedData): Pre
       const baseIntention = intention.split(':', 1)[0].trim()
       const verb = operation.get(baseIntention)
       const suffix = request.requestSandboxBypass ? ' outside the sandbox' : ''
-      const title = from ? `Move ${from} to ${file}${suffix}` : `${verb === 'edit' ? 'Edit' : 'Write'} ${file}${suffix}`
+      const unchanged = Boolean(from && edit?.before?.content === edit?.after?.content && !request.diff)
+      const action = verb ? baseIntention.replace(/ file$/u, '') : intention ? `Perform "${intention}" on` : 'Write'
+      const title = from
+        ? `Move ${from} to ${file}${unchanged ? '' : ' and update it'}${suffix}`
+        : `${action} ${file}${suffix}`
       if (!oneLine(file) || (request.resolvedPath && request.resolvedPath !== file) || request.sandboxPathGrant ||
           (request.fileEdits && !edit) || (intention === 'Move and update file' && !from)) return show(title)
-      const unchanged = Boolean(from && edit?.before?.content === edit?.after?.content && !request.diff)
       const diff = unchanged ? [] : visibleDiff(file, request.diff)
       if (!diff) return show(title)
       const heading = unchanged ? 'Move file' : from ? intention : verb ? baseIntention : intention || 'File operation'

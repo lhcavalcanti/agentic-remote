@@ -5217,8 +5217,10 @@ function isBoxedTerminalControlRegion({ framed, rows }: ReturnType<typeof termin
 
 function hasTerminalPickerItem(menu: string[]): boolean {
   const sessions = menu.findLastIndex((line) => /^Select a session:?$/iu.test(line))
+  const models = menu.findLastIndex((line) => /^Select a model:?$/iu.test(line))
   return menu.some((line) => /^❯\s+\S/u.test(line)) ||
-    (sessions >= 0 && menu.slice(sessions + 1).some((line) => /^-\s+\S/u.test(line)))
+    (sessions >= 0 && menu.slice(sessions + 1).some((line) => /^-\s+\S/u.test(line))) ||
+    (models >= 0 && menu.slice(models + 1).some((line) => /^>\s+\S/u.test(line)))
 }
 
 function hasDismissibleTerminalOverlay(region: ReturnType<typeof terminalBottomControlRegion>): boolean {
@@ -5237,7 +5239,8 @@ function hasDismissibleTerminalOverlay(region: ReturnType<typeof terminalBottomC
       tail[tail.length - 1] = `· ${tail.at(-1)}`
     }
     const hints = tail.join(' ').split(/\s*·\s*/u)
-    if (hints.length < 2 || !close.test(hints.at(-1)!) || !hints.slice(0, -1).every((part) => hint.test(part))) continue
+    if (hints.length < 2 || hints.filter((part) => close.test(part)).length !== 1 ||
+        !hints.every((part) => close.test(part) || hint.test(part))) continue
     const menu = lines.slice(0, index)
     if (!hasTerminalPickerItem(menu)) continue
     if (!boxed || (activeBottomFrame(raw, start + index) &&

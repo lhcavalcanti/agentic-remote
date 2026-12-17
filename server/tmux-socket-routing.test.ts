@@ -272,6 +272,7 @@ it.each([
   ['split prose', ['The example screenshot says Enter to confirm.', 'Esc to close the sample view.']],
   ['footer-shaped text', ['❯ Example picker item', '↑/↓ navigate · enter confirm · esc close']],
   ['footer-shaped text in a closed box', ['❯ Example picker item', '↑/↓ navigate · enter confirm · esc close']],
+  ['legacy footer-shaped text', ['> Example picker item', 'esc close · enter select']],
 ] as const)('does not send Escape when a clipped approval body contains %s', async (label, body) => {
   const hook = terminalApprovalFixtures.find(({ name }) => name === 'hook')!
   const rows = terminalApprovalPane({ ...hook, body: [...body] }).split('\n')
@@ -331,6 +332,12 @@ it.each([
     '❯  Search models…',
     '↑/↓ to navigate · ←/→ reasoning effort · tab context window ·',
     'recommended · enter to select · esc to cancel',
+  ]],
+  ['legacy model', [
+    ' Select a model',
+    ' > alternate-provider-model',
+    '   fixture-model',
+    ' esc close · enter select',
   ]],
   ['session', ['Select a session', '- session one', '↑/↓ to navigate · enter to select · esc to cancel']],
   ['settings', ['Settings', '❯ allowedUrls (default)', '/ search · ↑/↓ navigate · tab switch scope · enter edit', 'esc close']],

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "75c307b9c41737b752d799d611490663f154e6e8",
+  "built_at_commit": "5377b0070b556410797c25dc9df1b2b0b88e011a",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -255333,7 +255333,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5724",
+      "source_location": "L5727",
       "target": "server_terminal_session_afterexit",
       "weight": 1.0
     },
@@ -255344,7 +255344,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5736",
+      "source_location": "L5739",
       "target": "server_terminal_session_awaitingrelaunch",
       "weight": 1.0
     },
@@ -255421,7 +255421,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6055",
+      "source_location": "L6058",
       "target": "server_terminal_session_capturepane",
       "weight": 1.0
     },
@@ -255432,7 +255432,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6064",
+      "source_location": "L6067",
       "target": "server_terminal_session_captureterminal",
       "weight": 1.0
     },
@@ -255465,7 +255465,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5904",
+      "source_location": "L5907",
       "target": "server_terminal_session_composer_placeholders",
       "weight": 1.0
     },
@@ -255520,7 +255520,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5920",
+      "source_location": "L5923",
       "target": "server_terminal_session_composerholdsothertext",
       "weight": 1.0
     },
@@ -255531,7 +255531,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6036",
+      "source_location": "L6039",
       "target": "server_terminal_session_composerholdstext",
       "weight": 1.0
     },
@@ -255553,7 +255553,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6024",
+      "source_location": "L6027",
       "target": "server_terminal_session_composertext",
       "weight": 1.0
     },
@@ -255564,7 +255564,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6101",
+      "source_location": "L6104",
       "target": "server_terminal_session_composertookpaste",
       "weight": 1.0
     },
@@ -255597,7 +255597,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5755",
+      "source_location": "L5758",
       "target": "server_terminal_session_copilotcommand",
       "weight": 1.0
     },
@@ -255707,7 +255707,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5494",
+      "source_location": "L5497",
       "target": "server_terminal_session_findterminalwrappedtext",
       "weight": 1.0
     },
@@ -255729,7 +255729,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5604",
+      "source_location": "L5607",
       "target": "server_terminal_session_folder_trust_choices",
       "weight": 1.0
     },
@@ -255872,7 +255872,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5224",
+      "source_location": "L5226",
       "target": "server_terminal_session_hasdismissibleterminaloverlay",
       "weight": 1.0
     },
@@ -255894,7 +255894,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5579",
+      "source_location": "L5582",
       "target": "server_terminal_session_haspassiveterminalsessioninusewarning",
       "weight": 1.0
     },
@@ -255916,7 +255916,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5448",
+      "source_location": "L5451",
       "target": "server_terminal_session_hasplainpermissionselection",
       "weight": 1.0
     },
@@ -255927,7 +255927,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5453",
+      "source_location": "L5456",
       "target": "server_terminal_session_hasterminalcommandpermissionquestion",
       "weight": 1.0
     },
@@ -255993,7 +255993,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5249",
+      "source_location": "L5252",
       "target": "server_terminal_session_hasunverifiedapprovalcontrols",
       "weight": 1.0
     },
@@ -256169,7 +256169,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5606",
+      "source_location": "L5609",
       "target": "server_terminal_session_isterminalfoldertrustpermission",
       "weight": 1.0
     },
@@ -256279,7 +256279,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6254",
+      "source_location": "L6257",
       "target": "server_terminal_session_listpanetargets",
       "weight": 1.0
     },
@@ -256290,7 +256290,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5680",
+      "source_location": "L5683",
       "target": "server_terminal_session_listtmuxsessions",
       "weight": 1.0
     },
@@ -256301,7 +256301,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5652",
+      "source_location": "L5655",
       "target": "server_terminal_session_matchesrenderedfolder",
       "weight": 1.0
     },
@@ -256334,7 +256334,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5326",
+      "source_location": "L5329",
       "target": "server_terminal_session_matchnativeapproval",
       "weight": 1.0
     },
@@ -256345,7 +256345,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5268",
+      "source_location": "L5271",
       "target": "server_terminal_session_nativeapprovalbody",
       "weight": 1.0
     },
@@ -256389,7 +256389,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6012",
+      "source_location": "L6015",
       "target": "server_terminal_session_occurrences",
       "weight": 1.0
     },
@@ -256400,7 +256400,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5828",
+      "source_location": "L5831",
       "target": "server_terminal_session_paneevidencecount",
       "weight": 1.0
     },
@@ -256411,7 +256411,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5872",
+      "source_location": "L5875",
       "target": "server_terminal_session_paneshowstext",
       "weight": 1.0
     },
@@ -256488,7 +256488,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5525",
+      "source_location": "L5528",
       "target": "server_terminal_session_parseterminalsessioninuse",
       "weight": 1.0
     },
@@ -256521,7 +256521,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5991",
+      "source_location": "L5994",
       "target": "server_terminal_session_pastecouldcollapse",
       "weight": 1.0
     },
@@ -256532,7 +256532,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5989",
+      "source_location": "L5992",
       "target": "server_terminal_session_pasted_placeholders",
       "weight": 1.0
     },
@@ -256543,7 +256543,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6019",
+      "source_location": "L6022",
       "target": "server_terminal_session_pastedplaceholdercount",
       "weight": 1.0
     },
@@ -256565,7 +256565,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6304",
+      "source_location": "L6307",
       "target": "server_terminal_session_processancestors",
       "weight": 1.0
     },
@@ -256576,7 +256576,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5745",
+      "source_location": "L5748",
       "target": "server_terminal_session_processcommand",
       "weight": 1.0
     },
@@ -256587,7 +256587,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6294",
+      "source_location": "L6297",
       "target": "server_terminal_session_processisalive",
       "weight": 1.0
     },
@@ -256598,7 +256598,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5996",
+      "source_location": "L5999",
       "target": "server_terminal_session_qualifyingpastecount",
       "weight": 1.0
     },
@@ -256620,7 +256620,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5291",
+      "source_location": "L5294",
       "target": "server_terminal_session_readnativeapprovalmenu",
       "weight": 1.0
     },
@@ -256642,7 +256642,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5611",
+      "source_location": "L5614",
       "target": "server_terminal_session_readterminalfoldertrust",
       "weight": 1.0
     },
@@ -256653,7 +256653,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5357",
+      "source_location": "L5360",
       "target": "server_terminal_session_readterminalmcppermission",
       "weight": 1.0
     },
@@ -256730,7 +256730,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5712",
+      "source_location": "L5715",
       "target": "server_terminal_session_safewindowname",
       "weight": 1.0
     },
@@ -256829,7 +256829,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5415",
+      "source_location": "L5418",
       "target": "server_terminal_session_terminalapprovalframeguard",
       "weight": 1.0
     },
@@ -256961,7 +256961,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5463",
+      "source_location": "L5466",
       "target": "server_terminal_session_terminaldialogchoices",
       "weight": 1.0
     },
@@ -257016,7 +257016,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5662",
+      "source_location": "L5665",
       "target": "server_terminal_session_terminalfoldertrustpermission",
       "weight": 1.0
     },
@@ -257214,7 +257214,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5347",
+      "source_location": "L5350",
       "target": "server_terminal_session_terminalmcppermissionframe",
       "weight": 1.0
     },
@@ -257346,7 +257346,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6228",
+      "source_location": "L6231",
       "target": "server_terminal_session_tmuxtargetforpid",
       "weight": 1.0
     },
@@ -257368,7 +257368,7 @@
       "relation": "contains",
       "source": "server_terminal_session",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6190",
+      "source_location": "L6193",
       "target": "server_terminal_session_waitforcomposerpaste",
       "weight": 1.0
     },
@@ -257679,7 +257679,7 @@
       "relation": "calls",
       "source": "server_terminal_session_awaitingrelaunch",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5739",
+      "source_location": "L5742",
       "target": "server_session_scope_issessionscopelauncher",
       "weight": 1.0
     },
@@ -257691,7 +257691,7 @@
       "relation": "calls",
       "source": "server_terminal_session_awaitingrelaunch",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5738",
+      "source_location": "L5741",
       "target": "server_terminal_session_processcommand",
       "weight": 1.0
     },
@@ -257811,7 +257811,7 @@
       "relation": "calls",
       "source": "server_terminal_session_capturepane",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6056",
+      "source_location": "L6059",
       "target": "server_terminal_session_captureterminal",
       "weight": 1.0
     },
@@ -257823,7 +257823,7 @@
       "relation": "calls",
       "source": "server_terminal_session_captureterminal",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6083",
+      "source_location": "L6086",
       "target": "server_terminal_session_composerhasfocus",
       "weight": 1.0
     },
@@ -257835,7 +257835,7 @@
       "relation": "calls",
       "source": "server_terminal_session_captureterminal",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6084",
+      "source_location": "L6087",
       "target": "server_terminal_session_remembercomposerfocus",
       "weight": 1.0
     },
@@ -257847,7 +257847,7 @@
       "relation": "calls",
       "source": "server_terminal_session_captureterminal",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6085",
+      "source_location": "L6088",
       "target": "server_terminal_session_reportunrecognisedcomposerparts",
       "weight": 1.0
     },
@@ -257859,7 +257859,7 @@
       "relation": "calls",
       "source": "server_terminal_session_captureterminal",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6070",
+      "source_location": "L6073",
       "target": "server_tmux_socket_routing_exectmux",
       "weight": 1.0
     },
@@ -258051,7 +258051,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composerholdsothertext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5925",
+      "source_location": "L5928",
       "target": "server_terminal_session_composerholdstext",
       "weight": 1.0
     },
@@ -258063,7 +258063,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composerholdsothertext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5932",
+      "source_location": "L5935",
       "target": "server_terminal_session_composertext",
       "weight": 1.0
     },
@@ -258075,20 +258075,8 @@
       "relation": "calls",
       "source": "server_terminal_session_composerholdsothertext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5969",
+      "source_location": "L5972",
       "target": "server_terminal_session_occurrences",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_terminal_session_composerholdsothertext",
-      "source_file": "server/terminal-session.ts",
-      "source_location": "L5954",
-      "target": "server_terminal_session_pastecouldcollapse",
       "weight": 1.0
     },
     {
@@ -258100,6 +258088,18 @@
       "source": "server_terminal_session_composerholdsothertext",
       "source_file": "server/terminal-session.ts",
       "source_location": "L5957",
+      "target": "server_terminal_session_pastecouldcollapse",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_terminal_session_composerholdsothertext",
+      "source_file": "server/terminal-session.ts",
+      "source_location": "L5960",
       "target": "server_terminal_session_pastedplaceholdercount",
       "weight": 1.0
     },
@@ -258111,7 +258111,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composerholdsothertext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5958",
+      "source_location": "L5961",
       "target": "server_terminal_session_qualifyingpastecount",
       "weight": 1.0
     },
@@ -258123,7 +258123,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composerholdstext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6037",
+      "source_location": "L6040",
       "target": "server_terminal_session_composertext",
       "weight": 1.0
     },
@@ -258135,7 +258135,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6026",
+      "source_location": "L6029",
       "target": "server_terminal_session_composerfocuswitnessed",
       "weight": 1.0
     },
@@ -258147,7 +258147,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6028",
+      "source_location": "L6031",
       "target": "server_terminal_session_composerframetext",
       "weight": 1.0
     },
@@ -258159,7 +258159,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertookpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6139",
+      "source_location": "L6142",
       "target": "server_terminal_session_composerholdstext",
       "weight": 1.0
     },
@@ -258171,7 +258171,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertookpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6112",
+      "source_location": "L6115",
       "target": "server_terminal_session_composertext",
       "weight": 1.0
     },
@@ -258183,7 +258183,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertookpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6172",
+      "source_location": "L6175",
       "target": "server_terminal_session_occurrences",
       "weight": 1.0
     },
@@ -258195,7 +258195,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertookpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6132",
+      "source_location": "L6135",
       "target": "server_terminal_session_paneevidencecount",
       "weight": 1.0
     },
@@ -258207,7 +258207,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertookpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6121",
+      "source_location": "L6124",
       "target": "server_terminal_session_pastedplaceholdercount",
       "weight": 1.0
     },
@@ -258219,7 +258219,7 @@
       "relation": "calls",
       "source": "server_terminal_session_composertookpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6126",
+      "source_location": "L6129",
       "target": "server_terminal_session_qualifyingpastecount",
       "weight": 1.0
     },
@@ -258255,7 +258255,7 @@
       "relation": "calls",
       "source": "server_terminal_session_copilotcommand",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5760",
+      "source_location": "L5763",
       "target": "server_terminal_session_processcommand",
       "weight": 1.0
     },
@@ -258267,7 +258267,7 @@
       "relation": "calls",
       "source": "server_terminal_session_copilotcommand",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5797",
+      "source_location": "L5800",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_has",
       "weight": 1.0
     },
@@ -258576,7 +258576,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasdismissibleterminaloverlay",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5243",
+      "source_location": "L5246",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -258588,7 +258588,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasdismissibleterminaloverlay",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5242",
+      "source_location": "L5245",
       "target": "server_terminal_session_hasterminalpickeritem",
       "weight": 1.0
     },
@@ -258600,7 +258600,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasdismissibleterminaloverlay",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5229",
+      "source_location": "L5231",
       "target": "server_terminal_session_isboxedterminalcontrolregion",
       "weight": 1.0
     },
@@ -258612,7 +258612,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasdismissibleterminaloverlay",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5226",
+      "source_location": "L5228",
       "target": "server_terminal_session_normalizepermissionlabel",
       "weight": 1.0
     },
@@ -258624,7 +258624,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasdismissibleterminaloverlay",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5226",
+      "source_location": "L5228",
       "target": "server_terminal_session_stripouterframeedge",
       "weight": 1.0
     },
@@ -258648,7 +258648,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_haspassiveterminalsessioninusewarning",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5590",
+      "source_location": "L5593",
       "target": "server_terminal_session_cleandialogline",
       "weight": 1.0
     },
@@ -258660,7 +258660,7 @@
       "relation": "calls",
       "source": "server_terminal_session_haspassiveterminalsessioninusewarning",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5587",
+      "source_location": "L5590",
       "target": "server_terminal_session_composerfocuswitnessed",
       "weight": 1.0
     },
@@ -258672,7 +258672,7 @@
       "relation": "calls",
       "source": "server_terminal_session_haspassiveterminalsessioninusewarning",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5592",
+      "source_location": "L5595",
       "target": "server_terminal_session_findterminalwrappedtext",
       "weight": 1.0
     },
@@ -258684,7 +258684,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasterminalcommandpermissionquestion",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5460",
+      "source_location": "L5463",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -258696,7 +258696,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_hasterminalcommandpermissionquestion",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5455",
+      "source_location": "L5458",
       "target": "server_terminal_session_cleandialogline",
       "weight": 1.0
     },
@@ -258708,7 +258708,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasterminalcommandpermissionquestion",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5456",
+      "source_location": "L5459",
       "target": "server_terminal_session_findterminalwrappedtext",
       "weight": 1.0
     },
@@ -258792,7 +258792,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasunverifiedapprovalcontrols",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5257",
+      "source_location": "L5260",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -258804,7 +258804,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasunverifiedapprovalcontrols",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5265",
+      "source_location": "L5268",
       "target": "server_terminal_session_hasterminalpickeritem",
       "weight": 1.0
     },
@@ -258816,7 +258816,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasunverifiedapprovalcontrols",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5250",
+      "source_location": "L5253",
       "target": "server_terminal_session_normalizepermissionlabel",
       "weight": 1.0
     },
@@ -258828,7 +258828,7 @@
       "relation": "calls",
       "source": "server_terminal_session_hasunverifiedapprovalcontrols",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5250",
+      "source_location": "L5253",
       "target": "server_terminal_session_stripouterframeedge",
       "weight": 1.0
     },
@@ -259260,7 +259260,7 @@
       "relation": "calls",
       "source": "server_terminal_session_listpanetargets",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6271",
+      "source_location": "L6274",
       "target": "server_tmux_errors_tmuxnotinstalled",
       "weight": 1.0
     },
@@ -259272,7 +259272,7 @@
       "relation": "calls",
       "source": "server_terminal_session_listpanetargets",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6258",
+      "source_location": "L6261",
       "target": "server_tmux_socket_routing_exectmux",
       "weight": 1.0
     },
@@ -259284,7 +259284,7 @@
       "relation": "calls",
       "source": "server_terminal_session_listpanetargets",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6278",
+      "source_location": "L6281",
       "target": "server_tmux_socket_routing_noserverontmuxsocket",
       "weight": 1.0
     },
@@ -259296,7 +259296,7 @@
       "relation": "calls",
       "source": "server_terminal_session_listtmuxsessions",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5705",
+      "source_location": "L5708",
       "target": "server_tmux_errors_tmuxnotinstalled",
       "weight": 1.0
     },
@@ -259308,7 +259308,7 @@
       "relation": "calls",
       "source": "server_terminal_session_listtmuxsessions",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5683",
+      "source_location": "L5686",
       "target": "server_tmux_socket_routing_exectmux",
       "weight": 1.0
     },
@@ -259320,7 +259320,7 @@
       "relation": "calls",
       "source": "server_terminal_session_listtmuxsessions",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5705",
+      "source_location": "L5708",
       "target": "server_tmux_socket_routing_noserverontmuxsocket",
       "weight": 1.0
     },
@@ -259368,7 +259368,7 @@
       "relation": "calls",
       "source": "server_terminal_session_matchnativeapproval",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5328",
+      "source_location": "L5331",
       "target": "server_terminal_approval_events_terminalapprovalpresentation",
       "weight": 1.0
     },
@@ -259380,7 +259380,7 @@
       "relation": "calls",
       "source": "server_terminal_session_matchnativeapproval",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5333",
+      "source_location": "L5336",
       "target": "server_terminal_session_terminalapprovalframeguard",
       "weight": 1.0
     },
@@ -259392,7 +259392,7 @@
       "relation": "calls",
       "source": "server_terminal_session_matchnativeapproval",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5330",
+      "source_location": "L5333",
       "target": "server_terminal_session_terminalapprovaltitle",
       "weight": 1.0
     },
@@ -259404,7 +259404,7 @@
       "relation": "calls",
       "source": "server_terminal_session_matchnativeapproval",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5335",
+      "source_location": "L5338",
       "target": "server_terminal_session_terminalpermissionid",
       "weight": 1.0
     },
@@ -259416,7 +259416,7 @@
       "relation": "calls",
       "source": "server_terminal_session_nativeapprovalbody",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5277",
+      "source_location": "L5280",
       "target": "server_terminal_session_stripouterframeedge",
       "weight": 1.0
     },
@@ -259452,7 +259452,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_paneevidencecount",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5841",
+      "source_location": "L5844",
       "target": "server_terminal_session_cleandialogline",
       "weight": 1.0
     },
@@ -259464,7 +259464,7 @@
       "relation": "calls",
       "source": "server_terminal_session_paneevidencecount",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5862",
+      "source_location": "L5865",
       "target": "server_terminal_session_qualifyingpastecount",
       "weight": 1.0
     },
@@ -259476,7 +259476,7 @@
       "relation": "calls",
       "source": "server_terminal_session_paneshowstext",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5881",
+      "source_location": "L5884",
       "target": "server_terminal_session_paneevidencecount",
       "weight": 1.0
     },
@@ -259764,7 +259764,7 @@
       "relation": "calls",
       "source": "server_terminal_session_parseterminalsessioninuse",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5533",
+      "source_location": "L5536",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -259776,7 +259776,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_parseterminalsessioninuse",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5528",
+      "source_location": "L5531",
       "target": "server_terminal_session_cleandialogline",
       "weight": 1.0
     },
@@ -259788,7 +259788,7 @@
       "relation": "calls",
       "source": "server_terminal_session_parseterminalsessioninuse",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5526",
+      "source_location": "L5529",
       "target": "server_terminal_session_hasterminalcommandpermissionquestion",
       "weight": 1.0
     },
@@ -259800,7 +259800,7 @@
       "relation": "calls",
       "source": "server_terminal_session_parseterminalsessioninuse",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5534",
+      "source_location": "L5537",
       "target": "server_terminal_session_isterminalchrome",
       "weight": 1.0
     },
@@ -259812,7 +259812,7 @@
       "relation": "calls",
       "source": "server_terminal_session_parseterminalsessioninuse",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5527",
+      "source_location": "L5530",
       "target": "server_terminal_session_terminalcontrollines",
       "weight": 1.0
     },
@@ -259836,7 +259836,7 @@
       "relation": "calls",
       "source": "server_terminal_session_processancestors",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6307",
+      "source_location": "L6310",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_has",
       "weight": 1.0
     },
@@ -259848,7 +259848,7 @@
       "relation": "calls",
       "source": "server_terminal_session_qualifyingpastecount",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5997",
+      "source_location": "L6000",
       "target": "server_terminal_session_pastecouldcollapse",
       "weight": 1.0
     },
@@ -259860,7 +259860,7 @@
       "relation": "calls",
       "source": "server_terminal_session_qualifyingpastecount",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6008",
+      "source_location": "L6011",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_has",
       "weight": 1.0
     },
@@ -259872,7 +259872,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5296",
+      "source_location": "L5299",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -259884,7 +259884,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5321",
+      "source_location": "L5324",
       "target": "server_terminal_session_hasplainpermissionselection",
       "weight": 1.0
     },
@@ -259896,7 +259896,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5316",
+      "source_location": "L5319",
       "target": "server_terminal_session_nativeapprovalbody",
       "weight": 1.0
     },
@@ -259908,7 +259908,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5294",
+      "source_location": "L5297",
       "target": "server_terminal_session_normalizepermissionlabel",
       "weight": 1.0
     },
@@ -259920,7 +259920,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5293",
+      "source_location": "L5296",
       "target": "server_terminal_session_stripouterframeedge",
       "weight": 1.0
     },
@@ -259932,7 +259932,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5292",
+      "source_location": "L5295",
       "target": "server_terminal_session_terminalcontrollines",
       "weight": 1.0
     },
@@ -259944,7 +259944,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readnativeapprovalmenu",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5301",
+      "source_location": "L5304",
       "target": "server_terminal_session_terminaldialogchoices",
       "weight": 1.0
     },
@@ -259956,7 +259956,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalfoldertrust",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5615",
+      "source_location": "L5618",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -259968,7 +259968,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_readterminalfoldertrust",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5613",
+      "source_location": "L5616",
       "target": "server_terminal_session_cleandialogline",
       "weight": 1.0
     },
@@ -259980,7 +259980,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalfoldertrust",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5625",
+      "source_location": "L5628",
       "target": "server_terminal_session_findterminalwrappedtext",
       "weight": 1.0
     },
@@ -259992,7 +259992,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalfoldertrust",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5612",
+      "source_location": "L5615",
       "target": "server_terminal_session_terminalcontrollines",
       "weight": 1.0
     },
@@ -260004,7 +260004,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalfoldertrust",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5635",
+      "source_location": "L5638",
       "target": "server_terminal_session_terminaldialogchoices",
       "weight": 1.0
     },
@@ -260016,7 +260016,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalmcppermission",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5401",
+      "source_location": "L5404",
       "target": "server_terminal_session_hasplainpermissionselection",
       "weight": 1.0
     },
@@ -260028,7 +260028,7 @@
       "relation": "indirect_call",
       "source": "server_terminal_session_readterminalmcppermission",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5367",
+      "source_location": "L5370",
       "target": "server_terminal_session_stripouterframeedge",
       "weight": 1.0
     },
@@ -260040,7 +260040,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalmcppermission",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5397",
+      "source_location": "L5400",
       "target": "server_terminal_session_terminalapprovalframeguard",
       "weight": 1.0
     },
@@ -260052,7 +260052,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalmcppermission",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5374",
+      "source_location": "L5377",
       "target": "server_terminal_session_terminaldialogchoices",
       "weight": 1.0
     },
@@ -260064,7 +260064,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalmcppermission",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5358",
+      "source_location": "L5361",
       "target": "server_terminal_session_terminalmcppermissionframe",
       "weight": 1.0
     },
@@ -260076,7 +260076,7 @@
       "relation": "calls",
       "source": "server_terminal_session_readterminalmcppermission",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5403",
+      "source_location": "L5406",
       "target": "server_terminal_session_terminalpermissionid",
       "weight": 1.0
     },
@@ -260207,7 +260207,7 @@
       "relation": "calls",
       "source": "server_terminal_session_terminalapprovalframeguard",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5433",
+      "source_location": "L5436",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_has",
       "weight": 1.0
     },
@@ -260661,7 +260661,7 @@
       "relation": "calls",
       "source": "server_terminal_session_terminalmcppermissionframe",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5352",
+      "source_location": "L5355",
       "target": "server_terminal_session_activebottomframe",
       "weight": 1.0
     },
@@ -260673,7 +260673,7 @@
       "relation": "calls",
       "source": "server_terminal_session_terminalmcppermissionframe",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5349",
+      "source_location": "L5352",
       "target": "server_terminal_session_cleandialogline",
       "weight": 1.0
     },
@@ -260685,7 +260685,7 @@
       "relation": "calls",
       "source": "server_terminal_session_terminalmcppermissionframe",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5350",
+      "source_location": "L5353",
       "target": "server_terminal_session_findterminalwrappedtext",
       "weight": 1.0
     },
@@ -260697,7 +260697,7 @@
       "relation": "calls",
       "source": "server_terminal_session_terminalmcppermissionframe",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5349",
+      "source_location": "L5352",
       "target": "server_terminal_session_normalizepermissionlabel",
       "weight": 1.0
     },
@@ -260709,7 +260709,7 @@
       "relation": "calls",
       "source": "server_terminal_session_terminalmcppermissionframe",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5348",
+      "source_location": "L5351",
       "target": "server_terminal_session_terminalcontrollines",
       "weight": 1.0
     },
@@ -262408,7 +262408,7 @@
       "relation": "calls",
       "source": "server_terminal_session_tmuxtargetforpid",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6235",
+      "source_location": "L6238",
       "target": "server_terminal_session_listpanetargets",
       "weight": 1.0
     },
@@ -262420,7 +262420,7 @@
       "relation": "calls",
       "source": "server_terminal_session_tmuxtargetforpid",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6237",
+      "source_location": "L6240",
       "target": "server_terminal_session_processancestors",
       "weight": 1.0
     },
@@ -262432,7 +262432,7 @@
       "relation": "calls",
       "source": "server_terminal_session_tmuxtargetforpid",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6244",
+      "source_location": "L6247",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_has",
       "weight": 1.0
     },
@@ -262444,7 +262444,7 @@
       "relation": "calls",
       "source": "server_terminal_session_tmuxtargetforpid",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6232",
+      "source_location": "L6235",
       "target": "server_tmux_socket_routing_tmuxsockets",
       "weight": 1.0
     },
@@ -262456,7 +262456,7 @@
       "relation": "calls",
       "source": "server_terminal_session_tmuxtargetforpid",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6245",
+      "source_location": "L6248",
       "target": "server_tmux_socket_routing_tmuxtarget",
       "weight": 1.0
     },
@@ -262468,7 +262468,7 @@
       "relation": "calls",
       "source": "server_terminal_session_tmuxtargetforpid",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6232",
+      "source_location": "L6235",
       "target": "server_tmux_socket_routing_tmuxtargetsocket",
       "weight": 1.0
     },
@@ -266335,7 +266335,7 @@
       "relation": "calls",
       "source": "server_terminal_session_waitforcomposerpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6201",
+      "source_location": "L6204",
       "target": "server_terminal_session_capturepane",
       "weight": 1.0
     },
@@ -266347,7 +266347,7 @@
       "relation": "calls",
       "source": "server_terminal_session_waitforcomposerpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6202",
+      "source_location": "L6205",
       "target": "server_terminal_session_composertext",
       "weight": 1.0
     },
@@ -266359,7 +266359,7 @@
       "relation": "calls",
       "source": "server_terminal_session_waitforcomposerpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6204",
+      "source_location": "L6207",
       "target": "server_terminal_session_composertookpaste",
       "weight": 1.0
     },
@@ -266371,7 +266371,7 @@
       "relation": "calls",
       "source": "server_terminal_session_waitforcomposerpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6209",
+      "source_location": "L6212",
       "target": "server_terminal_session_isterminalagentworking",
       "weight": 1.0
     },
@@ -266383,7 +266383,7 @@
       "relation": "calls",
       "source": "server_terminal_session_waitforcomposerpaste",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6209",
+      "source_location": "L6212",
       "target": "server_terminal_session_isterminalvisiblyidle",
       "weight": 1.0
     },
@@ -473781,7 +473781,7 @@
       "label": "afterExit()",
       "norm_label": "afterexit()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5724"
+      "source_location": "L5727"
     },
     {
       "_callable": true,
@@ -473793,7 +473793,7 @@
       "label": "awaitingRelaunch()",
       "norm_label": "awaitingrelaunch()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5736"
+      "source_location": "L5739"
     },
     {
       "_callable": true,
@@ -473878,7 +473878,7 @@
       "label": "capturePane()",
       "norm_label": "capturepane()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6055"
+      "source_location": "L6058"
     },
     {
       "_callable": true,
@@ -473890,7 +473890,7 @@
       "label": "captureTerminal()",
       "norm_label": "captureterminal()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6064"
+      "source_location": "L6067"
     },
     {
       "_callable": true,
@@ -473925,7 +473925,7 @@
       "label": "COMPOSER_PLACEHOLDERS",
       "norm_label": "composer_placeholders",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5904"
+      "source_location": "L5907"
     },
     {
       "_origin": "ast",
@@ -473984,7 +473984,7 @@
       "label": "composerHoldsOtherText()",
       "norm_label": "composerholdsothertext()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5920"
+      "source_location": "L5923"
     },
     {
       "_callable": true,
@@ -473996,7 +473996,7 @@
       "label": "composerHoldsText()",
       "norm_label": "composerholdstext()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6036"
+      "source_location": "L6039"
     },
     {
       "_callable": true,
@@ -474020,7 +474020,7 @@
       "label": "composerText()",
       "norm_label": "composertext()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6024"
+      "source_location": "L6027"
     },
     {
       "_callable": true,
@@ -474032,7 +474032,7 @@
       "label": "composerTookPaste()",
       "norm_label": "composertookpaste()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6101"
+      "source_location": "L6104"
     },
     {
       "_callable": true,
@@ -474069,7 +474069,7 @@
       "label": "copilotCommand()",
       "norm_label": "copilotcommand()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5755"
+      "source_location": "L5758"
     },
     {
       "_callable": true,
@@ -474211,7 +474211,7 @@
       "label": "findTerminalWrappedText()",
       "norm_label": "findterminalwrappedtext()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5494"
+      "source_location": "L5497"
     },
     {
       "_callable": true,
@@ -474234,7 +474234,7 @@
       "label": "FOLDER_TRUST_CHOICES",
       "norm_label": "folder_trust_choices",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5604"
+      "source_location": "L5607"
     },
     {
       "_origin": "ast",
@@ -474400,7 +474400,7 @@
       "label": "hasDismissibleTerminalOverlay()",
       "norm_label": "hasdismissibleterminaloverlay()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5224"
+      "source_location": "L5226"
     },
     {
       "_callable": true,
@@ -474424,7 +474424,7 @@
       "label": "hasPassiveTerminalSessionInUseWarning()",
       "norm_label": "haspassiveterminalsessioninusewarning()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5579"
+      "source_location": "L5582"
     },
     {
       "_callable": true,
@@ -474448,7 +474448,7 @@
       "label": "hasPlainPermissionSelection()",
       "norm_label": "hasplainpermissionselection()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5448"
+      "source_location": "L5451"
     },
     {
       "_callable": true,
@@ -474460,7 +474460,7 @@
       "label": "hasTerminalCommandPermissionQuestion()",
       "norm_label": "hasterminalcommandpermissionquestion()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5453"
+      "source_location": "L5456"
     },
     {
       "_callable": true,
@@ -474532,7 +474532,7 @@
       "label": "hasUnverifiedApprovalControls()",
       "norm_label": "hasunverifiedapprovalcontrols()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5249"
+      "source_location": "L5252"
     },
     {
       "_callable": true,
@@ -474724,7 +474724,7 @@
       "label": "isTerminalFolderTrustPermission()",
       "norm_label": "isterminalfoldertrustpermission()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5606"
+      "source_location": "L5609"
     },
     {
       "_callable": true,
@@ -474844,7 +474844,7 @@
       "label": "listPaneTargets()",
       "norm_label": "listpanetargets()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6254"
+      "source_location": "L6257"
     },
     {
       "_callable": true,
@@ -474856,7 +474856,7 @@
       "label": "listTmuxSessions()",
       "norm_label": "listtmuxsessions()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5680"
+      "source_location": "L5683"
     },
     {
       "_callable": true,
@@ -474868,7 +474868,7 @@
       "label": "matchesRenderedFolder()",
       "norm_label": "matchesrenderedfolder()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5652"
+      "source_location": "L5655"
     },
     {
       "_callable": true,
@@ -474904,7 +474904,7 @@
       "label": "matchNativeApproval()",
       "norm_label": "matchnativeapproval()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5326"
+      "source_location": "L5329"
     },
     {
       "_callable": true,
@@ -474916,7 +474916,7 @@
       "label": "nativeApprovalBody()",
       "norm_label": "nativeapprovalbody()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5268"
+      "source_location": "L5271"
     },
     {
       "_callable": true,
@@ -474964,7 +474964,7 @@
       "label": "occurrences()",
       "norm_label": "occurrences()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6012"
+      "source_location": "L6015"
     },
     {
       "_callable": true,
@@ -474976,7 +474976,7 @@
       "label": "paneEvidenceCount()",
       "norm_label": "paneevidencecount()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5828"
+      "source_location": "L5831"
     },
     {
       "_callable": true,
@@ -474988,7 +474988,7 @@
       "label": "paneShowsText()",
       "norm_label": "paneshowstext()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5872"
+      "source_location": "L5875"
     },
     {
       "_callable": true,
@@ -475072,7 +475072,7 @@
       "label": "parseTerminalSessionInUse()",
       "norm_label": "parseterminalsessioninuse()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5525"
+      "source_location": "L5528"
     },
     {
       "_callable": true,
@@ -475108,7 +475108,7 @@
       "label": "pasteCouldCollapse()",
       "norm_label": "pastecouldcollapse()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5991"
+      "source_location": "L5994"
     },
     {
       "_origin": "ast",
@@ -475119,7 +475119,7 @@
       "label": "PASTED_PLACEHOLDERS",
       "norm_label": "pasted_placeholders",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5989"
+      "source_location": "L5992"
     },
     {
       "_callable": true,
@@ -475131,7 +475131,7 @@
       "label": "pastedPlaceholderCount()",
       "norm_label": "pastedplaceholdercount()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6019"
+      "source_location": "L6022"
     },
     {
       "_callable": true,
@@ -475155,7 +475155,7 @@
       "label": "processAncestors()",
       "norm_label": "processancestors()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6304"
+      "source_location": "L6307"
     },
     {
       "_callable": true,
@@ -475167,7 +475167,7 @@
       "label": "processCommand()",
       "norm_label": "processcommand()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5745"
+      "source_location": "L5748"
     },
     {
       "_callable": true,
@@ -475179,7 +475179,7 @@
       "label": "processIsAlive()",
       "norm_label": "processisalive()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6294"
+      "source_location": "L6297"
     },
     {
       "_callable": true,
@@ -475191,7 +475191,7 @@
       "label": "qualifyingPasteCount()",
       "norm_label": "qualifyingpastecount()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5996"
+      "source_location": "L5999"
     },
     {
       "_callable": true,
@@ -475215,7 +475215,7 @@
       "label": "readNativeApprovalMenu()",
       "norm_label": "readnativeapprovalmenu()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5291"
+      "source_location": "L5294"
     },
     {
       "_callable": true,
@@ -475240,7 +475240,7 @@
       "label": "readTerminalFolderTrust()",
       "norm_label": "readterminalfoldertrust()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5611"
+      "source_location": "L5614"
     },
     {
       "_callable": true,
@@ -475252,7 +475252,7 @@
       "label": "readTerminalMcpPermission()",
       "norm_label": "readterminalmcppermission()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5357"
+      "source_location": "L5360"
     },
     {
       "_callable": true,
@@ -475335,7 +475335,7 @@
       "label": "safeWindowName()",
       "norm_label": "safewindowname()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5712"
+      "source_location": "L5715"
     },
     {
       "_callable": true,
@@ -475457,7 +475457,7 @@
       "label": "terminalApprovalFrameGuard()",
       "norm_label": "terminalapprovalframeguard()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5415"
+      "source_location": "L5418"
     },
     {
       "_callable": true,
@@ -475605,7 +475605,7 @@
       "label": "terminalDialogChoices()",
       "norm_label": "terminaldialogchoices()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5463"
+      "source_location": "L5466"
     },
     {
       "_callable": true,
@@ -475678,7 +475678,7 @@
       "label": "terminalFolderTrustPermission()",
       "norm_label": "terminalfoldertrustpermission()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5662"
+      "source_location": "L5665"
     },
     {
       "_callable": true,
@@ -475912,7 +475912,7 @@
       "label": "terminalMcpPermissionFrame()",
       "norm_label": "terminalmcppermissionframe()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L5347"
+      "source_location": "L5350"
     },
     {
       "_callable": true,
@@ -476695,7 +476695,7 @@
       "label": "tmuxTargetForPid()",
       "norm_label": "tmuxtargetforpid()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6228"
+      "source_location": "L6231"
     },
     {
       "_callable": true,
@@ -477404,7 +477404,7 @@
       "label": "waitForComposerPaste()",
       "norm_label": "waitforcomposerpaste()",
       "source_file": "server/terminal-session.ts",
-      "source_location": "L6190"
+      "source_location": "L6193"
     },
     {
       "_callable": true,

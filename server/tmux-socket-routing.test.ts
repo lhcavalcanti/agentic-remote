@@ -71,20 +71,23 @@ else if (args[0] === 'if-shell' && args[4]?.includes('#{pane_in_mode}')) {
   const beforeEnter = process.env.FAKE_PANE_AT_ENTER
   if (beforeEnter && command.includes('Enter')) writeFileSync(process.env.FAKE_PANE, beforeEnter)
   if (process.env.FAKE_PANE_AT_SEND) writeFileSync(process.env.FAKE_PANE, process.env.FAKE_PANE_AT_SEND)
-  const rows = readFileSync(process.env.FAKE_PANE, 'utf8').trimEnd().split('\\n')
+  const rows = readFileSync(process.env.FAKE_PANE, 'utf8').split('\\n')
+  const height = /#\\{==:#\\{pane_height\\},(\\d+)\\}/.exec(args[4])
   const rowMatches = [...args[4].matchAll(/#\\{==:#\\{C\\/r:((?:#[#{}:,]|[^#}])+?)\\},(\\d+)\\}/g)]
   const sameRows = rowMatches.every(([, pattern, at]) => {
     const expression = new RegExp(pattern.replace(/#([#{},])/g, '$1')
       .replaceAll('[[:space:]]', '\\\\s').replaceAll('[[:digit:]]', '\\\\d'))
     return rows.findIndex((row) => expression.test(row.trimEnd())) + 1 === Number(at)
   })
-  if (process.env.FAKE_COPY_MODE === '1' || process.env.FAKE_MODE_AT_SEND === '1' || !sameRows) console.log('changed')
+  if (process.env.FAKE_COPY_MODE === '1' || process.env.FAKE_MODE_AT_SEND === '1' ||
+      (height && Number(height[1]) !== rows.length) || !sameRows) console.log('changed')
   else {
     appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({ args: command }) + '\\n')
     if (process.env.FAKE_MOVED_PANE && command.some((key) => key === 'Up' || key === 'Down')) {
       writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
     }
-    console.log('sent')
+    if (process.env.FAKE_TIMEOUT_AFTER_KEY && command.includes('Escape')) setTimeout(() => {}, 8_000)
+    else console.log('sent')
   }
 }
 else if (args[0] === 'send-keys') {
@@ -196,6 +199,24 @@ it.each(['terminal:allow', 'terminal:stop'])('does not send %s into a same-layou
   expect(request).toBeDefined()
   vi.stubEnv('FAKE_PANE_AT_SEND', mcpPermissionPane(3, 1, 'another-repo'))
   await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s when a new control fills the blank tail row', async (option) => {
+  const pane = mcpPermissionPane()
+  const { controller, keys } = await fakePermission(`${pane}\n`)
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request?.options.length).toBe(2)
+  vi.stubEnv('FAKE_PANE_AT_SEND', `${pane}\nPress Enter to acknowledge this replacement`)
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it('offers terminal-only guidance if identical trailing blank rows cannot all be checked', async () => {
+  const { controller, keys } = await fakePermission(`${mcpPermissionPane()}\n\n`)
+  await expect(controller.pendingPermission('fixture', mcpRequests)).resolves.toMatchObject({
+    answerInTerminal: true, options: [],
+  })
   expect(await keys()).toEqual([])
 })
 
@@ -346,6 +367,8 @@ it.each([
   'aborted without acknowledgment', 'projection raced', 'log error after acknowledgment',
   'projected successor before log error', 'projected successor evicted before log error',
   'shell successor projected during cleanup', 'same-ID control changes',
+  'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
+  'tmux timed out after Escape',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -403,7 +426,52 @@ it.each([
       expect(await keys()).toEqual([])
       return
     }
-    if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop') {
+    if (scenario === 'confirmed reply store failure' || scenario === 'poll raced with a reply' ||
+        scenario === 'tmux timed out after Escape') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const ack = (kind: 'approved' | 'cancelled') => {
+        events.push({
+          type: 'permission.completed', id: 'acked', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { requestId: native.requestId, result: { kind } },
+        })
+      }
+      if (scenario === 'confirmed reply store failure') {
+        vi.spyOn(service.store, 'clearPendingRequest').mockRejectedValueOnce(new Error('Synthetic state write failure'))
+        const reply = service.replyPermission(sessionId, requestId, 'terminal:allow').catch((error: unknown) => error)
+        await vi.waitFor(async () => expect(await keys()).toEqual([['Enter']]))
+        ack('approved')
+        expect(await reply).toMatchObject({ message: 'Synthetic state write failure' })
+      } else if (scenario === 'poll raced with a reply') {
+        let reply: Promise<unknown> | undefined
+        const originalUpdate = service.store.updateIf.bind(service.store)
+        vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (id, mutation) => {
+          await setPane(mcpPermissionPane())
+          reply = service.replyPermission(sessionId, requestId, 'terminal:allow').catch((error: unknown) => error)
+          await vi.waitFor(async () => expect(await keys()).toEqual([['Enter']]))
+          return originalUpdate(id, mutation)
+        })
+        await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+        try {
+          await service.refreshTranscripts()
+          expect(reply).toBeDefined()
+          expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+        } finally {
+          ack('approved')
+          await reply
+        }
+      } else {
+        vi.stubEnv('FAKE_TIMEOUT_AFTER_KEY', '1')
+        await expect(service.replyPermission(sessionId, requestId, 'terminal:stop')).rejects.toThrow()
+        vi.stubEnv('FAKE_TIMEOUT_AFTER_KEY', undefined)
+        await expect(service.replyPermission(sessionId, requestId, 'terminal:stop')).rejects.toThrow(/already awaiting/u)
+        ack('cancelled')
+      }
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      expect(await keys()).toEqual([[scenario === 'tmux timed out after Escape' ? 'Escape' : 'Enter']])
+      return
+    }
+    if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop' && scenario !== 'fenced Stop ended the turn') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
       const noAck = scenario === 'no acknowledgment' || scenario === 'aborted without acknowledgment'
       const option = noAck ? 'terminal:stop' : 'terminal:allow'
@@ -520,22 +588,26 @@ it.each([
       }
       return
     }
-    if (scenario === 'fenced Stop') {
+    if (scenario === 'fenced Stop' || scenario === 'fenced Stop ended the turn') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const background = vi.spyOn(service, 'listBackgroundTasks')
       const stopping = service.cancelWithAck(sessionId, 3_000)
       await vi.waitFor(() => expect(service.getSession(sessionId)?.launchStopping).toBe(true))
       await expect(service.replyPermission(sessionId, requestId, 'terminal:allow')).rejects.toThrow(/stopping/u)
       await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
       await setPane(readyComposer())
+      if (scenario === 'fenced Stop') {
+        events.push({
+          type: 'permission.completed', id: 'acked-stop', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { requestId: native.requestId, result: { kind: 'cancelled' } },
+        })
+      }
       events.push({
-        type: 'permission.completed', id: 'acked-stop', parentId: 'opened', timestamp: new Date().toISOString(),
-        data: { requestId: native.requestId, result: { kind: 'cancelled' } },
-      })
-      events.push({
-        type: 'assistant.turn_end', id: 'stopped', parentId: 'acked-stop', timestamp: new Date().toISOString(),
+        type: 'assistant.turn_end', id: 'stopped', parentId: events.at(-1)!.id, timestamp: new Date().toISOString(),
         data: { turnId: 'fixture-turn' },
       })
       await expect(stopping).resolves.toMatchObject({ outcome: 'stopped' })
+      expect(background).toHaveBeenCalledWith(sessionId)
       expect(await keys()).toEqual([['Escape']])
       return
     }

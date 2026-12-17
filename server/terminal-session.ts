@@ -129,6 +129,15 @@ interface TerminalMcpDelivery {
   providerRequestId: string
 }
 
+export class TerminalMcpDeliveryUncertain extends Error {
+  readonly statusCode = 409
+  readonly uncertainDelivery = true
+
+  constructor(readonly providerRequestId: string, cause?: unknown) {
+    super('tmux did not confirm delivery of the permission response. Check the Copilot terminal.', { cause })
+  }
+}
+
 export interface TerminalSessionController {
   listSessionPaneRoots?(): Promise<SessionPaneRoot[]>
   create?(
@@ -1143,6 +1152,7 @@ export class TmuxTerminalSessionController
     owner: TerminalOwner,
     keys: Array<'Up' | 'Down' | 'Escape' | 'Enter'>,
     frameGuard: string,
+    providerRequestId?: string,
   ) {
     const pane = tmuxTargetId(owner.target)
     if (!/^%\d+$/u.test(pane) || !Number.isSafeInteger(owner.rootPid)) {
@@ -1158,8 +1168,16 @@ export class TmuxTerminalSessionController
     command.child.stdin?.end(
       `if-shell -F -t ${pane} "${literal}" "send-keys -t ${pane} ${keys.join(' ')} ; display-message -p sent" "display-message -p changed"\n`,
     )
-    const { stdout } = await command
-    if (stdout.trim() !== 'sent') throw new Error('The terminal changed or entered copy mode before keyboard input')
+    let result: string
+    try {
+      result = (await command).stdout.trim()
+    } catch (error) {
+      if (providerRequestId) throw new TerminalMcpDeliveryUncertain(providerRequestId, error)
+      throw error
+    }
+    if (result === 'sent') return
+    if (result !== 'changed' && providerRequestId) throw new TerminalMcpDeliveryUncertain(providerRequestId)
+    throw new Error('The terminal changed or entered copy mode before keyboard input')
   }
 
   private async folderTrustInPane(pane: string, owner: TerminalOwner) {
@@ -1225,7 +1243,7 @@ export class TmuxTerminalSessionController
         const active = await recheck()
         if (!active.keyGuard) throw new Error('The active terminal permission menu could not be verified immediately before input')
         if (optionId === 'terminal:stop') {
-          await this.sendMcpPermissionKeys(owner, ['Escape'], active.keyGuard)
+          await this.sendMcpPermissionKeys(owner, ['Escape'], active.keyGuard, active.binding.providerId)
           return { providerRequestId: active.binding.providerId }
         }
         if (optionId !== 'terminal:allow') throw new Error('The selected permission option is not available')
@@ -1245,7 +1263,7 @@ export class TmuxTerminalSessionController
         if (!selected.keyGuard || !selected.selectedPlainYes) {
           throw new Error('The plain Yes row could not be verified immediately before input')
         }
-        await this.sendMcpPermissionKeys(owner, ['Enter'], selected.keyGuard)
+        await this.sendMcpPermissionKeys(owner, ['Enter'], selected.keyGuard, selected.binding.providerId)
         return { providerRequestId: active.binding.providerId }
       }
       const pane = await capture()
@@ -5186,21 +5204,29 @@ function mcpFrameGuard(
   raw: string[],
   frame: { start: number; end: number },
 ): string | undefined {
-  const offset = visiblePaneRowOffset(pane, raw)
-  const rows = new Set(pane.split('\n').slice(0, offset + frame.start - 1)
-    .map((row) => row.replace(/[ \t\r\v\f]+$/u, '')))
-  const guards: string[] = []
-  for (let index = frame.start; index <= frame.end; index += 1) {
-    const row = raw[index].replace(/[ \t\r\v\f]+$/u, '')
-    if (!stripOuterFrameEdge(row)) continue
+  // The final newline terminates capture output; earlier newlines can be
+  // actual empty rows. tmux's search format returns a one-based visible row.
+  const screen = pane.replace(/\n$/u, '').split('\n').map((row) => row.replace(/[ \t\r\v\f]+$/u, ''))
+  const offset = screen.findLastIndex((row) => Boolean(row.trim())) + 1 - raw.length
+  const start = offset + frame.start
+  const end = offset + frame.end
+  if (start < 0 || end >= screen.length) return undefined
+  const rows = new Set(screen.slice(0, start))
+  const guards = [`#{==:#{pane_height},${screen.length}}`]
+  for (let index = start; index < screen.length; index += 1) {
+    const row = screen[index]
+    if (index <= end && !stripOuterFrameEdge(row)) {
+      rows.add(row)
+      continue
+    }
     // tmux's search returns only the first matching visible row. A duplicate
-    // payload row cannot establish the position of its second occurrence.
+    // payload or empty tail row cannot establish its second occurrence.
     if (rows.has(row) || /[\x00-\x1f\x7f]/u.test(row)) return undefined
     rows.add(row)
     const pattern = row.replace(/[\\.^$|?*+()[\]{}]/gu, '\\$&').replace(/[#},]/gu, '#$&')
-    guards.push(`#{==:#{C/r:^${pattern}$},${offset + index}}`)
+    guards.push(`#{==:#{C/r:^${pattern}$},${index + 1}}`)
   }
-  if (!guards.length || guards.length > 80) return undefined
+  if (guards.length < 2 || guards.length > 81) return undefined
   // Keep nested format expansion shallow even in large panes.
   const combine = (parts: string[]): string => {
     if (parts.length === 1) return parts[0]
@@ -5213,11 +5239,6 @@ function mcpFrameGuard(
 function hasPlainMcpSelection(lines: string[], questionEnd: number, frameEnd: number, allow: number): boolean {
   const row = lines.findIndex((line, index) => index > questionEnd && index < frameEnd && line === `❯ ${allow}. Yes`)
   return row >= 0 && /^(?:\d+[.]\s+|↑\/↓)/u.test(lines[row + 1] ?? '')
-}
-
-function visiblePaneRowOffset(pane: string, controls: string[]): number {
-  // tmux's search format returns a one-based row in the visible pane.
-  return pane.split('\n').findLastIndex((line) => Boolean(line.trim())) + 2 - controls.length
 }
 
 function hasTerminalCommandPermissionQuestion(pane: string): boolean {

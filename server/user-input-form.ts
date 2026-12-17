@@ -148,9 +148,11 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
     const initial = field.default
     if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
         !hasOnlyKeys(raw, ['type', 'default', ...metadata, ...fieldRules[field.type]])) return undefined
-    if (field.options?.some(({ value }) => value.length > USER_INPUT_TEXT_LIMIT) ||
-        (typeof initial === 'string' && initial.length > USER_INPUT_TEXT_LIMIT) ||
-        (Array.isArray(initial) && initial.some((value) => value.length > USER_INPUT_TEXT_LIMIT))) return undefined
+    if (field.options?.some(({ value }) => value.length > USER_INPUT_TEXT_LIMIT)) return undefined
+    if ((typeof initial === 'string' && initial.length > USER_INPUT_TEXT_LIMIT) ||
+        (Array.isArray(initial) && initial.some((value) => value.length > USER_INPUT_TEXT_LIMIT))) {
+      delete field.default
+    }
     if (field.type === 'string' && (
       (field.required && field.maxLength === 0) ||
       (field.minLength ?? 0) > USER_INPUT_TEXT_LIMIT ||

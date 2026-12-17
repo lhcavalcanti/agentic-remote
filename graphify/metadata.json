@@ -1316,7 +1316,7 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "2c049537981c75943221e6e4396b313570f0462e61cc3ae1cb7a2a308dd778c5",
+    "server/claude-agent-service.test.ts": "a7c62aa7f5073b51082fef9c0dbc261b34aedac98e603622903475b44a24a74d",
     "server/claude-agent-service.ts": "e4af293af48c6605b1f7f3cde6d09adef5c1af8918113f4ffabe616394d61540",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
@@ -1660,7 +1660,7 @@
     "server/transcription-service.test.ts": "ada9ddfa3c007c0a237e0b3621ae5aaaae03e2ab37f8c7947bd82191c6e604f2",
     "server/transcription-service.ts": "0608f4f59473e31f7e3bade3790c2b3bc8a6ede04d7ff4c7aaf54c638ad4fa5b",
     "server/upload-storage.ts": "cba85d6849e19f40f9ecd67e4080f04e656e589c7a89a8de0a4892b1673434a3",
-    "server/user-input-form.ts": "b31a17375ab1227ebe0017f9b990d4693597a8dc96d97f3974c3f9043e799a6b",
+    "server/user-input-form.ts": "3e92c9221629c55eb796da63aba898565f26f324cdb876d7d33c6b1d1ba0ac2e",
     "server/user-input-reply.ts": "01f33f504a438436f9e4f0064e20db40e00923841f1e4c61dc0366512b19be6b",
     "server/version-policy.test.ts": "1271c2e5892d773ca0790997f3d7504fc0dec1b99e8671193d80af11c951c2d2",
     "server/voice-model-setup.test.ts": "fd9ef99b5ee59740c26854871440bb6c70a9fd8bec3f3fc11c2d2d0e73e71210",
@@ -2479,22 +2479,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b073ca62db3ee58e6a0fa29dd1a42c812a2ddadba9542f35e2d999b90e5b9cf7",
+    "GRAPH_REPORT.md": "179d2feb691601d4be56d0906b12bd55ec745aae61233425598cf105c81cf7b2",
     "communities.json": "2eed89894e976342345469211b1a9343da6433a93ea5ac975357b24d3d8c8931",
-    "graph.html": "651314994ab5aaa5a1e454e0f5d04de2fef5ff2ec7de37464c88c456e468ee2b",
-    "graph.json": "95e70f3d7be9e4e89b46bd094c20024153d6e80625e39bc3ad29e4bd2af9b001"
+    "graph.html": "74e073c02e3bf214b2ae58f90f92fcabb143c958081b74e8cb1d2e3012ca7cdd",
+    "graph.json": "1ed7cca5bdbc9d34f7b15aa2493466c4fa71abffd60f093f3b113f4cf1bfc63d"
   },
   "schema_version": 1,
-  "source_commit": "5122a6fe8ca8ab21dfc7b695626e8e5c4b2e24a1",
-  "source_fingerprint": "378dd8d45938bddb60dfcddd33f06e503261725add57c1ad73ccd092509f9163",
+  "source_commit": "0e41d4fcd62ea7d5411d8ee576d138f91090c8c9",
+  "source_fingerprint": "891329734506dfd943aa2d6df792e9e0bf8772736041b3471ef7204d6f18a06b",
   "working_tree_changes": [
-    "server/agent-service.test.ts",
     "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts",
-    "server/user-input-form.ts",
-    "server/user-input-reply.ts",
-    "shared/contracts.ts",
-    "src/features/prompts/PromptCards.test.tsx",
-    "src/features/prompts/PromptCards.tsx"
+    "server/user-input-form.ts"
   ]
 }

@@ -1036,11 +1036,6 @@ describe('ClaudeAgentService', () => {
         labels: { type: 'array', minItems: 2, items: { type: 'string', enum: ['Preview', '🙂'.repeat(10_001)] } },
       },
     } }],
-    ['a checklist default above the reply limit', { ...mcpFormRequest, requestedSchema: {
-      type: 'object', properties: {
-        labels: { type: 'array', default: ['🙂'.repeat(10_001)], items: { type: 'string', enum: ['Preview'] } },
-      },
-    } }],
   ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
     let sessionId = ''
     const native = vi.fn()
@@ -1062,6 +1057,40 @@ describe('ClaudeAgentService', () => {
     expect(events).not.toContainEqual(expect.objectContaining({
       type: 'session.upserted', session: expect.objectContaining({ pendingUserInput: expect.anything() }),
     }))
+  })
+
+  it('lets a Claude MCP form be answered after omitting oversized defaults', async () => {
+    let sessionId = ''
+    const native = vi.fn()
+    const oversized = '🙂'.repeat(10_001)
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({
+        ...mcpFormRequest,
+        requestedSchema: {
+          type: 'object', required: ['note', 'labels'], properties: {
+            note: { type: 'string', default: oversized },
+            labels: { type: 'array', default: [oversized], items: { type: 'string', enum: ['Preview'] } },
+            format: { type: 'string', default: 'short' },
+          },
+        },
+      }, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    await vi.waitFor(() => {
+      expect(Boolean(service.getSession(sessionId)?.pendingUserInput) || native.mock.calls.length > 0).toBe(true)
+    })
+    const card = service.getSession(sessionId)?.pendingUserInput
+    expect(card?.form?.fields).toMatchObject([
+      { name: 'note', required: true },
+      { name: 'labels', required: true },
+      { name: 'format', default: 'short' },
+    ])
+    for (const field of card!.form!.fields.slice(0, 2)) expect(field).not.toHaveProperty('default')
+    const values = { note: 'Review the summary', labels: ['Preview'], format: 'short' }
+    await service.replyUserInput(sessionId, card!.requestId, { answer: '', wasFreeform: false, values })
+    await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
   })
 
   it.each(['provider cancellation', 'duplicate reply'] as const)('settles a saved Claude MCP form correctly when it races a %s', async (race) => {

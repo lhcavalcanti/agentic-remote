@@ -308,6 +308,25 @@ it.each(['Continue with the fixture report?', 'Do you want to use this tool?'])(
   },
 )
 
+it.each(['form', 'native approval', 'clipped approval', 'MCP approval'] as const)(
+  'only uses a form footer to dismiss the active controls: %s', async (active) => {
+    const form = ['Copilot needs information.', 'Choose a target.', 'Target:', '↑/↓ select · enter accept', '· esc cancel']
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane(fixture)
+    if (active === 'native approval') form.push(pane)
+    if (active === 'clipped approval') form.push(pane.replace('· esc to cancel', '').split('\n').slice(0, -1).join('\n'))
+    if (active === 'MCP approval') form.push(mcpPermissionPane())
+    const { controller, keys } = await fakePermission(form.join('\n'))
+    if (active === 'form') {
+      await expect(controller.cancel('fixture')).resolves.toBe(true)
+      expect(await keys()).toEqual([['Escape']])
+    } else {
+      await expect(controller.cancel('fixture')).rejects.toThrow(/answer it in the terminal/iu)
+      expect(await keys()).toEqual([])
+    }
+  },
+)
+
 it('keeps native card text in the live snapshot only and the same ID when it clips', async () => {
   const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
   const pane = terminalApprovalPane(fixture)

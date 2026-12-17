@@ -2058,7 +2058,8 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
-      const userInput = hasTerminalQuestionFrame(pane) || parseTerminalFormPrompt(pane)
+      const userInput = hasTerminalQuestionFrame(pane) ||
+        (parseTerminalFormPrompt(pane) && hasTerminalFormFooter(terminalControlLines(pane)))
       const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
       // Even before its event is logged, an approval is not a generic overlay.
       if (!userInput && (terminalMcpPermissionFrame(pane) || (!legacyPrompt && hasUnverifiedApprovalControls(pane)))) {

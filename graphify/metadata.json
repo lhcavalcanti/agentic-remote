@@ -834,9 +834,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 303,
+  "communities": 304,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33391,
+  "edges": 33392,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1329,8 +1329,8 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "1895ed21dfa92efdb01f895491c14acd1e67fbd8039d62cb04f0fc82aa47da7c",
-    "server/claude-agent-service.ts": "67226bb3e15f82451ed95833f66d2a89dfcfe0c59dfe01639c6827322ccfc48f",
+    "server/claude-agent-service.test.ts": "1c9439dbb94fa40ae13131bb333ae13a0fa901c138c67a81ce71e406bce13d2d",
+    "server/claude-agent-service.ts": "2f71788c42e84aa741dffc9ce5e90e94e1020a98c7602e118038b0035fc4e759",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
     "server/cli-canary.ts": "1ab306ea62e008f9cff86beec56da20a3cd97d9c635a1bf93872f495c8589aad",
@@ -2507,22 +2507,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "594cdcf94b87c4ef994112ce657f5c3cb8523b3dc76cd410b3c5cf78cdfecb9a",
-    "communities.json": "d8d793d407272b3a62aec983bfdd6c207a5675cfc5c865ba238e0c0da84da8f4",
-    "graph.html": "fa493c5d31c39e4c8cdb287579b294955332ba24ae41ec9f293ff6a8ce10d5e2",
-    "graph.json": "74ef5bf10d76709782b27301b3d3020716c4ed607aada53a71cc5557126a52f4"
+    "GRAPH_REPORT.md": "3eed4c8733799f7cfbc7ca0c286bbc2f91652ab4c4234d6bb184c857c83b4fc6",
+    "communities.json": "6d72fbf888437fb4efd9fd806ca29dd21170d731983a084ed0857fda048612d0",
+    "graph.html": "ba92ef1d9b5b06f19d456b48382d87a8645a5f703e665c04bbd2e8ce6a6a8096",
+    "graph.json": "43cdd433d1d524cb9d1ae00cd3ddf5aada35fc18288a22db16884d5692b7c527"
   },
   "schema_version": 1,
-  "source_commit": "6ced63a6ca1a2b58497f71613dae9f062f828a2e",
-  "source_fingerprint": "94b52714cb79ac4b7b209dc7a6a4ddf676fe4789810d19d2ba22495091438c9f",
+  "source_commit": "a7ed7db96ca9ae22ba114e6c3d59cfce044be5d1",
+  "source_fingerprint": "ea1f472702a7470acf6c31d44428a0f7e67016ca7ad099abe810d9164a3f6823",
   "working_tree_changes": [
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
     "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts",
-    "server/plan-approval.ts",
-    "shared/plan-markdown.ts",
-    "src/features/prompts/PlanApprovalCard.test.tsx",
-    "src/features/prompts/PlanApprovalCard.tsx"
+    "server/claude-agent-service.ts"
   ]
 }

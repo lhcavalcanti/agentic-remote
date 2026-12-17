@@ -822,9 +822,9 @@ describe('ClaudeAgentService', () => {
       if (action === 'missing plan' || action === 'image-only plan') {
         await vi.waitFor(() => expect(native).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'deny' })))
         expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined()
-        expect(service.getSession(sessionId)?.messages).toContainEqual(
+        await vi.waitFor(() => expect(service.getSession(sessionId)?.messages).toContainEqual(
           expect.objectContaining({ role: 'notice', content: expect.stringMatching(/no reviewable plan/i) }),
-        )
+        ))
       } else {
         const card = await vi.waitFor(() => {
           const current = service.getSession(sessionId)?.pendingUserInput
@@ -855,6 +855,35 @@ describe('ClaudeAgentService', () => {
       expect(service.getSession(sessionId)?.runtime?.allowAllPermissions).toBe(true)
     },
   )
+
+  it('denies a Claude plan without waiting for its conversation notice to be saved', async () => {
+    let id = ''
+    let release = () => {}
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      const update = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        await blocked
+        return update(...args)
+      })
+      native(await options.canUseTool!('ExitPlanMode', {}, {
+        signal: new AbortController().signal, requestId: 'native-plan', toolUseID: 'plan',
+      }))
+      yield* textResult(id)
+    })
+    id = (await service.createSession(directory, false, false, 'claude')).id
+    vi.spyOn(service.store, 'confirmPromptDelivery').mockResolvedValue(undefined)
+    try {
+      await service.sendMessage(id, 'Review the preview.')
+      await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ behavior: 'deny' })))
+    } finally {
+      release()
+    }
+    await vi.waitFor(() => expect(service.getSession(id)?.messages).toContainEqual(
+      expect.objectContaining({ role: 'notice', content: expect.stringMatching(/no reviewable plan/i) }),
+    ))
+  })
 
   const claudeOptionPrefix = 'Keep the archived preview index read-only while reviewing the synthetic sample. '.repeat(5)
   it.each([

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "9d8e717f7dd2475e211f5a27550499ff15565f4f",
+  "built_at_commit": "9a428274afe48d8a5880431c80b6911f36cf8d4e",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -142621,7 +142621,7 @@
       "relation": "contains",
       "source": "server_manager_tools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1987",
+      "source_location": "L1992",
       "target": "server_manager_tools_localcomputer",
       "weight": 1.0
     },
@@ -143531,7 +143531,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1285",
+      "source_location": "L1287",
       "target": "server_host_telemetry_oracle_status_oraclehoststatus",
       "weight": 1.0
     },
@@ -143543,7 +143543,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1202",
+      "source_location": "L1204",
       "target": "server_manager_context_quoted",
       "weight": 1.0
     },
@@ -143555,7 +143555,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1187",
+      "source_location": "L1189",
       "target": "server_manager_context_rosterline",
       "weight": 1.0
     },
@@ -143567,7 +143567,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1187",
+      "source_location": "L1189",
       "target": "server_manager_store_registrykey",
       "weight": 1.0
     },
@@ -143710,7 +143710,7 @@
       "relation": "indirect_call",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1180",
+      "source_location": "L1182",
       "target": "server_manager_tools_describefield",
       "weight": 1.0
     },
@@ -143722,7 +143722,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1218",
+      "source_location": "L1220",
       "target": "server_manager_tools_errormessage",
       "weight": 1.0
     },
@@ -143734,7 +143734,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1626",
+      "source_location": "L1628",
       "target": "server_manager_tools_link",
       "weight": 1.0
     },
@@ -143746,7 +143746,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1316",
+      "source_location": "L1318",
       "target": "server_manager_tools_localcomputer",
       "weight": 1.0
     },
@@ -143758,7 +143758,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1445",
+      "source_location": "L1447",
       "target": "server_manager_tools_managertoolhost_asksession",
       "weight": 1.0
     },
@@ -143770,7 +143770,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1887",
+      "source_location": "L1892",
       "target": "server_manager_tools_managertoolhost_callturn",
       "weight": 1.0
     },
@@ -143794,7 +143794,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1286",
+      "source_location": "L1288",
       "target": "server_manager_tools_managertoolhost_computers",
       "weight": 1.0
     },
@@ -143806,7 +143806,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1323",
+      "source_location": "L1325",
       "target": "server_manager_tools_managertoolhost_configuredruntime",
       "weight": 1.0
     },
@@ -143830,7 +143830,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1315",
+      "source_location": "L1317",
       "target": "server_manager_tools_managertoolhost_defaults",
       "weight": 1.0
     },
@@ -143842,7 +143842,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1929",
+      "source_location": "L1934",
       "target": "server_manager_tools_managertoolhost_discoverskills",
       "weight": 1.0
     },
@@ -143854,7 +143854,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1221",
+      "source_location": "L1223",
       "target": "server_manager_tools_managertoolhost_findcomputer",
       "weight": 1.0
     },
@@ -143866,7 +143866,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1385",
+      "source_location": "L1387",
       "target": "server_manager_tools_managertoolhost_listclosedsessions",
       "weight": 1.0
     },
@@ -143878,7 +143878,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1365",
+      "source_location": "L1367",
       "target": "server_manager_tools_managertoolhost_listhistory",
       "weight": 1.0
     },
@@ -143890,7 +143890,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1359",
+      "source_location": "L1361",
       "target": "server_manager_tools_managertoolhost_listsessions",
       "weight": 1.0
     },
@@ -143914,7 +143914,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1187",
+      "source_location": "L1189",
       "target": "server_manager_tools_managertoolhost_now",
       "weight": 1.0
     },
@@ -143926,7 +143926,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1216",
+      "source_location": "L1218",
       "target": "server_manager_tools_managertoolhost_providermodels",
       "weight": 1.0
     },
@@ -143950,7 +143950,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1187",
+      "source_location": "L1189",
       "target": "server_manager_tools_managertoolhost_registry",
       "weight": 1.0
     },
@@ -143974,7 +143974,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1725",
+      "source_location": "L1727",
       "target": "server_manager_tools_managertoolhost_reopensession",
       "weight": 1.0
     },
@@ -144010,7 +144010,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1893",
+      "source_location": "L1898",
       "target": "server_manager_tools_managertoolhost_requestcloseconfirmation",
       "weight": 1.0
     },
@@ -144034,7 +144034,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1547",
+      "source_location": "L1549",
       "target": "server_manager_tools_managertoolhost_sessionbackend",
       "weight": 1.0
     },
@@ -144046,7 +144046,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1890",
+      "source_location": "L1895",
       "target": "server_manager_tools_managertoolhost_sessionclosepolicy",
       "weight": 1.0
     },
@@ -144058,7 +144058,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1545",
+      "source_location": "L1547",
       "target": "server_manager_tools_managertoolhost_sessionfolders",
       "weight": 1.0
     },
@@ -144070,7 +144070,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1705",
+      "source_location": "L1707",
       "target": "server_manager_tools_managertoolhost_setsessionbackend",
       "weight": 1.0
     },
@@ -144082,7 +144082,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1686",
+      "source_location": "L1688",
       "target": "server_manager_tools_managertoolhost_setsessionfolder",
       "weight": 1.0
     },
@@ -144094,7 +144094,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1901",
+      "source_location": "L1906",
       "target": "server_manager_tools_managerturn_live",
       "weight": 1.0
     },
@@ -144106,7 +144106,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1811",
+      "source_location": "L1813",
       "target": "server_manager_tools_permissionoption",
       "weight": 1.0
     },
@@ -144130,7 +144130,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1550",
+      "source_location": "L1552",
       "target": "server_manager_tools_sessiontitle",
       "weight": 1.0
     },
@@ -144142,7 +144142,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1219",
+      "source_location": "L1221",
       "target": "server_manager_tools_toolfailure",
       "weight": 1.0
     },
@@ -144154,7 +144154,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1418",
+      "source_location": "L1420",
       "target": "server_manager_tools_truncate",
       "weight": 1.0
     },
@@ -144178,7 +144178,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1818",
+      "source_location": "L1820",
       "target": "server_session_launcher_sessionlauncher_answerpermission",
       "weight": 1.0
     },
@@ -144190,7 +144190,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1853",
+      "source_location": "L1858",
       "target": "server_session_launcher_sessionlauncher_answeruserinput",
       "weight": 1.0
     },
@@ -144202,7 +144202,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1618",
+      "source_location": "L1620",
       "target": "server_session_launcher_sessionlauncher_deliverprompt",
       "weight": 1.0
     },
@@ -144214,7 +144214,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1415",
+      "source_location": "L1417",
       "target": "server_session_launcher_sessionlauncher_observesession",
       "weight": 1.0
     },
@@ -144226,7 +144226,7 @@
       "relation": "calls",
       "source": "server_manager_tools_createmanagertools",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1189",
+      "source_location": "L1191",
       "target": "shared_closed_sessions_closedsessionexpiresat",
       "weight": 1.0
     },
@@ -144802,7 +144802,7 @@
       "relation": "calls",
       "source": "server_manager_tools_localcomputer",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1988",
+      "source_location": "L1993",
       "target": "server_manager_tools_managertoolhost_computers",
       "weight": 1.0
     },
@@ -144814,7 +144814,7 @@
       "relation": "calls",
       "source": "server_manager_tools_localcomputer",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1989",
+      "source_location": "L1994",
       "target": "server_manager_tools_toolfailure",
       "weight": 1.0
     },
@@ -145875,7 +145875,7 @@
       "relation": "contains",
       "source": "server_manager_tools_test",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1897",
+      "source_location": "L1923",
       "target": "server_manager_tools_test_categories",
       "weight": 1.0
     },
@@ -145930,7 +145930,7 @@
       "relation": "contains",
       "source": "server_manager_tools_test",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1918",
+      "source_location": "L1944",
       "target": "server_manager_tools_test_interfere",
       "weight": 1.0
     },
@@ -146197,7 +146197,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1913",
+      "source_location": "L1939",
       "target": "server_manager_tools_createmanagertools",
       "weight": 1.0
     },
@@ -146209,7 +146209,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1911",
+      "source_location": "L1937",
       "target": "server_session_category_routes_sessioncategorywriter",
       "weight": 1.0
     },
@@ -146221,7 +146221,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1901",
+      "source_location": "L1927",
       "target": "server_session_category_store_sessioncategorystore",
       "weight": 1.0
     },
@@ -146233,7 +146233,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1904",
+      "source_location": "L1930",
       "target": "server_session_category_store_sessioncategorystore_change",
       "weight": 1.0
     },
@@ -146245,7 +146245,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1902",
+      "source_location": "L1928",
       "target": "server_session_category_store_sessioncategorystore_initialize",
       "weight": 1.0
     },
@@ -146257,7 +146257,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1904",
+      "source_location": "L1930",
       "target": "server_session_category_store_sessioncategorystore_snapshot",
       "weight": 1.0
     },
@@ -146269,7 +146269,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1898",
+      "source_location": "L1924",
       "target": "server_session_order_store_sessionorderstore",
       "weight": 1.0
     },
@@ -146281,7 +146281,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1900",
+      "source_location": "L1926",
       "target": "server_session_order_store_sessionorderstore_bootstrap",
       "weight": 1.0
     },
@@ -146293,7 +146293,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_categories",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1899",
+      "source_location": "L1925",
       "target": "server_session_order_store_sessionorderstore_initialize",
       "weight": 1.0
     },
@@ -146341,7 +146341,7 @@
       "relation": "calls",
       "source": "server_manager_tools_test_interfere",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1931",
+      "source_location": "L1957",
       "target": "server_manager_tools_createmanagertools",
       "weight": 1.0
     },
@@ -434523,7 +434523,7 @@
       "label": "localComputer()",
       "norm_label": "localcomputer()",
       "source_file": "server/manager-tools.ts",
-      "source_location": "L1987"
+      "source_location": "L1992"
     },
     {
       "_callable": true,
@@ -435246,7 +435246,7 @@
       "label": "categories()",
       "norm_label": "categories()",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1897"
+      "source_location": "L1923"
     },
     {
       "_origin": "ast",
@@ -435303,7 +435303,7 @@
       "label": "interfere()",
       "norm_label": "interfere()",
       "source_file": "server/manager-tools.test.ts",
-      "source_location": "L1918"
+      "source_location": "L1944"
     },
     {
       "_callable": true,

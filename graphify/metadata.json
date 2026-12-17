@@ -893,7 +893,7 @@
     "docs/design/pairing-replacement.md": "25c1ff066786f096b3de5f16b783aa1c14cf86dc2a23818e7c2d11a72ecce11c",
     "docs/design/scheduler.md": "db826ad72e86f67df4768804424677eea7a1b5c0dd88d1c24cc3d0e4978e0a75",
     "docs/design/sdk-first-sessions.md": "529531e589a8c2562b2c02faa586e6b3ad428cb23967c236afe121347783a4de",
-    "docs/design/session-manager.md": "f24bbfa4ab892cfff3be0158d9182ca3aebac4d888f5c16a3f0b56cd159cb85a",
+    "docs/design/session-manager.md": "d8943f6ea4b4ea17b5122e0258ff8e3f2562798912a9419df3bb90f4c701d4a9",
     "docs/design/session-provenance.md": "6cca362faa1a4b27688ea9257e365999359494f8bdee28222c1ab4b06f66b866",
     "docs/design/settings-profile.md": "4e4e871424fc1d5d500b3cb9cc558efef38579d5873e3e066e871430e9406e7e",
     "docs/design/speech-to-text-models.md": "f293f5f7756dda49af84810304c5d19c713f82348ca3754c34739e6b26d0a970",
@@ -1415,7 +1415,7 @@
     "server/manager-agent.test.ts": "8a4bfe5a0d8b1533e6e31eafff9f6fa1c7ce1b3730086c5d185940b70072587e",
     "server/manager-agent.ts": "a2e57723dc618308968ac682bed4db6ffee31c90eceb0ef675972e7af06d9edf",
     "server/manager-context.test.ts": "eb63b1aebfe4b90bd2d60b38894282e7bd4a9a4bc4acfddc828df666cc35ac0d",
-    "server/manager-context.ts": "02aa5af8cf9080cad12fe696b12ad3ec3df36c19116820a7ac15d53328ebdf49",
+    "server/manager-context.ts": "e96145f1f945b1488b9b70d9e7f6e8dea390cf42cb528f7ae8e32e4a092131c1",
     "server/manager-journal.test.ts": "74128fd21f0e207e51d0d16953bc4c484296c3a9312b2d156e72fea3a7b52bd1",
     "server/manager-journal.ts": "a9f2c4f0e8e300a395a94e23ffb3d7450e4437df699cc88d035c7c365b7f94d1",
     "server/manager-memory.test.ts": "9eb272be7cc7e235318778e136e9a9be3ad298aa956e4418652a2b76d7a0f489",
@@ -1440,8 +1440,8 @@
     "server/manager-structured-memory-store.ts": "c1d7f675b68c6e879578084827bbee4307f678aefc4dc124ff1c8ffa5fc3adee",
     "server/manager-structured-memory-validation.test.ts": "7a4618851ada3517d5c23f55860097fa1146b8112b1bc887a0e88659475c4588",
     "server/manager-structured-memory-validation.ts": "baf36801defb0b887793cfa04f9dbfac7206a588cd480cdb72b4c04ed3466120",
-    "server/manager-tools.test.ts": "3618765c3152b3b848d131661761408389cac6ec847c0ef113c9aa72a74b1990",
-    "server/manager-tools.ts": "56b700588c4e6d7b5b428c2097de704ffd4917b1388556fc3a02ce7e4f343760",
+    "server/manager-tools.test.ts": "8ecda9ea35b956a8c38fbe04e347375e3a19bdcd395f3e8380de13052146df51",
+    "server/manager-tools.ts": "fb5702f9d9864cd3ed163988006ec003b87aa6f00f9abec8b36dd8a20049d250",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
     "server/manager-uploads.ts": "e070a5b3bc0b3385c6ce82e64c59f7f0c2a618dfae792baf20b09ebede53e1fe",
     "server/multi-node.test.ts": "9bea9278c524fb1391585498b0640b2de5dbf3842ef5331b1ca1f6420d03622a",
@@ -2479,17 +2479,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "63280cd279a3e0a7fc41d347ad62d08d2e97789b411ef128697125db12a4fae3",
+    "GRAPH_REPORT.md": "0c8fedd399eafb93d6df5d1dd012bc2f67faf5f3163550ca915de9dda5a4ecb9",
     "communities.json": "2171eaa198d1736a1a366180a6dc154a3a9ce0f580437815abea5c7f19a16a72",
-    "graph.html": "9756df46d757f94a28af932561b3baee2d0556368999be2611e231c9d80ed58b",
-    "graph.json": "cdc54b73cc2531870d7be80d5f9d48cdb1293220958c0137b53aec1f835530b2"
+    "graph.html": "c4160c76958f3e548d3972afd8bb65a464a875715f3dc4ee0610e18b9c0e98cc",
+    "graph.json": "8869c30c654b7dcec3a6d3e2d5453e3233466badc3e7f8daa026115aa8982fd2"
   },
   "schema_version": 1,
-  "source_commit": "9d8e717f7dd2475e211f5a27550499ff15565f4f",
-  "source_fingerprint": "d6bac14cb17f207d45865ad06ce27f2eeb861e19ea5759fffb82040224b5b191",
+  "source_commit": "9a428274afe48d8a5880431c80b6911f36cf8d4e",
+  "source_fingerprint": "6b971a6fdf0ec0e1437f51a5920dae74c9c851a81a479c4d44f9042e7ffda512",
   "working_tree_changes": [
-    "e2e/ui-locks.pw.ts",
-    "src/features/prompts/PromptCards.tsx",
-    "src/index.css"
+    "docs/design/session-manager.md",
+    "server/manager-context.ts",
+    "server/manager-tools.test.ts",
+    "server/manager-tools.ts"
   ]
 }

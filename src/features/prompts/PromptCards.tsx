@@ -1,12 +1,11 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronDown, Shield } from 'lucide-react'
-import type { Root as HastRoot } from 'hast'
 import type { Root } from 'mdast'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { visit } from 'unist-util-visit'
 import { remarkSafeBreaks } from '../../remark-safe-breaks'
+import { promptImageText } from './prompt-markdown'
 import { USER_INPUT_REPLY_BODY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../../../shared/contracts'
 import type {
   PendingPermission,
@@ -556,28 +555,6 @@ function singleParagraphQuestionHeading() {
   }
 }
 
-function mcpPromptImageText() {
-  return (tree: HastRoot) => {
-    visit(tree, 'element', (node, index, parent) => {
-      if (node.tagName !== 'img' || index === undefined || !parent) return
-      parent.children[index] = {
-        type: 'text',
-        value: typeof node.properties.alt === 'string' ? node.properties.alt : '',
-      }
-    })
-    visit(tree, 'element', (node, index, parent) => {
-      if (node.tagName !== 'a' || index === undefined || !parent) return
-      let labeled = false
-      visit(node, 'text', (text) => {
-        if (/[^\p{White_Space}\p{Cc}\p{Cf}]/u.test(text.value)) labeled = true
-      })
-      if (labeled) return
-      parent.children.splice(index, 1)
-      return index
-    })
-  }
-}
-
 const UserInputQuestion = memo(function UserInputQuestion({
   question, blockImages = false,
 }: {
@@ -588,7 +565,7 @@ const UserInputQuestion = memo(function UserInputQuestion({
     <div className="user-input-card__question markdown-body">
       <ReactMarkdown
         disallowedElements={blockImages ? ['img'] : undefined}
-        rehypePlugins={blockImages ? [mcpPromptImageText] : undefined}
+        rehypePlugins={blockImages ? [promptImageText] : undefined}
         remarkPlugins={[remarkGfm, remarkSafeBreaks, singleParagraphQuestionHeading]}
       >
         {question}

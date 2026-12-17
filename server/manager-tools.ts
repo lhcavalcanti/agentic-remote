@@ -1168,7 +1168,9 @@ export function createManagerTools(
         options.length ? ` Options: ${options.join(', ')}.` : ''}`)
     }
     const question = session.pendingUserInput
-    if (question?.mcpServerName && !question.stale) {
+    if (question?.planApproval && !question.stale) {
+      lines.push('Waiting for the user to review the plan in the session card.')
+    } else if (question?.mcpServerName && !question.stale) {
       lines.push('Waiting for the user to review the MCP form in the session card.')
     } else if (question && !question.stale) {
       const details = [
@@ -1826,6 +1828,9 @@ export function createManagerTools(
           return `Chose "${option.name}" for "${permission.title}" on ${link(found)}.`
         }
         const asked = question!
+        if (asked.planApproval) {
+          throw new ToolFailure(`The user must review the plan in the session card for ${link(found)}.`)
+        }
         if (asked.mcpServerName && !dismiss) {
           throw new ToolFailure(`The user must review and submit the MCP form in the session card for ${link(found)}.`)
         }

@@ -239,7 +239,8 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
   'clipped unlogged footer', 'clipped unlogged top border', 'clipped logged top border',
   'unlogged repeat of a completed plan', 'same plan text with different native actions',
-  'clipped footer with different native actions', 'new clipped menu with a hidden extra action', 'new hard line break',
+  'clipped footer with different native actions', 'new clipped menu with a hidden extra action',
+  'new clipped menu with only a partial marker', 'new hard line break',
   'new hard break inside a short token', 'identical request after completion',
   'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
@@ -257,6 +258,9 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     if (scenario === 'new clipped menu with a hidden extra action') {
       pane = pane.split('\n').flatMap((line) => line.includes('↑/↓')
         ? [`│ ${'  3. Start interactively'.padEnd(104)} │`, line] : [line]).slice(0, -3).join('\n')
+    }
+    if (scenario === 'new clipped menu with only a partial marker') {
+      pane = pane.split('\n').slice(0, -1).map((line) => line.includes('↑/↓') ? `│ ${'↑/'.padEnd(104)} │` : line).join('\n')
     }
     if (scenario === 'new hard line break') {
       pane = terminalPlanPane(reviewPlan.replace('notes read-only.', 'notes\nread-only.'))
@@ -279,7 +283,7 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
       events.push(planCompleted('native-plan'), planSuccessorTurn())
     }
     if (scenario === 'same plan text with different native actions' || scenario === 'clipped footer with different native actions' ||
-        scenario === 'new clipped menu with a hidden extra action' ||
+        scenario === 'new clipped menu with a hidden extra action' || scenario === 'new clipped menu with only a partial marker' ||
         scenario === 'new hard line break' || scenario === 'new hard break inside a short token') events.push(planCompleted('native-plan'))
     if (scenario === 'identical request after completion') {
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
@@ -313,7 +317,8 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
   },
 )
 
-it.each(['same', 'wrapped', 'top-clipped', 'footer-clipped', 'bottom-clipped', 'footer missing above the bottom border'] as const)('clears a completed terminal plan when the %s menu remains painted', async (redraw) => {
+it.each(['same', 'wrapped', 'top-clipped', 'footer-clipped', 'bottom-clipped', 'footer missing above the bottom border',
+  'footer clipped to ↑', 'footer clipped to ↑/'] as const)('clears a completed terminal plan when the %s menu remains painted', async (redraw) => {
   const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
   const id = randomUUID()
   const events = [planRequested()]
@@ -334,6 +339,9 @@ it.each(['same', 'wrapped', 'top-clipped', 'footer-clipped', 'bottom-clipped', '
       pane = pane.replace(' · esc to cancel', '').split('\n').slice(0, -1).join('\n')
     } else if (redraw === 'footer missing above the bottom border') {
       pane = pane.split('\n').filter((line) => !line.includes('↑/↓')).join('\n')
+    } else if (redraw === 'footer clipped to ↑' || redraw === 'footer clipped to ↑/') {
+      const marker = redraw.endsWith('/') ? '↑/' : '↑'
+      pane = pane.split('\n').map((line) => line.includes('↑/↓') ? `│ ${marker.padEnd(104)} │` : line).join('\n')
     }
     await setPane(pane)
     await service.refreshTranscripts()

@@ -5524,7 +5524,10 @@ function readTerminalPlanFrame(pane: string) {
 
 function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<typeof readTerminalPlanFrame>>) {
   const { raw, lines, frame, heading, first, end } = outline
-  const footer = lines.findLastIndex((line, index) => index > first && index < end && /^↑\/↓(?:\s|$)/u.test(line))
+  const footer = lines.findLastIndex((line, index) => index > first && index < end && (
+    /^↑\/↓(?:\s|$)/u.test(line) ||
+    (frame && /^↑\/?$/u.test(line) && lines.slice(index + 1, end).every((rest) => !rest))
+  ))
   // Without a footer marker or bottom border, the visible rows could omit newer choices.
   if (footer < 0 && !frame) return undefined
   const menuEnd = footer < 0 ? end : footer

@@ -1872,8 +1872,8 @@
     "src/features/background-tasks/task-order.ts": "556d47763909bbd8a86525a838155bb6abedb1f08bfe6b00a58f94c1f61ddbc0",
     "src/features/background-tasks/task-summary.ts": "23c6ec471a104c661c60c0a794c9c06484e7245bc796363caee7e6d3f4ed38f6",
     "src/features/events.ts": "53ecbfcaafc03c53f420fd0ba39e55877565c0701eb9747451deff846913a269",
-    "src/features/prompts/PromptCards.test.tsx": "da8f17016b17c4b76a2dc35900e09914888c0cde927e6ff3b0b40342233cc5ca",
-    "src/features/prompts/PromptCards.tsx": "04ea13cbdc0f6f5457fed87c311d48dd9b4381ea30017862dab117ff26195653",
+    "src/features/prompts/PromptCards.test.tsx": "1c1f19425a6f2258c70d42ea528ef6aa6a9e554a18fd583a395ab5fd73818972",
+    "src/features/prompts/PromptCards.tsx": "c945d5dc68a3e93d466f1e44b7063c412513a06f1cfc3f63164e43c32ad6204b",
     "src/features/registry.test.ts": "adb01b77d4785dd706992c3f015f2f5ed99a0110cd906f94299088e2d859fdb0",
     "src/features/registry.ts": "99c6cc90ad33a84b1daa11a61cf2c684959ed89fc5a1b68e7e2412a4d905135b",
     "src/held-messages.ts": "66d0aa376799d3803e54ea62c15adf7d4c5a047413b9b8f2825a3fa5a06b944b",
@@ -2479,16 +2479,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "46968918510c36689067d0774d6608fa79395b44f49539bf40d832345af4873e",
+    "GRAPH_REPORT.md": "8f00726ebf2157a319baf09019d9cef80560a1b51966bdb978f4d6efdd091afe",
     "communities.json": "2171eaa198d1736a1a366180a6dc154a3a9ce0f580437815abea5c7f19a16a72",
-    "graph.html": "5b7bc1ef5045024add58735608f216a7f9389623a2cf045ef4c85490ed0d7c85",
-    "graph.json": "23dcacf4a117f17b9f4f28838a40250e60f5b83864c3191cc4653562b1a3ce93"
+    "graph.html": "b2d74280ae60ce0b06496ea2487cc40d7121f6c5aab5164f0c0538d9e9031cdc",
+    "graph.json": "d3c789bb5faf44b675ec38de8454b2262ff8e117a07e3c1cf92be8f154d3c607"
   },
   "schema_version": 1,
-  "source_commit": "0f5b576b7bc40169baa91a291dde24e9a489d94a",
-  "source_fingerprint": "9d40942fa4a381e713191735389b1f47a08cc4796796a80c4448a2ae8fb0e216",
+  "source_commit": "7b0eca4301b899ff7f8db402cb225052d147cffc",
+  "source_fingerprint": "ab69385980b7c3a0b1bcbdeb8d03b9f2ed36ddaa171dbf91c7b53105c1c11b9b",
   "working_tree_changes": [
-    "server/claude-agent-service.test.ts",
-    "server/user-input-form.ts"
+    "src/features/prompts/PromptCards.test.tsx",
+    "src/features/prompts/PromptCards.tsx"
   ]
 }

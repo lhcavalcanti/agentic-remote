@@ -244,6 +244,42 @@ describe('agent question Markdown', () => {
     })
   })
 
+  it('lets users omit an empty default when it alone pushes an MCP reply over the limit', () => {
+    const onReply = vi.fn()
+    const text = '🙂'.repeat(10_000)
+    const notes = Array.from({ length: 26 }, (_, index) => ({
+      name: `note${index}`, title: `Note ${index}`, type: 'string' as const, required: true, default: text,
+    }))
+    const tail = 'a'.repeat(8220)
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields: [
+        ...notes,
+        { name: 'tail', title: 'Tail', type: 'string', required: true, default: tail },
+        { name: 'blank', title: 'Blank field', type: 'string', required: false, maxLength: 0, default: '' },
+      ] },
+    }} disabled={false} onReply={onReply} />)
+
+    const submit = screen.getByRole('button', { name: 'Submit' })
+    expect(submit).toBeDisabled()
+    const omit = screen.getByRole('checkbox', { name: 'Leave blank defaults unanswered' })
+    omit.focus()
+    fireEvent.click(omit)
+    expect(omit).toBeChecked()
+    expect(omit).toHaveFocus()
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({
+      answer: '', wasFreeform: false,
+      values: { ...Object.fromEntries(notes.map(({ name }) => [name, text])), tail },
+    })
+
+    fireEvent.click(omit)
+    expect(submit).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tail' }), { target: { value: 'Short note' } })
+    fireEvent.click(submit)
+    expect(onReply.mock.lastCall?.[0].values).toHaveProperty('blank', '')
+  })
+
   it('lets an optional MCP choice be cleared without sending an empty value', () => {
     const onReply = vi.fn()
     render(<UserInputCard request={{

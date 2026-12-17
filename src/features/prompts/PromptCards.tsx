@@ -608,13 +608,17 @@ export function UserInputCard({
   const [values, setValues] = useState<Record<string, UserInputFieldValue>>(
     () => initialUserInputValues(request.form),
   )
+  const [omitBlankDefaults, setOmitBlankDefaults] = useState(false)
   const recipientId = useId()
 
   if (request.form) {
     const { fields } = request.form
     const mcpServer = request.mcpServerName
+    const hasBlankDefault = (field: UserInputField) =>
+      field.type === 'string' && !field.required && field.default === '' && values[field.name] === ''
     const submittedValue = (field: UserInputField) => {
       const value = values[field.name]
+      if (mcpServer && omitBlankDefaults && hasBlankDefault(field)) return undefined
       return mcpServer && field.type === 'array' && !field.required && (field.minItems ?? 0) > 0 &&
         Array.isArray(value) && value.length === 0 ? undefined : value
     }
@@ -643,6 +647,7 @@ export function UserInputCard({
     const oversized = mcpReply !== undefined &&
       new TextEncoder().encode(JSON.stringify(mcpReply)).byteLength > USER_INPUT_REPLY_BODY_LIMIT
     const canSubmit = validFields && !oversized
+    const canOmitBlankDefaults = mcpServer && (oversized || omitBlankDefaults) && fields.some(hasBlankDefault)
     return (
       <section className="user-input-card">
         <p className="eyebrow">Agent input</p>
@@ -719,6 +724,17 @@ export function UserInputCard({
             <div role="status">
               {oversized ? <p>Answers are too large to send together. Shorten text or leave optional fields blank.</p> : null}
             </div>
+          ) : null}
+          {canOmitBlankDefaults ? (
+            <label className="user-input-card__field user-input-card__field--checkbox">
+              <input
+                checked={omitBlankDefaults}
+                disabled={disabled}
+                onChange={(event) => setOmitBlankDefaults(event.target.checked)}
+                type="checkbox"
+              />
+              <span><strong>Leave blank defaults unanswered</strong></span>
+            </label>
           ) : null}
           <div className="user-input-card__actions">
             <button

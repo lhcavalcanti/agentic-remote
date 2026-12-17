@@ -2058,18 +2058,13 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
-      const legacyPermission = parseNonMcpTerminalPermission(pane)
+      const userInput = hasTerminalQuestionFrame(pane) || parseTerminalFormPrompt(pane)
+      const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
       // Even before its event is logged, an approval is not a generic overlay.
-      if (terminalMcpPermissionFrame(pane) || (!legacyPermission && hasUnverifiedApprovalControls(pane))) {
+      if (!userInput && (terminalMcpPermissionFrame(pane) || (!legacyPrompt && hasUnverifiedApprovalControls(pane)))) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
-      if (
-        legacyPermission ||
-        isTerminalOverlay(pane) ||
-        isTerminalSessionInUsePrompt(pane) ||
-        hasTerminalQuestionFrame(pane) ||
-        parseTerminalFormPrompt(pane)
-      ) {
+      if (userInput || legacyPrompt || isTerminalOverlay(pane)) {
         await execTmux(['send-keys', '-t', target, 'Escape'])
       } else if (
         !this.interruptedRecently(sessionId) &&
@@ -5195,18 +5190,23 @@ function hasUnverifiedApprovalControls(pane: string): boolean {
   const rows = raw.slice(start, closed ? bottom : raw.length)
   const lines = rows.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
   const tail = lines.slice(-6).join(' ')
-  const approvalFooter = [
-    /↑\/↓\s+(?:to\s+)?navigate\b/iu,
-    /\benter\s+(?:to\s+)?select\b/iu,
-    /\besc\s+(?:to\s+)?cancel\b/iu,
-  ].filter((hint) => hint.test(tail)).length >= 2
-  const numbered = /^(?:❯\s*)?\d+\.\s+(.+)$/u
+  const navigate = /↑\/↓\s+(?:to\s+)?navigate\b/iu.test(tail)
+  const select = /\benter\s+(?:to\s+)?select\b/iu.test(tail)
+  const cancel = /\besc\s+(?:to\s+)?cancel\b/iu.test(tail)
+  const approvalFooter = [navigate, select, cancel].filter(Boolean).length >= 2
   const choice = lines.findLastIndex((line) => /^(?:❯\s*)?\d+\.\s+(?:Yes\b|No\b)/u.test(line))
   if (choice >= 0 && (approvalFooter || /^\s*│/u.test(rows[choice]) || activeBottomFrame(raw, start + choice))) return true
-  // With the options clipped, navigation/select alone cannot distinguish an
-  // approval from another picker. Only a distinct exit hint resolves that.
-  return approvalFooter && !lines.some((line) => numbered.test(line)) &&
-    !/\besc\s+(?:to\s+)?(?:close|back|exit|dismiss)\b/iu.test(tail)
+  if (!approvalFooter || lines.some((line) => /^(?:❯\s*)?\d+\.\s+\S/u.test(line)) ||
+      /\besc\s+(?:to\s+)?(?:close|back|exit|dismiss)\b/iu.test(tail)) return false
+
+  // The cancel footer is shared by ordinary pickers. Require a visible picker
+  // item and the complete controls before dismissing one, not a footer alone.
+  const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
+  if (footer < 0 || !navigate || !select || !cancel) return true
+  const menu = lines.slice(0, footer)
+  const sessions = menu.findLastIndex((line) => /^Select a session:?$/iu.test(line))
+  return !menu.some((line) => /^❯\s+\S/u.test(line)) &&
+    !(sessions >= 0 && menu.slice(sessions + 1).some((line) => /^-\s+\S/u.test(line)))
 }
 
 function nativeApprovalBody(lines: readonly string[]): string[] | undefined {

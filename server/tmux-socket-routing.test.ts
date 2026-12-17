@@ -278,6 +278,36 @@ it('dismisses the current non-approval overlay above an older approval frame', a
   expect(await keys()).toEqual([['Escape']])
 })
 
+it.each([
+  ['model', [
+    '❯ Auto                       —          —',
+    '❯  Search models…',
+    '↑/↓ to navigate · ←/→ reasoning effort · tab context window ·',
+    'recommended · enter to select · esc to cancel',
+  ]],
+  ['session', ['Select a session', '- session one', '↑/↓ to navigate · enter to select · esc to cancel']],
+] as const)('dismisses the %s picker with unnumbered options', async (_label, rows) => {
+  const { controller, keys } = await fakePermission(rows.join('\n'))
+  await expect(controller.cancel('fixture')).resolves.toBe(true)
+  expect(await keys()).toEqual([['Escape']])
+})
+
+it.each(['Continue with the fixture report?', 'Do you want to use this tool?'])(
+  'dismisses an Ask User question with numbered Yes and No answers: %s', async (question) => {
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane({
+      ...fixture,
+      heading: 'Question',
+      body: [],
+      question,
+      choices: ['Yes', 'No'],
+    }).replace('↑/↓ to navigate · enter to select', '↑/↓ to select · enter to confirm')
+    const { controller, keys } = await fakePermission(pane)
+    await expect(controller.cancel('fixture')).resolves.toBe(true)
+    expect(await keys()).toEqual([['Escape']])
+  },
+)
+
 it('keeps native card text in the live snapshot only and the same ID when it clips', async () => {
   const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
   const pane = terminalApprovalPane(fixture)

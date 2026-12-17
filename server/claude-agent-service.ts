@@ -2338,16 +2338,15 @@ export class ClaudeAgentService
     const markdown = verifiedPlanMarkdown(content)
     if (!markdown || typeof nativeId !== 'string' || !nativeId.trim()) {
       const message = 'Claude supplied no reviewable plan for this request. The plan was not approved.'
-      try {
-        const updated = await this.store.updateIf(sessionId, (session) => {
-          if (!isLive() || session.closedAt || session.isOpen === false || session.archivedAt) return false
+      const ownsSession = this.store.captureOwnership(sessionId)
+      void this.store.updateIf(sessionId, (session) => {
+          if (!ownsSession() || this.stopped || this.deletingSessions.has(sessionId) ||
+              session.closedAt || session.isOpen === false || session.archivedAt) return false
           session.messages.push({ id: randomUUID(), role: 'notice', content: message, createdAt: new Date().toISOString() })
           return true
         })
-        if (updated) this.publish(updated)
-      } catch (error) {
-        this.publishError(sessionId, error)
-      }
+        .then((updated) => { if (updated && ownsSession()) this.publish(updated) })
+        .catch((error: unknown) => this.publishError(sessionId, error))
       return { behavior: 'deny', message }
     }
     return this.planApprovals.request(

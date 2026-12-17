@@ -2062,12 +2062,15 @@ export class TmuxTerminalSessionController
       const overlay = hasTerminalOverlayKeys(controls.rows)
       const working = terminalControlsShowWork(controls.rows)
       const form = parseTerminalFormPrompt(pane)
+      const formFooter = terminalFormFooterStart(controls.rows)
+      const boxedFormFooter = formFooter !== undefined && (controls.framed ||
+        controls.rows.slice(formFooter).some((row) => /^\s*[│┃]|[│┃]\s*$/u.test(row)))
       const userInput = hasTerminalQuestionFrame(pane) ||
-        (form && hasTerminalFormFooter(controls.rows))
+        (form && formFooter !== undefined && !boxedFormFooter)
       const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
       // Even before its event is logged, an approval is not a generic overlay.
       const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || (form && !overlay && !working))
-      if (!userInput && (terminalMcpPermissionFrame(pane) || unverified)) {
+      if (!userInput && (terminalMcpPermissionFrame(pane) || boxedFormFooter || unverified)) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
       if (userInput || legacyPrompt || overlay) {
@@ -4396,6 +4399,10 @@ export function hasClippedTerminalFormFooter(pane: string): boolean {
 }
 
 function hasTerminalFormFooter(rawLines: readonly string[]): boolean {
+  return terminalFormFooterStart(rawLines) !== undefined
+}
+
+function terminalFormFooterStart(rawLines: readonly string[]): number | undefined {
   const lines = rawLines.map(cleanDialogLine)
   while (lines.length && (!lines.at(-1) || /^[─━]+$/u.test(lines.at(-1)!))) lines.pop()
   const trailing: string[] = []
@@ -4406,15 +4413,17 @@ function hasTerminalFormFooter(rawLines: readonly string[]): boolean {
     if (!line || !line.split(/[\s·]+/u).filter(Boolean).every((word) =>
       /^(?:↑\/↓|select|space|toggle|enter|accept|tab|next|shift\+tab|prev|ctrl\+d|decline|esc|cancel)$/u.test(word))) break
     trailing.unshift(line)
-    if (trailing.length > 6) return false
+    if (trailing.length > 6) return undefined
   }
   const footer = trailing.join(' ').replace(/\s+/gu, ' ')
-  if (footer.length > 240) return false
+  if (footer.length > 240) return undefined
   const controls = footer.split(/\s*·\s*/u)
   return controls.includes('enter accept') && controls.at(-1) === 'esc cancel' &&
     new Set(controls).size === controls.length &&
     controls.every((control) =>
       /^(?:↑\/↓ select|space toggle|enter accept|tab next|shift\+tab prev|ctrl\+d decline|esc cancel)$/u.test(control))
+    ? lines.length - trailing.length
+    : undefined
 }
 
 // A full-screen view replaces the transcript and is driven by keystrokes, so
@@ -5196,7 +5205,8 @@ function terminalBottomControlRegion(raw: string[]) {
   const bottom = raw.findLastIndex((line) => /^\s*╰[─━]*╯?\s*$/u.test(line))
   const closed = bottom >= 0 && bottom === raw.length - 1
   const start = Math.max(top, closed ? -1 : bottom) + 1
-  return { raw, start, rows: raw.slice(start, closed ? bottom : raw.length) }
+  const framed = top >= 0 && (closed || top > bottom)
+  return { raw, start, framed, rows: raw.slice(start, closed ? bottom : raw.length) }
 }
 
 function hasUnverifiedApprovalControls({ raw, start, rows }: ReturnType<typeof terminalBottomControlRegion>): boolean {

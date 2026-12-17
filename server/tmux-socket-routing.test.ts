@@ -332,6 +332,31 @@ it.each(['form', 'working', 'native approval', 'clipped approval', 'only approva
   },
 )
 
+it.each(['form with boxed field', 'hook body', 'hook body without top border'] as const)(
+  'distinguishes top-level form controls from matching text inside a box: %s', async (active) => {
+    const form = ['Copilot needs information.', 'Choose a target.', 'Target:']
+    if (active === 'form with boxed field') {
+      form.push('╭────────╮', '│ value  │', '╰────────╯', 'enter accept · tab next · esc cancel')
+    } else {
+      form.push('enter accept · esc cancel')
+      const hook = terminalApprovalFixtures.find(({ name }) => name === 'hook')!
+      const rows = terminalApprovalPane({
+        ...hook,
+        body: ['enter accept · tab next', '· esc cancel'],
+      }).split('\n')
+      form.push(...rows.slice(active === 'hook body' ? 0 : 1, rows.findIndex((row) => row.includes(hook.question!))))
+    }
+    const { controller, keys } = await fakePermission(form.join('\n'))
+    if (active === 'form with boxed field') {
+      await expect(controller.cancel('fixture')).resolves.toBe(true)
+      expect(await keys()).toEqual([['Escape']])
+    } else {
+      await expect(controller.cancel('fixture', { turnOpen: async () => true })).rejects.toThrow(/answer it in the terminal/iu)
+      expect(await keys()).toEqual([])
+    }
+  },
+)
+
 it('keeps native card text in the live snapshot only and the same ID when it clips', async () => {
   const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
   const pane = terminalApprovalPane(fixture)

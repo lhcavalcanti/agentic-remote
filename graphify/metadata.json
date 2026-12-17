@@ -1654,7 +1654,7 @@
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "73979f9076baceeb3fb2abe29d3f02ca08fbab38e1292b1b0cb43921b3316ccc",
-    "server/terminal-session.ts": "158ad4bbcf3bfbc0c58d1f0ac440680ff0a6dc0dc784ae7a4c46dfb90f0138ea",
+    "server/terminal-session.ts": "2fc0b87dec0489407b56a4c683294261286b9b020494707b4ae66e2dd3ba5d55",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -1663,7 +1663,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "4352039738ac33621f01b72e6e6038df2001c4441a3af871ef5f01544e4f455a",
+    "server/tmux-socket-routing.test.ts": "de6fdbb1b1afa2e9312238bd06bb1fe5ddc081047d017b3fb1516831019db481",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2517,16 +2517,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b092c3c6ec9ad8e5c64e0594856e059547df9cb6f25741c217c29490c012d9e7",
+    "GRAPH_REPORT.md": "a05f9cdefd426501a8329298804e4f60affca838c11ba5eef11b62299d61114b",
     "communities.json": "85b15527b31253069fd143e92687e9dd35d454a030e8af32f54dd42b66eb3f53",
-    "graph.html": "bfcbda7d509dbdc900484e9f79e101cff36511255c80a28162e07567340dbc62",
-    "graph.json": "4d833767ab1f7a10ee8f99d90ede9eb31c4d10ad8158a661f23ca8f0ad0fd897"
+    "graph.html": "4d6e3c151d4dd83522b3814e95de59b217ddae1339ee587f136b87dcef83389f",
+    "graph.json": "bc789945bd84bf7a653a12c82d204e8708e86eb9715eaf8d521a7c465172d1de"
   },
   "schema_version": 1,
-  "source_commit": "7157e95777ad622401f5019abd89b01a67881398",
-  "source_fingerprint": "b8fa06401a76db24a244254c60a0307eb685ee285dc10d99a9e938908810502d",
+  "source_commit": "ee6c9fae7497037b1929ff56917981251a3991d5",
+  "source_fingerprint": "e0cb10ed97efac8ab68fd99407181f76cc3e3951f0dfec4f32da81b0823b5b70",
   "working_tree_changes": [
-    "package.json",
     "server/terminal-session.ts",
     "server/tmux-socket-routing.test.ts"
   ]

@@ -238,7 +238,8 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
 
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
   'clipped unlogged footer', 'clipped unlogged top border', 'clipped logged top border',
-  'unlogged repeat of a completed plan', 'same plan text with different native actions', 'new hard line break',
+  'unlogged repeat of a completed plan', 'same plan text with different native actions',
+  'clipped footer with different native actions', 'new hard line break',
   'new hard break inside a short token', 'identical request after completion',
   'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
@@ -249,9 +250,10 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     if (scenario === 'clipped unlogged top border' || scenario === 'clipped logged top border') {
       pane = pane.split('\n').slice(1).join('\n')
     }
-    if (scenario === 'same plan text with different native actions') {
+    if (scenario === 'same plan text with different native actions' || scenario === 'clipped footer with different native actions') {
       pane = pane.replace('Exit plan only', 'Start interactively')
     }
+    if (scenario === 'clipped footer with different native actions') pane = pane.split('\n').slice(0, -2).join('\n')
     if (scenario === 'new hard line break') {
       pane = terminalPlanPane(reviewPlan.replace('notes read-only.', 'notes\nread-only.'))
     }
@@ -272,8 +274,8 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     if (scenario === 'unlogged repeat of a completed plan') {
       events.push(planCompleted('native-plan'), planSuccessorTurn())
     }
-    if (scenario === 'same plan text with different native actions' || scenario === 'new hard line break' ||
-        scenario === 'new hard break inside a short token') events.push(planCompleted('native-plan'))
+    if (scenario === 'same plan text with different native actions' || scenario === 'clipped footer with different native actions' ||
+        scenario === 'new hard line break' || scenario === 'new hard break inside a short token') events.push(planCompleted('native-plan'))
     if (scenario === 'identical request after completion') {
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
         ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })
@@ -306,7 +308,7 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
   },
 )
 
-it.each(['same', 'wrapped', 'top-clipped'] as const)('clears a completed terminal plan when the %s menu remains painted', async (redraw) => {
+it.each(['same', 'wrapped', 'top-clipped', 'footer-clipped', 'bottom-clipped'] as const)('clears a completed terminal plan when the %s menu remains painted', async (redraw) => {
   const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
   const id = randomUUID()
   const events = [planRequested()]
@@ -321,6 +323,10 @@ it.each(['same', 'wrapped', 'top-clipped'] as const)('clears a completed termina
         ? [`│ ${'❯ 2. Accept plan and continue'.padEnd(104)} │`, `│ ${'in Autopilot execution mode'.padEnd(104)} │`] : [line]).join('\n')
     } else if (redraw === 'top-clipped') {
       pane = pane.split('\n').slice(1).join('\n')
+    } else if (redraw === 'footer-clipped') {
+      pane = pane.replace(' · esc to cancel', '')
+    } else if (redraw === 'bottom-clipped') {
+      pane = pane.split('\n').slice(0, -2).join('\n')
     }
     await setPane(pane)
     await service.refreshTranscripts()
@@ -331,8 +337,9 @@ it.each(['same', 'wrapped', 'top-clipped'] as const)('clears a completed termina
   }
 })
 
-it('does not restore a completed native plan menu when the hub has no in-memory binding', async () => {
-  const { controller, keys } = await fakePermission(terminalPlanPane())
+it.each(['intact', 'footer-clipped'] as const)('does not restore a completed %s menu without the hub binding', async (redraw) => {
+  const pane = terminalPlanPane()
+  const { controller, keys } = await fakePermission(redraw === 'intact' ? pane : pane.split('\n').slice(0, -2).join('\n'))
   const id = randomUUID()
   const events = [planRequested(), planCompleted('native-plan')]
   const service = fakePermissionService(roots.at(-1)!, controller, id, events)

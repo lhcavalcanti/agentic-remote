@@ -5519,19 +5519,18 @@ function readTerminalPlanFrame(pane: string) {
   if (!heading || !planMenuHeading.test(heading)) return undefined
   const frame = activeBottomFrame(raw, start + 1)
   if (!frame && !raw.slice(start + 1).every(hasSidewalls)) return undefined
-  return { raw, lines, heading, first: start + 1, end: frame?.end, frame }
+  return { raw, lines, heading, first: start + 1, end: frame?.end ?? raw.length, frame }
 }
 
 function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<typeof readTerminalPlanFrame>>) {
   const { raw, lines, frame, heading, first, end } = outline
-  if (end === undefined) return undefined
-  const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
-  if (footer <= first || footer >= end ||
-      !PERMISSION_MENU_FOOTER.test(lines.slice(footer, end).filter(Boolean).join(' '))) return undefined
+  const footer = lines.findLastIndex((line, index) => index > first && index < end && /^↑(?:\/↓|\/?$)/u.test(line))
+  const menuEnd = footer < 0 ? end : footer
+  const verifiedFooter = footer >= 0 && PERMISSION_MENU_FOOTER.test(lines.slice(footer, end).filter(Boolean).join(' '))
   const menuStart = lines.findLastIndex((line, index) =>
-    index > first && index < footer && /^(?:❯\s*)?1\.\s+/u.test(line))
+    index > first && index < menuEnd && /^(?:❯\s*)?1\.\s+/u.test(line))
   if (menuStart < 0) return undefined
-  const menu = lines.slice(menuStart, footer)
+  const menu = lines.slice(menuStart, menuEnd)
   const choices = terminalDialogChoices(menu)
   const selected = menu.flatMap((line) => {
     const row = /^❯\s*(\d+)\.\s+/u.exec(line)
@@ -5548,7 +5547,8 @@ function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<type
     id: terminalPermissionId([heading, content, choices]),
     markdown, freeColumns: bodyRows.map((row) => row ? Math.max(0, row[2].length - 1) : Infinity),
     choices, completeChoices, selected: selected[0],
-    guard: frame && frame.start + 1 === first && exactSelection ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
+    guard: frame && frame.start + 1 === first && verifiedFooter && exactSelection
+      ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
   }
 }
 

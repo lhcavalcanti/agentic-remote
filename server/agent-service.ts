@@ -470,7 +470,8 @@ interface TerminalPermissionReplyState {
   expiresAt: number
   repliedAt: string
   reconcilingMcpRequestId?: string
-  projectedRequestIds?: readonly string[]
+  mcpStop?: true
+  projectedPermissions?: { requestIds: readonly string[]; status?: SessionStatus }
 }
 const TRANSCRIPT_WAKE_MS = 100
 const TRANSCRIPT_SYNC_CONCURRENCY = 4
@@ -8234,7 +8235,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async cancelWithAck(sessionId: string, timeoutMs = 10_000) {
     return awaitTermination(sessionId, timeoutMs, async () => {
       const mcp = this.terminalMcpCard(sessionId)
-      await this.cancel(sessionId)
+      const reply = this.answeredTerminalPermissions.get(sessionId)
+      if (!mcp || reply?.requestId !== mcp.requestId || !reply.mcpStop) await this.cancel(sessionId)
       this.queuedPromptStops.get(sessionId)?.()
       await this.admissions.wait(sessionId)
       // The first Escape may be accepted while the same dialog is still
@@ -8998,7 +9000,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         expiresAt: Date.now() + 5_000,
         repliedAt,
         ...(request.kind === 'mcp' ? {
-          projectedRequestIds: this.eventProjections.get(sessionId)?.terminalPermissionRequestIds() ?? [],
+          ...(optionId === 'terminal:stop' ? { mcpStop: true as const } : {}),
+          projectedPermissions: { requestIds: this.eventProjections.get(sessionId)?.terminalPermissionRequestIds() ?? [] },
         } : {}),
       }
       this.answeredTerminalPermissions.set(sessionId, answer)
@@ -9111,16 +9114,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async terminalMcpContinuationState(sessionId: string, providerRequestId: string, since?: string) {
     const reply = this.answeredTerminalPermissions.get(sessionId)
-    const projected = reply?.projectedRequestIds
+    const projected = reply?.projectedPermissions
     let readSucceeded = false
     const continuation = await this.terminalContinuationState(sessionId, since, {
       providerRequestId,
       onRead: () => { readSucceeded = true },
     })
-    return () => (!readSucceeded || reply?.projectedRequestIds !== projected) &&
-      reply?.projectedRequestIds?.some((requestId) => requestId !== providerRequestId)
-      ? { status: 'waiting' as const }
-      : continuation
+    return (): typeof continuation => {
+      const latest = reply?.projectedPermissions
+      if (!latest || (readSucceeded && latest === projected)) return continuation
+      if (latest.requestIds.some((requestId) => requestId !== providerRequestId)) return { status: 'waiting' }
+      if (!latest.status) return continuation
+      return latest.status === 'waiting' || latest.status === 'running'
+        ? { status: 'running', activity: 'Continuing' }
+        : { status: latest.status }
+    }
   }
 
   private async settleTerminalMcpReply(sessionId: string, reply: TerminalPermissionReplyState, providerRequestId: string) {
@@ -10762,9 +10770,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const loggedStatus = projection ? projection.status() : statusFromEvents(metadata)
     const permissionReply = this.answeredTerminalPermissions.get(sessionId)
-    if (projection && permissionReply?.projectedRequestIds) {
+    if (projection && permissionReply?.projectedPermissions) {
       // The reply may outlive this session's slot in the transcript LRU.
-      permissionReply.projectedRequestIds = projection.terminalPermissionRequestIds()
+      permissionReply.projectedPermissions = { requestIds: projection.terminalPermissionRequestIds(), status: loggedStatus }
     }
     const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later

@@ -5215,12 +5215,8 @@ function mcpFrameGuard(
   const guards = [`#{==:#{pane_height},${screen.length}}`]
   for (let index = start; index < screen.length; index += 1) {
     const row = screen[index]
-    if (index <= end && !stripOuterFrameEdge(row)) {
-      rows.add(row)
-      continue
-    }
     // tmux's search returns only the first matching visible row. A duplicate
-    // payload or empty tail row cannot establish its second occurrence.
+    // row, including a blank interior or tail row, is not a position witness.
     if (rows.has(row) || /[\x00-\x1f\x7f]/u.test(row)) return undefined
     rows.add(row)
     const pattern = row.replace(/[\\.^$|?*+()[\]{}]/gu, '\\$&').replace(/[#},]/gu, '#$&')

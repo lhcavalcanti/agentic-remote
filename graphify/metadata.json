@@ -827,7 +827,7 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 315,
+  "communities": 300,
   "community_algorithm": "louvain-seed-42",
   "edges": 33057,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
@@ -1302,7 +1302,7 @@
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
     "server/agent-service.test.ts": "9d599c3151a8149dd81eccc7be7ff7c3cfe29bf45f2d74207cd5e69d1a2d1aee",
-    "server/agent-service.ts": "53d10ac085a0dcabe9fc3febc92eb674f33b16dff13025be0bf6ab5bff53f210",
+    "server/agent-service.ts": "c67b6daf3d13f669cdd9e2377341da31adf93751050c1c1f83f1d4ac6cb87dcb",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1632,7 +1632,7 @@
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "73979f9076baceeb3fb2abe29d3f02ca08fbab38e1292b1b0cb43921b3316ccc",
-    "server/terminal-session.ts": "1feb36e6bc162822839fca7e96a8fa0d803a590d5dfb4f3f9255766a9416e1a3",
+    "server/terminal-session.ts": "1a12a5c49f2ad36434f835e96d700e8ba7f0c679191d0f987c68221d35b2868e",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -1641,7 +1641,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "8859d78ecb1d79ce25bc8478cb4b30cce5d99dca7aaa1141eeab33a674b28f59",
+    "server/tmux-socket-routing.test.ts": "08a99717edce347fe30c2485ff99c8cfaa9bbbdb7e834d822d81265976ab0085",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2477,14 +2477,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3675ffabf190a95aec357d8fc26c280601517aa1519594be54b1d47f0dafa436",
-    "communities.json": "41953f2d292c5449cd08e4bad24830500ea819b6d98e2e9a00dce86752d51610",
-    "graph.html": "f33a37b5f49328729d15bdd4fa7f982128384284b6adb31ab0f66e4b7cb28b62",
-    "graph.json": "9adacf9c3b7a1a38f0a1c23f7878da7385287e78cbc2c930f6b2686c0f1f2412"
+    "GRAPH_REPORT.md": "d096614058ed61fc1a58a8fcb913413a79fb10f2174e2b3f77b42e2bd7a808e5",
+    "communities.json": "e9088098f76686c51b0bf9873ebc8d2d20cddd3a84932edfdffa7fd0b4d7b14a",
+    "graph.html": "8afc17fdb4c26269be98ab0f8e1427afa1701640a3dc1a88d3d44165421bc9a2",
+    "graph.json": "05e2b038c499c1df18239186550e43b8802316ceb8fa8aea39c30ffa69456f15"
   },
   "schema_version": 1,
-  "source_commit": "ae7d3a0df0b229fbd472f7d4744deb2ffe512574",
-  "source_fingerprint": "998e00a14fe0b47edfa72107b137117a1dd245b3e9bb3bc4be1a177994cee85d",
+  "source_commit": "eaff801f210eba19ac74776f1eb3d17f18493263",
+  "source_fingerprint": "bb82e3719b1d7cd3e64e0db329d70e01a35f49e2e460a79785c27f3e2bfc05a4",
   "working_tree_changes": [
     "server/agent-service.ts",
     "server/terminal-session.ts",

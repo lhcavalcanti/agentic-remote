@@ -220,6 +220,17 @@ it('offers terminal-only guidance if identical trailing blank rows cannot all be
   expect(await keys()).toEqual([])
 })
 
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s if an empty row inside the frame gains content', async (option) => {
+  const blank = `│ ${' '.repeat(40)} │`
+  const pane = mcpPermissionPane().replace('│ Do you want to use', `${blank}\n│ Do you want to use`)
+  const { controller, keys } = await fakePermission(pane)
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request?.options.length).toBe(2)
+  vi.stubEnv('FAKE_PANE_AT_SEND', pane.replace(blank, '│ New confirmation                       │'))
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
 it('guards the original bytes of a bidi-wrapped selection and sends the plain Yes', async () => {
   const pane = mcpPermissionPane().replace('❯ 1.', '\u2067❯ 1.\u2069')
   const { controller, keys } = await fakePermission(pane)
@@ -368,7 +379,7 @@ it.each([
   'projected successor before log error', 'projected successor evicted before log error',
   'shell successor projected during cleanup', 'same-ID control changes',
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
-  'tmux timed out after Escape',
+  'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -471,6 +482,25 @@ it.each([
       expect(await keys()).toEqual([[scenario === 'tmux timed out after Escape' ? 'Escape' : 'Enter']])
       return
     }
+    if (scenario === 'fenced Stop joins an awaiting Escape') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const escape = service.replyPermission(sessionId, requestId, 'terminal:stop').catch((error: unknown) => error)
+      try {
+        await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+        const stopping = service.cancelWithAck(sessionId, 3_000)
+        await vi.waitFor(() => expect(service.getSession(sessionId)?.launchStopping).toBe(true))
+        await setPane(readyComposer())
+        events.push({
+          type: 'assistant.turn_end', id: 'stopped', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { turnId: 'fixture-turn' },
+        })
+        await expect(stopping).resolves.toMatchObject({ outcome: 'stopped' })
+        expect(await keys()).toEqual([['Escape']])
+      } finally {
+        await escape
+      }
+      return
+    }
     if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop' && scenario !== 'fenced Stop ended the turn') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
       const noAck = scenario === 'no acknowledgment' || scenario === 'aborted without acknowledgment'
@@ -526,7 +556,9 @@ it.each([
         const preprojected = scenario === 'projected successor before log error' ||
           scenario === 'projected successor evicted before log error'
         const shellSuccessor = scenario === 'shell successor projected during cleanup'
-        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected || shellSuccessor) {
+        const endedSuccessor = scenario === 'successor ended during cleanup'
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected ||
+            shellSuccessor || endedSuccessor) {
           let reads = 0
           let successorProjected = false
           const nextRequest: SessionEvent = {
@@ -553,6 +585,16 @@ it.each([
                 return snapshot
               }
               if (successorProjected) throw new Error('Temporary read failure after projecting successor')
+              if (endedSuccessor && snapshot.at(-1)?.id === 'next' && ++reads === 2) {
+                events.push({
+                  type: 'permission.completed', id: 'next-acked', parentId: 'next', timestamp: new Date().toISOString(),
+                  data: { requestId: 'next-request', result: { kind: 'approved' } },
+                }, {
+                  type: 'assistant.turn_end', id: 'ended', parentId: 'next-acked', timestamp: new Date().toISOString(),
+                  data: { turnId: 'fixture-turn' },
+                })
+                await service.refreshTranscripts()
+              }
               if (snapshot.at(-1)?.id === 'acked' && ++reads === 2) {
                 if (scenario === 'log error after acknowledgment') throw new Error('Temporary read failure')
                 events.push(nextRequest)
@@ -567,8 +609,18 @@ it.each([
           type: 'permission.completed', id: 'acked', parentId: 'unrelated', timestamp: new Date().toISOString(),
           data: { requestId: native.requestId, result: { kind: 'approved' } },
         })
+        if (endedSuccessor) {
+          events.push({
+            type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+            data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+          })
+        }
         const answered = await reply
         expect(answered.pendingPermission).toBeUndefined()
+        if (endedSuccessor) {
+          expect(answered.status).toBe('idle')
+          return
+        }
         if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected || shellSuccessor) {
           expect(answered.status).toBe(scenario === 'log error after acknowledgment' ? 'running' : 'waiting')
           return

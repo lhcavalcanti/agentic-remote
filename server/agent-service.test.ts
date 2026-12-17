@@ -2514,6 +2514,59 @@ describe('AgentService deletion', () => {
   })
 
   it.each([
+    ['an interrupted', (session: SessionDetail) => {
+      session.interruption = { detectedAt: '2026-12-17T15:00:00.000Z', previousStatus: 'idle', cause: 'restart' }
+    }],
+    ['an archived', (session: SessionDetail) => {
+      session.archivedAt = '2026-12-17T15:00:00.000Z'
+    }],
+  ])('lists no tasks for %s SDK session without asking its attached runtime until it is reopened', async (_retained, retain) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    client.session.backgroundTasks.push({
+      type: 'shell',
+      id: 'shell-task',
+      description: 'Run the build',
+      status: 'running',
+      startedAt: '2026-12-17T15:00:01.000Z',
+    })
+    await service.store.update(created.id, retain)
+    expect(service['sessions'].has(created.id)).toBe(true)
+    const asked = vi.spyOn(client.session.rpc.tasks, 'list')
+
+    // The browser lists every session's tasks, not just the open one's.
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
+      supported: true,
+      runningCount: 0,
+      tasks: [],
+    })
+    expect(asked).not.toHaveBeenCalled()
+    // Using the runtime still takes an explicit reopen.
+    await expect(service.cancelBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Reopen the retained session before using its provider runtime.',
+    })
+    expect(asked).not.toHaveBeenCalled()
+
+    await service.activateSession(created.id)
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
+      runningCount: 1,
+      tasks: [{ id: 'shell-task', status: 'running' }],
+    })
+    expect(asked).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it.each([
     [{ kind: 'set-model', model: 'fixture-model', warning: 'Uses premium requests' }, 'Model set to fixture-model\n\nUses premium requests'],
     [{ kind: 'set-plan-model', planModel: 'plan-model', message: 'Plan model set to plan-model' }, 'Plan model set to plan-model'],
     [{ kind: 'add-timeline-entry', entry: { type: 'info', text: '\u001b[1mTimeline note\u001b[0m' } }, 'Timeline note'],

@@ -1124,7 +1124,7 @@ it.each([
         data: { turnId: 'fixture-turn' },
       })
       await expect(stopping).resolves.toMatchObject({ outcome: 'stopped' })
-      expect(background).toHaveBeenCalledWith(sessionId)
+      expect(background).toHaveBeenCalledWith(sessionId, { forRuntimeAction: true })
       expect(await keys()).toEqual([['Escape']])
       return
     }

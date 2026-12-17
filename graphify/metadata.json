@@ -830,9 +830,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 296,
+  "communities": 305,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33291,
+  "edges": 33292,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -872,7 +872,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "89f532ef52eb8d66cb1fe739c1c8ffc93e127d3125995d83cbbb19ee608b03c0",
+    "docs/app-spec.md": "dbc520421abb10d1180cd18e400a4b166ddcd298dc4c6167511056fe527e02b7",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1307,8 +1307,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
-    "server/agent-service.test.ts": "a94e2e94e7a341ab06eeb7894cfcc755361b2186d953627ee80db4ffb68aa5c1",
-    "server/agent-service.ts": "321cab1057a7ff24d667feee8af7bc4ae3bda5b4d6e1aed0eedc61e45bfa7c6f",
+    "server/agent-service.test.ts": "450778c388eb6e1c74ebc07bd3837945c031c9b0a70f6e0ea0a86ba4ddd5a078",
+    "server/agent-service.ts": "7157660a00338653dac3c4027dbab6230d1d220c1a031995cf5f713852eae69a",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1649,7 +1649,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "6ccdc7d1161606a38e327231a1023837b1c55e178f592a69c0a551390928d6db",
+    "server/tmux-socket-routing.test.ts": "9fb289486b2ea3f08e12006ca08b00171acfe5bdf2d60a997e0426fc66f0912d",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2489,18 +2489,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a0849332ea8a730cf9ce8e74b0ab00e8538054b046db057f92a98b469fb83bea",
-    "communities.json": "eb6285c49b320f73ff414186f89c8f2b038fae4e32e40ad1aece7d28da22eb05",
-    "graph.html": "c912b3c757202bcd35b762c80e414bc23119de9c736f638206a20d5df9a52eae",
-    "graph.json": "faacf1934a5701abaeacad02a260d8a160f416ced1b11036046eabc238dcf93c"
+    "GRAPH_REPORT.md": "ba81d0b394a4f4c3d081a4396123bde25df9576473a4403aba0d712eb9f5d0ae",
+    "communities.json": "fabc0c5ccecf687aec6a6c1c93cfef968640eee4aa10dc5949636dea7a1ea0bc",
+    "graph.html": "b45a6fa4d32ff95b05064437c0951b0438b84fb008bed5a7dc0df91821a4e196",
+    "graph.json": "957c92c6718ea3a7039b39af9439d864fccc39d184492e0706080a84427ef2d5"
   },
   "schema_version": 1,
-  "source_commit": "704f0585424897f7c803924ac081da3d1a235cce",
-  "source_fingerprint": "4d20d985044d56bfe0fc93fd2c4aaf05ae4033ccc5d4ee0e29f5ea434d5552e1",
+  "source_commit": "4d01e275de3a39b2d8935d4fb0787b435ee19cf7",
+  "source_fingerprint": "cbc11a211b7e7c1537dd8f21cf92043c02b92deabfe37f9d8b221c51af7fff28",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "docs/app-spec.md",
+    "server/agent-service.test.ts",
+    "server/agent-service.ts",
+    "server/tmux-socket-routing.test.ts"
   ]
 }

@@ -7976,7 +7976,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // The first Escape may be accepted while the same dialog is still
       // painted. Wait for provider termination rather than pressing it twice.
       if (!approval) await this.cancel(sessionId)
-      const tasks = await this.listBackgroundTasks(sessionId)
+      const tasks = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
       if (tasks.supported) {
         for (const task of tasks.tasks) {
           if (task.status === 'running' || task.status === 'queued') await this.cancelBackgroundTask(sessionId, task.id)
@@ -7988,7 +7988,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.drainingSessions.has(sessionId) || this.dispatchingSessions.has(sessionId) ||
           this.admissions.hasPending(sessionId) ||
           current.pendingPermission || current.pendingUserInput) return false
-      const tasks = await this.listBackgroundTasks(sessionId)
+      const tasks = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
       if (!tasks.supported || tasks.tasks.some((task) => task.status === 'running' || task.status === 'queued')) return false
       const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const lifecycle = events.findLast(isForegroundLifecycleEvent)
@@ -8032,7 +8032,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return
     }
-    const tasks = await this.listBackgroundTasks(sessionId)
+    const tasks = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
     if (
       !tasks.supported ||
       tasks.tasks.some(
@@ -8092,6 +8092,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async listBackgroundTasks(
     sessionId: string,
+    { forRuntimeAction = false }: { forRuntimeAction?: boolean } = {},
   ): Promise<BackgroundTaskSnapshot> {
     // Asked for every session as the app loads, so the session is read where
     // it is kept rather than copied with its whole transcript.
@@ -8114,6 +8115,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // that is not there: no process, nothing it started still running.
       // Attaching to ask would start a process for every session as the app
       // loads, so this is answered rather than left unknown.
+      return this.replaceBackgroundTasks(sessionId, [], true)
+    }
+    if (
+      !forRuntimeAction &&
+      this.store.inspect(sessionId, ({ interruption, archivedAt }) => Boolean(interruption || archivedAt))
+    ) {
+      // A retained session's runtime stays unused until it is explicitly
+      // reopened, and the app lists every session's tasks, not just the open
+      // one's. Answered as having none rather than refused.
       return this.replaceBackgroundTasks(sessionId, [], true)
     }
     const owner = await this.ensureLoaded(sessionId)
@@ -8146,7 +8156,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     taskId: string,
   ): Promise<BackgroundTaskSnapshot> {
-    const current = await this.listBackgroundTasks(sessionId)
+    const current = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
     const task = current.tasks.find((candidate) => candidate.id === taskId)
     if (!task) {
       throw new Error('Background task not found')
@@ -13013,7 +13023,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<void> {
     let snapshot: BackgroundTaskSnapshot
     try {
-      snapshot = await this.listBackgroundTasks(sessionId)
+      snapshot = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
     } catch (error) {
       throw Object.assign(new Error(
         'Background tasks could not be checked. Retry before recovering the conversation.',

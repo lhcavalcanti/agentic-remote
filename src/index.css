@@ -4612,6 +4612,17 @@ button {
   margin-top: 14px;
 }
 
+.user-input-card__recipient {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.user-input-card__recipient strong {
+  color: var(--text);
+}
+
 .user-input-card__options {
   display: flex;
   flex-direction: column;
@@ -4740,6 +4751,21 @@ button {
   height: 18px;
   flex: none;
   margin-top: 1px;
+}
+
+.user-input-card__omit-blank-defaults {
+  min-height: 32px;
+  align-items: center;
+}
+
+.user-input-card__omit-blank-defaults input {
+  margin-top: 0;
+}
+
+@media (any-pointer: coarse) {
+  .user-input-card__omit-blank-defaults {
+    min-height: 44px;
+  }
 }
 
 .user-input-card__field-options {

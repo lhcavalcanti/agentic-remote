@@ -1010,6 +1010,32 @@ describe('manager tools', () => {
     expect(host.replyUserInput).toHaveBeenLastCalledWith('hub', 'abc12345-aaaa', 'q1', { action: 'cancel', answer: '', wasFreeform: false })
   })
 
+  it('requires the user to review a Claude MCP form instead of accepting it through Oracle', async () => {
+    vi.mocked(host.readSession).mockResolvedValue(session('abc12345-aaaa', {
+      provider: 'claude',
+      status: 'waiting',
+      pendingUserInput: {
+        requestId: 'claude-elicitation:preview',
+        question: 'Choose a preview.',
+        choices: [],
+        allowFreeform: false,
+        mcpServerName: 'preview-index',
+        form: { fields: [{ name: 'note', title: 'Preview note', type: 'string', required: true }] },
+      },
+    }))
+    const args = { sessionId: 'abc12345', requestId: 'claude-elicitation:preview', values: { note: 'Read only' } }
+    const refused = await call('answer_session', args)
+    expect(refused).toMatchObject({ resultType: 'failure' })
+    expect(JSON.stringify(refused)).toContain('session card')
+    expect(host.replyUserInput).not.toHaveBeenCalled()
+    expect(String(await call('get_session', { sessionId: 'abc12345' }))).toContain('review the MCP form in the session card')
+
+    await call('answer_session', { ...args, dismiss: true })
+    expect(host.replyUserInput).toHaveBeenCalledExactlyOnceWith(
+      'hub', 'abc12345-aaaa', 'claude-elicitation:preview', { action: 'cancel', answer: '', wasFreeform: false },
+    )
+  })
+
   it('trusts the folder a new session opens on, then hands it its task', async () => {
     let reads = 0
     vi.mocked(host.readSession).mockImplementation(async (_computerId, id) => {

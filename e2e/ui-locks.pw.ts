@@ -36,6 +36,100 @@ import { PWA_UPDATE_EVENT } from '../src/pwa'
 
 test.use(uiContextOptions)
 
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  test.describe(`v2 MCP form ${name}`, () => {
+    test.use({ viewport, isMobile, hasTouch })
+
+    test('names the recipient and accepts a fractional answer without fetching an image', async ({ page, baseURL }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+      const recipient = 'preview-index-' + 'synthetic'.repeat(10)
+      session.provider = 'claude'
+      session.executionMode = 'sdk'
+      session.status = 'waiting'
+      session.pendingUserInput = {
+        requestId: 'fixture-mcp-form',
+        mcpServerName: recipient,
+        question: 'Choose a preview scale.\n\n' +
+          '[![Preview details](https://example.test/fixture-mcp.png)](https://example.test/details)\n\n' +
+          '[![](https://example.test/fixture-mcp.png)](https://example.test/unlabeled)',
+        choices: [],
+        allowFreeform: false,
+        form: { fields: [
+          { name: 'factor', title: 'Preview scale', type: 'number', required: true },
+          { name: 'copies', title: 'Preview copies', type: 'integer', minimum: 1.5, maximum: 3.5, required: true },
+          { name: 'label', title: 'Short label', type: 'string', required: true, minLength: 1, maxLength: 1 },
+          { name: 'extras', title: 'Extras', type: 'array', required: false, minItems: 1,
+            options: [{ value: 'notes', label: 'Notes' }] },
+          { name: 'tone', title: 'Preview tone', type: 'string', required: false, default: 'plain',
+            options: [{ value: 'plain', label: 'Plain' }, { value: 'detailed', label: 'Detailed' }] },
+          { name: 'note', title: 'Optional note', type: 'string', required: false, maxLength: 0, default: '' },
+        ] },
+      }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, knowledgeMode: 'hidden',
+      })
+      let fetchedImage = false
+      await page.route('https://example.test/fixture-mcp.png', (route) => {
+        fetchedImage = true
+        return route.abort()
+      })
+      await page.route('**/user-input/fixture-mcp-form', async (route) => {
+        expect(route.request().method()).toBe('POST')
+        expect(route.request().postDataJSON()).toEqual({
+          answer: '',
+          wasFreeform: false, values: { factor: 1.5, copies: 2, label: '🙂', note: '' },
+        })
+        session.pendingUserInput = undefined
+        session.status = 'running'
+        session.revision = (session.revision ?? 0) + 1
+        await route.fulfill({ json: { session } })
+      })
+      await page.goto(fixture.url)
+      const card = page.locator('.user-input-card')
+      await expect(card.getByText(recipient, { exact: true })).toBeVisible()
+      await expect(card.getByRole('img')).toHaveCount(0)
+      await expect(card.getByRole('link', { name: 'Preview details' })).toBeVisible()
+      await expect(card.locator('a')).toHaveCount(1)
+      await expect(card.getByRole('textbox', { name: 'Short label' })).toHaveAccessibleDescription('Use exactly 1 character.')
+      await expect(card.getByText('Use exactly 1 character.')).toBeVisible()
+      await assertNoHorizontalOverflow(page)
+      await card.getByRole('spinbutton', { name: 'Preview scale' }).fill('1.5')
+      await card.getByRole('spinbutton', { name: 'Preview copies' }).fill('2')
+      await card.getByRole('textbox', { name: 'Short label' }).fill('🙂')
+      const tone = card.getByRole('button', { name: 'Preview tone' })
+      await expect(tone).toHaveText('Plain')
+      await tone.press('Enter')
+      const toneMenu = card.getByRole('listbox', { name: 'Preview tone options' })
+      await expect(toneMenu).toBeFocused()
+      await toneMenu.press('ArrowUp')
+      await toneMenu.press('Enter')
+      await expect(tone).toBeFocused()
+      await expect(tone).toHaveText('Leave unanswered')
+      const omit = card.getByRole('checkbox', { name: 'Leave blank defaults unanswered' })
+      const omitRow = card.locator('label').filter({
+        has: page.getByRole('checkbox', { name: 'Leave blank defaults unanswered' }),
+      })
+      const hitArea = (await omitRow.boundingBox())!
+      expect(hitArea.height).toBeGreaterThanOrEqual(hasTouch ? 44 : 32)
+      expect((await omit.boundingBox())!.height).toBeLessThan(32)
+      const padding = { position: { x: Math.floor(hitArea.width / 2), y: Math.floor(hitArea.height) - 2 } }
+      if (hasTouch) await omitRow.tap(padding)
+      else await omitRow.click(padding)
+      await expect(omit).toBeChecked()
+      await omit.press('Space')
+      await expect(omit).not.toBeChecked()
+      await expect(omit).toBeFocused()
+      await testInfo.attach('synthetic MCP form', { body: await card.screenshot(), contentType: 'image/png' })
+      await card.getByRole('button', { name: 'Submit' }).click()
+      await expect(card).toBeHidden()
+      expect(fetchedImage).toBe(false)
+      fixture.assertHealthy()
+    })
+  })
+}
+
 const lockedScreenshot = {
   // Rounded-corner compositing can vary by one RGB level in Chromium.
   animations: 'disabled', caret: 'hide', maxDiffPixels: 0, threshold: 0.01,

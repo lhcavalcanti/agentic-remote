@@ -1,10 +1,13 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronDown, Shield } from 'lucide-react'
+import type { Root as HastRoot } from 'hast'
 import type { Root } from 'mdast'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { visit } from 'unist-util-visit'
 import { remarkSafeBreaks } from '../../remark-safe-breaks'
+import { USER_INPUT_REPLY_BODY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../../../shared/contracts'
 import type {
   PendingPermission,
   PendingUserInput,
@@ -168,27 +171,47 @@ function userInputFieldHasValue(
   return true
 }
 
+function characterLimitHint({ minLength, maxLength }: UserInputField): string | undefined {
+  const characters = (count: number) => `${count} ${count === 1 ? 'character' : 'characters'}`
+  if (maxLength !== undefined) {
+    if (minLength === maxLength) return `Use exactly ${characters(maxLength)}.`
+    if (minLength) return `Use ${minLength} to ${characters(maxLength)}.`
+    return `Use at most ${characters(maxLength)}.`
+  }
+  if (minLength) return `Use at least ${characters(minLength)}.`
+}
+
 export function UserInputFieldControl({
   field,
   value,
   disabled,
   onChange,
+  codePointLimits = false,
 }: {
   field: UserInputField
   value: UserInputFieldValue | undefined
   disabled: boolean
   onChange: (value: UserInputFieldValue | undefined) => void
+  codePointLimits?: boolean
 }) {
   const [optionIndex, setOptionIndex] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const limitId = useId()
+  const overReplyLimit = codePointLimits && typeof value === 'string' && value.length > USER_INPUT_TEXT_LIMIT
+  const limitHint = overReplyLimit
+    ? 'Shorten this answer to fit the reply limit.'
+    : codePointLimits && field.type === 'string' ? characterLimitHint(field) : undefined
   const requiredMark = field.required ? ' *' : ''
-  const options = field.options || []
+  const clearableChoice = codePointLimits && field.type === 'string' && !field.required && Boolean(field.options?.length)
+  const options = clearableChoice
+    ? [{ value: '', label: 'Leave unanswered' }, ...(field.options ?? [])]
+    : field.options ?? []
   const selectedIndex =
     typeof value === 'string'
       ? options.findIndex((option) => option.value === value)
-      : -1
+      : clearableChoice ? 0 : -1
 
   useEffect(() => {
     if (menuOpen) {
@@ -211,7 +234,7 @@ export function UserInputFieldControl({
     if (!option) {
       return
     }
-    onChange(option.value)
+    onChange(clearableChoice && option.value === '' ? undefined : option.value)
     setMenuOpen(false)
     triggerRef.current?.focus()
   }
@@ -250,6 +273,7 @@ export function UserInputFieldControl({
 
   function toggleOption(option: string) {
     const selected = Array.isArray(value) ? value : []
+    if (!selected.includes(option) && field.maxItems !== undefined && selected.length >= field.maxItems) return
     onChange(
       selected.includes(option)
         ? selected.filter((entry) => entry !== option)
@@ -382,14 +406,9 @@ export function UserInputFieldControl({
             >
               <input
                 checked={selected.includes(option.value)}
-                disabled={disabled}
-                onChange={(event) =>
-                  onChange(
-                    event.target.checked
-                      ? [...selected, option.value]
-                      : selected.filter((entry) => entry !== option.value),
-                  )
-                }
+                disabled={disabled || (field.maxItems !== undefined &&
+                  selected.length >= field.maxItems && !selected.includes(option.value))}
+                onChange={() => toggleOption(option.value)}
                 type="checkbox"
               />
               <span>{option.label}</span>
@@ -409,9 +428,11 @@ export function UserInputFieldControl({
             {requiredMark}
           </strong>
           {field.description ? <small>{field.description}</small> : null}
+          {limitHint ? <small id={limitId}>{limitHint}</small> : null}
         </span>
         <div className="user-input-card__select">
           <button
+            aria-describedby={limitHint ? limitId : undefined}
             aria-expanded={menuOpen}
             aria-haspopup="listbox"
             aria-label={field.title}
@@ -487,14 +508,17 @@ export function UserInputFieldControl({
           {requiredMark}
         </strong>
         {field.description ? <small>{field.description}</small> : null}
+        {limitHint ? <small id={limitId}>{limitHint}</small> : null}
       </span>
       <input
+        aria-describedby={limitHint ? limitId : undefined}
+        aria-invalid={overReplyLimit || undefined}
         aria-label={field.title}
         disabled={disabled}
         max={field.maximum}
-        maxLength={field.maxLength}
-        min={field.minimum}
-        minLength={field.minLength}
+        maxLength={codePointLimits ? undefined : field.maxLength}
+        min={field.type === 'integer' && field.minimum !== undefined ? Math.ceil(field.minimum) : field.minimum}
+        minLength={codePointLimits ? undefined : field.minLength}
         onChange={(event) => {
           const next = event.target.value
           if (!next) {
@@ -515,7 +539,7 @@ export function UserInputFieldControl({
         }}
         placeholder={field.type === 'array' ? 'value 1, value 2' : undefined}
         required={field.required}
-        step={field.type === 'integer' ? 1 : undefined}
+        step={field.type === 'integer' ? 1 : field.type === 'number' ? 'any' : undefined}
         type={inputType}
         value={inputValue}
       />
@@ -532,10 +556,41 @@ function singleParagraphQuestionHeading() {
   }
 }
 
-const UserInputQuestion = memo(function UserInputQuestion({ question }: { question: string }) {
+function mcpPromptImageText() {
+  return (tree: HastRoot) => {
+    visit(tree, 'element', (node, index, parent) => {
+      if (node.tagName !== 'img' || index === undefined || !parent) return
+      parent.children[index] = {
+        type: 'text',
+        value: typeof node.properties.alt === 'string' ? node.properties.alt : '',
+      }
+    })
+    visit(tree, 'element', (node, index, parent) => {
+      if (node.tagName !== 'a' || index === undefined || !parent) return
+      let labeled = false
+      visit(node, 'text', (text) => {
+        if (/[^\p{White_Space}\p{Cc}\p{Cf}]/u.test(text.value)) labeled = true
+      })
+      if (labeled) return
+      parent.children.splice(index, 1)
+      return index
+    })
+  }
+}
+
+const UserInputQuestion = memo(function UserInputQuestion({
+  question, blockImages = false,
+}: {
+  question: string
+  blockImages?: boolean
+}) {
   return (
     <div className="user-input-card__question markdown-body">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkSafeBreaks, singleParagraphQuestionHeading]}>
+      <ReactMarkdown
+        disallowedElements={blockImages ? ['img'] : undefined}
+        rehypePlugins={blockImages ? [mcpPromptImageText] : undefined}
+        remarkPlugins={[remarkGfm, remarkSafeBreaks, singleParagraphQuestionHeading]}
+      >
         {question}
       </ReactMarkdown>
     </div>
@@ -556,17 +611,57 @@ export function UserInputCard({
   const [values, setValues] = useState<Record<string, UserInputFieldValue>>(
     () => initialUserInputValues(request.form),
   )
+  const [omitBlankDefaults, setOmitBlankDefaults] = useState(false)
+  const recipientId = useId()
 
   if (request.form) {
-    const canSubmit = request.form.fields.every(
-      (field) =>
-        !field.required || userInputFieldHasValue(field, values[field.name]),
-    )
+    const { fields } = request.form
+    const mcpServer = request.mcpServerName
+    const hasBlankDefault = (field: UserInputField) =>
+      field.type === 'string' && !field.required && field.default === '' && values[field.name] === ''
+    const submittedValue = (field: UserInputField) => {
+      const value = values[field.name]
+      if (mcpServer && omitBlankDefaults && hasBlankDefault(field)) return undefined
+      return mcpServer && field.type === 'array' && !field.required && (field.minItems ?? 0) > 0 &&
+        Array.isArray(value) && value.length === 0 ? undefined : value
+    }
+    const validFields = fields.every((field) => {
+      const value = submittedValue(field)
+      if (mcpServer && typeof value === 'string') {
+        if (value.length > USER_INPUT_TEXT_LIMIT) return false
+        const length = Array.from(value).length
+        if (length < (field.minLength ?? 0) || length > (field.maxLength ?? Infinity)) return false
+      }
+      if (mcpServer && Array.isArray(value)) {
+        return value.length >= (field.minItems ?? 0) && value.length <= (field.maxItems ?? Infinity) &&
+          value.every((entry) => entry.length <= USER_INPUT_TEXT_LIMIT)
+      }
+      return !field.required || userInputFieldHasValue(field, value)
+    })
+    const makeReply = (): UserInputReplyInput => {
+      const content: Record<string, UserInputFieldValue> = {}
+      for (const field of fields) {
+        const value = submittedValue(field)
+        if (value !== undefined) content[field.name] = value
+      }
+      return { answer: mcpServer ? '' : JSON.stringify(content), wasFreeform: false, values: content }
+    }
+    const mcpReply = mcpServer && validFields ? makeReply() : undefined
+    const oversized = mcpReply !== undefined &&
+      new TextEncoder().encode(JSON.stringify(mcpReply)).byteLength > USER_INPUT_REPLY_BODY_LIMIT
+    const canSubmit = validFields && !oversized
+    const canOmitBlankDefaults = mcpServer && fields.some(hasBlankDefault)
     return (
       <section className="user-input-card">
         <p className="eyebrow">Agent input</p>
-        <UserInputQuestion question={request.question} />
+        <UserInputQuestion question={request.question} blockImages={Boolean(mcpServer)} />
+        {mcpServer ? (
+          <p id={recipientId} className="user-input-card__recipient">
+            Answers are sent to MCP server <strong>{mcpServer}</strong>.
+          </p>
+        ) : null}
         <form
+          aria-describedby={mcpServer ? recipientId : undefined}
           aria-keyshortcuts="Control+Enter Enter Escape"
           className="user-input-card__structured-form"
           onKeyDown={(event) => {
@@ -599,18 +694,7 @@ export function UserInputCard({
             if (!canSubmit) {
               return
             }
-            const content: Record<string, UserInputFieldValue> = {}
-            for (const field of request.form?.fields || []) {
-              const value = values[field.name]
-              if (value !== undefined) {
-                content[field.name] = value
-              }
-            }
-            onReply({
-              answer: JSON.stringify(content),
-              wasFreeform: false,
-              values: content,
-            })
+            onReply(mcpReply ?? makeReply())
           }}
         >
           <p className="user-input-card__shortcut-hint">
@@ -618,8 +702,9 @@ export function UserInputCard({
             Esc cancel
           </p>
           <div className="user-input-card__fields">
-            {request.form.fields.map((field) => (
+            {fields.map((field) => (
               <UserInputFieldControl
+                codePointLimits={Boolean(mcpServer)}
                 disabled={disabled}
                 field={field}
                 key={field.name}
@@ -638,6 +723,22 @@ export function UserInputCard({
               />
             ))}
           </div>
+          {mcpServer ? (
+            <div role="status">
+              {oversized ? <p>Answers are too large to send together. Shorten text or leave optional fields blank.</p> : null}
+            </div>
+          ) : null}
+          {canOmitBlankDefaults ? (
+            <label className="user-input-card__field user-input-card__field--checkbox user-input-card__omit-blank-defaults">
+              <input
+                checked={omitBlankDefaults}
+                disabled={disabled}
+                onChange={(event) => setOmitBlankDefaults(event.target.checked)}
+                type="checkbox"
+              />
+              <span><strong>Leave blank defaults unanswered</strong></span>
+            </label>
+          ) : null}
           <div className="user-input-card__actions">
             <button
               className="primary-button"

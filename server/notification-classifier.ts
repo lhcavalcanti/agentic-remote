@@ -5,6 +5,7 @@ import type { ManagerEvent } from '../shared/manager.js'
 import type { NotificationKind, NotificationRecord } from '../shared/notification-center.js'
 import { alertNotification, notificationBrief, notificationPlainText, ORACLE_NOTIFICATION_URL } from '../shared/notifications.js'
 import type { Schedule, ScheduleRun } from '../shared/schedules.js'
+import { permissionActivity } from './terminal-approval-events.js'
 
 export interface NotificationCursor {
   status?: SessionStatus
@@ -103,7 +104,7 @@ export function classifyHubNotification(
     const results: NotificationRecord[] = []
     for (const action of actions) {
       if (before?.actions?.includes(action)) continue
-      const body = action.startsWith('permission:') ? session.pendingPermission!.title : session.pendingUserInput!.question
+      const body = action.startsWith('permission:') ? permissionActivity(session.pendingPermission) ?? '' : session.pendingUserInput!.question
       results.push(sessionRecord(session, 'session.needs-input', action, body, now,
         action.startsWith('permission:') ? 'permission' : 'question'))
     }

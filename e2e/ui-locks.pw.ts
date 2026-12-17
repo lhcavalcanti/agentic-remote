@@ -301,9 +301,13 @@ for (const viewport of uiViewports) {
   })
   test.describe(viewport.name, () => {
     test.use({ viewport: viewport.viewport, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch })
-    if (viewport.name !== 'foldable') {
-      test('v2 MCP terminal-only guidance preserves focused and unfocused transitions', async ({ page, baseURL }) => {
-        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation-mcp-permission')!.setup(page)
+    for (const [label, name] of [
+      ['MCP', 'v2-conversation-mcp-permission'],
+      ['tmux write', 'v2-conversation-tmux-write-permission'],
+    ] as const) {
+      if (viewport.name === 'foldable') continue
+      test(`v2 ${label} terminal-only guidance preserves focused and unfocused transitions`, async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === name)!.setup(page)
         try {
           const session = fixture.state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!
           const permission = session.pendingPermission!
@@ -337,6 +341,41 @@ for (const viewport of uiViewports) {
           await expect(announcement).toHaveText('Answer this request in the Copilot terminal.')
           await expect(message).toBeFocused()
         } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+    if (viewport.name !== 'foldable') {
+      test('v2 tmux write keeps the submitted action available for keyboard retry after refusal', async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation-tmux-write-permission')!.setup(page)
+        const session = fixture.state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!
+        const endpoint = `**/sessions/${session.id}/permissions/${encodeURIComponent(session.pendingPermission!.requestId)}`
+        let finishReply: (() => void) | undefined
+        let pending: Promise<void>
+        const replies: unknown[] = []
+        try {
+          await page.route(endpoint, async (route) => {
+            replies.push(route.request().postDataJSON())
+            await pending
+            await route.fulfill({ status: 409, json: { error: 'The permission is still pending.' } })
+          })
+          const allow = page.locator('.permission-card').getByRole('button', { name: 'Allow once' })
+          for (const moveFocus of [false, true]) {
+            pending = new Promise<void>((resolve) => { finishReply = resolve })
+            await allow.focus()
+            await page.keyboard.press('Enter')
+            await expect(allow).toBeDisabled()
+            await page.keyboard.press('Enter')
+            const retryTarget = moveFocus ? page.getByRole('textbox', { name: 'Message', exact: true }) : allow
+            if (moveFocus) await retryTarget.focus()
+            finishReply?.()
+            await expect(page.getByRole('alert').getByText('The permission is still pending.', { exact: true })).toBeVisible()
+            await expect(allow).toBeEnabled()
+            await expect(retryTarget).toBeFocused()
+          }
+          expect(replies).toEqual([{ optionId: 'terminal:allow' }, { optionId: 'terminal:allow' }])
+        } finally {
+          finishReply?.()
           fixture.assertHealthy()
         }
       })
@@ -426,7 +465,7 @@ for (const viewport of uiViewports) {
               await expect(stack).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             } else {
               const card = timeline.locator(name === 'v2-conversation-approved' ? '.conversation-approval' : '.permission-card')
-              if (name === 'v2-conversation-mcp-permission') {
+              if (name === 'v2-conversation-mcp-permission' || name === 'v2-conversation-tmux-write-permission') {
                 await expect(card.getByRole('button')).toHaveText(['Allow once', 'Stop'])
               } else if (name === 'v2-conversation-mcp-terminal-only') {
                 await expect(card.getByText('Answer this request in the Copilot terminal.')).toBeVisible()

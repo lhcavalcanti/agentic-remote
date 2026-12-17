@@ -238,7 +238,8 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
 
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
   'clipped unlogged footer', 'clipped unlogged top border', 'clipped logged top border',
-  'unlogged repeat of a completed plan', 'same plan text with different native actions', 'identical request after completion',
+  'unlogged repeat of a completed plan', 'same plan text with different native actions', 'new hard line break',
+  'new hard break inside a short token', 'identical request after completion',
   'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
   async (scenario) => {
@@ -250,6 +251,12 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     }
     if (scenario === 'same plan text with different native actions') {
       pane = pane.replace('Exit plan only', 'Start interactively')
+    }
+    if (scenario === 'new hard line break') {
+      pane = terminalPlanPane(reviewPlan.replace('notes read-only.', 'notes\nread-only.'))
+    }
+    if (scenario === 'new hard break inside a short token') {
+      pane = terminalPlanPane(reviewPlan.replace('read-only.', 'read-\nonly.'))
     }
     if (scenario === 'hidden extra row') {
       pane = pane.split('\n').flatMap((line) => line.includes('↑/↓')
@@ -265,7 +272,8 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     if (scenario === 'unlogged repeat of a completed plan') {
       events.push(planCompleted('native-plan'), planSuccessorTurn())
     }
-    if (scenario === 'same plan text with different native actions') events.push(planCompleted('native-plan'))
+    if (scenario === 'same plan text with different native actions' || scenario === 'new hard line break' ||
+        scenario === 'new hard break inside a short token') events.push(planCompleted('native-plan'))
     if (scenario === 'identical request after completion') {
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
         ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })

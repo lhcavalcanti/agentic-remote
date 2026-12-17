@@ -5540,11 +5540,13 @@ function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<type
   const completeChoices = choices.every(({ index }, position) => index === position + 1) && parsedRows === menu.filter(Boolean).length
   const exactSelection = selected.length === 1 && choices.some(({ index }) => index === selected[0]) && completeChoices
   const bodyStart = first + (/^[─━]+$/u.test(lines[first + 1] ?? '') ? 2 : 1)
-  const content = raw.slice(bodyStart, menuStart).map((line) => /^│ (.*?) *│$/u.exec(line.trim())?.[1])
+  const bodyRows = raw.slice(bodyStart, menuStart).map((line) => /^│ (.*?)( *)│$/u.exec(line.trim()))
+  const content = bodyRows.map((row) => row?.[1])
   const markdown = content.some((line) => line === undefined) ? undefined : content.join('\n').trimEnd()
   return {
     id: terminalPermissionId([heading, content, choices]),
-    markdown, choices, completeChoices, selected: selected[0],
+    markdown, freeColumns: bodyRows.map((row) => row ? Math.max(0, row[2].length - 1) : Infinity),
+    choices, completeChoices, selected: selected[0],
     guard: frame && frame.start + 1 === first && exactSelection ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
   }
 }
@@ -5561,12 +5563,19 @@ function matchesCompletedTerminalPlan(
   // Only completion can use a reflowed match; sending a key requires exact Markdown.
   const markdown = request.markdown.trimEnd()
   let offset = 0
-  for (const row of frame.markdown.split('\n')) {
+  for (const [index, row] of frame.markdown.split('\n').entries()) {
     if (!markdown.startsWith(row, offset)) return false
     offset += row.length
+    const rowEnd = offset
     while (markdown[offset] === ' ') offset += 1
-    if (markdown[offset] === '\n') offset += 1
-    else if (!row) return false
+    if (markdown[offset] === '\n') {
+      offset += 1
+    } else if (offset < markdown.length) {
+      const nextToken = /^\S+/u.exec(markdown.slice(offset))?.[0] ?? ''
+      // Count only columns we can prove, without guessing widths for Unicode.
+      const minimumColumns = offset - rowEnd + nextToken.replace(/[^!-~]/gu, '').length
+      if (!row || minimumColumns <= frame.freeColumns[index]) return false
+    }
   }
   return offset === markdown.length
 }

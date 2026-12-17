@@ -345,6 +345,41 @@ for (const viewport of uiViewports) {
         }
       })
     }
+    if (viewport.name !== 'foldable') {
+      test('v2 tmux write keeps the submitted action available for keyboard retry after refusal', async ({ page, baseURL }) => {
+        const fixture = await createUIScenes(baseURL).find((scene) => scene.name === 'v2-conversation-tmux-write-permission')!.setup(page)
+        const session = fixture.state.sessions.find(({ id }) => id === PERMISSION_SESSION_ID)!
+        const endpoint = `**/sessions/${session.id}/permissions/${encodeURIComponent(session.pendingPermission!.requestId)}`
+        let finishReply: (() => void) | undefined
+        let pending: Promise<void>
+        const replies: unknown[] = []
+        try {
+          await page.route(endpoint, async (route) => {
+            replies.push(route.request().postDataJSON())
+            await pending
+            await route.fulfill({ status: 409, json: { error: 'The permission is still pending.' } })
+          })
+          const allow = page.locator('.permission-card').getByRole('button', { name: 'Allow once' })
+          for (const moveFocus of [false, true]) {
+            pending = new Promise<void>((resolve) => { finishReply = resolve })
+            await allow.focus()
+            await page.keyboard.press('Enter')
+            await expect(allow).toBeDisabled()
+            await page.keyboard.press('Enter')
+            const retryTarget = moveFocus ? page.getByRole('textbox', { name: 'Message', exact: true }) : allow
+            if (moveFocus) await retryTarget.focus()
+            finishReply?.()
+            await expect(page.getByRole('alert').getByText('The permission is still pending.', { exact: true })).toBeVisible()
+            await expect(allow).toBeEnabled()
+            await expect(retryTarget).toBeFocused()
+          }
+          expect(replies).toEqual([{ optionId: 'terminal:allow' }, { optionId: 'terminal:allow' }])
+        } finally {
+          finishReply?.()
+          fixture.assertHealthy()
+        }
+      })
+    }
     for (const name of uiSceneNames) {
       test(`${name} stays visually locked`, async ({ page, baseURL }) => {
         const scene = createUIScenes(baseURL).find((scene) => scene.name === name)!

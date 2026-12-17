@@ -987,7 +987,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "a6d0db966c79d8b83936036b5c52ae66929b2992eb44b8e840318e05787c3fc9",
+    "e2e/ui-locks.pw.ts": "d894425127f4c50402e7a63e86a666554b478950867328b08bc68fe59a599b94",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1878,7 +1878,7 @@
     "src/features/background-tasks/task-summary.ts": "23c6ec471a104c661c60c0a794c9c06484e7245bc796363caee7e6d3f4ed38f6",
     "src/features/events.ts": "53ecbfcaafc03c53f420fd0ba39e55877565c0701eb9747451deff846913a269",
     "src/features/prompts/PromptCards.test.tsx": "53427c6b4d7ff7ece561d930f35ea9921e2b75b11b487670660a0d00f5767479",
-    "src/features/prompts/PromptCards.tsx": "65cae9fa82725ff394b7be088755ac0cff01abb75af7cc636ecfe53199c40ae4",
+    "src/features/prompts/PromptCards.tsx": "2ec1df3c88d9104b4efa3c9defcccb3b1efeb8da6a485828546d1c994ec6cd45",
     "src/features/registry.test.ts": "adb01b77d4785dd706992c3f015f2f5ed99a0110cd906f94299088e2d859fdb0",
     "src/features/registry.ts": "99c6cc90ad33a84b1daa11a61cf2c684959ed89fc5a1b68e7e2412a4d905135b",
     "src/held-messages.ts": "66d0aa376799d3803e54ea62c15adf7d4c5a047413b9b8f2825a3fa5a06b944b",
@@ -1892,7 +1892,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "01db790cd501b3ee794cd0f21fad30f9bee85d78cbfde7ca43015a2aa1390c2a",
+    "src/index.css": "e28de2722e54e8baab2a388178fe8e8d42f6770ec1d875e0864361dee7b4d94b",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2487,16 +2487,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "798d25d79414c3fcf46fdc1d90d2c5eb7d3617832ff142306666d8f5d74a135f",
+    "GRAPH_REPORT.md": "e73315b4613746b7523d75ca9d3faf17ab00e10695c7300798984ec2a5247455",
     "communities.json": "18034b31cebf4bb075c966000198c7d62285b742c1968a77dec5c2396e70c012",
-    "graph.html": "adb561c7b3f352cfe2f3602dbb81b7e743b268b9925d816ba90285db30d6c8f6",
-    "graph.json": "c54914bd716a838a627c5df3955e48f0d55e5c4c0d9076e6260a0efddea81c81"
+    "graph.html": "c376872a59b0ecdabc159865bad1f5eeeae920cab23ff17ac76f9a4d68803bf7",
+    "graph.json": "532273d584e6af535e7a411f113a185e8eabdd0745f30a4aa829da72abc40d84"
   },
   "schema_version": 1,
-  "source_commit": "4526086280d9d040bbf22b0d99221492040f8cd0",
-  "source_fingerprint": "1c12f4f16504174155f995136e8223421d036618ab20cb549180c65b72a24a7b",
+  "source_commit": "b95163e5dd5b0357690fef96fb60adb43deb9ed1",
+  "source_fingerprint": "ebd041aaaabb34c1456cb3d9b1da55a1de7b833e8e56d27efc52488b99169eb0",
   "working_tree_changes": [
-    "server/terminal-session.ts",
-    "server/tmux-socket-routing.test.ts"
+    "e2e/ui-locks.pw.ts",
+    "src/features/prompts/PromptCards.tsx",
+    "src/index.css"
   ]
 }

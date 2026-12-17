@@ -100,7 +100,7 @@ else if (args[0] === 'if-shell' && args[4]?.includes('#{pane_in_mode}')) {
     if (process.env.FAKE_MOVED_PANE && command.some((key) => key === 'Up' || key === 'Down')) {
       writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
     }
-    if (process.env.FAKE_TIMEOUT_AFTER_KEY && command.includes('Escape')) setTimeout(() => {}, 8_000)
+    if (process.env.FAKE_TIMEOUT_AFTER_KEY && command.includes(process.env.FAKE_TIMEOUT_AFTER_KEY === '1' ? 'Escape' : process.env.FAKE_TIMEOUT_AFTER_KEY)) setTimeout(() => {}, 8_000)
     else console.log('sent')
   }
 }
@@ -198,7 +198,21 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
       return request!
     })
     const reply = { action: 'accept' as const, answer: '', wasFreeform: false, planAction: 'autopilot' as const }
-    const sent = await service.replyUserInput(id, card.requestId, reply)
+    let release = () => {}
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const reserve = service.store.reserveTerminalPlanDelivery.bind(service.store)
+    const save = vi.spyOn(service.store, 'reserveTerminalPlanDelivery').mockImplementationOnce(async (...args) => {
+      await blocked
+      return reserve(...args)
+    })
+    const replying = service.replyUserInput(id, card.requestId, reply)
+    try {
+      await vi.waitFor(() => expect(save).toHaveBeenCalledOnce())
+      expect(await keys()).toEqual([['Down']])
+    } finally {
+      release()
+    }
+    const sent = await replying
     expect(await keys()).toEqual([['Down'], ['Enter']])
     expect(sent.pendingUserInput?.planApproval).toMatchObject({ actions: [], terminalState: 'submitted' })
     await expect(service.replyUserInput(id, card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
@@ -213,16 +227,27 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
   }
 })
 
-it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'pane replaced before Enter'] as const)(
+it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
+  'identical request after completion', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
   async (scenario) => {
-    const pane = terminalPlanPane(scenario === 'mismatched plan' ? '# Different plan' : reviewPlan, scenario === 'ambiguous selection' ? 0 : 1)
+    let pane = terminalPlanPane(scenario === 'mismatched plan' ? '# Different plan' : reviewPlan, scenario === 'ambiguous selection' ? 0 : 1)
+    if (scenario === 'clipped footer') pane = pane.replace(' · esc to cancel', '')
+    if (scenario === 'hidden extra row') {
+      pane = pane.split('\n').flatMap((line) => line.includes('↑/↓')
+        ? [`│ ${'Press Enter to confirm'.padEnd(104)} │`, `│ ${'  3. Approve all'.padEnd(104)} │`, line] : [line]).join('\n')
+    }
     const { controller, keys } = await fakePermission(pane)
     if (scenario === 'pane replaced before Enter') {
       vi.stubEnv('FAKE_PANE_AT_ENTER', terminalPlanPane('# Different plan'))
     }
     const id = randomUUID()
     const events = scenario === 'missing request' ? [] : [planRequested()]
+    if (scenario === 'identical request after completion') {
+      events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+        ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })
+      events.push(planRequested('replacement-plan'))
+    }
     const service = fakePermissionService(roots.at(-1)!, controller, id, events)
     try {
       await service.start()
@@ -244,6 +269,70 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'pane repl
     }
   },
 )
+
+it.each(['redraw', 'restarted process', 'foreground completion'] as const)(
+  'never revives a submitted terminal plan when there is a %s',
+  async (scenario) => {
+    const pane = terminalPlanPane()
+    const { controller, setPane, keys } = await fakePermission(pane)
+    const root = roots.at(-1)!
+    const id = randomUUID()
+    const events = [planRequested()]
+    let service = fakePermissionService(root, controller, id, events)
+    try {
+      await service.start()
+      const card = service.getSession(id)!.pendingUserInput!
+      const reply = { action: 'accept' as const, answer: '', wasFreeform: false, planAction: 'exit_only' as const }
+      if (scenario === 'restarted process') vi.stubEnv('FAKE_TIMEOUT_AFTER_KEY', 'Enter')
+      await service.replyUserInput(id, card.requestId, reply)
+      expect(await keys()).toEqual([['Enter']])
+      if (scenario === 'restarted process') {
+        await service.stop()
+        const fresh = await fakePermission(pane)
+        service = fakePermissionService(root, fresh.controller, id, events)
+        await service.start()
+        expect(service.getSession(id)?.pendingUserInput?.planApproval).toMatchObject({ actions: [], terminalState: 'uncertain' })
+        expect(await fresh.keys()).toEqual([])
+      } else {
+        if (scenario === 'redraw') {
+          await setPane(pane.split('\n').flatMap((line) => line.includes('Accept plan')
+            ? [`│ ${'  2. Accept plan and continue'.padEnd(104)} │`, `│ ${'in Autopilot execution mode'.padEnd(104)} │`] : [line]).join('\n'))
+        } else {
+          events.push({ id: randomUUID(), parentId: null, timestamp: new Date().toISOString(), type: 'session.idle', ephemeral: true, data: {} })
+        }
+        await service.refreshTranscripts()
+        const plan = service.getSession(id)?.pendingUserInput?.planApproval
+        if (scenario === 'redraw') expect(plan).toMatchObject({ actions: [], terminalState: 'submitted' })
+        else expect(plan).toBeUndefined()
+        expect(await keys()).toEqual([['Enter']])
+      }
+    } finally {
+      await service.stop()
+    }
+  },
+)
+
+it('allows acknowledged Stop to send one guarded Escape for an active terminal plan', async () => {
+  const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const stopping = service.cancelWithAck(id, 3_000)
+    try {
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+    } finally {
+      events.push({ id: randomUUID(), parentId: null, timestamp: new Date().toISOString(), type: 'session.idle', ephemeral: true, data: {} })
+      await setPane(readyComposer())
+      await service.refreshTranscripts()
+      await stopping
+    }
+    expect(await keys()).toEqual([['Escape']])
+  } finally {
+    await service.stop()
+  }
+})
 
 it.each(terminalApprovalFixtures)('binds native $name to its event and never selects a broader approval', async (fixture) => {
   const pane = terminalApprovalPane(fixture)

@@ -1925,19 +1925,7 @@ export class ClaudeAgentService
           canUseTool: (toolName, input, { signal, requestId }) => {
             accept()
             if (toolName === 'ExitPlanMode') {
-              const markdown = verifiedPlanMarkdown(input.plan)
-              if (!markdown || !owned || typeof requestId !== 'string') {
-                return Promise.resolve({ behavior: 'deny', message: 'Claude did not supply a verifiable plan for review.' })
-              }
-              const isLive = () => this.active.get(sessionId) === owned &&
-                !this.stopped && !this.deletingSessions.has(sessionId) && !abortController.signal.aborted
-              return this.planApprovals.request(
-                sessionId, requestId, { provider: 'claude', markdown, actions: ['approve_plan'] },
-                isLive, (action, feedback) => action
-                  ? { behavior: 'allow', updatedInput: { plan: markdown } }
-                  : { behavior: 'deny', message: feedback || 'Plan was not approved.' },
-                AbortSignal.any([signal, abortController.signal]),
-              )
+              return this.requestPlanApproval(sessionId, owned, input.plan, requestId, signal)
             }
             return this.canUseTool(sessionId, toolName, input, signal)
           },
@@ -2291,7 +2279,7 @@ export class ClaudeAgentService
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Session is no longer available' })
     }
-    if (this.elicitations.has(sessionId)) {
+    if (this.elicitations.has(sessionId) || this.planApprovals.has(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Another user input request is pending' })
     }
     const questions = this.claudeQuestions(input)
@@ -2319,6 +2307,7 @@ export class ClaudeAgentService
         .update(sessionId, (session) => {
           if (this.stopped || this.deletingSessions.has(sessionId) ||
               this.elicitations.has(sessionId) ||
+              session.pendingUserInput?.planApproval || this.planApprovals.has(sessionId) ||
               this.userInputs.get(requestId) !== pending) {
             throw new Error('User input request is no longer pending')
           }
@@ -2338,6 +2327,36 @@ export class ClaudeAgentService
           })
         })
     })
+  }
+
+  private async requestPlanApproval(
+    sessionId: string, turn: ActiveClaudeQuery | undefined, content: unknown, nativeId: string, signal: AbortSignal,
+  ): Promise<PermissionResult> {
+    const isLive = () => Boolean(turn && this.active.get(sessionId) === turn &&
+      !this.stopped && !this.deletingSessions.has(sessionId) && !turn.abortController.signal.aborted && !signal.aborted)
+    if (!turn || !isLive()) return { behavior: 'deny', message: 'The plan request is no longer active.' }
+    const markdown = verifiedPlanMarkdown(content)
+    if (!markdown || typeof nativeId !== 'string' || !nativeId.trim()) {
+      const message = 'Claude supplied no reviewable plan for this request. The plan was not approved.'
+      try {
+        const updated = await this.store.updateIf(sessionId, (session) => {
+          if (!isLive() || session.closedAt || session.isOpen === false || session.archivedAt) return false
+          session.messages.push({ id: randomUUID(), role: 'notice', content: message, createdAt: new Date().toISOString() })
+          return true
+        })
+        if (updated) this.publish(updated)
+      } catch (error) {
+        this.publishError(sessionId, error)
+      }
+      return { behavior: 'deny', message }
+    }
+    return this.planApprovals.request(
+      sessionId, nativeId, { provider: 'claude', markdown, actions: ['approve_plan'] },
+      isLive, (action, feedback) => action
+        ? { behavior: 'allow', updatedInput: { plan: markdown } }
+        : { behavior: 'deny', message: feedback || 'Plan was not approved.' },
+      AbortSignal.any([signal, turn.abortController.signal]),
+    )
   }
 
   private requestElicitation(

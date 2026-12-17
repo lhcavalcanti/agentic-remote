@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { PLAN_FEEDBACK_LIMIT } from '../shared/contracts.js'
 import type { PlanApproval, PlanApprovalAction, SessionDetail, UserInputReplyInput } from '../shared/contracts.js'
+import { hasReviewablePlanMarkdown } from '../shared/plan-markdown.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
 import type { SessionStore } from './session-store.js'
 
@@ -8,7 +9,7 @@ export const SDK_PLAN_REQUEST_PREFIX = 'sdk-plan:'
 const planTitle = 'Plan approval'
 
 export function verifiedPlanMarkdown(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() && Buffer.byteLength(value) <= 256 * 1024
+  return typeof value === 'string' && Buffer.byteLength(value) <= 256 * 1024 && hasReviewablePlanMarkdown(value)
     ? value : undefined
 }
 
@@ -37,6 +38,10 @@ export class SdkPlanApprovals<Result> {
     private readonly canWrite: (sessionId: string) => boolean,
   ) {}
 
+  has(sessionId: string): boolean {
+    return this.pending.has(sessionId)
+  }
+
   request(
     sessionId: string, nativeId: string, card: PlanApproval,
     isLive: () => boolean, decide: PlanRequest<Result>['decide'], signal?: AbortSignal,
@@ -47,9 +52,15 @@ export class SdkPlanApprovals<Result> {
     return new Promise((resolve) => {
       const requestId = `${SDK_PLAN_REQUEST_PREFIX}${randomUUID()}`
       const abort = () => { void this.cancel(sessionId, nativeId) }
+      // Copilot tears down its session handlers on transport loss without an
+      // event or signal. Only live plan callbacks need this local owner check.
+      const ownerCheck = signal ? undefined : setInterval(() => {
+        if (!isLive()) abort()
+      }, 250).unref()
       const entry: PlanRequest<Result> = {
         nativeId, requestId, card, decide, isLive: () => isLive() && !signal?.aborted,
         finish: (result) => {
+          clearInterval(ownerCheck)
           signal?.removeEventListener('abort', abort)
           resolve(result)
         },
@@ -120,7 +131,11 @@ export class SdkPlanApprovals<Result> {
 
   async reply(sessionId: string, requestId: string, input: UserInputReplyInput): Promise<SessionDetail> {
     const entry = this.pending.get(sessionId)
-    if (!entry || entry.requestId !== requestId || entry.replying || !entry.isLive()) throw stalePlan()
+    if (!entry || entry.requestId !== requestId || entry.replying) throw stalePlan()
+    if (!entry.isLive()) {
+      void this.cancel(sessionId, entry.nativeId)
+      throw stalePlan()
+    }
 
     const { action, planAction } = input
     const feedback = input.answer.trim()

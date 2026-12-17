@@ -43,6 +43,8 @@ import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
+  planConnectionClosed = false
+  _isDisconnected() { return this.planConnectionClosed }
 
   constructor(sessionId = 'active-session') {
     this.sessionId = sessionId
@@ -5245,6 +5247,16 @@ describe('AgentService deletion', () => {
       return current!
     })
     const card = await getCard()
+    const competingOutcome = vi.fn()
+    void Promise.resolve(client.createdConfigs.at(-1)!.onUserInputRequest!(
+      { question: 'Choose a different preview', choices: ['Other'] }, { sessionId: id },
+    )).then(competingOutcome)
+    await vi.waitFor(() => {
+      expect(competingOutcome.mock.calls.length > 0 ||
+        service.getSession(id)?.pendingUserInput?.requestId !== card.requestId).toBe(true)
+    })
+    expect(competingOutcome).toHaveBeenCalledExactlyOnceWith({ answer: '', wasFreeform: true })
+    expect(service.getSession(id)?.pendingUserInput).toEqual(card)
     const reply = { answer: '', wasFreeform: false, action: 'accept' as const, planAction: 'exit_only' as const }
     await expect(service.replyUserInput('different-session', card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
     await expect(service.replyUserInput(id, card.requestId, { ...reply, planAction: 'autopilot' })).rejects.toMatchObject({ statusCode: 400 })
@@ -5278,7 +5290,51 @@ describe('AgentService deletion', () => {
     await getCard()
     await service.cancel(id)
     await expect(stopped).resolves.toEqual({ approved: false })
-    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeUndefined())
+    await service.stop()
+  })
+
+  it.each(['transport closes', 'Stop with a blocked write'] as const)('settles Copilot plan approval when %s', async (scenario) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined)
+    await service.start()
+    const { id } = await service.createSession(directory, false, false)
+    const handler = client.createdConfigs.at(-1)!.onExitPlanModeRequest!
+    const nativeReply = Promise.resolve(handler({
+      requestId: 'native-plan', planContent: '# Review only', summary: 'Review only',
+      actions: ['interactive'], recommendedAction: 'interactive',
+    }, { sessionId: id }))
+    const card = await vi.waitFor(() => {
+      const request = service.getSession(id)?.pendingUserInput
+      expect(request?.planApproval).toBeDefined()
+      return request!
+    })
+    if (scenario === 'transport closes') {
+      client.session.planConnectionClosed = true
+      await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeUndefined())
+      await expect(service.replyUserInput(id, card.requestId, {
+        action: 'accept', answer: '', wasFreeform: false, planAction: 'interactive',
+      })).rejects.toMatchObject({ statusCode: 409 })
+    } else {
+      let release = () => {}
+      const write = service.store.updateIf.bind(service.store)
+      const wait = new Promise<void>((resolve) => { release = resolve })
+      const abort = vi.spyOn(client.session, 'abort')
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        await wait
+        return write(...args)
+      })
+      const stopping = service.cancel(id)
+      try {
+        await vi.waitFor(() => expect(abort).toHaveBeenCalledOnce())
+      } finally {
+        release()
+        await stopping
+      }
+    }
+    await expect(nativeReply).resolves.toEqual({ approved: false })
     await service.stop()
   })
 

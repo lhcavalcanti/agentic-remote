@@ -192,6 +192,13 @@ export interface TerminalHandoff {
   precedingDispatchAt?: string
 }
 
+export interface TerminalPlanDelivery {
+  nativeId: string
+  intent: 'accept' | 'cancel'
+  state: 'submitted' | 'uncertain'
+}
+const MAX_TERMINAL_PLAN_DELIVERIES = 128
+
 /**
  * Refuses work on a session kept for review: an interrupted or archived
  * record's queue, runtime, and pending briefs stay exactly as they are until
@@ -251,6 +258,7 @@ interface StoredSession extends SessionDetail {
   customTitle?: boolean
   queueDispatchAt?: string
   terminalHandoff?: TerminalHandoff
+  terminalPlanDeliveries?: TerminalPlanDelivery[]
   contextCwd?: boolean
   workspaceTitle?: boolean
   terminalQueueDispatch?: TerminalQueueDispatch
@@ -661,6 +669,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     forkCopiedThrough: _forkCopiedThrough,
     queueDispatchAt: _queueDispatchAt,
     terminalHandoff: _terminalHandoff,
+    terminalPlanDeliveries: _terminalPlanDeliveries,
     terminalQueueDispatch,
     queuedPromptReservation: _queuedPromptReservation,
     sdkQueueAdmission,
@@ -3339,6 +3348,48 @@ export class SessionStore {
   terminalHandoff(sessionId: string): TerminalHandoff | undefined {
     const handoff = this.state.sessions[sessionId]?.terminalHandoff
     return handoff && { ...handoff }
+  }
+
+  terminalPlanDelivery(sessionId: string, nativeId?: string): TerminalPlanDelivery | undefined {
+    return this.inspect(sessionId, ({ terminalPlanDeliveries }) => {
+      const delivery = nativeId === undefined ? terminalPlanDeliveries?.at(-1)
+        : terminalPlanDeliveries?.find((entry) => entry.nativeId === nativeId)
+      return delivery && { ...delivery }
+    })
+  }
+
+  terminalPlanDeliveryLimitReached(sessionId: string): boolean {
+    return (this.inspect(sessionId, ({ terminalPlanDeliveries }) => terminalPlanDeliveries?.length) ?? 0) >=
+      MAX_TERMINAL_PLAN_DELIVERIES
+  }
+
+  reserveTerminalPlanDelivery(
+    sessionId: string, browserRequestId: string, nativeId: string, intent: TerminalPlanDelivery['intent'],
+    isCurrent: () => boolean,
+  ): Promise<SessionDetail> {
+    return this.mutate(sessionId, (session) => {
+      const deliveries = session.terminalPlanDeliveries ?? []
+      if (session.backend !== 'terminal' || !isCurrent() || session.pendingUserInput?.requestId !== browserRequestId ||
+          session.pendingUserInput.stale || deliveries.some((entry) => entry.nativeId === nativeId) ||
+          deliveries.length >= MAX_TERMINAL_PLAN_DELIVERIES ||
+          (session.launchStopping && intent !== 'cancel')) {
+        throw Object.assign(new Error('The plan request is no longer available for a browser reply.'), { statusCode: 409 })
+      }
+      session.terminalPlanDeliveries = [...deliveries, { nativeId, intent, state: 'uncertain' }]
+    })
+  }
+
+  settleTerminalPlanDelivery(
+    sessionId: string, nativeId: string, disposition: 'submitted' | 'not-sent',
+  ): Promise<SessionDetail> {
+    return this.mutate(sessionId, (session) => {
+      if (disposition === 'not-sent') {
+        session.terminalPlanDeliveries = session.terminalPlanDeliveries?.filter((entry) => entry.nativeId !== nativeId)
+      } else {
+        const entry = session.terminalPlanDeliveries?.find((entry) => entry.nativeId === nativeId)
+        if (entry) entry.state = 'submitted'
+      }
+    }, (session) => session.terminalPlanDeliveries?.some((entry) => entry.nativeId === nativeId) ?? false)
   }
 
   async markTerminalPromptDispatched(

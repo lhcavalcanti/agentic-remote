@@ -1,9 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { PLAN_FEEDBACK_LIMIT } from '../../../shared/contracts'
 import type { PlanApproval, PlanApprovalAction, UserInputReplyInput } from '../../../shared/contracts'
+import { hasReviewablePlanMarkdown } from '../../../shared/plan-markdown'
 import './plan-approval.css'
 
 const actionLabels: Record<PlanApprovalAction, string> = {
@@ -13,6 +14,10 @@ const actionLabels: Record<PlanApprovalAction, string> = {
   autopilot_fleet: 'Start Autopilot with parallel agents',
   approve_plan: 'Approve plan',
 }
+
+const PlanMarkdown = memo(function PlanMarkdown({ markdown }: { markdown: string }) {
+  return <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
+})
 
 export function PlanApprovalCard({
   plan, disabled, onReply,
@@ -28,6 +33,7 @@ export function PlanApprovalCard({
   const [requestChanges, setRequestChanges] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [terminalHelp, setTerminalHelp] = useState(false)
+  const reviewable = useMemo(() => hasReviewablePlanMarkdown(plan.markdown), [plan.markdown])
 
   useLayoutEffect(() => {
     heading.current?.focus()
@@ -37,7 +43,7 @@ export function PlanApprovalCard({
   }, [requestChanges])
 
   const terminal = plan.backend === 'terminal'
-  const actions = plan.terminalState ? [] : plan.provider === 'claude'
+  const actions = !reviewable || plan.terminalState ? [] : plan.provider === 'claude'
     ? plan.actions.filter((action) => action === 'approve_plan')
     : plan.actions.filter((action) => action !== 'approve_plan')
   const ordinary = actions.filter((action) => action === 'interactive' || action === 'exit_only' || action === 'approve_plan')
@@ -64,12 +70,14 @@ export function PlanApprovalCard({
         </div>
         <span className="plan-approval-card__proposal">Proposal</span>
       </header>
-      {plan.markdown ? (
+      {reviewable ? (
         <section aria-label="Proposed plan" className="plan-approval-card__plan markdown-body" tabIndex={0}>
-          <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{plan.markdown}</ReactMarkdown>
+          <PlanMarkdown markdown={plan.markdown} />
         </section>
+      ) : !plan.terminalState ? (
+        <p role="status" className="plan-approval-card__note">The provider supplied no reviewable plan. No answer has been sent.</p>
       ) : null}
-      {ordinary.length || !terminal ? (
+      {reviewable && (ordinary.length || !terminal) ? (
         <div className="plan-approval-card__actions">
           {ordinary.map(actionButton)}
           {!terminal ? (
@@ -86,7 +94,7 @@ export function PlanApprovalCard({
           ) : null}
         </div>
       ) : null}
-      {requestChanges ? (
+      {reviewable && requestChanges ? (
         <form className="plan-approval-card__feedback" onSubmit={(event) => {
           event.preventDefault()
           if (!disabled) onReply({ action: 'decline', answer: feedback.trim(), wasFreeform: false })
@@ -104,7 +112,7 @@ export function PlanApprovalCard({
           </div>
         </form>
       ) : null}
-      {autopilot.length ? (
+      {reviewable && autopilot.length ? (
         <details className="plan-approval-card__autopilot">
           <summary>Autopilot options</summary>
           <div className="plan-approval-card__actions">{autopilot.map(actionButton)}</div>
@@ -124,12 +132,12 @@ export function PlanApprovalCard({
           </div>
           {terminalHelp ? <p className="plan-approval-card__note">Open the owning Copilot session in tmux to review and answer there.</p> : null}
         </>
-      ) : (
+      ) : reviewable ? (
         <p className="plan-approval-card__note">
           {plan.provider === 'claude' ? 'Approves this plan only. Tool approval settings stay in place.'
             : 'No mode is preselected. Current tool approvals stay in place.'}
         </p>
-      )}
+      ) : null}
     </section>
   )
 }

@@ -1231,8 +1231,7 @@ export class TmuxTerminalSessionController
         terminalPermissionId([owner, frame.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
       ) }
     }
-    const cardId = sameOwner && previous.request.id === request.id
-      ? previous.card.requestId : terminalPermissionId([owner, request.id, request.markdown], TERMINAL_PLAN_REQUEST_PREFIX)
+    const cardId = terminalPermissionId([owner, request.id, request.markdown, request.actions], TERMINAL_PLAN_REQUEST_PREFIX)
     if (delivery?.nativeId === request.id) {
       return { nativeId: request.id, card: terminalPlanCard(cardId, request.markdown, [], {}, delivery.state) }
     }
@@ -1244,8 +1243,7 @@ export class TmuxTerminalSessionController
     const clearedSameRequest = sameOwner && previous.cleared && previous.request.id === request.id
     if (!frame || !matched || previousMayBePainted || deliveryLimitReached || clearedSameRequest) {
       return { nativeId: request.id, card: terminalPlanCard(
-        terminalPermissionId([owner, request.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX),
-        request.markdown, [], {}, 'review-in-terminal',
+        cardId, request.markdown, [], {}, 'review-in-terminal',
       ) }
     }
     const card = terminalPlanCard(cardId, request.markdown, matched.actions, matched.labels)

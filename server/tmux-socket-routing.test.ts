@@ -275,6 +275,30 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
   },
 )
 
+it('keeps the same card when verified choices become terminal-only for the same provider request', async () => {
+  const pane = terminalPlanPane()
+  const { controller, setPane, keys } = await fakePermission(pane)
+  const id = randomUUID()
+  const service = fakePermissionService(roots.at(-1)!, controller, id, [planRequested()])
+  try {
+    await service.start()
+    const requestId = service.getSession(id)!.pendingUserInput!.requestId
+    await setPane(pane.replace(' · esc to cancel', ''))
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput).toMatchObject({
+      requestId, planApproval: { terminalState: 'review-in-terminal', actions: [] },
+    })
+    await setPane(pane)
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput).toMatchObject({
+      requestId, planApproval: { actions: ['exit_only', 'autopilot'] },
+    })
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
+
 it('does not rebind the same plan after the completed frame repaints over a witnessed composer', async () => {
   const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
   const id = randomUUID()

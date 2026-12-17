@@ -81,6 +81,34 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
         await expect(card).toHaveScreenshot(`plan-approval-terminal-${kind}-${name}.png`, lockedScreenshot)
         await testInfo.attach('synthetic terminal plan approval', { body: await card.screenshot(), contentType: 'image/png' })
         if (verified) {
+          const currentRequest = session.pendingUserInput!
+          const terminalOnly = {
+            ...currentRequest,
+            planApproval: { ...currentRequest.planApproval!, actions: [], terminalState: 'review-in-terminal' as const },
+          }
+          const show = (request: typeof currentRequest) => {
+            session.pendingUserInput = request
+            session.revision = (session.revision ?? 0) + 1
+            fixture.emit({ type: 'session.upserted', session })
+          }
+          const exit = card.getByRole('button', { name: 'Exit plan only', exact: true })
+          const handoff = card.getByRole('button', { name: 'Review in Terminal' })
+          await exit.focus()
+          await expect(exit).toBeFocused()
+          show(terminalOnly)
+          await expect(handoff).toBeFocused()
+          show(currentRequest)
+          await expect(card.getByRole('heading', { name: 'Plan approval' })).toBeFocused()
+
+          const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+          await composer.focus()
+          show(terminalOnly)
+          await expect(handoff).toBeVisible()
+          await expect(composer).toBeFocused()
+          show(currentRequest)
+          await expect(exit).toBeVisible()
+          await expect(composer).toBeFocused()
+
           await expect(card.getByRole('button', { name: 'Start interactively' })).toHaveCount(0)
           await expect(card.getByRole('button', { name: 'Accept plan and continue in Autopilot execution mode' })).toBeHidden()
           await card.getByText('Autopilot options', { exact: true }).click()

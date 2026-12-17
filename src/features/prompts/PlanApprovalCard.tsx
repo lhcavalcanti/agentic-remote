@@ -1,4 +1,4 @@
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -33,12 +33,32 @@ export function PlanApprovalCard({
 }) {
   const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const handoff = useRef<HTMLButtonElement>(null)
   const changes = useRef<HTMLButtonElement>(null)
   const feedbackInput = useRef<HTMLTextAreaElement>(null)
   const [requestChanges, setRequestChanges] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [terminalHelp, setTerminalHelp] = useState(false)
   const reviewable = useMemo(() => hasReviewablePlanMarkdown(plan.markdown), [plan.markdown])
+  const terminal = plan.backend === 'terminal'
+  const hasHandoff = Boolean(plan.terminalState)
+  const previousHandoff = useRef(hasHandoff)
+  const outgoingFocused = useRef(false)
+  const observeActions = useCallback((element: HTMLElement | null) => {
+    if (!element) return
+    // Ref cleanup can still see focus before React detaches the controls.
+    return () => {
+      outgoingFocused.current ||= element.contains(element.ownerDocument.activeElement)
+    }
+  }, [])
+  const observeHandoff = useCallback((button: HTMLButtonElement | null) => {
+    handoff.current = button
+    if (!button) return
+    return () => {
+      outgoingFocused.current ||= button.ownerDocument.activeElement === button
+      handoff.current = null
+    }
+  }, [])
 
   useLayoutEffect(() => {
     heading.current?.focus()
@@ -46,8 +66,14 @@ export function PlanApprovalCard({
   useLayoutEffect(() => {
     if (requestChanges) feedbackInput.current?.focus()
   }, [requestChanges])
+  useLayoutEffect(() => {
+    if (previousHandoff.current !== hasHandoff && outgoingFocused.current) {
+      (hasHandoff ? handoff : heading).current?.focus()
+    }
+    previousHandoff.current = hasHandoff
+    outgoingFocused.current = false
+  })
 
-  const terminal = plan.backend === 'terminal'
   const actions = !reviewable || plan.terminalState ? [] : plan.provider === 'claude'
     ? plan.actions.filter((action) => action === 'approve_plan')
     : plan.actions.filter((action) => action !== 'approve_plan')
@@ -86,7 +112,7 @@ export function PlanApprovalCard({
         <p role="status" className="plan-approval-card__note">The provider supplied no reviewable plan. No answer has been sent.</p>
       ) : null}
       {reviewable && (ordinary.length || !terminal) ? (
-        <div className="plan-approval-card__actions">
+        <div className="plan-approval-card__actions" ref={terminal ? observeActions : undefined}>
           {ordinary.map(actionButton)}
           {!terminal ? (
             <button
@@ -124,7 +150,7 @@ export function PlanApprovalCard({
         </form>
       ) : null}
       {reviewable && autopilot.length ? (
-        <details className="plan-approval-card__autopilot">
+        <details className="plan-approval-card__autopilot" ref={terminal ? observeActions : undefined}>
           <summary>Autopilot options</summary>
           <div className="plan-approval-card__actions">{autopilot.map(actionButton)}</div>
         </details>
@@ -137,7 +163,7 @@ export function PlanApprovalCard({
                 : 'The terminal may have received this answer. Check the terminal rather than resending.'}
           </p>
           <div className="plan-approval-card__actions">
-            <button aria-expanded={terminalHelp} className="secondary-button" onClick={() => setTerminalHelp((current) => !current)} type="button">
+            <button aria-expanded={terminalHelp} className="secondary-button" onClick={() => setTerminalHelp((current) => !current)} ref={observeHandoff} type="button">
               Review in Terminal
             </button>
           </div>

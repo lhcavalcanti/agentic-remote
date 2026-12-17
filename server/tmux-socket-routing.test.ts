@@ -5,16 +5,33 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { SessionEvent } from '@github/copilot-sdk'
 import { findActiveCopilotProcesses, findActiveCopilotSessions, stopActiveCopilotSession } from './active-sessions.js'
+import { AgentService, type CopilotClientLike } from './agent-service.js'
 import { allowFastTmuxMock } from './fast-tmux-guard.js'
 import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
-import { TmuxTerminalSessionController } from './terminal-session.js'
+import { SessionStore } from './session-store.js'
+import { parseTerminalPermission, TmuxTerminalSessionController } from './terminal-session.js'
+import { mcpPermissionPane, readyComposer } from './terminal-test-fixtures.js'
 import { launchTmuxSocket, tmuxSockets, tmuxTarget } from './tmux-socket-routing.js'
+
+const persistence = vi.hoisted(() => ({ beforeRename: undefined as ((destination: unknown) => Promise<void>) | undefined }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    rename: async (...args: Parameters<typeof actual.rename>) => {
+      await persistence.beforeRename?.(args[1])
+      return actual.rename(...args)
+    },
+  }
+})
 
 const roots: string[] = []
 
 afterEach(async () => {
+  persistence.beforeRename = undefined
   vi.unstubAllEnvs()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
@@ -25,12 +42,20 @@ async function fakeTmux() {
   const log = path.join(root, 'commands.jsonl')
   const binary = path.join(root, 'tmux')
   await writeFile(binary, `#!${process.execPath}
-const { appendFileSync } = require('node:fs')
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
 appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({
   args, tmux: process.env.TMUX ?? null, pane: process.env.TMUX_PANE ?? null,
 }) + '\\n')
 const socket = args[0] === '-L' || args[0] === '-S' ? args.shift() && args.shift() : 'default'
+if (args[0] === 'source-file' && args[1] === '-') {
+  const command = readFileSync(0, 'utf8').trimEnd()
+  const parsed = /^if-shell -F -t (%\\d+) "([^"]+)" "([^"]+)" "([^"]+)"$/.exec(command)
+  if (!parsed) process.exit(65)
+  const bytes = [...parsed[2].matchAll(/\\\\([0-3][0-7]{2})/g)].map((match) => parseInt(match[1], 8))
+  if (bytes.length * 4 !== parsed[2].length) process.exit(65)
+  args.splice(0, args.length, 'if-shell', '-F', '-t', parsed[1], Buffer.from(bytes).toString('utf8'), parsed[3], parsed[4])
+}
 if (args[0] === 'list-sessions') {
   if (process.env.FAKE_PREFLIGHT_ERROR) {
     console.error('fixture socket is unreadable')
@@ -49,8 +74,41 @@ else if (args[0] === 'list-panes') {
   console.log(format === '#{pane_pid}' ? pid
     : format === '#{pane_id}\\t#{pane_pid}' ? '%0\\t' + pid : pid + '\\t%0')
 }
-else if (args[0] === 'capture-pane') console.log(socket)
-else if (args[0] === 'send-keys') console.log('sent')
+else if (args[0] === 'capture-pane') console.log(process.env.FAKE_PANE ? readFileSync(process.env.FAKE_PANE, 'utf8') : socket)
+else if (args[0] === 'display-message' && args[4]?.includes('#{pane_in_mode}')) {
+  console.log(args[3] + '\\t42\\t' + (process.env.FAKE_COPY_MODE || '0'))
+  if (args.includes('capture-pane')) console.log(readFileSync(process.env.FAKE_PANE, 'utf8'))
+}
+else if (args[0] === 'if-shell' && args[4]?.includes('#{pane_in_mode}')) {
+  const command = args[5].split(' ; ')[0].split(' ')
+  const beforeEnter = process.env.FAKE_PANE_AT_ENTER
+  if (beforeEnter && command.includes('Enter')) writeFileSync(process.env.FAKE_PANE, beforeEnter)
+  if (process.env.FAKE_PANE_AT_SEND) writeFileSync(process.env.FAKE_PANE, process.env.FAKE_PANE_AT_SEND)
+  const rows = readFileSync(process.env.FAKE_PANE, 'utf8').split('\\n')
+  const height = /#\\{==:#\\{pane_height\\},(\\d+)\\}/.exec(args[4])
+  const rowMatches = [...args[4].matchAll(/#\\{==:#\\{C\\/r:((?:#[#{}:,]|[^#}])+?)\\},(\\d+)\\}/g)]
+  const sameRows = rowMatches.every(([, pattern, at]) => {
+    const expression = new RegExp(pattern.replace(/#([#{},])/g, '$1')
+      .replaceAll('[[:space:]]', '\\\\s').replaceAll('[[:digit:]]', '\\\\d'))
+    return rows.findIndex((row) => expression.test(row.trimEnd())) + 1 === Number(at)
+  })
+  if (process.env.FAKE_COPY_MODE === '1' || process.env.FAKE_MODE_AT_SEND === '1' ||
+      (height && Number(height[1]) !== rows.length) || !sameRows) console.log('changed')
+  else {
+    appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({ args: command }) + '\\n')
+    if (process.env.FAKE_MOVED_PANE && command.some((key) => key === 'Up' || key === 'Down')) {
+      writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
+    }
+    if (process.env.FAKE_TIMEOUT_AFTER_KEY && command.includes('Escape')) setTimeout(() => {}, 8_000)
+    else console.log('sent')
+  }
+}
+else if (args[0] === 'send-keys') {
+  if (process.env.FAKE_PANE && process.env.FAKE_MOVED_PANE && args.some((key) => key === 'Up' || key === 'Down')) {
+    writeFileSync(process.env.FAKE_PANE, process.env.FAKE_MOVED_PANE)
+  }
+  console.log('sent')
+}
 else { process.stderr.write('end of fake launch\\n'); process.exitCode = 1 }
 `)
   await chmod(binary, 0o700)
@@ -64,6 +122,670 @@ else { process.stderr.write('end of fake launch\\n'); process.exitCode = 1 }
     args: string[]; tmux: string | null; pane: string | null
   }[]
 }
+
+const mcpRequests = async () => [{
+  requestId: 'native-request',
+  toolName: 'list_branches', toolTitle: 'List branches',
+  serverName: 'source-control', serverDisplayName: 'Source Control',
+  args: { repository: 'example' },
+}]
+
+async function fakePermission(pane: string) {
+  const calls = await fakeTmux()
+  const file = path.join(roots.at(-1)!, 'permission-pane')
+  const setPane = (frame: string) => writeFile(file, frame)
+  await setPane(pane)
+  vi.stubEnv('FAKE_PANE', file)
+  const owner = vi.fn(async () => ({ pid: 123, rootPid: 42, target: tmuxTarget('%1', 'managed-test') }))
+  const controller = new TmuxTerminalSessionController()
+  Object.assign(controller, { owner })
+  const keys = async () => (await calls()).flatMap(({ args }) => {
+    const send = args.indexOf('send-keys')
+    return send < 0 ? [] : [args.slice(send + 3)]
+  })
+  return { controller, setPane, keys, owner }
+}
+
+it.each([3, 4, 5])('recognizes the live native %i-choice MCP permission only', (count) => {
+  const pane = mcpPermissionPane(count)
+  expect(parseTerminalPermission(pane)).toMatchObject({
+    kind: 'mcp',
+    title: expect.stringMatching(/List branches.*Source Control/u),
+    options: [
+      { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+      { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+    ],
+  })
+  expect(parseTerminalPermission(`${pane}\n${readyComposer()}`)).toBeUndefined()
+  expect(parseTerminalPermission(`${pane}\n╭─────╮\n│ Help │\n╰─────╯`)).toBeUndefined()
+  expect(parseTerminalPermission(pane.replace('· esc to cancel', ''))).toBeUndefined()
+})
+
+it('does not interpret quoted MCP frames or persistent-only menus as actionable', () => {
+  const pane = mcpPermissionPane()
+  const quoted = ['╭────────╮', '│ Earlier pane output:', ...pane.split('\n').map((line) => `│ ${line} │`), '╰────────╯'].join('\n')
+  expect(parseTerminalPermission(quoted)).toBeUndefined()
+  expect(parseTerminalPermission(pane.replace('❯ 1. Yes ', '❯ 1. Yes, and approve forever '))).toBeUndefined()
+})
+
+it('preserves RTL tool and server text without treating bidi controls as menu characters', () => {
+  const pane = mcpPermissionPane(3, 1, 'example', {
+    tool: '\u2067عرض الفروع\u2069', server: '\u2067מקור\u2069',
+  }).replace('❯ 1.', '\u2067❯ 1.\u2069')
+  expect(parseTerminalPermission(pane)?.title).toBe('Use عرض الفروع from מקור')
+})
+
+it.each([[3, 2, 1, ['Up']], [4, 1, 2, ['Down']], [5, 1, 4, ['Down', 'Down', 'Down']]] as const)(
+  'allows only the plain Yes in a %i-choice MCP permission', async (count, selected, wanted, move) => {
+    const pane = mcpPermissionPane(count, selected)
+    const { controller, keys } = await fakePermission(pane)
+    const request = await controller.pendingPermission('fixture', mcpRequests)
+    expect(request).toBeDefined()
+    vi.stubEnv('FAKE_MOVED_PANE', mcpPermissionPane(count, wanted))
+    await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests))
+      .resolves.toEqual({ providerRequestId: 'native-request' })
+    expect(await keys()).toEqual([move, ['Enter']])
+  },
+)
+
+it('does not press Enter when navigation has brought up another MCP dialog', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane(5))
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_MOVED_PANE', mcpPermissionPane(5, 4, 'different-repository'))
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).rejects.toThrow(/no longer active/u)
+  expect(await keys()).toEqual([['Down', 'Down', 'Down']])
+})
+
+it('guards Enter inside tmux if a persistent choice becomes highlighted after capture', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_PANE_AT_ENTER', mcpPermissionPane(3, 2))
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s into a same-layout replacement at commit', async (option) => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_PANE_AT_SEND', mcpPermissionPane(3, 1, 'another-repo'))
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s when a new control fills the blank tail row', async (option) => {
+  const pane = mcpPermissionPane()
+  const { controller, keys } = await fakePermission(`${pane}\n`)
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request?.options.length).toBe(2)
+  vi.stubEnv('FAKE_PANE_AT_SEND', `${pane}\nPress Enter to acknowledge this replacement`)
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it('offers terminal-only guidance if identical trailing blank rows cannot all be checked', async () => {
+  const { controller, keys } = await fakePermission(`${mcpPermissionPane()}\n\n`)
+  await expect(controller.pendingPermission('fixture', mcpRequests)).resolves.toMatchObject({
+    answerInTerminal: true, options: [],
+  })
+  expect(await keys()).toEqual([])
+})
+
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s if an empty row inside the frame gains content', async (option) => {
+  const blank = `│ ${' '.repeat(40)} │`
+  const pane = mcpPermissionPane().replace('│ Do you want to use', `${blank}\n│ Do you want to use`)
+  const { controller, keys } = await fakePermission(pane)
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request?.options.length).toBe(2)
+  vi.stubEnv('FAKE_PANE_AT_SEND', pane.replace(blank, '│ New confirmation                       │'))
+  await expect(controller.replyPermission('fixture', request!, option, mcpRequests)).rejects.toThrow(/changed/u)
+  expect(await keys()).toEqual([])
+})
+
+it('guards the original bytes of a bidi-wrapped selection and sends the plain Yes', async () => {
+  const pane = mcpPermissionPane().replace('❯ 1.', '\u2067❯ 1.\u2069')
+  const { controller, keys } = await fakePermission(pane)
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests))
+    .resolves.toEqual({ providerRequestId: 'native-request' })
+  expect(await keys()).toEqual([['Enter']])
+})
+
+it('treats punctuation in a painted MCP argument as literal guard text', async () => {
+  const repository = '$report, {review} #notes'
+  const { controller, keys } = await fakePermission(mcpPermissionPane(3, 1, repository))
+  const requests = async () => (await mcpRequests()).map((value) => ({ ...value, args: { repository } }))
+  const request = await controller.pendingPermission('fixture', requests)
+  expect(request).toBeDefined()
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', requests))
+    .resolves.toEqual({ providerRequestId: 'native-request' })
+  expect(await keys()).toEqual([['Escape']])
+})
+
+it('offers a terminal handoff rather than unusable buttons when identity rows repeat', async () => {
+  const marker = mcpPermissionPane().split('\n').find((row) => row.includes('"repository"'))!
+  const rows = ['    {', '      "a": 1', '    },', '    {', '      "b": 2', '    },', '    {', '      "c": 3', '    }']
+  const pane = mcpPermissionPane().replace(marker, [
+    '│ │   "items": [ │',
+    ...rows.map((row) => `│ │ ${row} │`),
+    '│ │   ] │',
+  ].join('\n'))
+  const { controller, keys } = await fakePermission(pane)
+  const requests = async () => (await mcpRequests()).map((value) => ({ ...value, args: { items: [{ a: 1 }, { b: 2 }, { c: 3 }] } }))
+  const request = await controller.pendingPermission('fixture', requests)
+  expect(request).toMatchObject({ kind: 'mcp', answerInTerminal: true, options: [] })
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', requests)).rejects.toThrow(/terminal/u)
+  expect(await keys()).toEqual([])
+})
+
+it.each(['terminal:allow', 'terminal:stop'])('does not send %s if the pane changes during the event read', async (option) => {
+  const { controller, setPane, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  await expect(controller.replyPermission('fixture', request!, option, async () => {
+    await setPane(mcpPermissionPane(3, 2, 'other'))
+    return mcpRequests()
+  })).rejects.toThrow(/no longer active/u)
+  expect(await keys()).toEqual([])
+})
+
+it('does not send permission keys when the pane is in tmux copy mode', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  const request = await controller.pendingPermission('fixture', mcpRequests)
+  expect(request).toBeDefined()
+  vi.stubEnv('FAKE_COPY_MODE', '1')
+  await expect(controller.pendingPermission('fixture', mcpRequests)).resolves.toBeUndefined()
+  await expect(controller.replyPermission('fixture', request!, 'terminal:stop', mcpRequests)).rejects.toThrow()
+  expect(await keys()).toEqual([])
+  vi.stubEnv('FAKE_COPY_MODE', '0')
+  vi.stubEnv('FAKE_MODE_AT_SEND', '1')
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', mcpRequests)).rejects.toThrow(/copy mode/u)
+  expect(await keys()).toEqual([])
+})
+
+it('reports an unverified MCP Stop without sending generic Escape', async () => {
+  const { controller, keys } = await fakePermission(mcpPermissionPane())
+  await expect(controller.cancel('fixture')).rejects.toThrow(/terminal/u)
+  expect(await keys()).toEqual([])
+})
+
+it('does not ignore significant spaces when an MCP argument string wraps', async () => {
+  const pane = mcpPermissionPane(3, 1, 'a b')
+    .replace('"a b"', '"a │ │\n│ │ b"')
+  const { controller } = await fakePermission(pane)
+  await expect(controller.pendingPermission('fixture', async () =>
+    (await mcpRequests()).map((value) => ({ ...value, args: { repository: 'a  b' } })),
+  )).resolves.toBeUndefined()
+})
+
+it('matches hard-wrapped tool and server names to the structured request', async () => {
+  const pane = mcpPermissionPane(3, 1, 'example', { tool: 'ListBranches', server: 'RepoSource' })
+    .replaceAll('ListBranches', 'List │\n│ Branches')
+    .replaceAll('RepoSource', 'Repo │\n│ Source')
+  const { controller } = await fakePermission(pane)
+  await expect(controller.pendingPermission('fixture', async () =>
+    (await mcpRequests()).map((value) => ({ ...value, toolTitle: 'ListBranches', serverDisplayName: 'RepoSource' })),
+  )).resolves.toMatchObject({ title: 'Use ListBranches from RepoSource' })
+})
+
+it('does not relabel an unchanged MCP frame across events until it sees the composer', async () => {
+  const pane = mcpPermissionPane()
+  const { controller, setPane } = await fakePermission(pane)
+  const prior = await controller.pendingPermission('fixture', mcpRequests)
+  expect(prior).toBeDefined()
+  const successor = async () => (await mcpRequests()).map((request) => ({ ...request, requestId: 'next-turn' }))
+  await expect(controller.pendingPermission('fixture', successor)).resolves.toBeUndefined()
+  await setPane(readyComposer())
+  await expect(controller.pendingPermission('fixture', successor)).resolves.toBeUndefined()
+  await setPane(pane)
+  const next = await controller.pendingPermission('fixture', successor)
+  expect(next).toBeDefined()
+  expect(next?.requestId).not.toBe(prior?.requestId)
+})
+
+it('allows a repeated MCP request after a different verified dialog, but not after an unseen identical request', async () => {
+  const [first] = await mcpRequests()
+  const other = { ...first, requestId: 'other', args: { repository: 'other' } }
+  const repeat = { ...first, requestId: 'repeat' }
+  const { controller, setPane } = await fakePermission(mcpPermissionPane())
+  const original = await controller.pendingPermission('fixture', async () => [first])
+  expect(original).toBeDefined()
+
+  await setPane(mcpPermissionPane(3, 1, 'other'))
+  await expect(controller.pendingPermission('fixture', async () => [other, { ...first, completed: true }]))
+    .resolves.toMatchObject({ kind: 'mcp' })
+
+  await setPane(mcpPermissionPane())
+  const unseen = { ...first, requestId: 'unseen', completed: true }
+  const completed = [{ ...other, completed: true }, { ...first, completed: true }]
+  await expect(controller.pendingPermission('fixture', async () => [repeat, unseen, ...completed])).resolves.toBeUndefined()
+  await expect(controller.pendingPermission('fixture', async () => [repeat, ...completed, unseen])).resolves.toBeUndefined()
+  const visible = await controller.pendingPermission('fixture', async () => [repeat, ...completed])
+  expect(visible).toBeDefined()
+  expect(visible?.requestId).not.toBe(original?.requestId)
+})
+
+it.each(['same', 'different arguments', 'new provider request', 'gone', 'moved pane'] as const)(
+  'sends Escape for MCP Stop only when the pane and live request still match (%s)', async (change) => {
+    const { controller, setPane, keys, owner } = await fakePermission(mcpPermissionPane())
+    const request = await controller.pendingPermission('fixture', mcpRequests)
+    expect(request).toBeDefined()
+    if (change === 'different arguments') await setPane(mcpPermissionPane(3, 1, 'other'))
+    if (change === 'gone') await setPane(readyComposer())
+    if (change === 'moved pane') owner.mockResolvedValueOnce({ pid: 123, rootPid: 42, target: tmuxTarget('%2', 'managed-test') })
+    const readRequests = change === 'new provider request'
+      ? async () => (await mcpRequests()).map((value) => ({ ...value, requestId: 'replacement' }))
+      : mcpRequests
+    const stop = controller.replyPermission('fixture', request!, 'terminal:stop', readRequests)
+    if (change === 'same') await expect(stop).resolves.toEqual({ providerRequestId: 'native-request' })
+    else await expect(stop).rejects.toThrow(/no longer active/u)
+    expect(await keys()).toEqual(change === 'same' ? [['Escape']] : [])
+  },
+)
+
+it.each([
+  'clipped and replaced', 'fenced Stop', 'provider acknowledgment', 'no acknowledgment',
+  'aborted without acknowledgment', 'projection raced', 'log error after acknowledgment',
+  'projected successor before log error', 'projected successor evicted before log error',
+  'shell successor projected during cleanup', 'same-ID control changes',
+  'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
+  'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
+  'continuation read sees newer successor', 'background agent outlives the foreground turn',
+  'reply arrives during poll persistence',
+] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
+  const { controller, keys, setPane } = await fakePermission(readyComposer())
+  const root = roots.at(-1)!
+  const sessionId = randomUUID()
+  const timestamp = new Date().toISOString()
+  const events: SessionEvent[] = []
+  const backgroundContinues = scenario === 'background agent outlives the foreground turn'
+  if (backgroundContinues) {
+    events.push({
+      type: 'subagent.started', id: 'background-start', parentId: null, agentId: 'fixture-agent',
+      timestamp: new Date(Date.now() - 1_000).toISOString(),
+      data: {
+        toolCallId: 'fixture-task', agentName: 'explore', agentDisplayName: 'Fixture agent',
+        agentDescription: 'Inspect fixture files', executionMode: 'background',
+      },
+    })
+  }
+  const client: CopilotClientLike = {
+    start: async () => {}, stop: async () => [],
+    listSessions: async () => [], deleteSession: async () => {},
+    createSession: async () => { throw new Error('SDK session was created') },
+    resumeSession: async () => { throw new Error('SDK session was resumed') },
+    rpc: {
+      commands: { list: async () => ({ commands: [] }) },
+      models: { list: async () => ({ models: [{ id: 'fixture', name: 'Fixture', capabilities: {} }] }) },
+    },
+  }
+  const [native] = await mcpRequests()
+  const service = new AgentService(
+    new SessionStore(path.join(root, 'state')), client,
+    async () => [{ id: sessionId, cwd: root, updatedAt: timestamp, title: 'Review branches' }],
+    async () => {}, async () => events, async () => String(events.length), controller,
+    async () => undefined, async () => undefined,
+  )
+  try {
+    await service.start()
+    events.push({
+      type: 'permission.requested', id: 'opened', parentId: null, timestamp,
+      data: { requestId: native.requestId, permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+    })
+    await setPane(mcpPermissionPane(3, 1, 'stale-repo'))
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    await setPane(mcpPermissionPane())
+    await vi.waitFor(async () => {
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)).toMatchObject({
+        status: 'waiting', pendingPermission: { kind: 'mcp', title: 'Use List branches from Source Control' },
+      })
+    }, { timeout: 4_000, interval: 200 })
+    if (scenario === 'reply arrives during poll persistence') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const enter = vi.spyOn(controller, 'replyPermission')
+      let writing = false
+      let commit = () => {}
+      const diskWrite = new Promise<void>((resolve) => { commit = resolve })
+      persistence.beforeRename = async (destination) => {
+        if (destination !== path.join(root, 'state', 'state.json')) return
+        persistence.beforeRename = undefined
+        writing = true
+        await diskWrite
+      }
+      await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+      const poll = service.refreshTranscripts()
+      let reply: Promise<unknown> | undefined
+      try {
+        await vi.waitFor(() => expect(writing).toBe(true))
+        expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+        await setPane(mcpPermissionPane())
+        reply = service.replyPermission(sessionId, requestId, 'terminal:allow').catch((error: unknown) => error)
+        expect(enter).not.toHaveBeenCalled()
+        commit()
+        await poll
+        expect(await reply).toMatchObject({ message: 'Permission request is no longer pending' })
+        expect(await keys()).toEqual([])
+      } finally {
+        commit()
+        await Promise.allSettled([poll, reply])
+      }
+      return
+    }
+    if (scenario === 'same-ID control changes') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const pane = mcpPermissionPane()
+      const duplicate = pane.split('\n').find((row) => row.includes('"repository"'))!
+      await setPane(`${duplicate}\n${pane}`)
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission).toMatchObject({
+        requestId, answerInTerminal: true, options: [],
+      })
+      await setPane(pane)
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission).toMatchObject({
+        requestId, options: expect.arrayContaining([expect.objectContaining({ optionId: 'terminal:allow' })]),
+      })
+      expect(service.getSession(sessionId)?.pendingPermission?.answerInTerminal).toBeUndefined()
+      expect(await keys()).toEqual([])
+      return
+    }
+    if (scenario === 'confirmed reply store failure' || scenario === 'poll raced with a reply' ||
+        scenario === 'tmux timed out after Escape') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const ack = (kind: 'approved' | 'cancelled') => {
+        events.push({
+          type: 'permission.completed', id: 'acked', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { requestId: native.requestId, result: { kind } },
+        })
+      }
+      if (scenario === 'confirmed reply store failure') {
+        vi.spyOn(service.store, 'clearPendingRequest').mockRejectedValueOnce(new Error('Synthetic state write failure'))
+        const reply = service.replyPermission(sessionId, requestId, 'terminal:allow').catch((error: unknown) => error)
+        await vi.waitFor(async () => expect(await keys()).toEqual([['Enter']]))
+        ack('approved')
+        expect(await reply).toMatchObject({ message: 'Synthetic state write failure' })
+      } else if (scenario === 'poll raced with a reply') {
+        let reply: Promise<unknown> | undefined
+        const originalUpdate = service.store.updateIf.bind(service.store)
+        vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (id, mutation) => {
+          await setPane(mcpPermissionPane())
+          reply = service.replyPermission(sessionId, requestId, 'terminal:allow').catch((error: unknown) => error)
+          await vi.waitFor(async () => expect(await keys()).toEqual([['Enter']]))
+          return originalUpdate(id, mutation)
+        })
+        await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+        try {
+          await service.refreshTranscripts()
+          expect(reply).toBeDefined()
+          expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+        } finally {
+          ack('approved')
+          await reply
+        }
+      } else {
+        vi.stubEnv('FAKE_TIMEOUT_AFTER_KEY', '1')
+        await expect(service.replyPermission(sessionId, requestId, 'terminal:stop')).rejects.toThrow()
+        vi.stubEnv('FAKE_TIMEOUT_AFTER_KEY', undefined)
+        await expect(service.replyPermission(sessionId, requestId, 'terminal:stop')).rejects.toThrow(/already awaiting/u)
+        ack('cancelled')
+      }
+      // The manual refresh may join a pass already holding the in-flight card.
+      await vi.waitFor(async () => {
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      })
+      expect(await keys()).toEqual([[scenario === 'tmux timed out after Escape' ? 'Escape' : 'Enter']])
+      return
+    }
+    if (scenario === 'fenced Stop joins an awaiting Escape') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const escape = service.replyPermission(sessionId, requestId, 'terminal:stop').catch((error: unknown) => error)
+      try {
+        await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+        const stopping = service.cancelWithAck(sessionId, 3_000)
+        await vi.waitFor(() => expect(service.getSession(sessionId)?.launchStopping).toBe(true))
+        await setPane(readyComposer())
+        events.push({
+          type: 'assistant.turn_end', id: 'stopped', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { turnId: 'fixture-turn' },
+        })
+        await expect(stopping).resolves.toMatchObject({ outcome: 'stopped' })
+        expect(await keys()).toEqual([['Escape']])
+      } finally {
+        await escape
+      }
+      return
+    }
+    if (scenario !== 'clipped and replaced' && scenario !== 'fenced Stop' && scenario !== 'fenced Stop ended the turn') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const noAck = scenario === 'no acknowledgment' || scenario === 'aborted without acknowledgment'
+      const option = noAck ? 'terminal:stop' : 'terminal:allow'
+      let completed = false
+      const reply = service.replyPermission(sessionId, requestId, option).finally(() => { completed = true })
+      const observedReply = reply.catch((error: unknown) => error)
+      try {
+        await vi.waitFor(async () => expect(await keys()).toEqual([[option === 'terminal:stop' ? 'Escape' : 'Enter']]))
+        await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/already awaiting/u)
+        if (noAck) {
+          expect(await observedReply).toMatchObject({ message: expect.stringContaining('has not confirmed') })
+          await service.refreshTranscripts()
+          expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+          await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/already awaiting/u)
+          expect(await keys()).toEqual([['Escape']])
+          if (scenario === 'aborted without acknowledgment') {
+            events.push({
+              type: 'abort', id: 'aborted', parentId: 'opened', timestamp: new Date().toISOString(),
+              data: { reason: 'user_initiated' },
+            })
+            await setPane(readyComposer())
+            await service.refreshTranscripts()
+            expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+            expect(service.getSession(sessionId)?.status).toBe('idle')
+            await expect(service.replyPermission(sessionId, requestId, option)).rejects.toThrow(/no longer pending/u)
+            expect(await keys()).toEqual([['Escape']])
+            return
+          }
+          events.push({
+            type: 'permission.completed', id: 'acked-late', parentId: 'opened', timestamp: new Date().toISOString(),
+            data: { requestId: native.requestId, result: { kind: 'cancelled' } },
+          }, {
+            type: 'permission.requested', id: 'next', parentId: 'acked-late', timestamp: new Date().toISOString(),
+            data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+          })
+          await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+          await service.refreshTranscripts()
+          expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+          expect(service.getSession(sessionId)?.status).toBe('waiting')
+          return
+        }
+        await setPane(readyComposer())
+        await service.refreshTranscripts()
+        expect(completed).toBe(false)
+        expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+        events.push({
+          type: 'permission.completed', id: 'unrelated', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { requestId: 'other-request', result: { kind: 'approved' } },
+        })
+        await service.refreshTranscripts()
+        expect(completed).toBe(false)
+        const preprojected = scenario === 'projected successor before log error' ||
+          scenario === 'projected successor evicted before log error'
+        const shellSuccessor = scenario === 'shell successor projected during cleanup'
+        const endedSuccessor = scenario === 'successor ended during cleanup'
+        const newerRead = scenario === 'continuation read sees newer successor'
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected ||
+            shellSuccessor || endedSuccessor || newerRead) {
+          let reads = 0
+          let successorProjected = false
+          const nextRequest: SessionEvent = {
+            type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+            data: {
+              requestId: 'next-request',
+              permissionRequest: shellSuccessor ? {
+                kind: 'shell', commands: [], fullCommandText: 'printf fixture', intention: 'Print fixture',
+                hasWriteFileRedirection: false, possiblePaths: [], possibleUrls: [], canOfferSessionApproval: false,
+              } : { ...native, kind: 'mcp', readOnly: true },
+            },
+          }
+          Object.assign(service, {
+            sessionEventReader: async () => {
+              const snapshot = events.slice()
+              if (preprojected && snapshot.at(-1)?.id === 'acked') {
+                events.push(nextRequest)
+                await service.refreshTranscripts()
+                if (scenario === 'projected successor evicted before log error') {
+                  const projections = Reflect.get(service, 'eventProjections') as Map<string, unknown>
+                  projections.delete(sessionId)
+                }
+                successorProjected = true
+                return snapshot
+              }
+              if (successorProjected) throw new Error('Temporary read failure after projecting successor')
+              if (endedSuccessor && snapshot.at(-1)?.id === 'next' && ++reads === 2) {
+                events.push({
+                  type: 'permission.completed', id: 'next-acked', parentId: 'next', timestamp: new Date().toISOString(),
+                  data: { requestId: 'next-request', result: { kind: 'approved' } },
+                }, {
+                  type: 'assistant.turn_end', id: 'ended', parentId: 'next-acked', timestamp: new Date().toISOString(),
+                  data: { turnId: 'fixture-turn' },
+                })
+                await service.refreshTranscripts()
+              }
+              if (snapshot.at(-1)?.id === 'acked' && ++reads === 2) {
+                if (scenario === 'log error after acknowledgment') throw new Error('Temporary read failure')
+                if (newerRead) {
+                  await service.refreshTranscripts()
+                  events.push(nextRequest)
+                  return events.slice()
+                }
+                events.push(nextRequest)
+                await service.refreshTranscripts()
+              }
+              return snapshot
+            },
+          })
+          await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+        }
+        events.push({
+          type: 'permission.completed', id: 'acked', parentId: 'unrelated', timestamp: new Date().toISOString(),
+          data: { requestId: native.requestId, result: { kind: 'approved' } },
+        })
+        if (endedSuccessor) {
+          events.push({
+            type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+            data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+          })
+        }
+        if (backgroundContinues) {
+          let projected = false
+          Object.assign(service, {
+            sessionEventReader: async () => {
+              const snapshot = events.slice()
+              if (!projected && snapshot.at(-1)?.id === 'foreground-ended') {
+                projected = true
+                await service.refreshTranscripts()
+              }
+              return snapshot
+            },
+          })
+          events.push({
+            type: 'assistant.turn_end', id: 'foreground-ended', parentId: 'acked', timestamp: new Date().toISOString(),
+            data: { turnId: 'fixture-turn' },
+          })
+        }
+        const answered = await reply
+        expect(answered.pendingPermission).toBeUndefined()
+        if (backgroundContinues) {
+          expect(answered.status).toBe('running')
+          expect(await keys()).toEqual([['Enter']])
+          return
+        }
+        if (endedSuccessor) {
+          expect(answered.status).toBe('idle')
+          return
+        }
+        if (scenario === 'projection raced' || scenario === 'log error after acknowledgment' || preprojected ||
+            shellSuccessor || newerRead) {
+          expect(answered.status).toBe(scenario === 'log error after acknowledgment' ? 'running' : 'waiting')
+          return
+        }
+        expect(answered.status).not.toBe('waiting')
+        events.push({
+          type: 'permission.requested', id: 'next', parentId: 'acked', timestamp: new Date().toISOString(),
+          data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+        })
+        await setPane(mcpPermissionPane())
+        await vi.waitFor(async () => {
+          await service.refreshTranscripts()
+          expect(service.getSession(sessionId)?.pendingPermission?.kind).toBe('mcp')
+        }, { timeout: 4_000, interval: 200 })
+      } finally {
+        await observedReply
+      }
+      return
+    }
+    if (scenario === 'fenced Stop' || scenario === 'fenced Stop ended the turn') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const background = vi.spyOn(service, 'listBackgroundTasks')
+      const stopping = service.cancelWithAck(sessionId, 3_000)
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.launchStopping).toBe(true))
+      await expect(service.replyPermission(sessionId, requestId, 'terminal:allow')).rejects.toThrow(/stopping/u)
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+      await setPane(readyComposer())
+      if (scenario === 'fenced Stop') {
+        events.push({
+          type: 'permission.completed', id: 'acked-stop', parentId: 'opened', timestamp: new Date().toISOString(),
+          data: { requestId: native.requestId, result: { kind: 'cancelled' } },
+        })
+      }
+      events.push({
+        type: 'assistant.turn_end', id: 'stopped', parentId: events.at(-1)!.id, timestamp: new Date().toISOString(),
+        data: { turnId: 'fixture-turn' },
+      })
+      await expect(stopping).resolves.toMatchObject({ outcome: 'stopped' })
+      expect(background).toHaveBeenCalledWith(sessionId)
+      expect(await keys()).toEqual([['Escape']])
+      return
+    }
+    await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    expect(service.getSession(sessionId)?.status).toBe('waiting')
+    await setPane(mcpPermissionPane())
+    await vi.waitFor(async () => {
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.pendingPermission?.kind).toBe('mcp')
+    }, { timeout: 4_000, interval: 200 })
+    events.push({
+      type: 'permission.completed', id: 'completed', parentId: 'opened', timestamp,
+      data: { requestId: native.requestId, result: { kind: 'approved' } },
+    })
+    await expect(service.cancel(sessionId)).rejects.toThrow(/no longer active/u)
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    expect(service.getSession(sessionId)?.status).not.toBe('waiting')
+    events.push({
+      type: 'permission.requested', id: 'next', parentId: 'completed', timestamp,
+      data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
+    })
+    await vi.waitFor(async () => {
+      await service.refreshTranscripts()
+      expect(service.getSession(sessionId)?.status).toBe('waiting')
+    })
+    // The old pane is still painted; let the discovery throttle lapse as well.
+    await new Promise((resolve) => setTimeout(resolve, 2_100))
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
 
 it.each([
   [undefined, undefined, ['-S', '/unrelated/link/../tmux']],

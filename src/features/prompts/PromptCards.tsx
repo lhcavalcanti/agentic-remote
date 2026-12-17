@@ -89,9 +89,12 @@ export function PermissionCard({
                   ? 'primary-button'
                   : 'secondary-button'
               }
-              disabled={disabled}
-              key={option.optionId}
-              onClick={() => onReply(option.optionId)}
+              aria-disabled={disabled || undefined}
+              key={`${requestId}:${option.optionId}`}
+              onClick={() => {
+                if (!disabled) onReply(option.optionId)
+              }}
+              tabIndex={disabled ? -1 : undefined}
               type="button"
             >
               {option.name}

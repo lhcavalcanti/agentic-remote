@@ -184,7 +184,8 @@ function usableMcpText(field: UserInputField, value: string): boolean {
 }
 
 function minMcpTextLength(field: UserInputField): number {
-  const formatLength = field.format === 'date' ? 10 : field.format === 'email' ? 3 : field.format === 'uri' ? 2 : 1
+  const plainLength = !field.required && field.default === '' ? 0 : 1
+  const formatLength = field.format === 'date' ? 10 : field.format === 'email' ? 3 : field.format === 'uri' ? 2 : plainLength
   return Math.max(field.minLength ?? 0, formatLength)
 }
 

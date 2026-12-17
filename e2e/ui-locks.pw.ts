@@ -426,7 +426,7 @@ for (const viewport of uiViewports) {
               await expect(stack).toHaveScreenshot(`${viewport.name}-${name}.png`, lockedScreenshot)
             } else {
               const card = timeline.locator(name === 'v2-conversation-approved' ? '.conversation-approval' : '.permission-card')
-              if (name === 'v2-conversation-mcp-permission') {
+              if (name === 'v2-conversation-mcp-permission' || name === 'v2-conversation-tmux-write-permission') {
                 await expect(card.getByRole('button')).toHaveText(['Allow once', 'Stop'])
               } else if (name === 'v2-conversation-mcp-terminal-only') {
                 await expect(card.getByText('Answer this request in the Copilot terminal.')).toBeVisible()

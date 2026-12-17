@@ -13,6 +13,7 @@ import { parseProcessStat } from './host-telemetry/process-proc.js'
 import { SessionPaneRoots } from './host-telemetry/session-pane-roots.js'
 import { SessionStore } from './session-store.js'
 import { parseTerminalPermission, TmuxTerminalSessionController } from './terminal-session.js'
+import { terminalApprovalFixtures, terminalApprovalPane } from './terminal-approval-fixtures.js'
 import { mcpPermissionPane, readyComposer } from './terminal-test-fixtures.js'
 import { launchTmuxSocket, tmuxSockets, tmuxTarget } from './tmux-socket-routing.js'
 
@@ -145,6 +146,129 @@ async function fakePermission(pane: string) {
   })
   return { controller, setPane, keys, owner }
 }
+
+function fakePermissionService(root: string, controller: TmuxTerminalSessionController, sessionId: string, events: SessionEvent[]) {
+  const client: CopilotClientLike = {
+    start: async () => {}, stop: async () => [],
+    listSessions: async () => [], deleteSession: async () => {},
+    createSession: async () => { throw new Error('SDK session was created') },
+    resumeSession: async () => { throw new Error('SDK session was resumed') },
+    rpc: {
+      commands: { list: async () => ({ commands: [] }) },
+      models: { list: async () => ({ models: [{ id: 'fixture', name: 'Fixture', capabilities: {} }] }) },
+    },
+  }
+  return new AgentService(
+    new SessionStore(path.join(root, 'state')), client,
+    async () => [{ id: sessionId, cwd: root, updatedAt: new Date().toISOString(), title: 'Review fixture' }],
+    async () => {}, async () => events, async () => String(events.length), controller,
+    async () => undefined, async () => undefined,
+  )
+}
+
+it.each(terminalApprovalFixtures)('binds native $name to its event and never selects a broader approval', async (fixture) => {
+  const pane = terminalApprovalPane(fixture)
+  const { controller, keys, setPane } = await fakePermission(pane)
+  const sessionId = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(roots.at(-1)!, controller, sessionId, events)
+  try {
+    await service.start()
+    const request = service.getSession(sessionId)?.pendingPermission
+    expect(request).toMatchObject({
+      title: fixture.title,
+      options: [
+        { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+      ],
+    })
+    const yes = fixture.choices.indexOf('Yes') + 1
+    vi.stubEnv('FAKE_MOVED_PANE', terminalApprovalPane(fixture, yes))
+    const reply = service.replyPermission(sessionId, request!.requestId, 'terminal:allow')
+    const observed = reply.catch((error: unknown) => error)
+    try {
+      await vi.waitFor(async () => expect(await keys()).toEqual(yes === 1 ? [['Enter']] : [['Down'], ['Enter']]))
+      events.push({
+        type: 'permission.completed', id: 'done', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { requestId: 'native', result: { kind: 'approved' } },
+      })
+      expect((await reply).pendingPermission).toBeUndefined()
+    } finally { await observed }
+    // The test intentionally leaves the answered dialog on screen.
+    await setPane(pane)
+    await service.refreshTranscripts()
+    expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+  } finally { await service.stop() }
+})
+
+it.each(['wrong path', 'different edit at the same path', 'composer', 'clipped footer'] as const)(
+  'shows a terminal-only card when a pending approval has a %s pane', async (scenario) => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === (scenario === 'different edit at the same path' ? 'edit' : 'read'))!
+  const pane = terminalApprovalPane(fixture)
+  const visible = scenario === 'wrong path' ? pane.replace('/workspace/report.md', '/workspace/other.md')
+    : scenario === 'different edit at the same path' ? pane.replace('\u00a0\u00a0new', '\u00a0\u00a0other edit')
+      : scenario === 'composer' ? `${pane}\n${readyComposer()}` : pane.replace('· esc to cancel', '')
+  const { controller, keys } = await fakePermission(visible)
+  const id = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const request = service.getSession(id)?.pendingPermission
+    expect(request).toMatchObject({ title: fixture.title, answerInTerminal: true, options: [] })
+    await expect(service.replyPermission(id, request!.requestId, 'terminal:allow')).rejects.toThrow(/terminal/u)
+    await expect(service.cancel(id)).rejects.toThrow(/terminal/u)
+    expect(await keys()).toEqual([])
+  } finally { await service.stop() }
+})
+
+it('denies a verified URL request only after the pane and event are rechecked', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const { controller, keys, setPane } = await fakePermission(terminalApprovalPane(fixture))
+  const id = randomUUID()
+  const events: SessionEvent[] = [{
+    type: 'permission.requested', id: 'opened', parentId: null, timestamp: new Date().toISOString(),
+    data: { ...fixture.request, requestId: 'native' },
+  }]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const request = service.getSession(id)?.pendingPermission
+    expect(request?.options.length).toBe(2)
+    await setPane(terminalApprovalPane(fixture).replace('https://example.invalid/report', 'https://example.invalid/other'))
+    await expect(service.replyPermission(id, request!.requestId, 'terminal:stop')).rejects.toThrow(/no longer active/u)
+    expect(await keys()).toEqual([])
+    await setPane(terminalApprovalPane(fixture))
+    const stop = service.replyPermission(id, request!.requestId, 'terminal:stop')
+    const observed = stop.catch((error: unknown) => error)
+    try {
+      await vi.waitFor(async () => expect(await keys()).toEqual([['Escape']]))
+      events.push({
+        type: 'permission.completed', id: 'done', parentId: 'opened', timestamp: new Date().toISOString(),
+        data: { requestId: 'native', result: { kind: 'cancelled' } },
+      })
+
+      expect((await stop).pendingPermission).toBeUndefined()
+    } finally { await observed }
+  } finally { await service.stop() }
+})
+
+it('does not turn a verified policy-wide approval into Allow once', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+  const pane = terminalApprovalPane({ ...fixture, choices: fixture.choices.filter((choice) => choice !== 'Yes') })
+  const { controller, keys } = await fakePermission(pane)
+  const read = async () => [{ ...fixture.request, requestId: 'native' }]
+  const request = await controller.pendingPermission('fixture', read)
+  expect(request?.options.map(({ optionId }) => optionId)).toEqual(['terminal:stop'])
+  await expect(controller.replyPermission('fixture', request!, 'terminal:allow', read)).rejects.toThrow(/not available/u)
+  expect(await keys()).toEqual([])
+})
 
 it.each([3, 4, 5])('recognizes the live native %i-choice MCP permission only', (count) => {
   const pane = mcpPermissionPane(count)

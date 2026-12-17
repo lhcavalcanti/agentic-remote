@@ -4,12 +4,14 @@ import { TERMINAL_STARTUP_TIMEOUT_MS } from '../shared/terminal-timing.js'
 import { lstat, readFile, readlink, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
+import stringWidth from 'string-width'
 import {
   findActiveCopilotProcesses,
   isDirectCopilotSessionProcess,
   processStartTimeMs,
 } from './active-sessions.js'
 import { hasCliCanaryProbeMarker } from './cli-canary.js'
+import type { TerminalPlanDelivery } from './session-store.js'
 import {
   isNativeTerminalApproval, terminalApprovalPresentation, terminalEventPermissionPrefix, type TerminalNativeApproval,
 } from './terminal-approval-events.js'
@@ -25,6 +27,7 @@ import type {
   ConfigureRuntimeInput,
   PendingPermission,
   PendingUserInput,
+  PlanApproval,
   SessionRuntimeInfo,
 } from '../shared/contracts.js'
 
@@ -129,6 +132,27 @@ export interface TerminalMcpRequest {
 export type TerminalApprovalRequest = TerminalMcpRequest | TerminalNativeApproval
 type ReadTerminalApprovals = () => Promise<readonly TerminalApprovalRequest[]>
 
+export const TERMINAL_PLAN_REQUEST_PREFIX = 'terminal-plan:'
+type TerminalPlanAction = 'interactive' | 'exit_only' | 'autopilot' | 'autopilot_fleet'
+export interface TerminalPlanRequest {
+  id: string
+  markdown: string
+  actions: readonly string[]
+}
+export interface TerminalPlanObservation {
+  active?: TerminalPlanRequest
+  priorPlans: readonly string[]
+  completedInLatestTurn: ReadonlyMap<string, TerminalPlanRequest | undefined>
+  terminalEnded: boolean
+  delivery?: TerminalPlanDelivery
+  deliveryLimitReached: boolean
+}
+interface TerminalPlanView {
+  card: PendingUserInput
+  nativeId?: string
+}
+type ReadTerminalPlan = () => Promise<TerminalPlanObservation>
+
 export function isEventBackedTerminalPermission(permission: PendingPermission) {
   return isNativeTerminalApproval(permission) ||
     (permission.kind === 'mcp' && permission.requestId.startsWith('terminal-permission:'))
@@ -197,6 +221,13 @@ export interface TerminalSessionController {
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
   pendingPermission?(sessionId: string, readApprovals?: ReadTerminalApprovals): Promise<PendingPermission | undefined>
+  pendingPlanApproval?(sessionId: string, read: ReadTerminalPlan): Promise<TerminalPlanView | undefined>
+  forgetPlanApproval?(sessionId: string): void
+  replyPlanApproval?(
+    sessionId: string, requestId: string, action: TerminalPlanAction | 'cancel', read: ReadTerminalPlan,
+    isCurrent: () => boolean, reserve: (nativeId: string) => Promise<unknown>,
+    settle: (nativeId: string, disposition: 'submitted' | 'not-sent') => Promise<void>,
+  ): Promise<'submitted' | 'uncertain'>
   replyPermission?(
     sessionId: string,
     request: PendingPermission,
@@ -298,6 +329,14 @@ interface TerminalApprovalBinding {
   providerId: string
   advertisedFrame?: string
   completedBeforePaint: ReadonlySet<string>
+  cleared?: boolean
+}
+
+interface TerminalPlanBinding {
+  owner: TerminalOwner
+  request: TerminalPlanRequest
+  frameId: string
+  card: PendingUserInput
   cleared?: boolean
 }
 
@@ -521,6 +560,7 @@ export class TmuxTerminalSessionController
   /** Owner identity observed without claiming that its composer is ready. */
   private readonly knownOwners = new Map<string, TerminalOwner>()
   private readonly approvalBindings = new Map<string, TerminalApprovalBinding>()
+  private readonly planBindings = new Map<string, TerminalPlanBinding>()
   private creationQueue: Promise<void> = Promise.resolve()
   private readonly activeProcessCache = new Map<string | null | undefined, {
     expiresAt: number
@@ -646,6 +686,7 @@ export class TmuxTerminalSessionController
       this.automaticStartupSessions.delete(sessionId)
       this.knownOwners.delete(sessionId)
       this.approvalBindings.delete(sessionId)
+      this.forgetPlanApproval(sessionId)
       this.processPaneRoots.forget(sessionId)
       return true
     })
@@ -725,6 +766,7 @@ export class TmuxTerminalSessionController
     this.automaticStartupSessions.delete(sessionId)
     this.knownOwners.delete(sessionId)
     this.approvalBindings.delete(sessionId)
+    this.forgetPlanApproval(sessionId)
     this.processPaneRoots.forget(sessionId)
     // Copilot writes its session files as it shuts down, so they are only the
     // caller's to remove once it has gone.
@@ -1167,6 +1209,122 @@ export class TmuxTerminalSessionController
     if (endOfIdentity < 0 ||
         stdout.slice(0, endOfIdentity) !== `${tmuxTargetId(owner.target)}\t${owner.rootPid}\t0`) return undefined
     return stdout.slice(endOfIdentity + 1)
+  }
+
+  async pendingPlanApproval(sessionId: string, read: ReadTerminalPlan): Promise<TerminalPlanView | undefined> {
+    const owner = await this.boundOwner(sessionId)
+    if (!owner) {
+      this.forgetPlanApproval(sessionId)
+      return undefined
+    }
+    const capture = await this.captureApprovalInput(owner)
+    const outline = capture ? readTerminalPlanFrame(capture) : undefined
+    const frame = capture && outline ? readTerminalPlanMenu(capture, outline) : undefined
+    const previous = this.planBindings.get(sessionId)
+    const sameOwner = previous && matchesTerminalOwner(previous.owner, owner)
+    if (!outline && capture && terminalInputReady(capture, true)) {
+      if (sameOwner) previous.cleared = true
+      return undefined
+    }
+    const { active: request, priorPlans, completedInLatestTurn, terminalEnded, delivery, deliveryLimitReached } = await read()
+    if (!request) {
+      if (!outline) return undefined
+      const completedRepaint = frame && [...completedInLatestTurn].some(([id, completed]) => {
+        const bound = sameOwner && previous.request.id === id ? previous : undefined
+        return bound?.frameId === frame.id || matchesCompletedTerminalPlan(frame, completed ?? bound?.request)
+      })
+      if (completedRepaint ||
+          (terminalEnded && sameOwner && !previous.cleared && previous.frameId === frame?.id)) return undefined
+      return { card: terminalPlanCard(
+        terminalPermissionId([owner, frame?.id ?? outline.heading, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
+      ) }
+    }
+    const cardId = terminalPermissionId([owner, request.id, request.markdown, request.actions], TERMINAL_PLAN_REQUEST_PREFIX)
+    if (delivery?.nativeId === request.id) {
+      return { nativeId: request.id, card: terminalPlanCard(cardId, request.markdown, [], {}, delivery.state) }
+    }
+    const matched = frame && matchTerminalPlan(frame, request)
+    // Ink can repaint the previous menu even after the composer was seen.
+    // Identical plan text cannot prove which request owns that frame.
+    const previousMayBePainted = priorPlans.includes(request.markdown.trimEnd()) ||
+      (sameOwner && previous.request.id !== request.id && previous.frameId === frame?.id)
+    const clearedSameRequest = sameOwner && previous.cleared && previous.request.id === request.id
+    if (!frame || !matched || previousMayBePainted || deliveryLimitReached || clearedSameRequest) {
+      return { nativeId: request.id, card: terminalPlanCard(
+        cardId, request.markdown, [], {}, 'review-in-terminal',
+      ) }
+    }
+    const card = terminalPlanCard(cardId, request.markdown, matched.actions, matched.labels)
+    if (sameOwner && isDeepStrictEqual(request, previous.request) && previous.frameId === frame.id) {
+      return { nativeId: request.id, card: previous.card }
+    }
+    this.planBindings.set(sessionId, { owner, request, frameId: frame.id, card })
+    return { nativeId: request.id, card }
+  }
+
+  forgetPlanApproval(sessionId: string): void {
+    this.planBindings.delete(sessionId)
+  }
+
+  async replyPlanApproval(
+    sessionId: string, requestId: string, action: TerminalPlanAction | 'cancel', read: ReadTerminalPlan,
+    isCurrent: () => boolean, reserve: (nativeId: string) => Promise<unknown>,
+    settle: (nativeId: string, disposition: 'submitted' | 'not-sent') => Promise<void>,
+  ): Promise<'submitted' | 'uncertain'> {
+    return this.serialize(sessionId, async () => {
+      const entry = this.planBindings.get(sessionId)
+      const changed = () => Object.assign(new Error('The active plan could not be verified. Review it in the Copilot terminal.'), { statusCode: 409 })
+      if (!entry || entry.card.requestId !== requestId || entry.cleared) throw changed()
+      const { owner } = entry
+      const recheck = async (claimed = false) => {
+        const matchesRequest = ({ active, priorPlans, delivery, deliveryLimitReached }: TerminalPlanObservation) =>
+          isCurrent() && isDeepStrictEqual(active, entry.request) &&
+          (delivery?.nativeId === entry.request.id) === claimed &&
+          (claimed || !deliveryLimitReached) && !priorPlans.includes(entry.request.markdown.trimEnd())
+        if (!matchesRequest(await read()) || !(await this.sameOwner(sessionId, owner))) throw changed()
+        const pane = await this.captureApprovalInput(owner)
+        const outline = pane && readTerminalPlanFrame(pane)
+        const frame = pane && outline && readTerminalPlanMenu(pane, outline)
+        const matched = frame && matchTerminalPlan(frame, entry.request)
+        // The pane can stay byte-identical while the provider replaces its request.
+        if (!matchesRequest(await read()) || this.planBindings.get(sessionId) !== entry ||
+            !frame || !frame.guard || frame.id !== entry.frameId || !matched) throw changed()
+        return { frame, guard: frame.guard, matched }
+      }
+      let verified = await recheck()
+      let desired: number | undefined
+      if (action !== 'cancel') {
+        desired = verified.matched.actions.indexOf(action) + 1
+        if (!desired) throw changed()
+        const offset = desired - verified.frame.selected
+        if (offset) {
+          await this.sendApprovalKeys(owner, Array<'Up' | 'Down'>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up'), verified.guard)
+          for (let attempt = 0; ; attempt += 1) {
+            verified = await recheck()
+            if (verified.frame.selected === desired) break
+            if (attempt === 10) throw changed()
+            await new Promise((resolve) => setTimeout(resolve, 30))
+          }
+        }
+      }
+      if (!isCurrent() || this.planBindings.get(sessionId) !== entry) throw changed()
+      await reserve(entry.request.id)
+      try {
+        verified = await recheck(true)
+        if (desired !== undefined && verified.frame.selected !== desired) throw changed()
+        await this.sendApprovalKeys(owner, [action === 'cancel' ? 'Escape' : 'Enter'], verified.guard, entry.request.id)
+      } catch (error) {
+        if (error instanceof TerminalApprovalDeliveryUncertain) return 'uncertain'
+        await settle(entry.request.id, 'not-sent')
+        throw changed()
+      }
+      try {
+        await settle(entry.request.id, 'submitted')
+      } catch {
+        return 'uncertain'
+      }
+      return 'submitted'
+    })
   }
 
   private async sendApprovalKeys(
@@ -2058,6 +2216,9 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
+      if (readTerminalPlanFrame(pane)) {
+        throw Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 })
+      }
       const controls = terminalBottomControlRegion(terminalControlLines(pane))
       const overlay = hasDismissibleTerminalOverlay(controls)
       const working = terminalControlsShowWork(controls.rows)
@@ -4357,6 +4518,7 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
     !isTerminalSessionInUseConflict(pane) &&
     !isTerminalDesktopInstallPrompt(pane) &&
     !parseTerminalPermission(pane) &&
+    !readTerminalPlanFrame(pane) &&
     !hasTerminalQuestionFrame(pane) &&
     !parseTerminalFormPrompt(pane)
   )
@@ -5323,6 +5485,129 @@ function readNativeApprovalMenu(pane: string) {
     selectedPlainYes: yes.length === 1 && selected[0] === yes[0].index &&
       hasPlainPermissionSelection(lines, start - 1, frame.end, yes[0].index),
     pane, raw, frame,
+  }
+}
+
+const planMenuHeading = /^(?:Plan approval|Approve (?:this )?plan\??|Review (?:this |the )?plan|Do you want to proceed with (?:this |the )?plan\?)$/iu
+const terminalPlanLabels = new Map<string, TerminalPlanAction>([
+  ['Start interactively', 'interactive'],
+  ['Accept plan and continue in interactive execution mode', 'interactive'],
+  ['Exit plan only', 'exit_only'],
+  ['Start Autopilot', 'autopilot'],
+  ['Accept plan and continue in Autopilot execution mode', 'autopilot'],
+  ['Start Autopilot with parallel agents', 'autopilot_fleet'],
+])
+
+function readTerminalPlanFrame(pane: string) {
+  if (!/\b(?:plan approval|approve (?:this )?plan|review (?:this |the )?plan|proceed with (?:this |the )?plan)\b/iu.test(pane) ||
+      hasLiveTerminalComposer(pane)) return undefined
+  const raw = terminalControlLines(pane)
+  const lines = raw.map(stripOuterFrameEdge)
+  const start = raw.findLastIndex((line) => /^\s*╭─+╮\s*$/u.test(line))
+  const hasSidewalls = (line: string) => /^\s*│.*│\s*$/u.test(line)
+  if (start < 0) {
+    const first = raw.findIndex((line) => line.trim())
+    const heading = lines[first]
+    const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
+    if (!heading || !planMenuHeading.test(heading) || footer <= first ||
+        !/^\s*╰─+╯\s*$/u.test(raw.at(-1) ?? '') || !raw.slice(first, -1).every(hasSidewalls) ||
+        !PERMISSION_MENU_FOOTER.test(lines.slice(footer, -1).filter(Boolean).join(' '))) return undefined
+    // The remaining dialog identifies the menu but cannot authorize keys.
+    return { raw, lines, heading, first, end: raw.length - 1, frame: undefined }
+  }
+  const heading = lines[start + 1]
+  if (!heading || !planMenuHeading.test(heading)) return undefined
+  const frame = activeBottomFrame(raw, start + 1)
+  if (!frame && !raw.slice(start + 1).every(hasSidewalls)) return undefined
+  return { raw, lines, heading, first: start + 1, end: frame?.end ?? raw.length, frame }
+}
+
+function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<typeof readTerminalPlanFrame>>) {
+  const { raw, lines, frame, heading, first, end } = outline
+  const footer = lines.findLastIndex((line, index) => index > first && index < end && (
+    /^↑\/↓(?:\s|$)/u.test(line) ||
+    (frame && /^↑\/?$/u.test(line) && lines.slice(index + 1, end).every((rest) => !rest))
+  ))
+  // Without a footer marker or bottom border, the visible rows could omit newer choices.
+  if (footer < 0 && !frame) return undefined
+  const menuEnd = footer < 0 ? end : footer
+  const verifiedFooter = footer >= 0 && PERMISSION_MENU_FOOTER.test(lines.slice(footer, end).filter(Boolean).join(' '))
+  const menuStart = lines.findLastIndex((line, index) =>
+    index > first && index < menuEnd && /^(?:❯\s*)?1\.\s+/u.test(line))
+  if (menuStart < 0) return undefined
+  const menu = lines.slice(menuStart, menuEnd)
+  const choices = terminalDialogChoices(menu)
+  const selected = menu.flatMap((line) => {
+    const row = /^❯\s*(\d+)\.\s+/u.exec(line)
+    return row ? [Number(row[1])] : []
+  })
+  const parsedRows = choices.reduce((count, choice) => count + choice.rows.length, 0)
+  const completeChoices = choices.every(({ index }, position) => index === position + 1) && parsedRows === menu.filter(Boolean).length
+  const exactSelection = selected.length === 1 && choices.some(({ index }) => index === selected[0]) && completeChoices
+  const bodyStart = first + (/^[─━]+$/u.test(lines[first + 1] ?? '') ? 2 : 1)
+  const bodyRows = raw.slice(bodyStart, menuStart).map((line) => /^│ (.*?)( *)│$/u.exec(line.trim()))
+  const content = bodyRows.map((row) => row?.[1])
+  const markdown = content.some((line) => line === undefined) ? undefined : content.join('\n').trimEnd()
+  return {
+    id: terminalPermissionId([heading, content, choices]),
+    markdown, freeColumns: bodyRows.map((row) => row ? Math.max(0, row[2].length - 1) : Infinity),
+    choices, completeChoices, selected: selected[0],
+    guard: frame && frame.start + 1 === first && verifiedFooter && exactSelection
+      ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
+  }
+}
+
+function matchTerminalPlan(frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest) {
+  if (!frame.guard || !frame.markdown || frame.markdown !== request.markdown.trimEnd()) return undefined
+  return terminalPlanMenuActions(frame, request)
+}
+
+function matchesCompletedTerminalPlan(
+  frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest | undefined,
+) {
+  if (!request || !frame.markdown || !terminalPlanMenuActions(frame, request)) return false
+  // Only completion can use a reflowed match; sending a key requires exact Markdown.
+  const markdown = request.markdown.trimEnd()
+  let offset = 0
+  for (const [index, row] of frame.markdown.split('\n').entries()) {
+    if (!markdown.startsWith(row, offset)) return false
+    offset += row.length
+    const rowEnd = offset
+    while (markdown[offset] === ' ') offset += 1
+    if (markdown[offset] === '\n') {
+      offset += 1
+    } else if (offset < markdown.length) {
+      const nextToken = /^\S+/u.exec(markdown.slice(offset))?.[0] ?? ''
+      const neededColumns = offset - rowEnd + stringWidth(nextToken)
+      if (!row || neededColumns <= frame.freeColumns[index]) return false
+    }
+  }
+  return offset === markdown.length
+}
+
+function terminalPlanMenuActions(
+  frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest,
+) {
+  if (!frame.completeChoices) return undefined
+  const actions: TerminalPlanAction[] = []
+  const labels: NonNullable<PlanApproval['nativeLabels']> = {}
+  for (const { label } of frame.choices) {
+    const action = terminalPlanLabels.get(label)
+    if (!action || labels[action] || !request.actions.includes(action)) return undefined
+    labels[action] = label
+    actions.push(action)
+  }
+  if (actions.length !== request.actions.length) return undefined
+  return { actions, labels }
+}
+
+function terminalPlanCard(
+  requestId: string, markdown: string, actions: TerminalPlanAction[],
+  nativeLabels: PlanApproval['nativeLabels'], terminalState?: PlanApproval['terminalState'],
+): PendingUserInput {
+  return {
+    requestId, question: 'Plan approval', choices: [], allowFreeform: false,
+    planApproval: { provider: 'copilot', backend: 'terminal', markdown, actions, nativeLabels, terminalState },
   }
 }
 

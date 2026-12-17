@@ -2058,19 +2058,23 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
+      const controls = terminalBottomControlRegion(terminalControlLines(pane))
+      const overlay = hasTerminalOverlayKeys(controls.rows)
+      const working = terminalControlsShowWork(controls.rows)
+      const form = parseTerminalFormPrompt(pane)
       const userInput = hasTerminalQuestionFrame(pane) ||
-        (parseTerminalFormPrompt(pane) && hasTerminalFormFooter(terminalControlLines(pane)))
+        (form && hasTerminalFormFooter(controls.rows))
       const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
       // Even before its event is logged, an approval is not a generic overlay.
-      if (!userInput && (terminalMcpPermissionFrame(pane) || (!legacyPrompt && hasUnverifiedApprovalControls(pane)))) {
+      const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || (form && !overlay && !working))
+      if (!userInput && (terminalMcpPermissionFrame(pane) || unverified)) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
-      if (userInput || legacyPrompt || isTerminalOverlay(pane)) {
+      if (userInput || legacyPrompt || overlay) {
         await execTmux(['send-keys', '-t', target, 'Escape'])
       } else if (
         !this.interruptedRecently(sessionId) &&
-        (isTerminalAgentWorking(pane) ||
-          (await this.workingByEventLog(pane, options)))
+        (working || (await this.workingByEventLog(pane, options)))
       ) {
         await execTmux(['send-keys', '-t', target, '-H', '03'])
         this.interruptedAt.set(sessionId, Date.now())
@@ -4418,9 +4422,10 @@ function hasTerminalFormFooter(rawLines: readonly string[]): boolean {
 // the keys it accepts, which is the most reliable signal available.
 export function isTerminalOverlay(pane: string): boolean {
   const controls = terminalControlLines(pane)
-  if (parseTerminalFormPrompt(controls.join('\n'))) {
-    return true
-  }
+  return parseTerminalFormPrompt(controls.join('\n')) || hasTerminalOverlayKeys(controls)
+}
+
+function hasTerminalOverlayKeys(controls: readonly string[]): boolean {
   const tail = controls.slice(-6).join(' ')
   // Footers phrase these as either "esc close" or "esc to cancel", so the
   // connecting word is optional.
@@ -4440,7 +4445,11 @@ export function isTerminalOverlay(pane: string): boolean {
 // 1.0.106 offers Ctrl+C, which counts only on the busy row its grammar knows:
 // at a prompt that is not working, Ctrl+C clears it or starts quitting.
 export function isTerminalAgentWorking(pane: string): boolean {
-  const controls = terminalControlLines(pane).slice(-6)
+  return terminalControlsShowWork(terminalControlLines(pane))
+}
+
+function terminalControlsShowWork(rows: readonly string[]): boolean {
+  const controls = rows.slice(-6)
   return /esc\s+(?:interrupt|edit\s+prompt)/i.test(controls.join(' ')) ||
     controls.some((line) => copilotBusyRow(line) === 'working')
 }
@@ -5182,13 +5191,15 @@ function matchMcpApproval(dialog: TerminalMcpDialog | undefined, request: Termin
   }
 }
 
-function hasUnverifiedApprovalControls(pane: string): boolean {
-  const raw = terminalControlLines(pane)
+function terminalBottomControlRegion(raw: string[]) {
   const top = raw.findLastIndex((line) => /^\s*╭[─━]*╮?\s*$/u.test(line))
   const bottom = raw.findLastIndex((line) => /^\s*╰[─━]*╯?\s*$/u.test(line))
   const closed = bottom >= 0 && bottom === raw.length - 1
   const start = Math.max(top, closed ? -1 : bottom) + 1
-  const rows = raw.slice(start, closed ? bottom : raw.length)
+  return { raw, start, rows: raw.slice(start, closed ? bottom : raw.length) }
+}
+
+function hasUnverifiedApprovalControls({ raw, start, rows }: ReturnType<typeof terminalBottomControlRegion>): boolean {
   const lines = rows.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
   const tail = lines.slice(-6).join(' ')
   const navigate = /↑\/↓\s+(?:to\s+)?navigate\b/iu.test(tail)

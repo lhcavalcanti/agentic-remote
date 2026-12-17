@@ -726,7 +726,7 @@ export function UserInputCard({
             </div>
           ) : null}
           {canOmitBlankDefaults ? (
-            <label className="user-input-card__field user-input-card__field--checkbox">
+            <label className="user-input-card__field user-input-card__field--checkbox user-input-card__omit-blank-defaults">
               <input
                 checked={omitBlankDefaults}
                 disabled={disabled}

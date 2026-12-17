@@ -108,7 +108,15 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       await expect(tone).toBeFocused()
       await expect(tone).toHaveText('Leave unanswered')
       const omit = card.getByRole('checkbox', { name: 'Leave blank defaults unanswered' })
-      await omit.press('Space')
+      const omitRow = card.locator('label').filter({
+        has: page.getByRole('checkbox', { name: 'Leave blank defaults unanswered' }),
+      })
+      const hitArea = (await omitRow.boundingBox())!
+      expect(hitArea.height).toBeGreaterThanOrEqual(hasTouch ? 44 : 32)
+      expect((await omit.boundingBox())!.height).toBeLessThan(32)
+      const padding = { position: { x: Math.floor(hitArea.width / 2), y: Math.floor(hitArea.height) - 2 } }
+      if (hasTouch) await omitRow.tap(padding)
+      else await omitRow.click(padding)
       await expect(omit).toBeChecked()
       await omit.press('Space')
       await expect(omit).not.toBeChecked()

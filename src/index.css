@@ -4752,6 +4752,21 @@ button {
   margin-top: 1px;
 }
 
+.user-input-card__omit-blank-defaults {
+  min-height: 32px;
+  align-items: center;
+}
+
+.user-input-card__omit-blank-defaults input {
+  margin-top: 0;
+}
+
+@media (any-pointer: coarse) {
+  .user-input-card__omit-blank-defaults {
+    min-height: 44px;
+  }
+}
+
 .user-input-card__field-options {
   display: grid;
   min-width: 0;

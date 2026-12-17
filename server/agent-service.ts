@@ -337,6 +337,8 @@ export interface CopilotSessionLike {
   getEvents(): Promise<SessionEvent[]>
   abort(): Promise<void>
   disconnect(): Promise<void>
+  /** Synchronous owner flag from the pinned SDK; missing means a plan reply cannot be verified. */
+  _isDisconnected?(): boolean
   rpc: {
     commands: Pick<
       CopilotSession['rpc']['commands'],
@@ -7925,8 +7927,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   async cancel(sessionId: string): Promise<void> {
-    const planClear = this.planApprovals.cancel(sessionId)
-    if (planClear) await planClear
+    const hadPlan = this.planApprovals.has(sessionId)
+    if (hadPlan) void this.planApprovals.cancel(sessionId)
     const permission = this.terminalEventCard(sessionId)
     if (permission) {
       if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
@@ -7962,7 +7964,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await session.abort()
       return
     }
-    if (!this.activePrompts.has(sessionId)) {
+    if (!hadPlan && !this.activePrompts.has(sessionId)) {
       await this.settleCompletedSdkCancellation(sessionId)
       return
     }
@@ -13326,7 +13328,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const generation = this.sdkOwnerGenerations.get(sessionId)
       const isLive = () => !this.stopped && !this.closingSessions.has(sessionId) &&
         !this.deletingSessions.has(sessionId) && this.sessions.get(sessionId) === session &&
-        this.sdkOwnerGenerations.get(sessionId) === generation
+        this.sdkOwnerGenerations.get(sessionId) === generation && session._isDisconnected?.() === false
       const markdown = verifiedPlanMarkdown(request.planContent)
       const actions = COPILOT_PLAN_ACTIONS.filter((action) => request.actions.includes(action))
       if (!markdown || !actions.length || !request.requestId?.trim()) {
@@ -13347,6 +13349,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
         return Promise.resolve({ action: 'cancel' })
     }
+    if (this.planApprovals.has(sessionId)) return Promise.resolve({ action: 'cancel' })
     if (context.mode === 'url') {
         return Promise.reject(
           new Error('URL elicitation is not supported by Agentic Remote'),
@@ -13373,6 +13376,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         void this.store
           .update(sessionId, (session) => {
             if (this.stopped || this.deletingSessions.has(sessionId) ||
+                session.pendingUserInput?.planApproval || this.planApprovals.has(sessionId) ||
                 this.elicitations.get(requestId) !== owner) {
               throw new Error('Elicitation request is no longer pending')
             }
@@ -13399,6 +13403,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       return Promise.resolve({ answer: '', wasFreeform: true })
     }
+    if (this.planApprovals.has(sessionId)) return Promise.resolve({ answer: '', wasFreeform: true })
     const requestId = randomUUID()
     const pending: PendingUserInput = {
       requestId,
@@ -13412,6 +13417,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       void this.store
         .update(sessionId, (session) => {
           if (this.stopped || this.deletingSessions.has(sessionId) ||
+              session.pendingUserInput?.planApproval || this.planApprovals.has(sessionId) ||
               this.userInputs.get(requestId) !== owner) {
             throw new Error('User input request is no longer pending')
           }

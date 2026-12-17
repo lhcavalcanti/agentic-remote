@@ -1,9 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { PLAN_FEEDBACK_LIMIT } from '../../../shared/contracts'
 import type { PlanApproval, PlanApprovalAction, UserInputReplyInput } from '../../../shared/contracts'
+import { hasReviewablePlanMarkdown } from '../../../shared/plan-markdown'
 import './plan-approval.css'
 
 const actionLabels: Record<PlanApprovalAction, string> = {
@@ -13,6 +14,10 @@ const actionLabels: Record<PlanApprovalAction, string> = {
   autopilot_fleet: 'Start Autopilot with parallel agents',
   approve_plan: 'Approve plan',
 }
+
+const PlanMarkdown = memo(function PlanMarkdown({ markdown }: { markdown: string }) {
+  return <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
+})
 
 export function PlanApprovalCard({
   plan, disabled, onReply,
@@ -27,6 +32,7 @@ export function PlanApprovalCard({
   const feedbackInput = useRef<HTMLTextAreaElement>(null)
   const [requestChanges, setRequestChanges] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const reviewable = useMemo(() => hasReviewablePlanMarkdown(plan.markdown), [plan.markdown])
 
   useLayoutEffect(() => {
     heading.current?.focus()
@@ -62,23 +68,27 @@ export function PlanApprovalCard({
         </div>
         <span className="plan-approval-card__proposal">Proposal</span>
       </header>
-      <section aria-label="Proposed plan" className="plan-approval-card__plan markdown-body" tabIndex={0}>
-        <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{plan.markdown}</ReactMarkdown>
-      </section>
-      <div className="plan-approval-card__actions">
-        {ordinary.map(actionButton)}
-        <button
-          aria-expanded={requestChanges}
-          className="secondary-button plan-approval-card__changes"
-          disabled={disabled}
-          onClick={() => setRequestChanges((current) => !current)}
-          ref={changes}
-          type="button"
-        >
-          Request changes
-        </button>
-      </div>
-      {requestChanges ? (
+      {reviewable ? (
+        <section aria-label="Proposed plan" className="plan-approval-card__plan markdown-body" tabIndex={0}>
+          <PlanMarkdown markdown={plan.markdown} />
+        </section>
+      ) : <p role="status" className="plan-approval-card__note">The provider supplied no reviewable plan. No answer has been sent.</p>}
+      {reviewable ? (
+        <div className="plan-approval-card__actions">
+          {ordinary.map(actionButton)}
+          <button
+            aria-expanded={requestChanges}
+            className="secondary-button plan-approval-card__changes"
+            disabled={disabled}
+            onClick={() => setRequestChanges((current) => !current)}
+            ref={changes}
+            type="button"
+          >
+            Request changes
+          </button>
+        </div>
+      ) : null}
+      {reviewable && requestChanges ? (
         <form className="plan-approval-card__feedback" onSubmit={(event) => {
           event.preventDefault()
           if (!disabled) onReply({ action: 'decline', answer: feedback.trim(), wasFreeform: false })
@@ -96,16 +106,18 @@ export function PlanApprovalCard({
           </div>
         </form>
       ) : null}
-      {autopilot.length ? (
+      {reviewable && autopilot.length ? (
         <details className="plan-approval-card__autopilot">
           <summary>Autopilot options</summary>
           <div className="plan-approval-card__actions">{autopilot.map(actionButton)}</div>
         </details>
       ) : null}
-      <p className="plan-approval-card__note">
-        {plan.provider === 'claude' ? 'Approves this plan only. Tool approval settings stay in place.'
-          : 'No mode is preselected. Current tool approvals stay in place.'}
-      </p>
+      {reviewable ? (
+        <p className="plan-approval-card__note">
+          {plan.provider === 'claude' ? 'Approves this plan only. Tool approval settings stay in place.'
+            : 'No mode is preselected. Current tool approvals stay in place.'}
+        </p>
+      ) : null}
     </section>
   )
 }

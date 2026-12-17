@@ -151,6 +151,7 @@ export class SdkPlanApprovals<Result> {
       if (!updated) throw stalePlan()
       if (this.pending.get(sessionId) !== entry || !entry.isLive()) {
         this.publish(updated)
+        if (this.pending.get(sessionId) === entry) void this.cancel(sessionId, entry.nativeId)
         throw stalePlan()
       }
       this.pending.delete(sessionId)

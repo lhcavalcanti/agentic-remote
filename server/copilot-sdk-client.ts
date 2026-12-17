@@ -95,6 +95,17 @@ export async function retireMissingCopilotSdkSession(
   }
 }
 
+export function captureCopilotPlanTransport(client: object, session: object): () => boolean {
+  const connection = Reflect.get(client, 'connection')
+  const child = Reflect.get(client, 'cliProcess')
+  // The pinned SDK marks sessions disconnected only after its transport
+  // drains; an exited stdio child already cannot receive the callback result.
+  return () => Boolean(connection && Reflect.get(session, 'connection') === connection &&
+    Reflect.get(client, 'connection') === connection && Reflect.get(client, 'connectionClosed') === false &&
+    Reflect.get(client, 'state') === 'connected' && Reflect.get(client, 'cliProcess') === child &&
+    (child === null || (child && child.exitCode === null && child.signalCode === null)))
+}
+
 export function createCopilotSdkClient(
   environment: NodeJS.ProcessEnv = process.env,
 ): CopilotClient & CopilotSdkMissingSessionRetirement {

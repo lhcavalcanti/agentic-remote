@@ -28,6 +28,7 @@ import {
 import {
   COPILOT_SDK_SESSION_DISCOVERY,
   COPILOT_SDK_SESSION_INTERACTION,
+  captureCopilotPlanTransport,
   createCopilotSdkClient,
   readCopilotSdkRuntimeDiagnostic,
   type CopilotSdkMissingSessionRetirement,
@@ -13326,9 +13327,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const session = owner()
       if (!session || this.sessions.get(sessionId) !== session) return { approved: false }
       const generation = this.sdkOwnerGenerations.get(sessionId)
+      const transportIsOpen = captureCopilotPlanTransport(this.client, session)
       const isLive = () => !this.stopped && !this.closingSessions.has(sessionId) &&
         !this.deletingSessions.has(sessionId) && this.sessions.get(sessionId) === session &&
-        this.sdkOwnerGenerations.get(sessionId) === generation && session._isDisconnected?.() === false
+        this.sdkOwnerGenerations.get(sessionId) === generation && session._isDisconnected?.() === false && transportIsOpen()
       const markdown = verifiedPlanMarkdown(request.planContent)
       const actions = COPILOT_PLAN_ACTIONS.filter((action) => request.actions.includes(action))
       if (!markdown || !actions.length || !request.requestId?.trim()) {

@@ -166,6 +166,7 @@ export interface PendingPermission {
   kind?: string
   choiceCount?: number
   options: PermissionOption[]
+  answerInTerminal?: true
   stale?: boolean
 }
 

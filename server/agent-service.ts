@@ -178,8 +178,10 @@ import {
   terminalFormReplyBudget,
   TmuxTerminalSessionController,
   TerminalFormReplyError,
+  TerminalMcpDeliveryUncertain,
   type BackgroundShellsEvidence,
   type TerminalFormStep,
+  type TerminalMcpRequest,
   type TerminalSendOptions,
   type TerminalSessionController,
 } from './terminal-session.js'
@@ -460,6 +462,20 @@ function isUncertainDelivery(error: unknown): boolean {
 // The watcher's pass over every session, and how often a session's event log
 // is checked for something new between passes.
 const TRANSCRIPT_POLL_MS = 750
+const TERMINAL_PERMISSION_ACK_MS = 3_000
+
+interface TerminalPermissionReplyState {
+  requestId: string
+  expiresAt: number
+  repliedAt: string
+  reconcilingMcpRequestId?: string
+  mcpStop?: true
+  projectedPermissions?: {
+    requestIds: readonly string[]
+    status?: SessionStatus
+    log?: { count: number; firstId?: string; lastId?: string }
+  }
+}
 const TRANSCRIPT_WAKE_MS = 100
 const TRANSCRIPT_SYNC_CONCURRENCY = 4
 // A session whose changes keep coming is taken in again no sooner than this
@@ -1128,6 +1144,7 @@ export class SessionEventProjection {
   private readonly lifecycle = createStatusTracker(() =>
     this.backgroundTasks.tasks(Infinity).some(isLiveTask))
   private readonly runtimeTracker = createRuntimeTracker()
+  private readonly pendingTerminalPermissions = new Set<string>()
   private cwd?: string
   private changedFolder = false
   private latestTurnEvidence = -Infinity
@@ -1173,6 +1190,13 @@ export class SessionEventProjection {
     this.question.apply(events)
     this.lifecycle.apply(events)
     for (const event of events) {
+      if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) {
+        this.pendingTerminalPermissions.clear()
+      } else if (event.type === 'permission.requested' && event.data.requestId && !event.data.resolvedByHook) {
+        this.pendingTerminalPermissions.add(event.data.requestId)
+      } else if (event.type === 'permission.completed') {
+        this.pendingTerminalPermissions.delete(event.data.requestId)
+      }
       if (eventAgentId(event)) continue
       if (event.type === 'session.start' || event.type === 'session.resume') {
         this.cwd = stringValue(recordValue(recordValue(event.data).context).cwd) || this.cwd
@@ -1206,6 +1230,10 @@ export class SessionEventProjection {
 
   pendingUserInput(): PendingUserInput | undefined {
     return this.question.pending()
+  }
+
+  terminalPermissionRequestIds(): readonly string[] {
+    return [...this.pendingTerminalPermissions]
   }
 
   status(): SessionStatus {
@@ -1676,6 +1704,19 @@ function hasUnresolvedPermissionEvent(events: SessionEvent[]): boolean {
     else pending.delete(requestId)
   }
   return pending.size > 0
+}
+
+function hasOtherPendingTerminalPermission(events: readonly SessionEvent[], answeredRequestId: string): boolean {
+  const completed = new Set<string>()
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) break
+    if (event.type === 'permission.completed') completed.add(event.data.requestId)
+    if (event.type === 'permission.requested' && !event.data.resolvedByHook &&
+        event.data.requestId && event.data.requestId !== answeredRequestId &&
+        !completed.has(event.data.requestId)) return true
+  }
+  return false
 }
 
 function isForegroundCompletionEvent(event: SessionEvent): boolean {
@@ -2492,10 +2533,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }>()
   private readonly terminalUserInputChecks = new Map<string, number>()
   private readonly terminalUpdateChecks = new Map<string, number>()
-  private readonly answeredTerminalPermissions = new Map<
-    string,
-    { requestId: string; expiresAt: number; repliedAt: string }
-  >()
+  private readonly answeredTerminalPermissions = new Map<string, TerminalPermissionReplyState>()
   // Close, delete, restart, clear and migration each replace or remove a
   // session's runtime, so only one may be doing so at a time. Checking a flag
   // on the way in is not enough: they all await, and another can arrive while
@@ -7862,7 +7900,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  private terminalMcpCard(sessionId: string) {
+    const permission = this.store.inspect(sessionId, ({ pendingPermission }) => pendingPermission)
+    return permission?.kind === 'mcp' && permission.requestId.startsWith('terminal-permission:') ? permission : undefined
+  }
+
   async cancel(sessionId: string): Promise<void> {
+    const permission = this.terminalMcpCard(sessionId)
+    if (permission) {
+      if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
+      await this.replyPermissionInternal(sessionId, permission.requestId, 'terminal:stop', true)
+      return
+    }
     if (
       await this.terminalController.cancel(sessionId, {
         turnOpen: () => this.terminalTurnOpen(sessionId),
@@ -7912,10 +7961,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async cancelWithAck(sessionId: string, timeoutMs = 10_000) {
     return awaitTermination(sessionId, timeoutMs, async () => {
-      await this.cancel(sessionId)
+      const mcp = this.terminalMcpCard(sessionId)
+      const reply = this.answeredTerminalPermissions.get(sessionId)
+      if (!mcp || reply?.requestId !== mcp.requestId || !reply.mcpStop) await this.cancel(sessionId)
       this.queuedPromptStops.get(sessionId)?.()
       await this.admissions.wait(sessionId)
-      await this.cancel(sessionId)
+      // The first Escape may be accepted while the same dialog is still
+      // painted. Wait for provider termination rather than pressing it twice.
+      if (!mcp) await this.cancel(sessionId)
       const tasks = await this.listBackgroundTasks(sessionId)
       if (tasks.supported) {
         for (const task of tasks.tasks) {
@@ -8603,17 +8656,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     requestId: string,
     optionId: string,
+    terminalStop = false,
   ): Promise<SessionDetail> {
-    if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no input can resume it.')
-    if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
+    const stored = this.store.get(sessionId)
+    if (this.stopped || this.deletingSessions.has(sessionId) || !stored) {
       throw new Error('Session is no longer available')
     }
+    const request = stored.pendingPermission
+    // The launch fence blocks new input, but its own cancellation must still
+    // be able to dismiss this exact terminal request without resuming it.
+    const cancellingMcp = terminalStop && request?.requestId === requestId &&
+      request.kind === 'mcp' && requestId.startsWith('terminal-permission:') && optionId === 'terminal:stop'
+    if (stored.launchStopping && !cancellingMcp) throw queueConflict('The launch is stopping; no input can resume it.')
     if (this.acceptedSdkReplies.has(requestId)) {
       return this.settleSdkReply(sessionId, requestId, { kind: 'permission', optionId })
     }
-    const stored = this.store.get(sessionId)
-    const request = stored?.pendingPermission
-    if (!stored || !request || request.requestId !== requestId) {
+    if (!request || request.requestId !== requestId) {
       throw new Error('Permission request is no longer pending')
     }
     if (request.stale) {
@@ -8622,6 +8680,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { statusCode: 409 },
       )
     }
+    if (request.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
     if (!request.options.some((option) => option.optionId === optionId)) {
       throw new Error('The selected permission option is not available')
     }
@@ -8659,26 +8718,85 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ) {
         throw new Error('Terminal permission reply is not available')
       }
-      const repliedAt = new Date().toISOString()
-      this.answeredTerminalPermissions.set(sessionId, {
-        requestId,
-        expiresAt: Date.now() + 5_000,
-        repliedAt,
-      })
-      let replied = false
+      const reserve = (): TerminalPermissionReplyState => {
+        if (request.kind === 'mcp' && this.answeredTerminalPermissions.get(sessionId)?.requestId === requestId) {
+          throw queueConflict('A terminal permission response is already awaiting confirmation.')
+        }
+        const answer: TerminalPermissionReplyState = {
+          requestId,
+          expiresAt: Date.now() + 5_000,
+          repliedAt: new Date().toISOString(),
+          ...(request.kind === 'mcp' ? {
+            ...(optionId === 'terminal:stop' ? { mcpStop: true as const } : {}),
+            projectedPermissions: { requestIds: this.eventProjections.get(sessionId)?.terminalPermissionRequestIds() ?? [] },
+          } : {}),
+        }
+        this.answeredTerminalPermissions.set(sessionId, answer)
+        return answer
+      }
+      const answer = request.kind === 'mcp'
+        ? await this.store.inspectAfterWrites(sessionId, (latest) => {
+            if (this.stopped || this.deletingSessions.has(sessionId)) throw new Error('Session is no longer available')
+            const current = latest.pendingPermission
+            if (current?.requestId !== requestId || current.kind !== 'mcp' || current.stale) {
+              throw new Error('Permission request is no longer pending')
+            }
+            if (latest.launchStopping && !cancellingMcp) throw queueConflict('The launch is stopping; no input can resume it.')
+            if (current.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
+            if (!current.options.some((option) => option.optionId === optionId)) {
+              throw new Error('The selected permission option is not available')
+            }
+            // The poll's staged write is now visible. Register before its
+            // next mutation can decide whether to replace or clear the card.
+            return reserve()
+          })
+        : reserve()
+      const { repliedAt } = answer
+      let replied: Awaited<ReturnType<NonNullable<TerminalSessionController['replyPermission']>>> = false
       try {
         replied = await this.terminalController.replyPermission(
           sessionId,
           request,
           optionId,
+          ...(request.kind === 'mcp' ? [() => this.terminalMcpRequests(sessionId)] as const : []),
         )
       } catch (error) {
-        this.answeredTerminalPermissions.delete(sessionId)
-        throw error
+        if (request.kind === 'mcp' && error instanceof TerminalMcpDeliveryUncertain) {
+          replied = { providerRequestId: error.providerRequestId }
+        } else {
+          this.answeredTerminalPermissions.delete(sessionId)
+          throw error
+        }
       }
       if (!replied) {
         this.answeredTerminalPermissions.delete(sessionId)
         throw new Error('External terminal is no longer available')
+      }
+      if (request.kind === 'mcp') {
+        if (typeof replied !== 'object') {
+          this.answeredTerminalPermissions.delete(sessionId)
+          throw queueConflict('Copilot did not identify the terminal permission response.')
+        }
+        let outcome
+        let updated: SessionDetail
+        try {
+          outcome = await this.waitForTerminalPermissionCompletion(sessionId, replied.providerRequestId, repliedAt)
+          updated = await this.settleTerminalMcpReply(sessionId, answer, replied.providerRequestId)
+        } catch (error) {
+          // tmux may already have queued the key. Retry settlement, never
+          // input, if either acknowledgment or storing the receipt failed.
+          answer.reconcilingMcpRequestId = replied.providerRequestId
+          throw error
+        }
+        if (outcome === 'turn-ended') {
+          if (terminalStop) return updated
+          throw queueConflict('Copilot ended the turn without confirming the permission response.')
+        }
+        const expected = optionId === 'terminal:allow'
+          ? outcome === 'approved'
+          : outcome === 'cancelled' || outcome === 'denied-interactively-by-user'
+        if (!expected) throw queueConflict('Copilot completed the request with a different permission outcome.')
+        return updated
       }
       terminalReplied = true
       this.liveTranscriptWatermarks.set(sessionId, repliedAt)
@@ -8704,6 +8822,85 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.wakeTerminalQueue(sessionId)
     }
     return this.publicSession(updated)
+  }
+
+  private async waitForTerminalPermissionCompletion(sessionId: string, providerRequestId: string, sentSince: string) {
+    const deadline = Date.now() + TERMINAL_PERMISSION_ACK_MS
+    const initiatedAt = Date.parse(sentSince)
+    do {
+      if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.has(sessionId)) {
+        throw new Error('Session is no longer available')
+      }
+      const completed = await this.terminalPermissionCompletion(sessionId, providerRequestId)
+      if (completed === 'turn-ended') return completed
+      if (completed) {
+        if (Date.parse(completed.timestamp) >= initiatedAt) return completed.data.result.kind
+        throw queueConflict('Copilot had already completed this terminal permission request.')
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) break
+      await new Promise((resolve) => setTimeout(resolve, Math.min(75, remaining)))
+    } while (Date.now() < deadline)
+    throw queueConflict('Copilot has not confirmed the permission response. Check the Copilot terminal.')
+  }
+
+  private async terminalPermissionCompletion(sessionId: string, providerRequestId: string) {
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+    let turnEnded = false
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event.type === 'session.start' || event.type === 'session.resume') return 'turn-ended' as const
+      if (event.type === 'permission.completed' && event.data.requestId === providerRequestId) return event
+      if (event.type === 'permission.requested' && event.data.requestId === providerRequestId) {
+        return turnEnded ? 'turn-ended' as const : undefined
+      }
+      if (isForegroundCompletionEvent(event)) turnEnded = true
+    }
+    return undefined
+  }
+
+  private async terminalMcpContinuationState(sessionId: string, providerRequestId: string) {
+    const reply = this.answeredTerminalPermissions.get(sessionId)
+    const projected = reply?.projectedPermissions
+    let read: { count: number; events: readonly SessionEvent[] } | undefined
+    const resume = (status: SessionStatus): { status: SessionStatus; activity?: string } =>
+      status === 'waiting' || status === 'running' ? { status: 'running', activity: 'Continuing' } : { status }
+    let continuation = resume('running')
+    try {
+      const log = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, log)
+      // Earlier turns may still own background agents. Derive status from
+      // the same full journal scope as the transcript projection.
+      continuation = hasOtherPendingTerminalPermission(events, providerRequestId)
+        ? { status: 'waiting' }
+        : resume(events.some(isForegroundLifecycleEvent) ? statusFromEvents(events) : 'running')
+      read = { count: log.length, events: log }
+    } catch (error) {
+      console.warn('Unable to derive MCP permission continuation state:', error)
+    }
+    return (): typeof continuation => {
+      const latest = reply?.projectedPermissions
+      if (!latest) return continuation
+      const log = latest.log
+      // Publication order can differ from journal order. The projection
+      // cannot override a read that contains its entire observed prefix.
+      if (read && (latest === projected || (log && log.count <= read.count &&
+          (log.count === 0 ||
+            (read.events[0]?.id === log.firstId && read.events[log.count - 1]?.id === log.lastId))))) {
+        return continuation
+      }
+      if (latest.requestIds.some((requestId) => requestId !== providerRequestId)) return { status: 'waiting' }
+      return latest.status ? resume(latest.status) : continuation
+    }
+  }
+
+  private async settleTerminalMcpReply(sessionId: string, reply: TerminalPermissionReplyState, providerRequestId: string) {
+    this.liveTranscriptWatermarks.set(sessionId, reply.repliedAt)
+    await this.store.claimTerminalRecovery(sessionId)
+    const continuation = await this.terminalMcpContinuationState(sessionId, providerRequestId)
+    const updated = await this.store.clearPendingRequest(sessionId, 'pendingPermission', reply.requestId, continuation)
+    this.publish(updated)
+    return updated
   }
 
   async replyUserInput(
@@ -10335,6 +10532,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     const loggedStatus = projection ? projection.status() : statusFromEvents(metadata)
+    const permissionReply = this.answeredTerminalPermissions.get(sessionId)
+    if (projection && permissionReply?.projectedPermissions) {
+      // The reply may outlive this session's slot in the transcript LRU.
+      permissionReply.projectedPermissions = {
+        requestIds: projection.terminalPermissionRequestIds(), status: loggedStatus,
+        log: { count: events.length, firstId: events[0]?.id, lastId: events.at(-1)?.id },
+      }
+    }
     const loggedForeground = foregroundTurnOpen(metadata, projection?.metadataStart)
     // Taken from this read now: the shared projection can take in later
     // events while this refresh waits below.
@@ -10650,6 +10855,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const stored = this.store.inspect(sessionId, (session) => ({
       waiting: Boolean(session.pendingUserInput || session.pendingPermission),
       permissionId: session.pendingPermission?.requestId,
+      permissionKind: session.pendingPermission?.kind,
+      terminalOnly: session.pendingPermission?.answerInTerminal,
       userInputId: session.pendingUserInput?.requestId,
     }))
     if (!stored || this.deletedSessionIds.has(sessionId)) {
@@ -10664,8 +10871,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     this.terminalUserInputChecks.set(sessionId, now)
+    let mcpRequests: Promise<TerminalMcpRequest[]> | undefined
+    const readMcpRequests = () => mcpRequests ??= this.terminalMcpRequests(sessionId)
     const permission =
-      await this.terminalController.pendingPermission?.(sessionId)
+      await this.terminalController.pendingPermission?.(sessionId, readMcpRequests)
+    const currentMcpReply = () => {
+      const reply = this.answeredTerminalPermissions.get(sessionId)
+      return stored.permissionKind === 'mcp' && reply?.requestId === stored.permissionId ? reply : undefined
+    }
+    const inFlight = currentMcpReply()
+    if (inFlight) {
+      // Capture above even while holding the old card: a brief composer
+      // repaint can prove the next identical request is not the old frame.
+      const providerRequestId = inFlight.reconcilingMcpRequestId
+      if (!providerRequestId || !await this.terminalPermissionCompletion(sessionId, providerRequestId)) return
+      await this.settleTerminalMcpReply(sessionId, inFlight, providerRequestId)
+      if (this.answeredTerminalPermissions.get(sessionId) === inFlight) this.answeredTerminalPermissions.delete(sessionId)
+      return
+    }
     if (permission) {
       const answered = this.answeredTerminalPermissions.get(sessionId)
       if (answered && answered.expiresAt <= now) {
@@ -10673,28 +10896,31 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       } else if (answered?.requestId === permission.requestId) {
         return
       }
-      if (stored.permissionId === permission.requestId) {
+      if (stored.permissionId === permission.requestId && stored.terminalOnly === permission.answerInTerminal) {
         return
       }
-      const updated = await this.store.update(sessionId, (session) => {
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        if (session.pendingPermission?.requestId !== stored.permissionId || currentMcpReply()) return false
         session.pendingPermission = permission
         session.pendingUserInput = undefined
         session.status = 'waiting'
         session.activity = permission.title
+        return true
       })
-      this.publish(updated)
+      if (updated) this.publish(updated)
       return
     }
     if (
       stored.permissionId?.startsWith('terminal-permission:')
     ) {
-      const continuation = await this.terminalContinuationState(
-        sessionId,
-        this.answeredTerminalPermissions.get(sessionId)?.repliedAt,
-      )
+      const mcpStillPending = stored.permissionKind === 'mcp' &&
+        (await readMcpRequests()).some((request) => !request.completed)
+      const continuation = mcpStillPending
+        ? { status: 'waiting' as const }
+        : await this.terminalContinuationState(sessionId, this.answeredTerminalPermissions.get(sessionId)?.repliedAt)
       const updated = await this.store.updateIf(sessionId, (session) => {
         const permission = session.pendingPermission
-        if (!permission || permission.requestId !== stored.permissionId) return false
+        if (!permission || permission.requestId !== stored.permissionId || currentMcpReply()) return false
         // While an explicit trust answer is settling, only that answer can
         // clear the card and release or discard the messages it holds.
         if (isTerminalFolderTrustPermission(permission) &&
@@ -10750,6 +10976,32 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       if (updated) this.publish(updated)
     }
+  }
+
+  private async terminalMcpRequests(sessionId: string): Promise<TerminalMcpRequest[]> {
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+    const seen = new Set<string>()
+    const completed = new Set<string>()
+    const requests: TerminalMcpRequest[] = []
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) break
+      if (event.type !== 'permission.requested' && event.type !== 'permission.completed') continue
+      const { requestId } = event.data
+      if (!requestId) continue
+      if (event.type === 'permission.completed') {
+        completed.add(requestId)
+        continue
+      }
+      if (seen.has(requestId)) continue
+      seen.add(requestId)
+      if (event.data.resolvedByHook) continue
+      const request = event.data.permissionRequest
+      if (request?.kind === 'mcp' && request.toolName && request.serverName) {
+        requests.push({ ...request, requestId, completed: completed.has(requestId) })
+      }
+    }
+    return requests
   }
 
   private async terminalContinuationState(

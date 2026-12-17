@@ -46,6 +46,8 @@ export const uiSceneNames = [
   'v2-conversation-light',
   'v2-conversation-density',
   'v2-conversation-permission',
+  'v2-conversation-mcp-permission',
+  'v2-conversation-mcp-terminal-only',
   'v2-conversation-approved',
   'activity-runs',
   'activity-runs-open',
@@ -257,7 +259,9 @@ export function createUIScenes(
       const v2Settings = name === 'v2-settings' || name === 'v2-settings-categories' || name === 'v2-settings-light'
       const v2Conversation = name === 'v2-conversation' || name === 'v2-conversation-light'
       const v2ConversationDensity = name === 'v2-conversation-density'
-      const v2Permission = name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
+      const v2McpTerminalOnly = name === 'v2-conversation-mcp-terminal-only'
+      const v2McpPermission = name === 'v2-conversation-mcp-permission' || v2McpTerminalOnly
+      const v2Permission = v2McpPermission || name === 'v2-conversation-permission' || name === 'v2-conversation-approved'
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
       const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
@@ -280,6 +284,23 @@ export function createUIScenes(
       if (v2SessionsHeader) {
         const selected = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         selected.pendingPermission = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!.pendingPermission
+      }
+      if (v2McpPermission) {
+        const session = state.sessions.find((entry) => entry.id === PERMISSION_SESSION_ID)!
+        session.title = 'Review branches'
+        session.provider = 'copilot'
+        session.executionMode = 'tmux'
+        session.messages[0].content = 'I can list the branches next, once you approve the tool call.'
+        session.pendingPermission = {
+          requestId: 'terminal-permission:fixture-mcp',
+          title: 'Use List branches from Source Control',
+          kind: 'mcp',
+          options: v2McpTerminalOnly ? [] : [
+            { optionId: 'terminal:allow', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'terminal:stop', name: 'Stop', kind: 'reject_once' },
+          ],
+          ...(v2McpTerminalOnly ? { answerInTerminal: true as const } : {}),
+        }
       }
       const hostStatus = name === 'oracle-panel' && options.oracleHostStatus
         ? await oracleHostStatusFixture() : undefined
@@ -585,7 +606,9 @@ export function createUIScenes(
       await page.goto(fixture.url)
       if (v2Permission) {
         await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
-        await expect(page.getByRole('heading', { name: 'Allow the document validation command?' })).toBeVisible()
+        await expect(page.getByRole('heading', {
+          name: v2McpPermission ? 'Use List branches from Source Control' : 'Allow the document validation command?',
+        })).toBeVisible()
       } else {
         await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
         await expect(v2Conversation || v2ConversationDensity

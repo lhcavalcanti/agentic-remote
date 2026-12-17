@@ -2059,7 +2059,7 @@ export class TmuxTerminalSessionController
       }
       const pane = await capturePane(target)
       const controls = terminalBottomControlRegion(terminalControlLines(pane))
-      const overlay = hasTerminalOverlayKeys(controls.rows)
+      const overlay = hasDismissibleTerminalOverlay(controls)
       const working = terminalControlsShowWork(controls.rows)
       const form = parseTerminalFormPrompt(pane)
       const formFooter = terminalFormFooterStart(controls.rows)
@@ -2069,8 +2069,9 @@ export class TmuxTerminalSessionController
         (form && formFooter !== undefined && !boxedFormFooter)
       const legacyPrompt = parseNonMcpTerminalPermission(pane) || isTerminalSessionInUsePrompt(pane)
       // Even before its event is logged, an approval is not a generic overlay.
-      const bodyOnly = !overlay && (controls.framed || /^\s*[│┃]|[│┃]\s*$/u.test(controls.rows.at(-1) ?? ''))
-      const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || bodyOnly || (form && !overlay && !working))
+      const ambiguous = !overlay && (isBoxedTerminalControlRegion(controls) || hasTerminalOverlayKeys(controls.rows) ||
+        (form && !working))
+      const unverified = !legacyPrompt && (hasUnverifiedApprovalControls(controls) || ambiguous)
       if (!userInput && (terminalMcpPermissionFrame(pane) || boxedFormFooter || unverified)) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
@@ -5210,6 +5211,41 @@ function terminalBottomControlRegion(raw: string[]) {
   return { raw, start, framed, rows: raw.slice(start, closed ? bottom : raw.length) }
 }
 
+function isBoxedTerminalControlRegion({ framed, rows }: ReturnType<typeof terminalBottomControlRegion>): boolean {
+  return framed || /^\s*[│┃]|[│┃]\s*$/u.test(rows.at(-1) ?? '')
+}
+
+function hasTerminalPickerItem(menu: string[]): boolean {
+  const sessions = menu.findLastIndex((line) => /^Select a session:?$/iu.test(line))
+  return menu.some((line) => /^❯\s+\S/u.test(line)) ||
+    (sessions >= 0 && menu.slice(sessions + 1).some((line) => /^-\s+\S/u.test(line)))
+}
+
+function hasDismissibleTerminalOverlay(region: ReturnType<typeof terminalBottomControlRegion>): boolean {
+  const { raw, start, rows } = region
+  const lines = rows.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
+  const close = /^esc\s+(?:to\s+)?(?:close|cancel|back|exit|dismiss)$/iu
+  const hint = /^(?:\/ search|↑\/↓\s+(?:to\s+)?navigate|←\/→\s+(?:to\s+)?reasoning effort|tab\s+(?:to\s+)?(?:switch(?: scope)?|next|context(?: window)?)|enter\s+(?:to\s+)?(?:edit|select|confirm|save|apply)|ctrl\+r reset|ctrl\+e editor|pgup\/pgdn\s+(?:to\s+)?scroll|recommended)$/iu
+  const boxed = isBoxedTerminalControlRegion(region)
+  // Detection hints are enough to block a send, but Escape needs a whole
+  // footer after visible picker content, not matching words within the body.
+  for (let index = Math.max(0, lines.length - 6); index < lines.length; index += 1) {
+    const tail = lines.slice(index)
+    if (tail.some((line) => !line)) continue
+    // Settings can print the exit key on its own row without a separator.
+    if (tail.length > 1 && close.test(tail.at(-1)!) && !tail.at(-2)!.endsWith('·')) {
+      tail[tail.length - 1] = `· ${tail.at(-1)}`
+    }
+    const hints = tail.join(' ').split(/\s*·\s*/u)
+    if (hints.length < 2 || !close.test(hints.at(-1)!) || !hints.slice(0, -1).every((part) => hint.test(part))) continue
+    const menu = lines.slice(0, index)
+    if (!hasTerminalPickerItem(menu)) continue
+    if (!boxed || (activeBottomFrame(raw, start + index) &&
+      /^(?:Settings|Session history|Select a (?:model|session)):?$/iu.test(menu.find(Boolean) ?? ''))) return true
+  }
+  return false
+}
+
 function hasUnverifiedApprovalControls({ raw, start, rows }: ReturnType<typeof terminalBottomControlRegion>): boolean {
   const lines = rows.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
   const tail = lines.slice(-6).join(' ')
@@ -5226,10 +5262,7 @@ function hasUnverifiedApprovalControls({ raw, start, rows }: ReturnType<typeof t
   // item and the complete controls before dismissing one, not a footer alone.
   const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
   if (footer < 0 || !navigate || !select || !cancel) return true
-  const menu = lines.slice(0, footer)
-  const sessions = menu.findLastIndex((line) => /^Select a session:?$/iu.test(line))
-  return !menu.some((line) => /^❯\s+\S/u.test(line)) &&
-    !(sessions >= 0 && menu.slice(sessions + 1).some((line) => /^-\s+\S/u.test(line)))
+  return !hasTerminalPickerItem(lines.slice(0, footer))
 }
 
 function nativeApprovalBody(lines: readonly string[]): string[] | undefined {

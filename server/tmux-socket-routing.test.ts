@@ -267,6 +267,22 @@ it.each(['open frame', 'without corners', 'closed frame', 'interrupt text in bod
   },
 )
 
+it.each([
+  ['prose', ['Press Enter to confirm and Esc to close the example dialog.']],
+  ['split prose', ['The example screenshot says Enter to confirm.', 'Esc to close the sample view.']],
+  ['footer-shaped text', ['❯ Example picker item', '↑/↓ navigate · enter confirm · esc close']],
+  ['footer-shaped text in a closed box', ['❯ Example picker item', '↑/↓ navigate · enter confirm · esc close']],
+] as const)('does not send Escape when a clipped approval body contains %s', async (label, body) => {
+  const hook = terminalApprovalFixtures.find(({ name }) => name === 'hook')!
+  const rows = terminalApprovalPane({ ...hook, body: [...body] }).split('\n')
+  const question = rows.findIndex((row) => row.includes(hook.question!))
+  const region = rows.slice(0, question)
+  if (label === 'footer-shaped text in a closed box') region.push(rows.at(-1)!)
+  const { controller, keys } = await fakePermission(region.join('\n'))
+  await expect(controller.cancel('fixture', { turnOpen: async () => true })).rejects.toThrow(/answer it in the terminal/iu)
+  expect(await keys()).toEqual([])
+})
+
 it('still interrupts unframed work when only the event log shows the turn is open', async () => {
   const { controller, keys } = await fakePermission([
     ' /workspace                                         Session: 0 AIC used',
@@ -317,6 +333,7 @@ it.each([
     'recommended · enter to select · esc to cancel',
   ]],
   ['session', ['Select a session', '- session one', '↑/↓ to navigate · enter to select · esc to cancel']],
+  ['settings', ['Settings', '❯ allowedUrls (default)', '/ search · ↑/↓ navigate · tab switch scope · enter edit', 'esc close']],
 ] as const)('dismisses the %s picker with unnumbered options', async (_label, rows) => {
   const { controller, keys } = await fakePermission(rows.join('\n'))
   await expect(controller.cancel('fixture')).resolves.toBe(true)

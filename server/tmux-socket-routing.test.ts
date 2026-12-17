@@ -555,6 +555,10 @@ it.each([
   )
   try {
     await service.start()
+    // These races drive each refresh explicitly; a timer must not consume
+    // the staged journal read or join the re-entrant refresh.
+    clearInterval(service['transcriptTimer'])
+    clearInterval(service['transcriptWakeTimer'])
     events.push({
       type: 'permission.requested', id: 'opened', parentId: null, timestamp,
       data: { requestId: native.requestId, permissionRequest: { ...native, kind: 'mcp', readOnly: true } },

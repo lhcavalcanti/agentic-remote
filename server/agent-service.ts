@@ -11050,7 +11050,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
     const wasPlan = stored.userInputId?.startsWith(TERMINAL_PLAN_REQUEST_PREFIX)
     const livePlan = wasPlan || stored.planMode || stored.waiting || stored.status === 'running' || logChanged
-      ? await this.terminalController.pendingPlanApproval?.(sessionId, () => this.observeTerminalPlan(sessionId))
+      ? await this.terminalController.pendingPlanApproval?.(sessionId, () => this.observeTerminalPlan(sessionId, logChanged))
       : undefined
     const pending = livePlan?.card ?? await this.terminalController.pendingUserInput?.(
       sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
@@ -11100,7 +11100,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private async observeTerminalPlan(sessionId: string): Promise<TerminalPlanObservation> {
+  private async observeTerminalPlan(sessionId: string, reclaim = false): Promise<TerminalPlanObservation> {
     const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const completed = new Set<string>()
     const priorPlans = new Set<string>()
@@ -11138,6 +11138,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }
     if (ambiguous) active = undefined
+    if (reclaim) {
+      if (this.store.terminalPlanDeliveryLimitReached(sessionId)) {
+        // A confirmed request can be older than the pane-matching window.
+        // Search the owned journal only at capacity and only on a changed log.
+        for (const event of events) {
+          if (event.type === 'exit_plan_mode.completed' && !event.checkpoint && !eventAgentId(event)) {
+            completed.add(event.data.requestId)
+          }
+        }
+      }
+      if (active) completed.delete(active.id)
+      await this.store.reclaimTerminalPlanDeliveries(sessionId, completed)
+    }
     return {
       active, priorPlans: [...priorPlans], terminalEnded,
       delivery: this.store.terminalPlanDelivery(sessionId, active?.id),

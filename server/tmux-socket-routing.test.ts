@@ -177,10 +177,14 @@ const terminalPlanPane = (plan = reviewPlan, selected = 1) => [
   ].map((line) => `│ ${line.padEnd(104)} │`),
   '╰' + '─'.repeat(106) + '╯',
 ].join('\n')
-const planRequested = (requestId = 'native-plan'): SessionEvent => ({
+const planRequested = (requestId = 'native-plan', planContent = reviewPlan): SessionEvent => ({
   type: 'exit_plan_mode.requested', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
-  ephemeral: true, data: { requestId, summary: 'Review the release index', planContent: reviewPlan,
+  ephemeral: true, data: { requestId, summary: 'Review the release index', planContent,
     actions: ['exit_only', 'autopilot'], recommendedAction: 'autopilot' },
+})
+const planCompleted = (requestId: string): SessionEvent => ({
+  type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+  ephemeral: true, data: { requestId, selectedAction: 'exit_only', approved: true },
 })
 
 it('answers only the advertised terminal plan row with a guarded Enter and never replays it', async () => {
@@ -228,11 +232,13 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
 })
 
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
-  'identical request after completion', 'newer image-only request', 'pane replaced before Enter'] as const)(
+  'clipped unlogged footer', 'unlogged repeat of a completed plan', 'identical request after completion',
+  'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
   async (scenario) => {
     let pane = terminalPlanPane(scenario === 'mismatched plan' ? '# Different plan' : reviewPlan, scenario === 'ambiguous selection' ? 0 : 1)
     if (scenario === 'clipped footer') pane = pane.replace(' · esc to cancel', '')
+    if (scenario === 'clipped unlogged footer') pane = pane.split('\n').slice(0, -2).join('\n')
     if (scenario === 'hidden extra row') {
       pane = pane.split('\n').flatMap((line) => line.includes('↑/↓')
         ? [`│ ${'Press Enter to confirm'.padEnd(104)} │`, `│ ${'  3. Approve all'.padEnd(104)} │`, line] : [line]).join('\n')
@@ -242,7 +248,8 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
       vi.stubEnv('FAKE_PANE_AT_ENTER', terminalPlanPane('# Different plan'))
     }
     const id = randomUUID()
-    const events = scenario === 'missing request' ? [] : [planRequested()]
+    const events = scenario === 'missing request' || scenario === 'clipped unlogged footer' ? [] : [planRequested()]
+    if (scenario === 'unlogged repeat of a completed plan') events.push(planCompleted('native-plan'))
     if (scenario === 'identical request after completion') {
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
         ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })
@@ -274,6 +281,92 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     }
   },
 )
+
+it('verifies a plan containing an ordered list using the native menu at the footer', async () => {
+  const markdown = `${reviewPlan}\n\n1. Group the release notes.\n2. Check missing headings.`
+  const { controller, keys } = await fakePermission(terminalPlanPane(markdown))
+  const id = randomUUID()
+  const service = fakePermissionService(roots.at(-1)!, controller, id, [planRequested('native-plan', markdown)])
+  try {
+    await service.start()
+    const card = service.getSession(id)?.pendingUserInput
+    expect(card?.planApproval).toMatchObject({ markdown, actions: ['exit_only', 'autopilot'] })
+    await service.replyUserInput(id, card!.requestId, {
+      action: 'accept', answer: '', wasFreeform: false, planAction: 'exit_only',
+    })
+    expect(await keys()).toEqual([['Enter']])
+  } finally {
+    await service.stop()
+  }
+})
+
+it('does not send Enter when the provider replaces an identical plan during the final pane capture', async () => {
+  const { controller, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const card = service.getSession(id)!.pendingUserInput!
+    const reserve = service.store.reserveTerminalPlanDelivery.bind(service.store)
+    let reserved = false
+    vi.spyOn(service.store, 'reserveTerminalPlanDelivery').mockImplementationOnce(async (...args) => {
+      const saved = await reserve(...args)
+      reserved = true
+      return saved
+    })
+    const capture = controller['captureApprovalInput'].bind(controller)
+    const pane = controller as unknown as { captureApprovalInput: typeof capture }
+    vi.spyOn(pane, 'captureApprovalInput').mockImplementation(async (owner) => {
+      const captured = await capture(owner)
+      if (reserved) {
+        reserved = false
+        events.push(planCompleted('native-plan'), planRequested('replacement-plan'))
+      }
+      return captured
+    })
+    await expect(service.replyUserInput(id, card.requestId, {
+      action: 'accept', answer: '', wasFreeform: false, planAction: 'exit_only',
+    })).rejects.toMatchObject({ statusCode: 409 })
+    expect(await keys()).toEqual([])
+    expect(service.store.terminalPlanDelivery(id, 'native-plan')).toBeUndefined()
+  } finally {
+    await service.stop()
+  }
+})
+
+it('reclaims confirmed terminal delivery fences at capacity without removing unresolved ones', async () => {
+  const { controller, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const historical = Array.from({ length: 127 }, (_, index) => `confirmed-${index}`)
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    await service.store.updateIf(id, (session) => {
+      session.terminalPlanDeliveries = [
+        ...historical.map((nativeId) => ({ nativeId, intent: 'accept' as const, state: 'submitted' as const })),
+        { nativeId: 'unresolved', intent: 'accept', state: 'uncertain' },
+      ]
+      return true
+    })
+    events.unshift(...historical.map(planCompleted), ...Array.from({ length: 260 }, () => ({
+      type: 'session.info' as const, id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+      data: { infoType: 'fixture', message: 'Unrelated activity' },
+    })))
+    await service.refreshTranscripts()
+    const card = service.getSession(id)?.pendingUserInput
+    expect(card?.planApproval?.actions).toEqual(['exit_only', 'autopilot'])
+    expect(service.store.terminalPlanDelivery(id, 'confirmed-0')).toBeUndefined()
+    expect(service.store.terminalPlanDelivery(id, 'unresolved')).toMatchObject({ state: 'uncertain' })
+    await service.replyUserInput(id, card!.requestId, {
+      action: 'accept', answer: '', wasFreeform: false, planAction: 'exit_only',
+    })
+    expect(await keys()).toEqual([['Enter']])
+  } finally {
+    await service.stop()
+  }
+})
 
 it('keeps the same card when verified choices become terminal-only for the same provider request', async () => {
   const pane = terminalPlanPane()

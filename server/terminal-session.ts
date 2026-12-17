@@ -1216,19 +1216,19 @@ export class TmuxTerminalSessionController
       return undefined
     }
     const capture = await this.captureApprovalInput(owner)
-    const frame = capture ? readTerminalPlanMenu(capture) : undefined
+    const outline = capture ? readTerminalPlanFrame(capture) : undefined
+    const frame = capture && outline ? readTerminalPlanMenu(capture, outline) : undefined
     const previous = this.planBindings.get(sessionId)
     const sameOwner = previous && matchesTerminalOwner(previous.owner, owner)
-    if (!frame && capture && terminalInputReady(capture, true)) {
+    if (!outline && capture && terminalInputReady(capture, true)) {
       if (sameOwner) previous.cleared = true
       return undefined
     }
     const { active: request, priorPlans, terminalEnded, delivery, deliveryLimitReached } = await read()
     if (!request) {
-      if (!frame || terminalEnded || priorPlans.includes(frame.markdown ?? '') ||
-          (sameOwner && previous.frameId === frame.id && previous.request.id === delivery?.nativeId)) return undefined
+      if (!outline || (terminalEnded && sameOwner && !previous.cleared && previous.frameId === frame?.id)) return undefined
       return { card: terminalPlanCard(
-        terminalPermissionId([owner, frame.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
+        terminalPermissionId([owner, frame?.id ?? outline.heading, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
       ) }
     }
     const cardId = terminalPermissionId([owner, request.id, request.markdown, request.actions], TERMINAL_PLAN_REQUEST_PREFIX)
@@ -1269,16 +1269,17 @@ export class TmuxTerminalSessionController
       if (!entry || entry.card.requestId !== requestId || entry.cleared) throw changed()
       const { owner } = entry
       const recheck = async (claimed = false) => {
-        const { active: request, priorPlans, delivery, deliveryLimitReached } = await read()
-        if (!isCurrent() || !request || !isDeepStrictEqual(request, entry.request) ||
-            (delivery?.nativeId === request.id) !== claimed ||
-            (!claimed && deliveryLimitReached) ||
-            priorPlans.includes(request.markdown.trimEnd()) ||
-            !(await this.sameOwner(sessionId, owner))) throw changed()
+        const matchesRequest = ({ active, priorPlans, delivery, deliveryLimitReached }: TerminalPlanObservation) =>
+          isCurrent() && isDeepStrictEqual(active, entry.request) &&
+          (delivery?.nativeId === entry.request.id) === claimed &&
+          (claimed || !deliveryLimitReached) && !priorPlans.includes(entry.request.markdown.trimEnd())
+        if (!matchesRequest(await read()) || !(await this.sameOwner(sessionId, owner))) throw changed()
         const pane = await this.captureApprovalInput(owner)
-        const frame = pane && readTerminalPlanMenu(pane)
-        const matched = frame && matchTerminalPlan(frame, request)
-        if (!isCurrent() || this.planBindings.get(sessionId) !== entry ||
+        const outline = pane && readTerminalPlanFrame(pane)
+        const frame = pane && outline && readTerminalPlanMenu(pane, outline)
+        const matched = frame && matchTerminalPlan(frame, entry.request)
+        // The pane can stay byte-identical while the provider replaces its request.
+        if (!matchesRequest(await read()) || this.planBindings.get(sessionId) !== entry ||
             !frame || !frame.guard || frame.id !== entry.frameId || !matched) throw changed()
         return { frame, guard: frame.guard, matched }
       }
@@ -2207,7 +2208,7 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
-      if (readTerminalPlanMenu(pane)) {
+      if (readTerminalPlanFrame(pane)) {
         throw Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 })
       }
       const controls = terminalBottomControlRegion(terminalControlLines(pane))
@@ -4509,7 +4510,7 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
     !isTerminalSessionInUseConflict(pane) &&
     !isTerminalDesktopInstallPrompt(pane) &&
     !parseTerminalPermission(pane) &&
-    !readTerminalPlanMenu(pane) &&
+    !readTerminalPlanFrame(pane) &&
     !hasTerminalQuestionFrame(pane) &&
     !parseTerminalFormPrompt(pane)
   )
@@ -5489,17 +5490,28 @@ const terminalPlanLabels = new Map<string, TerminalPlanAction>([
   ['Start Autopilot with parallel agents', 'autopilot_fleet'],
 ])
 
-function readTerminalPlanMenu(pane: string) {
+function readTerminalPlanFrame(pane: string) {
   if (!/\b(?:plan approval|approve (?:this )?plan|review (?:this |the )?plan|proceed with (?:this |the )?plan)\b/iu.test(pane) ||
       hasLiveTerminalComposer(pane)) return undefined
   const raw = terminalControlLines(pane)
   const lines = raw.map(stripOuterFrameEdge)
+  const start = raw.findLastIndex((line) => /^\s*╭─+╮\s*$/u.test(line))
+  const heading = lines[start + 1]
+  if (start < 0 || !heading || !planMenuHeading.test(heading)) return undefined
+  const frame = activeBottomFrame(raw, start + 1)
+  if (!frame && !raw.slice(start + 1).every((line) => /^\s*│.*│\s*$/u.test(line))) return undefined
+  return { raw, lines, heading, frame }
+}
+
+function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<typeof readTerminalPlanFrame>>) {
+  const { raw, lines, frame, heading } = outline
+  if (!frame) return undefined
   const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
-  const frame = activeBottomFrame(raw, footer)
-  if (!frame || !planMenuHeading.test(lines[frame.start + 1] ?? '') ||
+  if (footer <= frame.start + 1 || footer >= frame.end ||
       !PERMISSION_MENU_FOOTER.test(lines.slice(footer, frame.end).filter(Boolean).join(' '))) return undefined
-  const first = lines.findIndex((line, index) => index > frame.start + 1 && /^(?:❯\s*)?1\.\s+/u.test(line))
-  const menuStart = first >= 0 && first < footer ? first : footer
+  const menuStart = lines.findLastIndex((line, index) =>
+    index > frame.start + 1 && index < footer && /^(?:❯\s*)?1\.\s+/u.test(line))
+  if (menuStart < 0) return undefined
   const menu = lines.slice(menuStart, footer)
   const choices = terminalDialogChoices(menu)
   const selected = menu.flatMap((line) => {
@@ -5513,7 +5525,7 @@ function readTerminalPlanMenu(pane: string) {
   const content = raw.slice(bodyStart, menuStart).map((line) => /^│ (.*?) *│$/u.exec(line.trim())?.[1])
   const markdown = content.some((line) => line === undefined) ? undefined : content.join('\n').trimEnd()
   return {
-    id: terminalPermissionId([lines[frame.start + 1], content, choices]),
+    id: terminalPermissionId([heading, content, choices]),
     markdown, choices, selected: selected[0], guard: exactSelection ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
   }
 }

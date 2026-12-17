@@ -3363,6 +3363,15 @@ export class SessionStore {
       MAX_TERMINAL_PLAN_DELIVERIES
   }
 
+  async reclaimTerminalPlanDeliveries(sessionId: string, confirmed: ReadonlySet<string>): Promise<void> {
+    const hasConfirmed = (session: Readonly<StoredSession>) =>
+      session.terminalPlanDeliveries?.some((entry) => confirmed.has(entry.nativeId)) ?? false
+    if (!this.inspect(sessionId, hasConfirmed)) return
+    await this.mutate(sessionId, (session) => {
+      session.terminalPlanDeliveries = session.terminalPlanDeliveries?.filter((entry) => !confirmed.has(entry.nativeId))
+    }, hasConfirmed)
+  }
+
   reserveTerminalPlanDelivery(
     sessionId: string, browserRequestId: string, nativeId: string, intent: TerminalPlanDelivery['intent'],
     isCurrent: () => boolean,

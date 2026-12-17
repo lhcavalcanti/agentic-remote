@@ -3801,7 +3801,7 @@ export class SessionStore {
   /** A false result is an explicit no-op; validation and write errors still reject. */
   async updateIf(
     sessionId: string,
-    mutation: (session: SessionDetail) => boolean,
+    mutation: (session: StoredSession) => boolean,
   ): Promise<SessionDetail | undefined> {
     return this.change((state) => {
       const existing = state.sessions[sessionId]

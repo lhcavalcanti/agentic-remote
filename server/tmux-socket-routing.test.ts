@@ -228,7 +228,7 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
 })
 
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
-  'identical request after completion', 'pane replaced before Enter'] as const)(
+  'identical request after completion', 'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
   async (scenario) => {
     let pane = terminalPlanPane(scenario === 'mismatched plan' ? '# Different plan' : reviewPlan, scenario === 'ambiguous selection' ? 0 : 1)
@@ -247,6 +247,11 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
         ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })
       events.push(planRequested('replacement-plan'))
+    }
+    if (scenario === 'newer image-only request') {
+      const request = planRequested('blank-plan')
+      if (request.type === 'exit_plan_mode.requested') request.data.planContent = '![](https://example.test/blank.png)'
+      events.push(request)
     }
     const service = fakePermissionService(roots.at(-1)!, controller, id, events)
     try {
@@ -269,6 +274,63 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     }
   },
 )
+
+it('does not rebind the same plan after the completed frame repaints over a witnessed composer', async () => {
+  const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
+    events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+      ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })
+    await setPane(readyComposer())
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    await setPane(terminalPlanPane())
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 2_100)
+    events.push(planRequested('replacement-plan'))
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval).toMatchObject({
+      terminalState: 'review-in-terminal', actions: [],
+    })
+    expect(await keys()).toEqual([])
+  } finally {
+    vi.useRealTimers()
+    await service.stop()
+  }
+})
+
+it('offers the same verified choices again after the send guard proves no key was sent', async () => {
+  const pane = terminalPlanPane()
+  const { controller, setPane, keys } = await fakePermission(pane)
+  const id = randomUUID()
+  const service = fakePermissionService(roots.at(-1)!, controller, id, [planRequested()])
+  try {
+    await service.start()
+    const requestId = service.getSession(id)!.pendingUserInput!.requestId
+    const reserve = service.store.reserveTerminalPlanDelivery.bind(service.store)
+    vi.spyOn(service.store, 'reserveTerminalPlanDelivery').mockImplementationOnce(async (...args) => {
+      const saved = await reserve(...args)
+      await service.refreshTranscripts()
+      expect(service.getSession(id)?.pendingUserInput?.planApproval?.terminalState).toBe('uncertain')
+      vi.stubEnv('FAKE_PANE_AT_ENTER', terminalPlanPane('# Different plan'))
+      return saved
+    })
+    await expect(service.replyUserInput(id, requestId, {
+      action: 'accept', answer: '', wasFreeform: false, planAction: 'exit_only',
+    })).rejects.toMatchObject({ statusCode: 409 })
+    vi.stubEnv('FAKE_PANE_AT_ENTER', undefined)
+    await setPane(pane)
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toEqual(['exit_only', 'autopilot'])
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
 
 it.each(['redraw', 'restarted process', 'foreground completion'] as const)(
   'never revives a submitted terminal plan when there is a %s',

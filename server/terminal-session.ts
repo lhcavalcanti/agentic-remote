@@ -145,6 +145,10 @@ export interface TerminalPlanObservation {
   delivery?: TerminalPlanDelivery
   deliveryLimitReached: boolean
 }
+interface TerminalPlanView {
+  card: PendingUserInput
+  nativeId?: string
+}
 type ReadTerminalPlan = () => Promise<TerminalPlanObservation>
 
 export function isEventBackedTerminalPermission(permission: PendingPermission) {
@@ -215,7 +219,7 @@ export interface TerminalSessionController {
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
   pendingPermission?(sessionId: string, readApprovals?: ReadTerminalApprovals): Promise<PendingPermission | undefined>
-  pendingPlanApproval?(sessionId: string, read: ReadTerminalPlan): Promise<PendingUserInput | undefined>
+  pendingPlanApproval?(sessionId: string, read: ReadTerminalPlan): Promise<TerminalPlanView | undefined>
   forgetPlanApproval?(sessionId: string): void
   replyPlanApproval?(
     sessionId: string, requestId: string, action: TerminalPlanAction | 'cancel', read: ReadTerminalPlan,
@@ -331,7 +335,6 @@ interface TerminalPlanBinding {
   request: TerminalPlanRequest
   frameId: string
   card: PendingUserInput
-  paintedAfterCompletion: boolean
   cleared?: boolean
 }
 
@@ -1206,14 +1209,14 @@ export class TmuxTerminalSessionController
     return stdout.slice(endOfIdentity + 1)
   }
 
-  async pendingPlanApproval(sessionId: string, read: ReadTerminalPlan): Promise<PendingUserInput | undefined> {
+  async pendingPlanApproval(sessionId: string, read: ReadTerminalPlan): Promise<TerminalPlanView | undefined> {
     const owner = await this.boundOwner(sessionId)
     if (!owner) {
       this.forgetPlanApproval(sessionId)
       return undefined
     }
     const capture = await this.captureApprovalInput(owner)
-    const frame = capture && readTerminalPlanMenu(capture)
+    const frame = capture ? readTerminalPlanMenu(capture) : undefined
     const previous = this.planBindings.get(sessionId)
     const sameOwner = previous && matchesTerminalOwner(previous.owner, owner)
     if (!frame && capture && terminalInputReady(capture, true)) {
@@ -1224,31 +1227,33 @@ export class TmuxTerminalSessionController
     if (!request) {
       if (!frame || terminalEnded || priorPlans.includes(frame.markdown ?? '') ||
           (sameOwner && previous.frameId === frame.id && previous.request.id === delivery?.nativeId)) return undefined
-      return terminalPlanCard(
+      return { card: terminalPlanCard(
         terminalPermissionId([owner, frame.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
-      )
+      ) }
     }
     const cardId = sameOwner && previous.request.id === request.id
       ? previous.card.requestId : terminalPermissionId([owner, request.id, request.markdown], TERMINAL_PLAN_REQUEST_PREFIX)
     if (delivery?.nativeId === request.id) {
-      return terminalPlanCard(cardId, request.markdown, [], {}, delivery.state)
+      return { nativeId: request.id, card: terminalPlanCard(cardId, request.markdown, [], {}, delivery.state) }
     }
     const matched = frame && matchTerminalPlan(frame, request)
-    const paintedAfterCompletion = Boolean(sameOwner && (previous.cleared
-      ? previous.request.id !== request.id
-      : previous.request.id === request.id && previous.paintedAfterCompletion))
-    const previousMayBePainted = priorPlans.includes(request.markdown.trimEnd()) && !paintedAfterCompletion
-    if (!frame || !matched || previousMayBePainted || deliveryLimitReached || (sameOwner && (previous.cleared
-      ? previous.request.id === request.id : previous.request.id !== request.id && previous.frameId === frame.id))) {
-      return terminalPlanCard(
+    // Ink can repaint the previous menu even after the composer was seen.
+    // Identical plan text cannot prove which request owns that frame.
+    const previousMayBePainted = priorPlans.includes(request.markdown.trimEnd()) ||
+      (sameOwner && previous.request.id !== request.id && previous.frameId === frame?.id)
+    const clearedSameRequest = sameOwner && previous.cleared && previous.request.id === request.id
+    if (!frame || !matched || previousMayBePainted || deliveryLimitReached || clearedSameRequest) {
+      return { nativeId: request.id, card: terminalPlanCard(
         terminalPermissionId([owner, request.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX),
         request.markdown, [], {}, 'review-in-terminal',
-      )
+      ) }
     }
     const card = terminalPlanCard(cardId, request.markdown, matched.actions, matched.labels)
-    if (sameOwner && isDeepStrictEqual(request, previous.request) && previous.frameId === frame.id) return previous.card
-    this.planBindings.set(sessionId, { owner, request, frameId: frame.id, card, paintedAfterCompletion })
-    return card
+    if (sameOwner && isDeepStrictEqual(request, previous.request) && previous.frameId === frame.id) {
+      return { nativeId: request.id, card: previous.card }
+    }
+    this.planBindings.set(sessionId, { owner, request, frameId: frame.id, card })
+    return { nativeId: request.id, card }
   }
 
   forgetPlanApproval(sessionId: string): void {
@@ -1270,7 +1275,7 @@ export class TmuxTerminalSessionController
         if (!isCurrent() || !request || !isDeepStrictEqual(request, entry.request) ||
             (delivery?.nativeId === request.id) !== claimed ||
             (!claimed && deliveryLimitReached) ||
-            (priorPlans.includes(request.markdown.trimEnd()) && !entry.paintedAfterCompletion) ||
+            priorPlans.includes(request.markdown.trimEnd()) ||
             !(await this.sameOwner(sessionId, owner))) throw changed()
         const pane = await this.captureApprovalInput(owner)
         const frame = pane && readTerminalPlanMenu(pane)

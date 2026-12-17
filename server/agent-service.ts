@@ -11051,7 +11051,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const livePlan = wasPlan || stored.planMode || stored.waiting || stored.status === 'running' || logChanged
       ? await this.terminalController.pendingPlanApproval?.(sessionId, () => this.observeTerminalPlan(sessionId))
       : undefined
-    const pending = livePlan ?? await this.terminalController.pendingUserInput?.(
+    const pending = livePlan?.card ?? await this.terminalController.pendingUserInput?.(
       sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
       stored.userInputId, answered && answered.expiresAt > now ? answered.requestId : undefined,
     )
@@ -11070,9 +11070,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session) || isDeepStrictEqual(session.pendingUserInput, pending)) return false
-        if (session.pendingUserInput?.requestId === pending.requestId && session.pendingUserInput.planApproval?.terminalState &&
-            (session.pendingUserInput.planApproval.terminalState === 'submitted' ||
-             session.pendingUserInput.planApproval.terminalState === 'uncertain')) return false
+        if (livePlan?.nativeId) {
+          const delivery = session.terminalPlanDeliveries?.find((entry) => entry.nativeId === livePlan.nativeId)
+          const state = pending.planApproval?.terminalState
+          if (delivery ? state !== delivery.state : state === 'submitted' || state === 'uncertain') return false
+        }
         session.pendingUserInput = pending
         session.status = 'waiting'
         session.activity = pending.question
@@ -11129,8 +11131,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         priorPlans.add(planContent.trimEnd())
       } else if (active && active.id !== requestId) {
         ambiguous = true
-      } else if (!active && verifiedPlanMarkdown(planContent)) {
-        active = { id: requestId, markdown: planContent, actions }
+      } else if (!active) {
+        if (verifiedPlanMarkdown(planContent)) active = { id: requestId, markdown: planContent, actions }
+        else ambiguous = true
       }
     }
     if (ambiguous) active = undefined

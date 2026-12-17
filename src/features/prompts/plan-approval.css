@@ -72,6 +72,7 @@
 
 .plan-approval-card :is(button, summary) { min-height: 44px; }
 .plan-approval-card__actions button { white-space: normal; }
+.plan-approval-card__actions button[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 
 .plan-approval-card__autopilot summary {
   align-content: center;
@@ -107,5 +108,5 @@
 @media (max-width: 600px) {
   .plan-approval-card__plan { max-height: min(8.5rem, 32svh); }
   .plan-approval-card__actions button { flex: 1 1 8rem; }
-  .plan-approval-card__actions .plan-approval-card__changes { flex-basis: 100%; }
+  .plan-approval-card__actions .plan-approval-card__changes--full { flex-basis: 100%; }
 }

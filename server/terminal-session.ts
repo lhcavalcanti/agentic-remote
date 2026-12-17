@@ -2058,14 +2058,15 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
+      const legacyPermission = parseNonMcpTerminalPermission(pane)
       // Even before its event is logged, an approval is not a generic overlay.
-      if (terminalMcpPermissionFrame(pane) || hasNativeApprovalControls(pane)) {
+      if (terminalMcpPermissionFrame(pane) || (!legacyPermission && hasUnverifiedApprovalControls(pane))) {
         throw Object.assign(new Error('The permission request could not be verified. Answer it in the terminal.'), { statusCode: 409 })
       }
       if (
+        legacyPermission ||
         isTerminalOverlay(pane) ||
         isTerminalSessionInUsePrompt(pane) ||
-        parseTerminalPermission(pane) ||
         hasTerminalQuestionFrame(pane) ||
         parseTerminalFormPrompt(pane)
       ) {
@@ -5185,25 +5186,27 @@ function matchMcpApproval(dialog: TerminalMcpDialog | undefined, request: Termin
   }
 }
 
-function hasNativeApprovalControls(pane: string): boolean {
+function hasUnverifiedApprovalControls(pane: string): boolean {
   const raw = terminalControlLines(pane)
-  const lines = raw.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
-  const footer = lines.findLastIndex((line) => /^↑\/↓\s+(?:to\s+)?navigate\b/u.test(line))
+  const top = raw.findLastIndex((line) => /^\s*╭[─━]*╮?\s*$/u.test(line))
+  const bottom = raw.findLastIndex((line) => /^\s*╰[─━]*╯?\s*$/u.test(line))
+  const closed = bottom >= 0 && bottom === raw.length - 1
+  const start = Math.max(top, closed ? -1 : bottom) + 1
+  const rows = raw.slice(start, closed ? bottom : raw.length)
+  const lines = rows.map((line) => normalizePermissionLabel(stripOuterFrameEdge(line)))
+  const tail = lines.slice(-6).join(' ')
+  const approvalFooter = [
+    /↑\/↓\s+(?:to\s+)?navigate\b/iu,
+    /\benter\s+(?:to\s+)?select\b/iu,
+    /\besc\s+(?:to\s+)?cancel\b/iu,
+  ].filter((hint) => hint.test(tail)).length >= 2
+  const numbered = /^(?:❯\s*)?\d+\.\s+(.+)$/u
   const choice = lines.findLastIndex((line) => /^(?:❯\s*)?\d+\.\s+(?:Yes\b|No\b)/u.test(line))
-  const frame = activeBottomFrame(raw, Math.max(footer, choice))
-  // A cut-off frame can lose a corner or the rest of its footer.
-  const clipped = footer > choice && choice >= 0 && /^\s*│/u.test(raw[choice]) &&
-    lines.slice(footer + 1).every((line) => /^(?:[╰─╯\s]*|(?:enter|esc)\b.*)$/iu.test(line))
-  if (!frame && !clipped) return false
-  const start = frame?.start ?? raw.findLastIndex((line, index) => index < choice && /^\s*╭─/u.test(line))
-  const controls = lines.slice(start + 1, frame?.end ?? lines.length)
-  const body = controls.join(' ')
-  const nativeHeading = /^(?:File operation|(?:Create|Delete|Edit|Move(?: and update)?|Update|Write) file|Read files|Read file:.*|List directory:.*|Allow path access|(?:Store(?: User| Repository)?|Curate) Memory|Run extension tool ".*"|Hook permission request)$/u
-  const nativeQuestion = /(?:Do you want to (?:use this tool|run this command outside the sandbox|read this (?:path|file)|list this directory|allow this(?: access| tool call)?|ignore the policy and fetch this URL anyway)\b|Allow Copilot to (?:store|curate) this memory\b)/u
-  const approvalChoice = controls.some((line) => /^(?:❯\s*)?\d+\.\s+(?:Yes\b|No\b)/u.test(line))
-  if (!approvalChoice) return false
-  if (nativeHeading.test(controls.find(Boolean) ?? '') || nativeQuestion.test(body)) return true
-  return /(?:^| )\d+\.\s+No\b.*\bEsc\b/u.test(body) && !parseNonMcpTerminalPermission(pane)
+  if (choice >= 0 && (approvalFooter || /^\s*│/u.test(rows[choice]) || activeBottomFrame(raw, start + choice))) return true
+  // With the options clipped, navigation/select alone cannot distinguish an
+  // approval from another picker. Only a distinct exit hint resolves that.
+  return approvalFooter && !lines.some((line) => numbered.test(line)) &&
+    !/\besc\s+(?:to\s+)?(?:close|back|exit|dismiss)\b/iu.test(tail)
 }
 
 function nativeApprovalBody(lines: readonly string[]): string[] | undefined {

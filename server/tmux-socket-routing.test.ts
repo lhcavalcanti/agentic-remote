@@ -230,12 +230,52 @@ it.each(['wrong path', 'different edit at the same path', 'literal trailing diff
   } finally { await service.stop() }
 })
 
-it.each([false, true])('does not send generic Escape into a clipped native approval (bottom border clipped: %s)', async (clipBorder) => {
+it.each(['closed frame', 'missing corner', 'wrapped footer', 'only controls', 'only footer'] as const)(
+  'does not send generic Escape into a clipped native approval (%s)', async (clip) => {
+    const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
+    const pane = terminalApprovalPane(fixture)
+    const rows = pane.split('\n')
+    let visible = pane.replace('· esc to cancel', '')
+    if (clip === 'missing corner') visible = visible.split('\n').slice(0, -1).join('\n')
+    if (clip === 'wrapped footer' || clip === 'only controls' || clip === 'only footer') {
+      visible = [
+        ...rows.slice(clip === 'only footer' ? -2 : clip === 'only controls' ? -5 : 0, -2),
+        '│ ↑/↓ to navigate · enter to select · esc to │',
+        '│ can',
+      ].join('\n')
+    }
+    const { controller, keys } = await fakePermission(visible)
+    await expect(controller.cancel('fixture')).rejects.toThrow(/answer it in the terminal/iu)
+    expect(await keys()).toEqual([])
+  },
+)
+
+it('keeps Stop working for a legacy shell approval with a file-operation title', async () => {
+  const fixture = terminalApprovalFixtures.find(({ name }) => name === 'sandbox command')!
+  const { controller, keys } = await fakePermission(terminalApprovalPane({
+    ...fixture,
+    heading: 'Update file',
+    body: ['printf fixture'],
+    question: 'Do you want to run this command?',
+    choices: ['Yes', 'No, and tell Copilot what to do differently'],
+  }))
+  await expect(controller.pendingPermission('fixture')).resolves.toMatchObject({ title: 'Update file' })
+  await expect(controller.cancel('fixture')).resolves.toBe(true)
+  expect(await keys()).toEqual([['Escape']])
+})
+
+it('dismisses the current non-approval overlay above an older approval frame', async () => {
   const fixture = terminalApprovalFixtures.find(({ name }) => name === 'URL policy')!
-  const clipped = terminalApprovalPane(fixture).replace('· esc to cancel', '')
-  const { controller, keys } = await fakePermission(clipBorder ? clipped.split('\n').slice(0, -1).join('\n') : clipped)
-  await expect(controller.cancel('fixture')).rejects.toThrow(/answer it in the terminal/iu)
-  expect(await keys()).toEqual([])
+  const { controller, keys } = await fakePermission([
+    terminalApprovalPane(fixture),
+    '╭─────────────────────────────────────╮',
+    '│ Select a model                      │',
+    '│ ❯ 1. Example model                  │',
+    '│ ↑/↓ navigate · enter select · esc back │',
+    '╰─────────────────────────────────────╯',
+  ].join('\n'))
+  await expect(controller.cancel('fixture')).resolves.toBe(true)
+  expect(await keys()).toEqual([['Escape']])
 })
 
 it('keeps native card text in the live snapshot only and the same ID when it clips', async () => {

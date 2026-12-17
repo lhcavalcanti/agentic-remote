@@ -111,7 +111,9 @@ export function sessionPresentation(
   online = true,
 ): SessionPresentation {
   // A pending answer wins even if a provider's passive status is stale.
-  const state: SessionState = session.pendingUserInput
+  const state: SessionState = session.pendingUserInput?.planApproval
+    ? 'permission'
+    : session.pendingUserInput
     ? 'question'
     : session.pendingPermission
       ? 'permission'

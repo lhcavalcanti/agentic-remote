@@ -2565,6 +2565,30 @@ describe('multi-node hub', () => {
     }
   })
 
+  it.each(['hub', 'node'] as const)('forwards a distinct plan action through the %s user-input route', async (role) => {
+    const service = new FakeSessionService(session('plan', 'Plan'))
+    const reply = vi.spyOn(service, 'replyUserInput')
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-plan-route'), logger: false, role, service,
+    })
+    const url = role === 'hub'
+      ? `/api/computers/${identity.info.id}/sessions/plan/user-input/sdk-plan%3Afixture`
+      : '/node-api/sessions/plan/user-input/sdk-plan%3Afixture'
+    const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    try {
+      const unknown = await app.inject({ method: 'POST', url, headers, payload: { action: 'accept', planAction: 'auto-approve' } })
+      expect(unknown.statusCode, unknown.body).toBe(400)
+      expect(reply).not.toHaveBeenCalled()
+      const response = await app.inject({ method: 'POST', url, headers, payload: { action: 'accept', planAction: 'exit_only' } })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(reply).toHaveBeenCalledExactlyOnceWith('plan', 'sdk-plan:fixture', {
+        action: 'accept', planAction: 'exit_only', answer: '', wasFreeform: false,
+      })
+    } finally {
+      await app.close()
+    }
+  })
+
   it('seats a fork in its parent’s existing category without removing the parent', async () => {
     const service = new FakeSessionService(session('parent', 'Original'))
     const { app, identity } = await buildApp({

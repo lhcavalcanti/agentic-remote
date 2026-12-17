@@ -37,6 +37,116 @@ import { PWA_UPDATE_EVENT } from '../src/pwa'
 test.use(uiContextOptions)
 
 for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  test.describe(`v2 plan approval ${name}`, () => {
+    test.use({ viewport, isMobile, hasTouch })
+    for (const provider of ['copilot', 'claude'] as const) {
+      test(`${provider} renders the owning plan and sends only the chosen decision`, async ({ page, baseURL }, testInfo) => {
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        session.title = 'Review the release index'
+        session.provider = provider
+        session.executionMode = 'sdk'
+        session.status = 'waiting'
+        session.pendingPermission = undefined
+        session.pendingUserInput = {
+          requestId: 'sdk-plan:synthetic', question: 'Plan approval', choices: [], allowFreeform: false,
+          planApproval: {
+            provider,
+            markdown: '### Keep release notes easy to find\n\nMake the release index easier to scan without moving or rewriting archived notes.\n\n' +
+              '1. **Group by release.** Add version headings to `docs/releases.md` and keep existing links.\n' +
+              '2. **Flag missing notes.** Show an explicit empty state instead of hiding an incomplete release.\n' +
+              '3. **Verify both layouts.** Run the link check and inspect the index at phone and desktop widths.\n\n' +
+              '**Out of scope**\n\nNo changes to release automation, permissions, or published notes.\n\n' +
+              '![](https://example.test/plan-preview.png)',
+            actions: provider === 'copilot' ? ['interactive', 'exit_only', 'autopilot', 'autopilot_fleet'] : ['approve_plan'],
+          },
+        }
+        const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state, knowledgeMode: 'hidden' })
+        let fetchedImage = false
+        await page.route('https://example.test/plan-preview.png', (route) => {
+          fetchedImage = true
+          return route.abort()
+        })
+        const replies: unknown[] = []
+        let refuse = () => {}
+        const waitForRefusal = new Promise<void>((resolve) => { refuse = resolve })
+        await page.route('**/user-input/*', async (route) => {
+          replies.push(route.request().postDataJSON())
+          if (provider === 'copilot' && replies.length === 1) {
+            await waitForRefusal
+            await route.fulfill({ status: 409, json: { message: 'Plan reply refused. Try again.' } })
+            return
+          }
+          session.pendingUserInput = undefined
+          session.status = 'running'
+          session.revision = (session.revision ?? 0) + 1
+          await route.fulfill({ json: { session } })
+        })
+        await page.goto(fixture.url)
+        const card = page.getByRole('region', { name: 'Plan approval', exact: true })
+        await expect(card.getByRole('heading', { name: 'Plan approval', exact: true })).toBeFocused()
+        const plan = card.getByRole('region', { name: 'Proposed plan' })
+        await expect(plan.getByText('Keep release notes easy to find')).toBeVisible()
+        await expect(plan.getByRole('listitem')).toHaveCount(3)
+        await expect(plan.locator('img')).toHaveCount(0)
+        await assertNoHorizontalOverflow(page)
+        if (hasTouch) {
+          expect(await plan.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
+            await plan.evaluate((element) => element.clientHeight),
+          )
+          expect((await card.getByRole('button', { name: 'Request changes' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        }
+        expect(replies).toEqual([])
+        if (provider === 'copilot') {
+          await expect(card.getByRole('button', { name: 'Start Autopilot', exact: true })).toBeHidden()
+          await expect(card.getByRole('button', { name: 'Approve plan', exact: true })).toHaveCount(0)
+        } else {
+          await expect(card.getByText('Autopilot options')).toHaveCount(0)
+          if (hasTouch) {
+            const approve = (await card.getByRole('button', { name: 'Approve plan', exact: true }).boundingBox())!
+            const changes = (await card.getByRole('button', { name: 'Request changes', exact: true }).boundingBox())!
+            expect(changes.y).toBe(approve.y)
+            expect(approve.height).toBeGreaterThanOrEqual(44)
+          }
+        }
+        await expect(card).toHaveScreenshot(`plan-approval-${provider}-${name}.png`, lockedScreenshot)
+        await testInfo.attach('synthetic plan approval', { body: await card.screenshot(), contentType: 'image/png' })
+        if (provider === 'copilot') {
+          await card.getByText('Autopilot options', { exact: true }).click()
+          await expect(card.getByRole('button', { name: 'Start Autopilot', exact: true })).toBeVisible()
+          expect(replies).toEqual([])
+          const exit = card.getByRole('button', { name: 'Exit plan only', exact: true })
+          await exit.press('Enter')
+          try {
+            await expect(exit).toBeDisabled()
+            await expect(exit).toBeFocused()
+            await exit.press('Enter')
+            expect(replies).toHaveLength(1)
+          } finally {
+            refuse()
+          }
+          await expect(exit).toBeEnabled()
+          await expect(exit).toBeFocused()
+          await exit.press('Enter')
+          expect(replies).toEqual(Array(2).fill({ action: 'accept', answer: '', wasFreeform: false, planAction: 'exit_only' }))
+        } else {
+          await card.getByRole('button', { name: 'Request changes', exact: true }).click()
+          const feedback = card.getByRole('textbox', { name: 'Feedback (optional)' })
+          await expect(feedback).toBeFocused()
+          await feedback.fill('Keep archived notes read-only.')
+          await card.getByRole('button', { name: 'Send change request' }).click()
+          expect(replies).toEqual([{ action: 'decline', answer: 'Keep archived notes read-only.', wasFreeform: false }])
+        }
+        await expect(card).toBeHidden()
+        expect(fetchedImage).toBe(false)
+        fixture.assertHealthy()
+      })
+    }
+  })
+}
+
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
   test.describe(`v2 MCP form ${name}`, () => {
     test.use({ viewport, isMobile, hasTouch })
 

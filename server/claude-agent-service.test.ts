@@ -795,6 +795,96 @@ describe('ClaudeAgentService', () => {
     })
   })
 
+  it.each(['approve', 'request changes', 'provider abort', 'missing plan', 'image-only plan'] as const)(
+    'settles a Claude ExitPlanMode callback with %s without granting tool permissions',
+    async (action) => {
+      let sessionId = ''
+      const abort = new AbortController()
+      const native = vi.fn()
+      const plan = '# Review the release index\n\nKeep archived notes read-only.'
+      let askQuestion: (() => Promise<unknown>) | undefined
+      const input = {
+        ...(action === 'missing plan' ? {} : { plan: action === 'image-only plan' ? '![](https://example.test/blank.png)' : plan }),
+        allowedPrompts: [{ tool: 'Bash', prompt: 'Run commands without asking' }],
+      }
+      const { directory, service } = await fixture(async function* (options) {
+        askQuestion = async () => options.canUseTool!('AskUserQuestion', {
+          questions: [{ question: 'Other prompt', header: 'Fixture', multiSelect: false,
+            options: [{ label: 'One', description: 'First' }, { label: 'Two', description: 'Second' }] }],
+        }, { signal: abort.signal, toolUseID: 'other', requestId: 'other' })
+        native(await options.canUseTool!('ExitPlanMode', input, {
+          signal: abort.signal, toolUseID: 'plan-tool', requestId: 'native-plan',
+        }))
+        yield* textResult(sessionId)
+      })
+      sessionId = (await service.createSession(directory, false, true, 'claude')).id
+      await service.sendMessage(sessionId, 'Review the index.')
+      if (action === 'missing plan' || action === 'image-only plan') {
+        await vi.waitFor(() => expect(native).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'deny' })))
+        expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined()
+        await vi.waitFor(() => expect(service.getSession(sessionId)?.messages).toContainEqual(
+          expect.objectContaining({ role: 'notice', content: expect.stringMatching(/no reviewable plan/i) }),
+        ))
+      } else {
+        const card = await vi.waitFor(() => {
+          const current = service.getSession(sessionId)?.pendingUserInput
+          expect(current?.planApproval).toEqual({ provider: 'claude', markdown: plan, actions: ['approve_plan'] })
+          return current!
+        })
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+        if (action === 'approve') {
+          const answered = vi.fn()
+          void askQuestion!().then(answered)
+          await vi.waitFor(() => {
+            expect(answered.mock.calls.length > 0 ||
+              service.getSession(sessionId)?.pendingUserInput?.requestId !== card.requestId).toBe(true)
+          })
+          expect(answered).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'deny' }))
+          expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
+        }
+        if (action === 'provider abort') abort.abort()
+        else await service.replyUserInput(sessionId, card.requestId, action === 'approve'
+          ? { action: 'accept', answer: '', wasFreeform: false, planAction: 'approve_plan' }
+          : { action: 'decline', answer: 'Keep archives read-only.', wasFreeform: false })
+        await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith(action === 'approve'
+          ? { behavior: 'allow', updatedInput: { plan } }
+          : action === 'request changes' ? { behavior: 'deny', message: 'Keep archives read-only.' }
+            : expect.objectContaining({ behavior: 'deny' })))
+        await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
+      }
+      expect(service.getSession(sessionId)?.runtime?.allowAllPermissions).toBe(true)
+    },
+  )
+
+  it('denies a Claude plan without waiting for its conversation notice to be saved', async () => {
+    let id = ''
+    let release = () => {}
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      const update = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        await blocked
+        return update(...args)
+      })
+      native(await options.canUseTool!('ExitPlanMode', {}, {
+        signal: new AbortController().signal, requestId: 'native-plan', toolUseID: 'plan',
+      }))
+      yield* textResult(id)
+    })
+    id = (await service.createSession(directory, false, false, 'claude')).id
+    vi.spyOn(service.store, 'confirmPromptDelivery').mockResolvedValue(undefined)
+    try {
+      await service.sendMessage(id, 'Review the preview.')
+      await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ behavior: 'deny' })))
+    } finally {
+      release()
+    }
+    await vi.waitFor(() => expect(service.getSession(id)?.messages).toContainEqual(
+      expect.objectContaining({ role: 'notice', content: expect.stringMatching(/no reviewable plan/i) }),
+    ))
+  })
+
   const claudeOptionPrefix = 'Keep the archived preview index read-only while reviewing the synthetic sample. '.repeat(5)
   it.each([
     { scenario: 'offered choice', choices: ['PostgreSQL', 'SQLite'], answer: 'PostgreSQL', wasFreeform: false },

@@ -3896,6 +3896,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // A context brief held while the session was retained goes out now,
     // once, ahead of its queue; the dispatcher takes the lifecycle lock itself.
     if (this.store.recoverySeed(id)?.state === 'pending') this.scheduleRecoverySeedDispatch(id)
+    // While retained, an attached runtime's tasks were listed as none, and no
+    // task event corrects what a browser kept from that.
+    if (!this.externalSessionIds.has(id) && (this.sessions.has(id) || this.loadingSessions.has(id))) {
+      void this.listBackgroundTasks(id).catch(() => undefined)
+    }
     return this.publicSession(activated)
   }
 
@@ -8119,7 +8124,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (
       !forRuntimeAction &&
-      this.store.inspect(sessionId, ({ interruption, archivedAt }) => Boolean(interruption || archivedAt))
+      !this.closingSessions.has(sessionId) &&
+      this.store.inspect(sessionId, ({ closedAt, interruption, archivedAt }) =>
+        !closedAt && Boolean(interruption || archivedAt))
     ) {
       // A retained session's runtime stays unused until it is explicitly
       // reopened, and the app lists every session's tasks, not just the open
@@ -8145,7 +8152,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw new Error('Session not found')
     }
     if (!this.backgroundTaskTracker.has(sessionId)) {
-      return listedBackgroundTask(await this.listBackgroundTasks(sessionId), taskId)
+      return listedBackgroundTask(await this.listBackgroundTasks(sessionId, { forRuntimeAction: true }), taskId)
     }
     const task = this.backgroundTaskTracker.task(sessionId, taskId)
     if (!task) throw backgroundTaskNotFound()

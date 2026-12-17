@@ -2542,7 +2542,17 @@ describe('AgentService deletion', () => {
     await service.store.update(created.id, retain)
     expect(service['sessions'].has(created.id)).toBe(true)
     const asked = vi.spyOn(client.session.rpc.tasks, 'list')
+    const published: unknown[] = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated' && event.sessionId === created.id) published.push(event)
+    })
+    const reopenFirst = {
+      statusCode: 409,
+      message: 'Reopen the retained session before using its provider runtime.',
+    }
 
+    // Reading one task with nothing listed yet would ask the runtime.
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
     // The browser lists every session's tasks, not just the open one's.
     await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
       supported: true,
@@ -2551,18 +2561,50 @@ describe('AgentService deletion', () => {
     })
     expect(asked).not.toHaveBeenCalled()
     // Using the runtime still takes an explicit reopen.
-    await expect(service.cancelBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject({
-      statusCode: 409,
-      message: 'Reopen the retained session before using its provider runtime.',
-    })
+    await expect(service.cancelBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
     expect(asked).not.toHaveBeenCalled()
 
     await service.activateSession(created.id)
+    // No task event corrects the empty list a browser kept, so Reopen does.
+    await vi.waitFor(() => expect(published.at(-1)).toMatchObject({
+      runningCount: 1,
+      tasks: [{ id: 'shell-task', status: 'running' }],
+    }))
     await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
       runningCount: 1,
       tasks: [{ id: 'shell-task', status: 'running' }],
     })
     expect(asked).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('keeps the close refusal for a retained SDK session that is closing or closed', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.update(created.id, (session) => {
+      session.interruption = { detectedAt: '2026-12-17T15:00:00.000Z', previousStatus: 'idle', cause: 'restart' }
+    })
+    const closedFirst = {
+      statusCode: 409,
+      message: 'Reopen the closed session before using its provider runtime.',
+    }
+
+    service['closingSessions'].add(created.id)
+    await expect(service.listBackgroundTasks(created.id)).rejects.toMatchObject(closedFirst)
+    service['closingSessions'].delete(created.id)
+    await service.store.update(created.id, (session) => {
+      session.closedAt = '2026-12-17T15:00:02.000Z'
+    })
+    await expect(service.listBackgroundTasks(created.id)).rejects.toMatchObject(closedFirst)
     await service.stop()
   })
 

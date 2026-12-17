@@ -456,8 +456,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   in order. A refresh MUST NOT
   keep a deleted archived session selected. Listing an SDK record's
   background tasks MUST NOT use its provider runtime before Reopen; the list
-  answers with no tasks instead of refusing, while cancelling a task still
-  requires Reopen.
+  answers with no tasks instead of refusing. Reading a task the list does not
+  hold, or cancelling one, still requires Reopen, and Reopen MUST list the
+  runtime's tasks again.
 - A node resync MUST NOT blank a transcript a browser already holds: roster
   summaries update metadata only. A cached session that reopened after the
   roster snapshot MUST stay listed.

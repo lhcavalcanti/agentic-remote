@@ -43,6 +43,7 @@ import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
+  readonly connection = {}
   planConnectionClosed = false
   _isDisconnected() { return this.planConnectionClosed }
 
@@ -270,6 +271,10 @@ class DeferredSession implements CopilotSessionLike {
 
 class FakeCopilotClient implements CopilotClientLike {
   readonly session = new DeferredSession()
+  readonly connection = this.session.connection
+  readonly cliProcess: { exitCode: number | null; signalCode: string | null } = { exitCode: null, signalCode: null }
+  connectionClosed = false
+  state = 'connected'
   getStatus?: () => Promise<GetStatusResponse>
   getAuthStatus?: () => Promise<GetAuthStatusResponse>
   nextSessionList?: Promise<SessionMetadata[]>
@@ -5294,7 +5299,7 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it.each(['transport closes', 'Stop with a blocked write'] as const)('settles Copilot plan approval when %s', async (scenario) => {
+  it.each(['transport closes', 'Stop with a blocked write', 'stdio exits while saving the reply', 'transport drains while saving the reply'] as const)('settles Copilot plan approval when %s', async (scenario) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -5317,7 +5322,7 @@ describe('AgentService deletion', () => {
       await expect(service.replyUserInput(id, card.requestId, {
         action: 'accept', answer: '', wasFreeform: false, planAction: 'interactive',
       })).rejects.toMatchObject({ statusCode: 409 })
-    } else {
+    } else if (scenario === 'Stop with a blocked write') {
       let release = () => {}
       const write = service.store.updateIf.bind(service.store)
       const wait = new Promise<void>((resolve) => { release = resolve })
@@ -5333,6 +5338,17 @@ describe('AgentService deletion', () => {
         release()
         await stopping
       }
+    } else {
+      const update = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        const saved = await update(...args)
+        if (scenario === 'stdio exits while saving the reply') client.cliProcess.exitCode = 0
+        else client.connectionClosed = true
+        return saved
+      })
+      await expect(service.replyUserInput(id, card.requestId, {
+        action: 'accept', answer: '', wasFreeform: false, planAction: 'interactive',
+      })).rejects.toMatchObject({ statusCode: 409 })
     }
     await expect(nativeReply).resolves.toEqual({ approved: false })
     await service.stop()

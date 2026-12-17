@@ -17,7 +17,11 @@ it('retains a linked image label and removes links that would be unnamed', () =>
   expect(container.querySelector('img')).toBeNull()
 })
 
-it.each(['<div>Hidden content</div>', '![Unreviewable image](https://example.test/plan.png)'])(
+it.each([
+  '<div>Hidden content</div>',
+  '![Unreviewable image](https://example.test/plan.png)',
+  '[^plan]\n\n[^plan]: ![Unreviewable image](https://example.test/plan.png)',
+])(
   'withholds decisions when Markdown has no visible plan text: %s',
   (markdown) => {
     render(<PlanApprovalCard plan={{ provider: 'copilot', markdown, actions: ['interactive', 'autopilot'] }} disabled={false} onReply={vi.fn()} />)
@@ -27,3 +31,12 @@ it.each(['<div>Hidden content</div>', '![Unreviewable image](https://example.tes
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   },
 )
+
+it('allows review when an authored footnote contains visible plan text', () => {
+  render(<PlanApprovalCard plan={{
+    provider: 'claude', actions: ['approve_plan'],
+    markdown: '[^plan]\n\n[^plan]: Keep the archive read-only.',
+  }} disabled={false} onReply={vi.fn()} />)
+  expect(screen.getByText('Keep the archive read-only.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Approve plan' })).toBeEnabled()
+})

@@ -62,6 +62,8 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           { name: 'label', title: 'Short label', type: 'string', required: true, minLength: 1, maxLength: 1 },
           { name: 'extras', title: 'Extras', type: 'array', required: false, minItems: 1,
             options: [{ value: 'notes', label: 'Notes' }] },
+          { name: 'tone', title: 'Preview tone', type: 'string', required: false, default: 'plain',
+            options: [{ value: 'plain', label: 'Plain' }, { value: 'detailed', label: 'Detailed' }] },
         ] },
       }
       const fixture = await setupWorkspaceFixture(page, {
@@ -95,6 +97,15 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       await card.getByRole('spinbutton', { name: 'Preview scale' }).fill('1.5')
       await card.getByRole('spinbutton', { name: 'Preview copies' }).fill('2')
       await card.getByRole('textbox', { name: 'Short label' }).fill('🙂')
+      const tone = card.getByRole('button', { name: 'Preview tone' })
+      await expect(tone).toHaveText('Plain')
+      await tone.press('Enter')
+      const toneMenu = card.getByRole('listbox', { name: 'Preview tone options' })
+      await expect(toneMenu).toBeFocused()
+      await toneMenu.press('ArrowUp')
+      await toneMenu.press('Enter')
+      await expect(tone).toBeFocused()
+      await expect(tone).toHaveText('Leave unanswered')
       await testInfo.attach('synthetic MCP form', { body: await card.screenshot(), contentType: 'image/png' })
       await card.getByRole('button', { name: 'Submit' }).click()
       await expect(card).toBeHidden()

@@ -8,6 +8,7 @@ import type {
   SDKMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { UserInputFieldValue } from '../shared/contracts.js'
 import {
   ClaudeAgentService,
   type ClaudeSdk,
@@ -1059,7 +1060,7 @@ describe('ClaudeAgentService', () => {
     }))
   })
 
-  it('lets a Claude MCP form be answered after omitting oversized defaults', async () => {
+  it('lets a Claude MCP form be answered after omitting oversized choices and defaults', async () => {
     let sessionId = ''
     const native = vi.fn()
     const oversized = '🙂'.repeat(10_001)
@@ -1067,9 +1068,10 @@ describe('ClaudeAgentService', () => {
       native(await options.onElicitation!({
         ...mcpFormRequest,
         requestedSchema: {
-          type: 'object', required: ['note', 'labels'], properties: {
+          type: 'object', required: ['note', 'labels', 'target'], properties: {
             note: { type: 'string', default: oversized },
-            labels: { type: 'array', default: [oversized], items: { type: 'string', enum: ['Preview'] } },
+            labels: { type: 'array', default: [oversized], items: { type: 'string', enum: [oversized, 'Preview'] } },
+            target: { type: 'string', default: oversized, enum: [oversized, 'Summary'] },
             format: { type: 'string', default: 'short' },
           },
         },
@@ -1084,12 +1086,44 @@ describe('ClaudeAgentService', () => {
     const card = service.getSession(sessionId)?.pendingUserInput
     expect(card?.form?.fields).toMatchObject([
       { name: 'note', required: true },
-      { name: 'labels', required: true },
+      { name: 'labels', required: true, options: [{ value: 'Preview' }] },
+      { name: 'target', required: true, options: [{ value: 'Summary' }] },
       { name: 'format', default: 'short' },
     ])
-    for (const field of card!.form!.fields.slice(0, 2)) expect(field).not.toHaveProperty('default')
-    const values = { note: 'Review the summary', labels: ['Preview'], format: 'short' }
+    for (const field of card!.form!.fields.slice(0, 3)) expect(field).not.toHaveProperty('default')
+    const values = { note: 'Review the summary', labels: ['Preview'], target: 'Summary', format: 'short' }
     await service.replyUserInput(sessionId, card!.requestId, { answer: '', wasFreeform: false, values })
+    await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, UserInputFieldValue>]>([
+    ['a hidden checklist default', {
+      labels: { type: 'array', maxItems: 1, default: [' Retired '], items: { type: 'string', enum: ['Preview'] } },
+    }, { labels: ['Preview'] }],
+    ['an invalid date default', {
+      start: { type: 'string', format: 'date', default: '2025-02-29' },
+      end: { type: 'string', format: 'date', default: '2024-02-29' },
+    }, { end: '2024-02-29' }],
+  ])('does not send %s that the Claude MCP control cannot display', async (_label, properties, values) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({
+        ...mcpFormRequest,
+        requestedSchema: { type: 'object', properties },
+      }, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    const card = await vi.waitFor(() => {
+      const current = service.getSession(sessionId)?.pendingUserInput
+      expect(current?.form?.fields).toHaveLength(Object.keys(properties).length)
+      return current!
+    })
+    expect(card.form!.fields[0]).not.toHaveProperty('default')
+    if ('end' in properties) expect(card.form!.fields[1]).toMatchObject({ default: '2024-02-29' })
+    await service.replyUserInput(sessionId, card.requestId, { answer: '', wasFreeform: false, values })
     await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
   })
 

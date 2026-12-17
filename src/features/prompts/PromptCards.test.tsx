@@ -217,4 +217,49 @@ describe('agent question Markdown', () => {
     fireEvent.click(submit)
     expect(onReply).toHaveBeenCalledExactlyOnceWith({ answer: '', values: { note: fits }, wasFreeform: false })
   })
+
+  it('blocks an MCP reply whose individually legal values exceed the JSON byte limit together', () => {
+    const onReply = vi.fn()
+    const text = '🙂'.repeat(10_000)
+    const fields = Array.from({ length: 27 }, (_, index) => ({
+      name: `note${index}`, title: `Note ${index}`, type: 'string' as const, required: true, default: text,
+    }))
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields },
+    }} disabled={false} onReply={onReply} />)
+
+    const submit = screen.getByRole('button', { name: 'Submit' })
+    const note = screen.getByRole('textbox', { name: 'Note 0' })
+    expect(submit).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(/answers are too large to send together/i)
+    fireEvent.submit(note.closest('form')!)
+    expect(onReply).not.toHaveBeenCalled()
+
+    fireEvent.change(note, { target: { value: 'Short note' } })
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({
+      answer: '', wasFreeform: false,
+      values: { ...Object.fromEntries(fields.map(({ name }) => [name, text])), note0: 'Short note' },
+    })
+  })
+
+  it('lets an optional MCP choice be cleared without sending an empty value', () => {
+    const onReply = vi.fn()
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields: [
+        { name: 'tone', title: 'Preview tone', type: 'string', required: false, default: 'light',
+          options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] },
+      ] },
+    }} disabled={false} onReply={onReply} />)
+    const choice = screen.getByRole('button', { name: 'Preview tone' })
+    expect(choice).toHaveTextContent('Light')
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByRole('option', { name: 'Dark' }))
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByRole('option', { name: 'Leave unanswered' }))
+    expect(choice).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({ answer: '', wasFreeform: false, values: {} })
+  })
 })

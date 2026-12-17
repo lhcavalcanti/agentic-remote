@@ -173,6 +173,7 @@ export interface PendingPermission {
 export type UserInputFieldValue = string | number | boolean | string[]
 export const USER_INPUT_ARRAY_LIMIT = 32
 export const USER_INPUT_TEXT_LIMIT = 20_000
+export const USER_INPUT_REPLY_BODY_LIMIT = 1024 * 1024
 
 export interface UserInputFieldOption {
   value: string

@@ -131,6 +131,12 @@ function supportedOptions(raw: Record<string, unknown>, options: UserInputField[
     : isRecord(entry) && hasOnlyKeys(entry, ['const', ...metadata]) && entry.const === options[index].value)
 }
 
+function validDateDefault(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
 /** Refuse MCP schemas whose constraints cannot be represented by the existing form. */
 export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | undefined {
   if (!isRecord(schema) || !isRecord(schema.properties)) return undefined
@@ -145,14 +151,8 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
   if (!form) return undefined
   for (const field of form.fields) {
     const raw = recordValue(properties[field.name])
-    const initial = field.default
     if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
         !hasOnlyKeys(raw, ['type', 'default', ...metadata, ...fieldRules[field.type]])) return undefined
-    if (field.options?.some(({ value }) => value.length > USER_INPUT_TEXT_LIMIT)) return undefined
-    if ((typeof initial === 'string' && initial.length > USER_INPUT_TEXT_LIMIT) ||
-        (Array.isArray(initial) && initial.some((value) => value.length > USER_INPUT_TEXT_LIMIT))) {
-      delete field.default
-    }
     if (field.type === 'string' && (
       (field.required && field.maxLength === 0) ||
       (field.minLength ?? 0) > USER_INPUT_TEXT_LIMIT ||
@@ -171,9 +171,24 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
       if (bound === undefined || (key !== 'minimum' && key !== 'maximum' &&
           (!Number.isSafeInteger(bound) || bound < 0))) return undefined
     }
-    if (field.type === 'array' && field.options) {
-      field.maxItems = Math.min(field.maxItems ?? USER_INPUT_ARRAY_LIMIT, USER_INPUT_ARRAY_LIMIT, field.options.length)
+    if (field.options) {
+      field.options = field.options.filter(({ value }) => value.length <= USER_INPUT_TEXT_LIMIT)
+      if (!field.options.length) return undefined
+    }
+    const optionValues = field.options && new Set(field.options.map(({ value }) => value))
+    const initial = field.default
+    if (typeof initial === 'string' && (
+      initial.length > USER_INPUT_TEXT_LIMIT ||
+      (optionValues ? !optionValues.has(initial) : field.format === 'date' && !validDateDefault(initial))
+    )) delete field.default
+    if (field.type === 'array' && optionValues) {
+      field.maxItems = Math.min(field.maxItems ?? USER_INPUT_ARRAY_LIMIT, USER_INPUT_ARRAY_LIMIT, optionValues.size)
       if ((field.minItems ?? 0) > field.maxItems) return undefined
+      if (Array.isArray(initial)) {
+        const selected = [...new Set(initial.filter((value) => optionValues.has(value)))]
+        if (selected.length > 0 && selected.length <= field.maxItems) field.default = selected
+        else delete field.default
+      }
     }
   }
   return form

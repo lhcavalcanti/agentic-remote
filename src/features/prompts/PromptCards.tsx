@@ -7,7 +7,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
 import { remarkSafeBreaks } from '../../remark-safe-breaks'
-import { USER_INPUT_TEXT_LIMIT } from '../../../shared/contracts'
+import { USER_INPUT_REPLY_BODY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../../../shared/contracts'
 import type {
   PendingPermission,
   PendingUserInput,
@@ -201,11 +201,14 @@ export function UserInputFieldControl({
     ? 'Shorten this answer to fit the reply limit.'
     : codePointLimits && field.type === 'string' ? characterLimitHint(field) : undefined
   const requiredMark = field.required ? ' *' : ''
-  const options = field.options || []
+  const clearableChoice = codePointLimits && field.type === 'string' && !field.required && Boolean(field.options?.length)
+  const options = clearableChoice
+    ? [{ value: '', label: 'Leave unanswered' }, ...(field.options ?? [])]
+    : field.options ?? []
   const selectedIndex =
     typeof value === 'string'
       ? options.findIndex((option) => option.value === value)
-      : -1
+      : clearableChoice ? 0 : -1
 
   useEffect(() => {
     if (menuOpen) {
@@ -228,7 +231,7 @@ export function UserInputFieldControl({
     if (!option) {
       return
     }
-    onChange(option.value)
+    onChange(clearableChoice && option.value === '' ? undefined : option.value)
     setMenuOpen(false)
     triggerRef.current?.focus()
   }
@@ -608,13 +611,14 @@ export function UserInputCard({
   const recipientId = useId()
 
   if (request.form) {
+    const { fields } = request.form
     const mcpServer = request.mcpServerName
     const submittedValue = (field: UserInputField) => {
       const value = values[field.name]
       return mcpServer && field.type === 'array' && !field.required && (field.minItems ?? 0) > 0 &&
         Array.isArray(value) && value.length === 0 ? undefined : value
     }
-    const canSubmit = request.form.fields.every((field) => {
+    const validFields = fields.every((field) => {
       const value = submittedValue(field)
       if (mcpServer && typeof value === 'string') {
         if (value.length > USER_INPUT_TEXT_LIMIT) return false
@@ -627,6 +631,18 @@ export function UserInputCard({
       }
       return !field.required || userInputFieldHasValue(field, value)
     })
+    const makeReply = (): UserInputReplyInput => {
+      const content: Record<string, UserInputFieldValue> = {}
+      for (const field of fields) {
+        const value = submittedValue(field)
+        if (value !== undefined) content[field.name] = value
+      }
+      return { answer: mcpServer ? '' : JSON.stringify(content), wasFreeform: false, values: content }
+    }
+    const mcpReply = mcpServer && validFields ? makeReply() : undefined
+    const oversized = mcpReply !== undefined &&
+      new TextEncoder().encode(JSON.stringify(mcpReply)).byteLength > USER_INPUT_REPLY_BODY_LIMIT
+    const canSubmit = validFields && !oversized
     return (
       <section className="user-input-card">
         <p className="eyebrow">Agent input</p>
@@ -670,18 +686,7 @@ export function UserInputCard({
             if (!canSubmit) {
               return
             }
-            const content: Record<string, UserInputFieldValue> = {}
-            for (const field of request.form?.fields || []) {
-              const value = submittedValue(field)
-              if (value !== undefined) {
-                content[field.name] = value
-              }
-            }
-            onReply({
-              answer: mcpServer ? '' : JSON.stringify(content),
-              wasFreeform: false,
-              values: content,
-            })
+            onReply(mcpReply ?? makeReply())
           }}
         >
           <p className="user-input-card__shortcut-hint">
@@ -689,7 +694,7 @@ export function UserInputCard({
             Esc cancel
           </p>
           <div className="user-input-card__fields">
-            {request.form.fields.map((field) => (
+            {fields.map((field) => (
               <UserInputFieldControl
                 codePointLimits={Boolean(mcpServer)}
                 disabled={disabled}
@@ -710,6 +715,11 @@ export function UserInputCard({
               />
             ))}
           </div>
+          {mcpServer ? (
+            <div role="status">
+              {oversized ? <p>Answers are too large to send together. Shorten text or leave optional fields blank.</p> : null}
+            </div>
+          ) : null}
           <div className="user-input-card__actions">
             <button
               className="primary-button"

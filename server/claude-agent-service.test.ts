@@ -917,6 +917,19 @@ describe('ClaudeAgentService', () => {
     },
   }
 
+  const minimumBodySchema = (tail: number, copies: Record<string, unknown>) => {
+    const notes = Array.from({ length: 52 }, (_, i) => `note${i}`)
+    return {
+      type: 'object',
+      required: [...notes, 'tail', 'copies'],
+      properties: {
+        ...Object.fromEntries(notes.map((name) => [name, { type: 'string', minLength: 20_000 }])),
+        tail: { type: 'string', minLength: tail },
+        copies,
+      },
+    }
+  }
+
   it.each(['accept', 'decline', 'cancel', 'provider abort', 'Stop', 'timeout', 'shutdown', 'failed clear'] as const)(
     'settles a Claude MCP form through %s without answering a different request',
     async (action) => {
@@ -1049,6 +1062,11 @@ describe('ClaudeAgentService', () => {
         type: 'string', minLength: 20_000,
       }])),
     } }],
+    ['a minimum reply one byte over the limit with a bounded integer', {
+      ...mcpFormRequest, requestedSchema: minimumBodySchema(7893, {
+        type: 'integer', minimum: 123_450, maximum: 123_499,
+      }),
+    }],
   ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
     let sessionId = ''
     const native = vi.fn()
@@ -1147,6 +1165,8 @@ describe('ClaudeAgentService', () => {
     ['date', '2025-02-29', '2024-02-29'],
     ['email', 'not-an-email', 'preview@example.test'],
     ['uri', 'relative/preview', 'urn:preview:summary'],
+    ['uri', 'https://example.test/%ZZ', 'https://example.test/a%20b'],
+    ['uri', 'https:example.test/preview', 'https://example.test/preview'],
   ])('rejects a malformed Claude MCP %s reply without clearing the card', async (format, invalid, valid) => {
     let sessionId = ''
     const native = vi.fn()
@@ -1173,6 +1193,45 @@ describe('ClaudeAgentService', () => {
     expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
     await service.replyUserInput(sessionId, card.requestId, { ...input, values: { value: valid } })
     await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: { value: valid } }))
+  })
+
+  it.each([
+    ['the tightest numeric reply fits the JSON body limit', minimumBodySchema(7895, {
+      type: 'number', minimum: 0.112345678901, maximum: 0.25,
+    }), undefined],
+    ['all choices on an optional field are unusable', {
+      type: 'object', required: ['note'], properties: {
+        note: { type: 'string' },
+        tone: { type: 'string', minLength: 2, enum: ['a'] },
+      },
+    }, [{ name: 'note' }]],
+    ['an email choice has a quoted local part', {
+      type: 'object', required: ['email'], properties: {
+        email: { type: 'string', format: 'email', enum: ['"a b"@example.test', 'preview@example.test'] },
+      },
+    }, [{ name: 'email', options: [{ value: '"a b"@example.test' }, { value: 'preview@example.test' }] }]],
+  ])('publishes a Claude MCP form when %s', async (_label, requestedSchema, fields) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({ ...mcpFormRequest, requestedSchema }, {
+        signal: new AbortController().signal, requestId: 'native-form',
+      }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    await vi.waitFor(() => {
+      expect(Boolean(service.getSession(sessionId)?.pendingUserInput) || native.mock.calls.length > 0).toBe(true)
+    })
+    const card = service.getSession(sessionId)?.pendingUserInput
+    expect(card).toBeDefined()
+    if (fields) expect(card!.form!.fields).toMatchObject(fields)
+    if ('email' in requestedSchema.properties) {
+      const values = { email: '"a b"@example.test' }
+      await service.replyUserInput(sessionId, card!.requestId, { answer: '', wasFreeform: false, values })
+      await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
+    }
   })
 
   it.each(['provider cancellation', 'duplicate reply'] as const)('settles a saved Claude MCP form correctly when it races a %s', async (race) => {

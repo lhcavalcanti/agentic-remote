@@ -132,19 +132,39 @@ function supportedOptions(raw: Record<string, unknown>, options: UserInputField[
     : isRecord(entry) && hasOnlyKeys(entry, ['const', ...metadata]) && entry.const === options[index].value)
 }
 
-function validMcpFormat(value: string, format: UserInputField['format']): boolean {
+function validMcpUri(value: string): boolean {
+  const uri = /^([a-z][a-z\d+.-]*):(?:\/\/([^/?#]*))?([^#]*)(?:#([^#]*))?$/i.exec(value)
+  if (!uri) return false
+  const [, scheme, authority, pathAndQuery, fragment = ''] = uri
+  const component = /^(?:[a-z\d._~!$&'()*+,;=:@/?-]|%[a-f\d]{2})*$/i
+  const authorityPattern = /^(?:(?:[a-z\d._~!$&'()*+,;=:-]|%[a-f\d]{2})*@)?(?:\[[a-f\d:.]+\]|(?:[a-z\d._~!$&'()*+,;=-]|%[a-f\d]{2})*)(?::\d*)?$/i
+  if (/^(?:https?|wss?|ftp)$/i.test(scheme) && !authority) return false
+  return component.test(pathAndQuery) && component.test(fragment) &&
+    (authority === undefined || authorityPattern.test(authority)) && URL.canParse(value)
+}
+
+function validMcpFormat(field: UserInputField, value: string): boolean {
+  const { format, options } = field
   if (format === 'date') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false
     const date = new Date(`${value}T00:00:00Z`)
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
   }
-  if (format === 'email') return value === value.trim() && z.regexes.html5Email.test(value)
-  if (format === 'uri') return !/[\p{White_Space}\p{Cc}]/u.test(value) && URL.canParse(value)
+  if (format === 'email') {
+    const at = value.lastIndexOf('@')
+    if (at < 1 || value !== value.trim()) return false
+    const local = value.slice(0, at)
+    if (options && /^"(?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\[\x20-\x7e])*"$/.test(local)) {
+      return z.regexes.html5Email.test(`a${value.slice(at)}`)
+    }
+    return z.regexes.html5Email.test(value) && !/(^\.|\.\.|\.$)/.test(local)
+  }
+  if (format === 'uri') return validMcpUri(value)
   return true
 }
 
 function usableMcpText(field: UserInputField, value: string): boolean {
-  if (value.length > USER_INPUT_TEXT_LIMIT || !validMcpFormat(value, field.format)) return false
+  if (value.length > USER_INPUT_TEXT_LIMIT || !validMcpFormat(field, value)) return false
   if (field.minLength === undefined && field.maxLength === undefined) return true
   const length = Array.from(value).length
   return length >= (field.minLength ?? 0) && length <= (field.maxLength ?? Infinity)
@@ -153,6 +173,34 @@ function usableMcpText(field: UserInputField, value: string): boolean {
 function minMcpTextLength(field: UserInputField): number {
   const formatLength = field.format === 'date' ? 10 : field.format === 'email' ? 3 : field.format === 'uri' ? 2 : 1
   return Math.max(field.minLength ?? 0, formatLength)
+}
+
+function minimumMcpNumberBytes(field: UserInputField): number {
+  const integer = field.type === 'integer'
+  const lower = integer ? Math.ceil(field.minimum ?? -Infinity) : field.minimum ?? -Infinity
+  const upper = integer ? Math.floor(field.maximum ?? Infinity) : field.maximum ?? Infinity
+  if (lower > upper) return Infinity
+  if (lower <= 0 && upper >= 0) return 1
+  const negative = upper < 0
+  const min = negative ? -upper : lower
+  const max = negative ? -lower : upper
+  const [mantissa, power] = min.toExponential().split('e')
+  const digits = mantissa.replace('.', '')
+  const exponent = Number(power)
+  let shortest = String(min).length
+
+  // At the first exponent, round up at each shorter precision. At higher exponents, a power of ten is cheapest.
+  for (let precision = 1; precision < digits.length && shortest > 1; precision++) {
+    const rounded = BigInt(digits.slice(0, precision)) + 1n
+    const candidate = Number(`${rounded}e${exponent - precision + 1}`)
+    if (candidate >= min && candidate <= max) shortest = Math.min(shortest, String(candidate).length)
+  }
+  for (let power = exponent + 1; power <= 308 && shortest > 1; power++) {
+    const candidate = Number(`1e${power}`)
+    if (candidate > max) break
+    shortest = Math.min(shortest, String(candidate).length)
+  }
+  return shortest + (negative ? 1 : 0)
 }
 
 function minimumMcpValueBytes(field: UserInputField): number | undefined {
@@ -171,7 +219,7 @@ function minimumMcpValueBytes(field: UserInputField): number | undefined {
     )
     return 2 + minMcpTextLength(field)
   }
-  return 1
+  return minimumMcpNumberBytes(field)
 }
 
 function minimumMcpReplyFits(form: UserInputForm): boolean {
@@ -199,6 +247,7 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
           Object.hasOwn(properties, name))))) return undefined
   const form = userInputFormFromSchema(schema)
   if (!form) return undefined
+  const fields: UserInputField[] = []
   for (const field of form.fields) {
     const raw = recordValue(properties[field.name])
     if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
@@ -223,7 +272,10 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
     }
     if (field.options) {
       field.options = field.options.filter(({ value }) => usableMcpText(field, value))
-      if (!field.options.length) return undefined
+      if (!field.options.length) {
+        if (field.required) return undefined
+        continue
+      }
     } else if (field.type === 'string' && field.required && (
       minMcpTextLength(field) > (field.maxLength ?? Infinity) ||
       (field.format === 'date' && minMcpTextLength(field) > 10)
@@ -237,15 +289,19 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
     )) delete field.default
     if (field.type === 'array' && optionValues) {
       field.maxItems = Math.min(field.maxItems ?? USER_INPUT_ARRAY_LIMIT, USER_INPUT_ARRAY_LIMIT, optionValues.size)
-      if ((field.minItems ?? 0) > field.maxItems) return undefined
+      if ((field.minItems ?? 0) > field.maxItems) {
+        if (field.required) return undefined
+        continue
+      }
       if (Array.isArray(initial)) {
         const selected = [...new Set(initial.filter((value) => optionValues.has(value)))]
         if (selected.length > 0 && selected.length <= field.maxItems) field.default = selected
         else delete field.default
       }
     }
+    fields.push(field)
   }
-  return minimumMcpReplyFits(form) ? form : undefined
+  return minimumMcpReplyFits({ fields }) ? { fields } : undefined
 }
 
 export function validateUserInputForm(
@@ -268,7 +324,7 @@ export function validateUserInputForm(
     const invalid = () => new Error(`Invalid value for elicitation field: ${field.title}`)
     if (field.type === 'string') {
       if (typeof value !== 'string' || (options && !options.has(value))) throw invalid()
-      if (mcp && (value.length > USER_INPUT_TEXT_LIMIT || !validMcpFormat(value, field.format))) throw invalid()
+      if (mcp && (value.length > USER_INPUT_TEXT_LIMIT || !validMcpFormat(field, value))) throw invalid()
       const length = mcp ? Array.from(value).length : value.length
       if (field.minLength !== undefined && length < field.minLength) throw new Error(`Elicitation field is too short: ${field.title}`)
       if (field.maxLength !== undefined && length > field.maxLength) throw new Error(`Elicitation field is too long: ${field.title}`)

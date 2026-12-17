@@ -1230,7 +1230,7 @@ export class TmuxTerminalSessionController
       if (!outline) return undefined
       const completedRepaint = frame && [...completedInLatestTurn].some(([id, completed]) => {
         const bound = sameOwner && previous.request.id === id ? previous : undefined
-        return bound?.frameId === frame.id || matchTerminalPlanContent(frame, completed ?? bound?.request)
+        return bound?.frameId === frame.id || matchesCompletedTerminalPlan(frame, completed ?? bound?.request)
       })
       if (completedRepaint ||
           (terminalEnded && sameOwner && !previous.cleared && previous.frameId === frame?.id)) return undefined
@@ -5550,13 +5550,31 @@ function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<type
 }
 
 function matchTerminalPlan(frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest) {
-  return frame.guard ? matchTerminalPlanContent(frame, request) : undefined
+  if (!frame.guard || !frame.markdown || frame.markdown !== request.markdown.trimEnd()) return undefined
+  return terminalPlanMenuActions(frame, request)
 }
 
-function matchTerminalPlanContent(
+function matchesCompletedTerminalPlan(
   frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest | undefined,
 ) {
-  if (!request || !frame.completeChoices || !frame.markdown || frame.markdown !== request.markdown.trimEnd()) return undefined
+  if (!request || !frame.markdown || !terminalPlanMenuActions(frame, request)) return false
+  // Only completion can use a reflowed match; sending a key requires exact Markdown.
+  const markdown = request.markdown.trimEnd()
+  let offset = 0
+  for (const row of frame.markdown.split('\n')) {
+    if (!markdown.startsWith(row, offset)) return false
+    offset += row.length
+    while (markdown[offset] === ' ') offset += 1
+    if (markdown[offset] === '\n') offset += 1
+    else if (!row) return false
+  }
+  return offset === markdown.length
+}
+
+function terminalPlanMenuActions(
+  frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest,
+) {
+  if (!frame.completeChoices) return undefined
   const actions: TerminalPlanAction[] = []
   const labels: NonNullable<PlanApproval['nativeLabels']> = {}
   for (const { label } of frame.choices) {

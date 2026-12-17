@@ -167,15 +167,15 @@ function fakePermissionService(root: string, controller: TmuxTerminalSessionCont
 }
 
 const reviewPlan = '# Review the release index\nKeep archived notes read-only.'
-const terminalPlanPane = (plan = reviewPlan, selected = 1) => [
-  '╭' + '─'.repeat(106) + '╮',
+const terminalPlanPane = (plan = reviewPlan, selected = 1, width = 104) => [
+  '╭' + '─'.repeat(width + 2) + '╮',
   ...[
     'Plan approval', ...plan.split('\n'),
     `${selected === 1 ? '❯' : ' '} 1. Exit plan only`,
     `${selected === 2 ? '❯' : ' '} 2. Accept plan and continue in Autopilot execution mode`,
     '↑/↓ to navigate · enter to select · esc to cancel',
-  ].map((line) => `│ ${line.padEnd(104)} │`),
-  '╰' + '─'.repeat(106) + '╯',
+  ].map((line) => `│ ${line.padEnd(width)} │`),
+  '╰' + '─'.repeat(width + 2) + '╯',
 ].join('\n')
 const planRequested = (requestId = 'native-plan', planContent = reviewPlan): SessionEvent => ({
   type: 'exit_plan_mode.requested', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
@@ -330,6 +330,35 @@ it('does not restore a completed native plan menu when the hub has no in-memory 
   const service = fakePermissionService(roots.at(-1)!, controller, id, events)
   try {
     await service.start()
+    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
+
+it.each(['words', 'long token'] as const)('clears a completed terminal plan after a resize wraps %s', async (wrap) => {
+  const title = '# Review archive references'
+  const line = wrap === 'words'
+    ? 'Keep archived notes read-only. '.repeat(4).trimEnd()
+    : `ArchiveReference-${'x'.repeat(100)}`
+  const markdown = `${title}\n${line}`
+  const { controller, setPane, keys } = await fakePermission(terminalPlanPane(markdown, 1, 140))
+  const id = randomUUID()
+  const events = [planRequested('native-plan', markdown)]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
+    const split = wrap === 'words' ? line.lastIndexOf(' ', 80) : 80
+    const wrapped = `${title}\n${line.slice(0, split)}\n${line.slice(split).trimStart()}`
+    await setPane(terminalPlanPane(wrapped, 1, 80))
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput?.planApproval).toMatchObject({
+      terminalState: 'review-in-terminal', actions: [],
+    })
+    events.push(planCompleted('native-plan'))
+    await service.refreshTranscripts()
     expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
     expect(await keys()).toEqual([])
   } finally {

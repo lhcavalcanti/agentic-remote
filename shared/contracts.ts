@@ -170,6 +170,7 @@ export interface PendingPermission {
 }
 
 export type UserInputFieldValue = string | number | boolean | string[]
+export const USER_INPUT_ARRAY_LIMIT = 32
 
 export interface UserInputFieldOption {
   value: string
@@ -204,6 +205,7 @@ export interface PendingUserInput {
   allowFreeform: boolean
   multiSelect?: boolean
   form?: UserInputForm
+  mcpServerName?: string
   stale?: boolean
 }
 

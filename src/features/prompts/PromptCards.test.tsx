@@ -114,4 +114,42 @@ describe('agent question Markdown', () => {
     expect(container.querySelector('a')?.getAttribute('href')).not.toMatch(/^javascript:/i)
     expect(container.querySelector('strong')).toHaveTextContent('Readable')
   })
+
+  it('identifies the MCP recipient without loading images in its Markdown', () => {
+    const { container } = render(<UserInputCard request={{
+      ...request,
+      mcpServerName: 'preview-index',
+      question: 'Choose a preview.\n\n![remote pixel](https://example.test/preview.png)\n\n**Read only**',
+      form: { fields: [] },
+    }} disabled={false} onReply={vi.fn()} />)
+    expect(screen.getByText('preview-index')).toBeVisible()
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('Read only')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Submit' }).closest('form')).toHaveAccessibleDescription(
+      'Answers are sent to MCP server preview-index.',
+    )
+  })
+
+  it('submits a fractional MCP number and one Unicode character, omitting an untouched optional checklist', () => {
+    const onReply = vi.fn()
+    render(<UserInputCard request={{
+      ...request, mcpServerName: 'preview-index', form: { fields: [
+        { name: 'factor', title: 'Preview scale', type: 'number', required: true },
+        { name: 'label', title: 'Short label', type: 'string', required: true, minLength: 1, maxLength: 1 },
+        { name: 'extras', title: 'Extras', type: 'array', required: false, minItems: 1,
+          options: [{ value: 'notes', label: 'Notes' }] },
+      ] },
+    }} disabled={false} onReply={onReply} />)
+    const factor = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Preview scale' })
+    const label = screen.getByRole('textbox', { name: 'Short label' })
+    fireEvent.change(factor, { target: { value: '1.5' } })
+    fireEvent.change(label, { target: { value: '🙂' } })
+    expect(factor.validity.stepMismatch).toBe(false)
+    expect(label).not.toHaveAttribute('maxlength')
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onReply).toHaveBeenCalledExactlyOnceWith({
+      answer: '{"factor":1.5,"label":"🙂"}',
+      values: { factor: 1.5, label: '🙂' }, wasFreeform: false,
+    })
+  })
 })

@@ -4596,6 +4596,17 @@ button {
   margin-top: 14px;
 }
 
+.user-input-card__recipient {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.user-input-card__recipient strong {
+  color: var(--text);
+}
+
 .user-input-card__options {
   display: flex;
   flex-direction: column;

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronDown, Shield } from 'lucide-react'
 import type { Root } from 'mdast'
@@ -130,11 +130,13 @@ export function UserInputFieldControl({
   value,
   disabled,
   onChange,
+  codePointLimits = false,
 }: {
   field: UserInputField
   value: UserInputFieldValue | undefined
   disabled: boolean
   onChange: (value: UserInputFieldValue | undefined) => void
+  codePointLimits?: boolean
 }) {
   const [optionIndex, setOptionIndex] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -207,6 +209,7 @@ export function UserInputFieldControl({
 
   function toggleOption(option: string) {
     const selected = Array.isArray(value) ? value : []
+    if (!selected.includes(option) && field.maxItems !== undefined && selected.length >= field.maxItems) return
     onChange(
       selected.includes(option)
         ? selected.filter((entry) => entry !== option)
@@ -339,14 +342,9 @@ export function UserInputFieldControl({
             >
               <input
                 checked={selected.includes(option.value)}
-                disabled={disabled}
-                onChange={(event) =>
-                  onChange(
-                    event.target.checked
-                      ? [...selected, option.value]
-                      : selected.filter((entry) => entry !== option.value),
-                  )
-                }
+                disabled={disabled || (field.maxItems !== undefined &&
+                  selected.length >= field.maxItems && !selected.includes(option.value))}
+                onChange={() => toggleOption(option.value)}
                 type="checkbox"
               />
               <span>{option.label}</span>
@@ -449,9 +447,9 @@ export function UserInputFieldControl({
         aria-label={field.title}
         disabled={disabled}
         max={field.maximum}
-        maxLength={field.maxLength}
+        maxLength={codePointLimits ? undefined : field.maxLength}
         min={field.minimum}
-        minLength={field.minLength}
+        minLength={codePointLimits ? undefined : field.minLength}
         onChange={(event) => {
           const next = event.target.value
           if (!next) {
@@ -472,7 +470,7 @@ export function UserInputFieldControl({
         }}
         placeholder={field.type === 'array' ? 'value 1, value 2' : undefined}
         required={field.required}
-        step={field.type === 'integer' ? 1 : undefined}
+        step={field.type === 'integer' ? 1 : field.type === 'number' ? 'any' : undefined}
         type={inputType}
         value={inputValue}
       />
@@ -489,10 +487,18 @@ function singleParagraphQuestionHeading() {
   }
 }
 
-const UserInputQuestion = memo(function UserInputQuestion({ question }: { question: string }) {
+const UserInputQuestion = memo(function UserInputQuestion({
+  question, blockImages = false,
+}: {
+  question: string
+  blockImages?: boolean
+}) {
   return (
     <div className="user-input-card__question markdown-body">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkSafeBreaks, singleParagraphQuestionHeading]}>
+      <ReactMarkdown
+        disallowedElements={blockImages ? ['img'] : undefined}
+        remarkPlugins={[remarkGfm, remarkSafeBreaks, singleParagraphQuestionHeading]}
+      >
         {question}
       </ReactMarkdown>
     </div>
@@ -513,17 +519,37 @@ export function UserInputCard({
   const [values, setValues] = useState<Record<string, UserInputFieldValue>>(
     () => initialUserInputValues(request.form),
   )
+  const recipientId = useId()
 
   if (request.form) {
-    const canSubmit = request.form.fields.every(
-      (field) =>
-        !field.required || userInputFieldHasValue(field, values[field.name]),
-    )
+    const mcpServer = request.mcpServerName
+    const submittedValue = (field: UserInputField) => {
+      const value = values[field.name]
+      return mcpServer && field.type === 'array' && !field.required && (field.minItems ?? 0) > 0 &&
+        Array.isArray(value) && value.length === 0 ? undefined : value
+    }
+    const canSubmit = request.form.fields.every((field) => {
+      const value = submittedValue(field)
+      if (mcpServer && typeof value === 'string') {
+        const length = Array.from(value).length
+        if (length < (field.minLength ?? 0) || length > (field.maxLength ?? Infinity)) return false
+      }
+      if (mcpServer && Array.isArray(value)) {
+        return value.length >= (field.minItems ?? 0) && value.length <= (field.maxItems ?? Infinity)
+      }
+      return !field.required || userInputFieldHasValue(field, value)
+    })
     return (
       <section className="user-input-card">
         <p className="eyebrow">Agent input</p>
-        <UserInputQuestion question={request.question} />
+        <UserInputQuestion question={request.question} blockImages={Boolean(mcpServer)} />
+        {mcpServer ? (
+          <p id={recipientId} className="user-input-card__recipient">
+            Answers are sent to MCP server <strong>{mcpServer}</strong>.
+          </p>
+        ) : null}
         <form
+          aria-describedby={mcpServer ? recipientId : undefined}
           aria-keyshortcuts="Control+Enter Enter Escape"
           className="user-input-card__structured-form"
           onKeyDown={(event) => {
@@ -558,7 +584,7 @@ export function UserInputCard({
             }
             const content: Record<string, UserInputFieldValue> = {}
             for (const field of request.form?.fields || []) {
-              const value = values[field.name]
+              const value = submittedValue(field)
               if (value !== undefined) {
                 content[field.name] = value
               }
@@ -577,6 +603,7 @@ export function UserInputCard({
           <div className="user-input-card__fields">
             {request.form.fields.map((field) => (
               <UserInputFieldControl
+                codePointLimits={Boolean(mcpServer)}
                 disabled={disabled}
                 field={field}
                 key={field.name}

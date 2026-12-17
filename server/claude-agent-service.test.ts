@@ -910,8 +910,9 @@ describe('ClaudeAgentService', () => {
       properties: {
         target: { type: 'string', title: 'Preview', enum: ['Graphite', 'Light'] },
         includeNotes: { type: 'boolean', title: 'Include notes' },
+        label: { type: 'string', title: 'Short label', minLength: 1, maxLength: 1 },
       },
-      required: ['target', 'includeNotes'],
+      required: ['target', 'includeNotes', 'label'],
     },
   }
 
@@ -938,10 +939,11 @@ describe('ClaudeAgentService', () => {
         const card = await vi.waitFor(() => {
           const current = service.getSession(sessionId)
           expect(current?.pendingUserInput).toMatchObject({
-            question: mcpFormRequest.message, allowFreeform: false,
+            question: mcpFormRequest.message, allowFreeform: false, mcpServerName: 'preview-index',
             form: { fields: [
               { name: 'target', required: true, options: [{ value: 'Graphite' }, { value: 'Light' }] },
               { name: 'includeNotes', required: true, type: 'boolean' },
+              { name: 'label', required: true, type: 'string', maxLength: 1 },
             ] },
           })
           expect(current?.status).toBe('waiting')
@@ -949,7 +951,7 @@ describe('ClaudeAgentService', () => {
         })
         expect(service.listSessions().find(({ id }) => id === sessionId)?.pendingUserInput).toEqual(card)
         expect(service.getSession(sessionId)?.messages.find(({ role }) => role === 'user')?.deliveryConfirmed).toBe(true)
-        const reply = { answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false } }
+        const reply = { answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false, label: '🙂' } }
         await expect(service.replyUserInput(other, card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
         await expect(service.replyUserInput(sessionId, 'native-form', reply)).rejects.toThrow('no longer pending')
         expect(native).not.toHaveBeenCalled()
@@ -1004,6 +1006,20 @@ describe('ClaudeAgentService', () => {
     ['a field rule the card cannot enforce', { ...mcpFormRequest, requestedSchema: {
       type: 'object', properties: { target: { type: 'string', pattern: '^preview-' } },
     } }],
+    ['a date-time without a time-zone control', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: { start: { type: 'string', format: 'date-time' } },
+    } }],
+    ['a checklist without offered choices', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } } },
+    } }],
+    ['a checklist exceeding the reply API limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['targets'], properties: {
+        targets: { type: 'array', minItems: 33, items: { type: 'string', enum: Array.from({ length: 33 }, (_, i) => `Preview ${i}`) } },
+      },
+    } }],
+    ['an empty field key', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: [''], properties: { '': { type: 'string', title: 'Unnamed' } },
+    } }],
   ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
     let sessionId = ''
     const native = vi.fn()
@@ -1054,7 +1070,7 @@ describe('ClaudeAgentService', () => {
         return updated
       })
       const input = {
-        answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false },
+        answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false, label: 'x' },
       }
       const reply = service.replyUserInput(sessionId, card.requestId, input).catch((error: unknown) => error)
       await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
@@ -1076,6 +1092,47 @@ describe('ClaudeAgentService', () => {
     } finally {
       finishWrite()
       finishTurn()
+    }
+  })
+
+  it('publishes the next Claude MCP form after an aborted card clears', async () => {
+    const first = new AbortController()
+    let sessionId = ''
+    let finishWrite = () => {}
+    const held = new Promise<void>((resolve) => { finishWrite = resolve })
+    const replies = vi.fn()
+    const next = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      replies(await options.onElicitation!(mcpFormRequest, { signal: first.signal, requestId: 'native-form' }))
+      next()
+      replies(await options.onElicitation!({ ...mcpFormRequest, message: 'Select the next preview.' }, {
+        signal: new AbortController().signal, requestId: 'another-native-form',
+      }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    try {
+      await service.sendMessage(sessionId, 'Review the samples.')
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined())
+      const oldId = service.getSession(sessionId)!.pendingUserInput!.requestId
+      const update = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        await held
+        return update(...args)
+      })
+      first.abort()
+      await vi.waitFor(() => expect(next).toHaveBeenCalledOnce())
+      expect(service.getSession(sessionId)?.pendingUserInput?.requestId).toBe(oldId)
+      expect(replies.mock.calls).toEqual([[{ action: 'decline' }]])
+      finishWrite()
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput?.question).toBe('Select the next preview.'))
+      const requestId = service.getSession(sessionId)!.pendingUserInput!.requestId
+      expect(requestId).not.toBe(oldId)
+      await service.replyUserInput(sessionId, requestId, { action: 'decline', answer: '', wasFreeform: false })
+      await waitForIdle(service, sessionId)
+      expect(replies.mock.calls).toEqual([[{ action: 'decline' }], [{ action: 'decline' }]])
+    } finally {
+      finishWrite()
     }
   })
 

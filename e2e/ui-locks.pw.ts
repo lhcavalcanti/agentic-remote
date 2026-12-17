@@ -36,6 +36,66 @@ import { PWA_UPDATE_EVENT } from '../src/pwa'
 
 test.use(uiContextOptions)
 
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  test.describe(`v2 MCP form ${name}`, () => {
+    test.use({ viewport, isMobile, hasTouch })
+
+    test('names the recipient and accepts a fractional answer without fetching an image', async ({ page, baseURL }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+      const recipient = 'preview-index-' + 'synthetic'.repeat(10)
+      session.provider = 'claude'
+      session.executionMode = 'sdk'
+      session.status = 'waiting'
+      session.pendingUserInput = {
+        requestId: 'fixture-mcp-form',
+        mcpServerName: recipient,
+        question: 'Choose a preview scale.\n\n![Remote image](https://example.test/fixture-mcp.png)',
+        choices: [],
+        allowFreeform: false,
+        form: { fields: [
+          { name: 'factor', title: 'Preview scale', type: 'number', required: true },
+          { name: 'label', title: 'Short label', type: 'string', required: true, minLength: 1, maxLength: 1 },
+          { name: 'extras', title: 'Extras', type: 'array', required: false, minItems: 1,
+            options: [{ value: 'notes', label: 'Notes' }] },
+        ] },
+      }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, knowledgeMode: 'hidden',
+      })
+      let fetchedImage = false
+      await page.route('https://example.test/fixture-mcp.png', (route) => {
+        fetchedImage = true
+        return route.abort()
+      })
+      await page.route('**/user-input/fixture-mcp-form', async (route) => {
+        expect(route.request().method()).toBe('POST')
+        expect(route.request().postDataJSON()).toEqual({
+          answer: '{"factor":1.5,"label":"🙂"}',
+          wasFreeform: false, values: { factor: 1.5, label: '🙂' },
+        })
+        session.pendingUserInput = undefined
+        session.status = 'running'
+        session.revision = (session.revision ?? 0) + 1
+        await route.fulfill({ json: { session } })
+      })
+      await page.goto(fixture.url)
+      const card = page.locator('.user-input-card')
+      await expect(card.getByText(recipient, { exact: true })).toBeVisible()
+      await expect(card.getByRole('img')).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+      await card.getByRole('spinbutton', { name: 'Preview scale' }).fill('1.5')
+      await card.getByRole('textbox', { name: 'Short label' }).fill('🙂')
+      await testInfo.attach('synthetic MCP form', { body: await card.screenshot(), contentType: 'image/png' })
+      await card.getByRole('button', { name: 'Submit' }).click()
+      await expect(card).toBeHidden()
+      expect(fetchedImage).toBe(false)
+      fixture.assertHealthy()
+    })
+  })
+}
+
 const lockedScreenshot = {
   // Rounded-corner compositing can vary by one RGB level in Chromium.
   animations: 'disabled', caret: 'hide', maxDiffPixels: 0, threshold: 0.01,

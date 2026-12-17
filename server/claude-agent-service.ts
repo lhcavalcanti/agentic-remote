@@ -210,6 +210,7 @@ interface PendingClaudeElicitation {
   form: UserInputForm
   signal: AbortSignal
   expiresAt: number
+  publishing?: boolean
   replying?: boolean
   finish: (result: ElicitationResult) => boolean
 }
@@ -305,6 +306,7 @@ export class ClaudeAgentService
   private readonly permissions = new Map<string, PendingClaudePermission>()
   private readonly userInputs = new Map<string, PendingClaudeInput>()
   private readonly elicitations = new Map<string, PendingClaudeElicitation>()
+  private readonly elicitationClears = new Map<string, Promise<void>>()
   private readonly pendingReplies = new Map<string, PendingClaudeReply>()
   private stopped = false
   private stopTask?: Promise<void>
@@ -2327,13 +2329,16 @@ export class ClaudeAgentService
       return Promise.resolve({ action: 'decline' })
     }
     const stored = this.store.get(sessionId)
-    if (!stored || stored.pendingUserInput || stored.launchStopping) {
+    const clearing = this.elicitationClears.get(sessionId)
+    if (!stored || (stored.pendingUserInput && !clearing) || stored.launchStopping) {
       return Promise.resolve({ action: 'decline' })
     }
     const question = typeof request.message === 'string' ? request.message.trim() : ''
+    const mcpServerName = typeof request.serverName === 'string' ? request.serverName.trim() : ''
     const form = request.mode === undefined || request.mode === 'form'
       ? mcpUserInputFormFromSchema(request.requestedSchema) : undefined
-    if (!question || !form) {
+    if (!question || !form || !mcpServerName || mcpServerName.length > 200 ||
+        /[\p{Cc}\p{Bidi_Control}]/u.test(mcpServerName)) {
       this.publishError(sessionId, new Error('Claude requested unsupported MCP elicitation. The request was declined.'))
       return Promise.resolve({ action: 'decline' })
     }
@@ -2357,18 +2362,27 @@ export class ClaudeAgentService
       }
       this.elicitations.set(sessionId, pending)
       signal.addEventListener('abort', expire, { once: true })
-      const card: PendingUserInput = { requestId, question, form, choices: [], allowFreeform: false }
-      void this.store.updateIf(sessionId, (session) => {
-        if (!this.ownsElicitation(sessionId, pending) || session.pendingUserInput ||
-            session.closedAt || session.interruption || session.archivedAt || session.launchStopping) return false
-        session.pendingUserInput = card
-        session.status = 'waiting'
-        session.activity = session.pendingPermission?.title || question
-        return true
-      }).then((updated) => {
+      const card: PendingUserInput = { requestId, question, mcpServerName, form, choices: [], allowFreeform: false }
+      const publishCard = async () => {
+        if (!this.ownsElicitation(sessionId, pending)) {
+          expire()
+          return
+        }
+        pending.publishing = true
+        const updated = await this.store.updateIf(sessionId, (session) => {
+          if (!this.ownsElicitation(sessionId, pending) || session.pendingUserInput ||
+              session.closedAt || session.interruption || session.archivedAt || session.launchStopping) return false
+          session.pendingUserInput = card
+          session.status = 'waiting'
+          session.activity = session.pendingPermission?.title || question
+          return true
+        })
         if (!updated || !this.ownsElicitation(sessionId, pending)) expire()
         else this.publish(updated)
-      }).catch((error: unknown) => {
+      }
+      // The SDK can ask again as soon as the old callback declines, before
+      // the previous card's guarded clear has reached durable storage.
+      void (clearing ? clearing.then(publishCard) : publishCard()).catch((error: unknown) => {
         expire()
         this.publishError(sessionId, error)
       })
@@ -2397,16 +2411,20 @@ export class ClaudeAgentService
   }
 
   private declineElicitation(sessionId: string, pending: PendingClaudeElicitation): void {
-    if (!pending.finish({ action: 'decline' })) return
+    if (!pending.finish({ action: 'decline' }) || !pending.publishing) return
     const clear = () => this.clearElicitation(sessionId, pending)
     const write = this.stopped ? clear() : retryPromptSettlement(
       () => !this.stopped && !this.deletingSessions.has(sessionId) && this.store.has(sessionId),
       clear,
       (error) => this.publishError(sessionId, error),
     )
-    void write.then((updated) => {
+    const clearing = write.then((updated) => {
       if (updated && !this.deletingSessions.has(sessionId)) this.publish(updated)
     }).catch((error: unknown) => this.publishError(sessionId, error))
+    this.elicitationClears.set(sessionId, clearing)
+    void clearing.finally(() => {
+      if (this.elicitationClears.get(sessionId) === clearing) this.elicitationClears.delete(sessionId)
+    })
   }
 
   private async replyElicitation(

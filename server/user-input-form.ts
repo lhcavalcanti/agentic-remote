@@ -1,4 +1,5 @@
 import type { UserInputField, UserInputFieldOption, UserInputFieldValue, UserInputForm } from '../shared/contracts.js'
+import { USER_INPUT_ARRAY_LIMIT } from '../shared/contracts.js'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -144,20 +145,26 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
   if (!form) return undefined
   for (const field of form.fields) {
     const raw = recordValue(properties[field.name])
-    if (Object.hasOwn(Object.prototype, field.name) ||
+    if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
         !hasOnlyKeys(raw, ['type', 'default', ...metadata, ...fieldRules[field.type]])) return undefined
     if (field.type === 'string' && (
-      (raw.format !== undefined && !field.format) || !supportedOptions(raw, field.options)
+      (raw.format !== undefined && (!field.format || field.format === 'date-time')) || !supportedOptions(raw, field.options)
     )) return undefined
-    if (field.type === 'array' && (!isRecord(raw.items) ||
-        (raw.items.type !== undefined ? raw.items.type !== 'string' : !field.options) ||
-        !hasOnlyKeys(raw.items, ['type', ...metadata, ...optionRules]) ||
-        !supportedOptions(raw.items, field.options))) return undefined
+    if (field.type === 'array') {
+      if (!field.options?.length || !isRecord(raw.items) ||
+          (raw.items.type !== undefined && raw.items.type !== 'string') ||
+          !hasOnlyKeys(raw.items, ['type', ...metadata, ...optionRules]) ||
+          !supportedOptions(raw.items, field.options)) return undefined
+    }
     for (const key of ['minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum'] as const) {
       if (raw[key] === undefined) continue
       const bound = field[key]
       if (bound === undefined || (key !== 'minimum' && key !== 'maximum' &&
           (!Number.isSafeInteger(bound) || bound < 0))) return undefined
+    }
+    if (field.type === 'array' && field.options) {
+      field.maxItems = Math.min(field.maxItems ?? USER_INPUT_ARRAY_LIMIT, USER_INPUT_ARRAY_LIMIT, field.options.length)
+      if ((field.minItems ?? 0) > field.maxItems) return undefined
     }
   }
   return form
@@ -179,8 +186,9 @@ export function validateUserInputForm(form: UserInputForm, values: Record<string
     const invalid = () => new Error(`Invalid value for elicitation field: ${field.title}`)
     if (field.type === 'string') {
       if (typeof value !== 'string' || (options && !options.has(value))) throw invalid()
-      if (field.minLength !== undefined && value.length < field.minLength) throw new Error(`Elicitation field is too short: ${field.title}`)
-      if (field.maxLength !== undefined && value.length > field.maxLength) throw new Error(`Elicitation field is too long: ${field.title}`)
+      const length = Array.from(value).length
+      if (field.minLength !== undefined && length < field.minLength) throw new Error(`Elicitation field is too short: ${field.title}`)
+      if (field.maxLength !== undefined && length > field.maxLength) throw new Error(`Elicitation field is too long: ${field.title}`)
     } else if (field.type === 'array') {
       if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string') ||
           (options && value.some((entry) => !options.has(entry)))) throw invalid()

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
+  ChevronDown,
   ChevronLeft,
   Folder,
   FolderOpen,
@@ -366,12 +367,14 @@ export function NewSessionDialog({
     ? normalizedRuntimeSelection(savedDefaultRuntime, providerRuntimeModels)
     : savedDefaultRuntime
   const defaultModel = defaultRuntime?.model.trim() || ''
-  const runtimeSummary = [
+  const defaultMode = savedDefaultRuntime.mode && `${agentModeName(savedDefaultRuntime.mode, provider)} mode`
+  const modelSummary = [
     defaultModel,
     defaultModel && defaultRuntime?.reasoningEffort && `${defaultRuntime.reasoningEffort} effort`,
     defaultModel && `${defaultRuntime?.contextTier.replace('_', ' ')} context`,
-    savedDefaultRuntime.mode && `${agentModeName(savedDefaultRuntime.mode, provider)} mode`,
   ].filter(Boolean).join(' · ')
+  const runtimeSummary = [modelSummary, defaultMode].filter(Boolean).join(' · ')
+  const startFolder = cwd || '~'
   const unavailableReason = !selectedProvider?.available ? selectedProvider?.unavailableReason : undefined
   const submitButton = (
     <button
@@ -513,9 +516,16 @@ export function NewSessionDialog({
           ) : null}
         </Selectors>
         {compact && runtimeSummary ? (
-          <p className="field__hint new-session-dialog__defaults" title={`Defaults: ${runtimeSummary}`}>
-            Defaults: {runtimeSummary}
-          </p>
+          <details className="field__hint new-session-dialog__detail" name={startsInId}>
+            <summary aria-label={`Defaults: ${runtimeSummary}`}>
+              <span className="new-session-dialog__defaults">
+                Defaults{modelSummary ? `: ${modelSummary}` : ''}
+              </span>
+              {defaultMode ? <span className="new-session-dialog__default-mode">{defaultMode}</span> : null}
+              <ChevronDown aria-hidden="true" size={14} />
+            </summary>
+            <p>{runtimeSummary}</p>
+          </details>
         ) : null}
         {compact && unavailableReason ? <p className="field__hint">{unavailableReason}</p> : null}
         {compact && runtimeError ? <p className="field__hint" role="alert">{runtimeError}</p> : null}
@@ -533,12 +543,21 @@ export function NewSessionDialog({
               >
                 <ChevronLeft size={18} />
               </button>
-              <div className="folder-picker__path">
-                <Folder aria-hidden={compact ? true : undefined} size={15} />
-                <strong title={compact ? cwd || '~' : undefined}>
-                  {compact ? cwd || '~' : directoryListing?.path || '~'}
-                </strong>
-              </div>
+              {compact ? (
+                <details className="new-session-dialog__detail new-session-dialog__folder" name={startsInId}>
+                  <summary aria-label={`Start folder: ${startFolder}`} className="folder-picker__path">
+                    <Folder aria-hidden="true" size={15} />
+                    <strong>{startFolder}</strong>
+                    <ChevronDown aria-hidden="true" size={14} />
+                  </summary>
+                  <p>{startFolder}</p>
+                </details>
+              ) : (
+                <div className="folder-picker__path">
+                  <Folder size={15} />
+                  <strong>{directoryListing?.path || '~'}</strong>
+                </div>
+              )}
             </div>
             <div
               aria-label="Folders"

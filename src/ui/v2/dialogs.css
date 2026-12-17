@@ -306,9 +306,58 @@
 }
 
 :root[data-ui="v2"] .new-session-dialog__defaults {
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > summary {
+  display: flex;
+  min-block-size: var(--target-min);
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > summary::-webkit-details-marker {
+  display: none;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > summary > svg {
+  flex: none;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > summary > :last-child {
+  margin-inline-start: auto;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > p {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted-strong);
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v2"] .new-session-dialog__default-mode {
+  flex: none;
+  white-space: nowrap;
+}
+
+:root[data-ui="v2"] .new-session-dialog__folder > p {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: var(--font-size-xs);
 }
 
 :root[data-ui="v2"] .new-session-dialog--fit .folder-picker {
@@ -333,7 +382,6 @@
   padding: var(--space-1);
   border-block-start: 0;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
-  overscroll-behavior: contain;
   scroll-padding: var(--space-1);
 }
 

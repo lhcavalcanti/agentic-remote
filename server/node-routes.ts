@@ -31,7 +31,7 @@ import {
   SIDE_QUESTION_EARLIER_LIMIT,
   SIDE_QUESTION_MAX_LENGTH,
 } from './side-question.js'
-import type { ServerEvent } from '../shared/contracts.js'
+import { USER_INPUT_REPLY_BODY_LIMIT, type ServerEvent } from '../shared/contracts.js'
 import { activityDetailsUnavailable, toolCallIdSchema } from './activity-details.js'
 import {
   FileUploadError,
@@ -1117,6 +1117,7 @@ export async function registerNodeRoutes(
 
       node.post<{ Params: { sessionId: string; requestId: string } }>(
         '/sessions/:sessionId/user-input/:requestId',
+        { bodyLimit: USER_INPUT_REPLY_BODY_LIMIT },
         async (request) => {
           const input = userInputReplySchema.parse(request.body)
           return {

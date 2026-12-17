@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
+import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
   SIDE_QUESTION_EARLIER_LIMIT,
@@ -1491,6 +1492,7 @@ export async function registerHubRoutes(
     Params: SessionParams & { requestId: string }
   }>(
     '/api/computers/:computerId/sessions/:sessionId/user-input/:requestId',
+    { bodyLimit: USER_INPUT_REPLY_BODY_LIMIT },
     async (request) => {
       const input = userInputReplySchema.parse(request.body)
       return {

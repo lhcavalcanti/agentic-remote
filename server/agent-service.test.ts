@@ -5225,7 +5225,7 @@ describe('AgentService deletion', () => {
     })
   })
 
-  it('handles SDK elicitation forms through the session UI state', async () => {
+  it('handles SDK elicitation forms with the same UTF-16 limits as the browser', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -5243,7 +5243,7 @@ describe('AgentService deletion', () => {
     }
 
     const values = {
-      target: 'agentic remote setup',
+      target: '🙂',
       scope: 'code',
       includeHistory: true,
       areas: ['server'],
@@ -5258,6 +5258,7 @@ describe('AgentService deletion', () => {
           target: {
             type: 'string',
             title: 'Inspection target',
+            minLength: 2,
           },
           scope: {
             type: 'string',
@@ -5290,7 +5291,7 @@ describe('AgentService deletion', () => {
       expect(pending?.question).toBe('What should I inspect?')
       expect(pending?.form?.fields).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ name: 'target', required: true }),
+          expect.objectContaining({ name: 'target', required: true, minLength: 2 }),
           expect.objectContaining({
             name: 'scope',
             options: [

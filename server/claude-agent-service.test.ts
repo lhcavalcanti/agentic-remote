@@ -8,6 +8,7 @@ import type {
   SDKMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { UserInputFieldValue } from '../shared/contracts.js'
 import {
   ClaudeAgentService,
   type ClaudeSdk,
@@ -900,6 +901,459 @@ describe('ClaudeAgentService', () => {
       await waitForIdle(service, id)
     },
   )
+
+  const mcpFormRequest = {
+    serverName: 'preview-index',
+    mode: 'form' as const,
+    message: 'Which preview should I read?',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', title: 'Preview', enum: ['Graphite', 'Light'] },
+        includeNotes: { type: 'boolean', title: 'Include notes' },
+        label: { type: 'string', title: 'Short label', minLength: 1, maxLength: 1 },
+      },
+      required: ['target', 'includeNotes', 'label'],
+    },
+  }
+
+  const minimumBodySchema = (tail: number, copies: Record<string, unknown>) => {
+    const notes = Array.from({ length: 52 }, (_, i) => `note${i}`)
+    return {
+      type: 'object',
+      required: [...notes, 'tail', 'copies'],
+      properties: {
+        ...Object.fromEntries(notes.map((name) => [name, { type: 'string', minLength: 20_000 }])),
+        tail: { type: 'string', minLength: tail },
+        copies,
+      },
+    }
+  }
+
+  it.each(['accept', 'decline', 'cancel', 'provider abort', 'Stop', 'timeout', 'shutdown', 'failed clear'] as const)(
+    'settles a Claude MCP form through %s without answering a different request',
+    async (action) => {
+      const request = new AbortController()
+      let sessionId = ''
+      let finishTurn = () => {}
+      const held = new Promise<void>((resolve) => { finishTurn = resolve })
+      const native = vi.fn()
+      const { directory, service } = await fixture(async function* (options) {
+        native(await (options.onElicitation?.(mcpFormRequest, {
+          signal: request.signal, requestId: 'native-form',
+        }) ?? { action: 'decline' }))
+        await held
+        yield* textResult(sessionId)
+      })
+      sessionId = (await service.createSession(directory, false, false, 'claude')).id
+      const other = (await service.createSession(directory, false, false, 'claude')).id
+      try {
+        if (action === 'timeout') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await service.sendMessage(sessionId, 'Review the sample.')
+        const card = await vi.waitFor(() => {
+          const current = service.getSession(sessionId)
+          expect(current?.pendingUserInput).toMatchObject({
+            question: mcpFormRequest.message, allowFreeform: false, mcpServerName: 'preview-index',
+            form: { fields: [
+              { name: 'target', required: true, options: [{ value: 'Graphite' }, { value: 'Light' }] },
+              { name: 'includeNotes', required: true, type: 'boolean' },
+              { name: 'label', required: true, type: 'string', maxLength: 1 },
+            ] },
+          })
+          expect(current?.status).toBe('waiting')
+          return current!.pendingUserInput!
+        })
+        expect(service.listSessions().find(({ id }) => id === sessionId)?.pendingUserInput).toEqual(card)
+        expect(service.getSession(sessionId)?.messages.find(({ role }) => role === 'user')?.deliveryConfirmed).toBe(true)
+        const reply = { answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false, label: '🙂' } }
+        await expect(service.replyUserInput(other, card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
+        await expect(service.replyUserInput(sessionId, 'native-form', reply)).rejects.toThrow('no longer pending')
+        expect(native).not.toHaveBeenCalled()
+        expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
+        if (action === 'accept') {
+          await expect(service.replyUserInput(sessionId, card.requestId, {
+            ...reply, values: { target: 'Unlisted' },
+          })).rejects.toMatchObject({ statusCode: 400 })
+          expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
+        }
+
+        let stopping: Promise<void> | undefined
+        if (action === 'provider abort') request.abort()
+        else if (action === 'Stop') await service.cancel(sessionId)
+        else if (action === 'timeout') await vi.advanceTimersByTimeAsync(300_000)
+        else if (action === 'shutdown') stopping = service.stop()
+        else if (action === 'failed clear') {
+          vi.spyOn(service.store, 'updateIf').mockRejectedValueOnce(new Error('Fixture storage unavailable'))
+          await expect(service.replyUserInput(sessionId, card.requestId, reply)).rejects.toThrow('Fixture storage unavailable')
+        }
+        else {
+          const updated = await service.replyUserInput(sessionId, card.requestId, { ...reply, action })
+          expect(updated.pendingUserInput).toBeUndefined()
+        }
+        await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith(
+          action === 'accept' ? { action: 'accept', content: reply.values } : { action: 'decline' },
+        ))
+        if (action === 'shutdown') {
+          finishTurn()
+          await stopping
+          const reopened = new SessionStore(path.join(directory, 'state'))
+          await reopened.initialize()
+          try {
+            expect(reopened.get(sessionId)?.pendingUserInput).toBeUndefined()
+          } finally {
+            await reopened.close()
+          }
+        } else {
+          await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
+          await expect(service.replyUserInput(sessionId, card.requestId, reply)).rejects.toThrow('no longer pending')
+        }
+      } finally {
+        finishTurn()
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it.each([
+    ['URL elicitation', { ...mcpFormRequest, mode: 'url' as const, url: 'https://example.test/authorize' }],
+    ['a nested schema', { ...mcpFormRequest, requestedSchema: { properties: { external: { type: 'object' } } } }],
+    ['a field rule the card cannot enforce', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: { target: { type: 'string', pattern: '^preview-' } },
+    } }],
+    ['a date-time without a time-zone control', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: { start: { type: 'string', format: 'date-time' } },
+    } }],
+    ['a checklist without offered choices', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } } },
+    } }],
+    ['a checklist exceeding the reply API limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['targets'], properties: {
+        targets: { type: 'array', minItems: 33, items: { type: 'string', enum: Array.from({ length: 33 }, (_, i) => `Preview ${i}`) } },
+      },
+    } }],
+    ['an empty field key', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: [''], properties: { '': { type: 'string', title: 'Unnamed' } },
+    } }],
+    ['a required zero-length string', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: { label: { type: 'string', maxLength: 0 } },
+    } }],
+    ['a required string minimum above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: { label: { type: 'string', minLength: 20_001 } },
+    } }],
+    ['a required string choice above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: {
+        label: { type: 'string', enum: ['🙂'.repeat(10_001)] },
+      },
+    } }],
+    ['a required checklist choice above the reply limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['labels'], properties: {
+        labels: { type: 'array', minItems: 2, items: { type: 'string', enum: ['Preview', '🙂'.repeat(10_001)] } },
+      },
+    } }],
+    ['a required choice with no value within its character limits', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: {
+        label: { type: 'string', minLength: 2, maxLength: 3, enum: ['🙂', 'Long'] },
+      },
+    } }],
+    ['a minimum reply exceeding the JSON body limit', { ...mcpFormRequest, requestedSchema: {
+      type: 'object',
+      required: Array.from({ length: 53 }, (_, i) => `note${i}`),
+      properties: Object.fromEntries(Array.from({ length: 53 }, (_, i) => [`note${i}`, {
+        type: 'string', minLength: 20_000,
+      }])),
+    } }],
+    ['a minimum reply one byte over the limit with a bounded integer', {
+      ...mcpFormRequest, requestedSchema: minimumBodySchema(7893, {
+        type: 'integer', minimum: 123_450, maximum: 123_499,
+      }),
+    }],
+  ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation?.(input, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    const events: unknown[] = []
+    service.on('event', (event) => events.push(event))
+    await service.sendMessage(sessionId, 'Read the preview.')
+    await vi.waitFor(() => {
+      expect(Boolean(service.getSession(sessionId)?.pendingUserInput) || native.mock.calls.length > 0).toBe(true)
+    })
+    expect(Boolean(service.getSession(sessionId)?.pendingUserInput)).toBe(false)
+    await waitForIdle(service, sessionId)
+    expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'decline' })
+    expect(events).toContainEqual(expect.objectContaining({ type: 'error', sessionId, message: expect.stringMatching(/unsupported/i) }))
+    expect(events).not.toContainEqual(expect.objectContaining({
+      type: 'session.upserted', session: expect.objectContaining({ pendingUserInput: expect.anything() }),
+    }))
+  })
+
+  it('lets a Claude MCP form be answered after omitting oversized choices and defaults', async () => {
+    let sessionId = ''
+    const native = vi.fn()
+    const oversized = '🙂'.repeat(10_001)
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({
+        ...mcpFormRequest,
+        requestedSchema: {
+          type: 'object', required: ['note', 'labels', 'target'], properties: {
+            note: { type: 'string', default: oversized },
+            labels: { type: 'array', default: [oversized], items: { type: 'string', enum: [oversized, 'Preview'] } },
+            target: { type: 'string', minLength: 2, maxLength: 7, default: oversized,
+              enum: [oversized, 'S', 'Summary', 'Full report'] },
+            format: { type: 'string', default: 'short' },
+          },
+        },
+      }, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    await vi.waitFor(() => {
+      expect(Boolean(service.getSession(sessionId)?.pendingUserInput) || native.mock.calls.length > 0).toBe(true)
+    })
+    const card = service.getSession(sessionId)?.pendingUserInput
+    expect(card?.form?.fields).toMatchObject([
+      { name: 'note', required: true },
+      { name: 'labels', required: true, options: [{ value: 'Preview' }] },
+      { name: 'target', required: true, options: [{ value: 'Summary' }] },
+      { name: 'format', default: 'short' },
+    ])
+    for (const field of card!.form!.fields.slice(0, 3)) expect(field).not.toHaveProperty('default')
+    const values = { note: 'Review the summary', labels: ['Preview'], target: 'Summary', format: 'short' }
+    await service.replyUserInput(sessionId, card!.requestId, { answer: '', wasFreeform: false, values })
+    await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, UserInputFieldValue>]>([
+    ['a hidden checklist default', {
+      labels: { type: 'array', maxItems: 1, default: [' Retired '], items: { type: 'string', enum: ['Preview'] } },
+    }, { labels: ['Preview'] }],
+    ['an invalid date default', {
+      start: { type: 'string', format: 'date', default: '2025-02-29' },
+      end: { type: 'string', format: 'date', default: '2024-02-29' },
+    }, { end: '2024-02-29' }],
+    ['a hidden multiline default', {
+      note: { type: 'string', default: 'First line\r\nSecond line' },
+    }, {}],
+  ])('does not send %s that the Claude MCP control cannot display', async (_label, properties, values) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({
+        ...mcpFormRequest,
+        requestedSchema: { type: 'object', properties },
+      }, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    const card = await vi.waitFor(() => {
+      const current = service.getSession(sessionId)?.pendingUserInput
+      expect(current?.form?.fields).toHaveLength(Object.keys(properties).length)
+      return current!
+    })
+    expect(card.form!.fields[0]).not.toHaveProperty('default')
+    if ('end' in properties) expect(card.form!.fields[1]).toMatchObject({ default: '2024-02-29' })
+    await service.replyUserInput(sessionId, card.requestId, { answer: '', wasFreeform: false, values })
+    await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
+  })
+
+  it.each([
+    ['date', '2025-02-29', '2024-02-29'],
+    ['email', 'not-an-email', 'preview@example.test'],
+    ['email', 'preview@[127.0.0.1]', 'preview@example.test'],
+    ['uri', 'relative/preview', 'urn:preview:summary'],
+    ['uri', 'https://example.test/%ZZ', 'https://example.test/a%20b'],
+    ['uri', 'https:example.test/preview', 'https://example.test/preview'],
+  ])('rejects a malformed Claude MCP %s reply without clearing the card', async (format, invalid, valid) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({
+        ...mcpFormRequest,
+        requestedSchema: {
+          type: 'object', required: ['value'], properties: { value: { type: 'string', format } },
+        },
+      }, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    const card = await vi.waitFor(() => {
+      const current = service.getSession(sessionId)?.pendingUserInput
+      expect(current?.form?.fields).toMatchObject([{ name: 'value', format }])
+      return current!
+    })
+    const input = { answer: '', wasFreeform: false }
+    await expect(service.replyUserInput(sessionId, card.requestId, {
+      ...input, values: { value: invalid },
+    })).rejects.toMatchObject({ statusCode: 400 })
+    expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
+    await service.replyUserInput(sessionId, card.requestId, { ...input, values: { value: valid } })
+    await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: { value: valid } }))
+  })
+
+  it.each<[string, Record<string, unknown>, unknown, Record<string, UserInputFieldValue> | undefined]>([
+    ['the tightest numeric reply fits the JSON body limit', minimumBodySchema(7895, {
+      type: 'number', minimum: 0.112345678901, maximum: 0.25,
+    }), undefined, undefined],
+    ['all choices on an optional field are unusable', {
+      type: 'object', required: ['note'], properties: {
+        note: { type: 'string' },
+        tone: { type: 'string', minLength: 2, enum: ['a'] },
+      },
+    }, [{ name: 'note' }], undefined],
+    ['optional text fields have impossible length limits', {
+      type: 'object', required: ['note'], properties: {
+        note: { type: 'string' },
+        details: { type: 'string', minLength: 20_001 },
+        start: { type: 'string', format: 'date', minLength: 11 },
+        end: { type: 'string', format: 'date', maxLength: 9 },
+      },
+    }, [{ name: 'note' }], undefined],
+    ['an optional text field has a valid empty default', {
+      type: 'object', properties: { note: { type: 'string', maxLength: 0, default: '' } },
+    }, [{ name: 'note', maxLength: 0, default: '' }], { note: '' }],
+    ['an email choice has a quoted local part', {
+      type: 'object', required: ['email'], properties: {
+        email: { type: 'string', format: 'email', enum: ['"a b"@example.test', 'preview@example.test'] },
+      },
+    }, [{ name: 'email', options: [{ value: '"a b"@example.test' }, { value: 'preview@example.test' }] }],
+    { email: '"a b"@example.test' }],
+    ['the only valid email choice has an IPv4 domain literal', {
+      type: 'object', required: ['email'], properties: {
+        email: { type: 'string', format: 'email', enum: ['user@[127.0.0.1]', 'user@[300.0.0.1]'] },
+      },
+    }, [{ name: 'email', options: [{ value: 'user@[127.0.0.1]' }] }], { email: 'user@[127.0.0.1]' }],
+    ['a quoted email choice has an IPv6 domain literal', {
+      type: 'object', required: ['email'], properties: {
+        email: { type: 'string', format: 'email', enum: [
+          '"a b"@[IPv6:2001:db8::1]', '"a b"@[IPv6:2001::db8::1]', '"a b"@[IPv6:fe80::1%test]',
+        ] },
+      },
+    }, [{ name: 'email', options: [{ value: '"a b"@[IPv6:2001:db8::1]' }] }], { email: '"a b"@[IPv6:2001:db8::1]' }],
+  ])('publishes a Claude MCP form when %s', async (_label, requestedSchema, fields, values) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!({ ...mcpFormRequest, requestedSchema }, {
+        signal: new AbortController().signal, requestId: 'native-form',
+      }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    await service.sendMessage(sessionId, 'Read the preview.')
+    await vi.waitFor(() => {
+      expect(Boolean(service.getSession(sessionId)?.pendingUserInput) || native.mock.calls.length > 0).toBe(true)
+    })
+    const card = service.getSession(sessionId)?.pendingUserInput
+    expect(card).toBeDefined()
+    if (fields) expect(card!.form!.fields).toMatchObject(fields)
+    if (values) {
+      await service.replyUserInput(sessionId, card!.requestId, { answer: '', wasFreeform: false, values })
+      await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: values }))
+    }
+  })
+
+  it.each(['provider cancellation', 'duplicate reply'] as const)('settles a saved Claude MCP form correctly when it races a %s', async (race) => {
+    const request = new AbortController()
+    let sessionId = ''
+    let finishTurn = () => {}
+    let finishWrite = () => {}
+    const held = new Promise<void>((resolve) => { finishTurn = resolve })
+    const saveReceipt = new Promise<void>((resolve) => { finishWrite = resolve })
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!(mcpFormRequest, { signal: request.signal, requestId: 'native-form' }))
+      await held
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    try {
+      await service.sendMessage(sessionId, 'Review the sample.')
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined())
+      const card = service.getSession(sessionId)!.pendingUserInput!
+      const updates: Array<string | undefined> = []
+      service.on('event', (event) => {
+        if (event.type === 'session.upserted' && event.session.id === sessionId) {
+          updates.push(event.session.pendingUserInput?.requestId)
+        }
+      })
+      const write = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        const updated = await write(...args)
+        await saveReceipt
+        return updated
+      })
+      const input = {
+        answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false, label: 'x' },
+      }
+      const reply = service.replyUserInput(sessionId, card.requestId, input).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
+      if (race === 'provider cancellation') request.abort()
+      else {
+        await expect(service.replyUserInput(sessionId, card.requestId, input)).rejects.toMatchObject({ statusCode: 409 })
+        expect(native).not.toHaveBeenCalled()
+      }
+      finishWrite()
+      if (race === 'provider cancellation') {
+        expect(await reply).toMatchObject({ statusCode: 409 })
+        expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'decline' })
+      } else {
+        expect(await reply).toMatchObject({ id: sessionId, pendingUserInput: undefined })
+        expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: input.values })
+      }
+      await vi.waitFor(() => expect(updates).toContain(undefined))
+      expect(updates).not.toContain(card.requestId)
+    } finally {
+      finishWrite()
+      finishTurn()
+    }
+  })
+
+  it('publishes the next Claude MCP form after an aborted card clears', async () => {
+    const first = new AbortController()
+    let sessionId = ''
+    let finishWrite = () => {}
+    const held = new Promise<void>((resolve) => { finishWrite = resolve })
+    const replies = vi.fn()
+    const next = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      replies(await options.onElicitation!(mcpFormRequest, { signal: first.signal, requestId: 'native-form' }))
+      next()
+      replies(await options.onElicitation!({ ...mcpFormRequest, message: 'Select the next preview.' }, {
+        signal: new AbortController().signal, requestId: 'another-native-form',
+      }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    try {
+      await service.sendMessage(sessionId, 'Review the samples.')
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined())
+      const oldId = service.getSession(sessionId)!.pendingUserInput!.requestId
+      const update = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        await held
+        return update(...args)
+      })
+      first.abort()
+      await vi.waitFor(() => expect(next).toHaveBeenCalledOnce())
+      expect(service.getSession(sessionId)?.pendingUserInput?.requestId).toBe(oldId)
+      expect(replies.mock.calls).toEqual([[{ action: 'decline' }]])
+      finishWrite()
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput?.question).toBe('Select the next preview.'))
+      const requestId = service.getSession(sessionId)!.pendingUserInput!.requestId
+      expect(requestId).not.toBe(oldId)
+      await service.replyUserInput(sessionId, requestId, { action: 'decline', answer: '', wasFreeform: false })
+      await waitForIdle(service, sessionId)
+      expect(replies.mock.calls).toEqual([[{ action: 'decline' }], [{ action: 'decline' }]])
+    } finally {
+      finishWrite()
+    }
+  })
 
   it('handles rename, clear, and delete before Claude creates a transcript', async () => {
     const fixtureResult = await fixture(async function* () {})

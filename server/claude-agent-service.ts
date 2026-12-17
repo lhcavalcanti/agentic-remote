@@ -9,6 +9,8 @@ import {
   getSessionInfo as getClaudeSessionInfo,
   query,
   renameSession as renameClaudeSession,
+  type ElicitationRequest,
+  type ElicitationResult,
   type EffortLevel,
   type ModelInfo,
   type PermissionResult,
@@ -34,6 +36,7 @@ import type {
   SessionSkillsSnapshot,
   SessionMcpServersSnapshot,
   SlashCommand,
+  UserInputForm,
   UserInputReplyInput,
   WorkspaceFile,
   WorkspaceListing,
@@ -50,6 +53,7 @@ import {
 } from './session-directory.js'
 import type { SessionService } from './session-service.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
+import { mcpUserInputFormFromSchema, validateUserInputForm } from './user-input-form.js'
 import {
   assertSessionNotRetained, SessionReplacementCleanupError, SessionStore, StaleQueuedPromptReservationError,
   type QueuedPromptReservation, type TranscriptObservation,
@@ -200,6 +204,20 @@ interface PendingClaudeInput {
   resolve: (result: PermissionResult) => void
 }
 
+interface PendingClaudeElicitation {
+  requestId: string
+  turn: ActiveClaudeQuery
+  form: UserInputForm
+  signal: AbortSignal
+  expiresAt: number
+  publishing?: boolean
+  replying?: boolean
+  finish: (result: ElicitationResult) => boolean
+}
+
+const CLAUDE_ELICITATION_TIMEOUT_MS = 5 * 60_000
+const CLAUDE_ELICITATION_PREFIX = 'claude-elicitation:'
+
 interface PendingClaudeReply {
   sessionId: string
   kind: 'pendingPermission' | 'pendingUserInput'
@@ -287,6 +305,8 @@ export class ClaudeAgentService
   private readonly queryRuns = new Set<Promise<void>>()
   private readonly permissions = new Map<string, PendingClaudePermission>()
   private readonly userInputs = new Map<string, PendingClaudeInput>()
+  private readonly elicitations = new Map<string, PendingClaudeElicitation>()
+  private readonly elicitationClears = new Map<string, Promise<void>>()
   private readonly pendingReplies = new Map<string, PendingClaudeReply>()
   private stopped = false
   private stopTask?: Promise<void>
@@ -697,6 +717,9 @@ export class ClaudeAgentService
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no input can resume it.')
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       throw new Error('Session is no longer available')
+    }
+    if (requestId.startsWith(CLAUDE_ELICITATION_PREFIX)) {
+      return this.replyElicitation(sessionId, requestId, input)
     }
     const replying = this.pendingReplies.get(requestId)
     if (replying) {
@@ -1894,6 +1917,11 @@ export class ClaudeAgentService
             accept()
             return this.canUseTool(sessionId, toolName, input, signal)
           },
+          onElicitation: (request, { signal, requestId }) => {
+            if (owned && this.active.get(sessionId) === owned && !signal.aborted &&
+                !abortController.signal.aborted && !this.stopped && !this.deletingSessions.has(sessionId)) accept()
+            return this.requestElicitation(sessionId, owned, request, requestId, signal)
+          },
           cwd: session.cwd,
           effort: this.effort(runtime?.reasoningEffort),
           includePartialMessages: true,
@@ -2239,6 +2267,9 @@ export class ClaudeAgentService
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Session is no longer available' })
     }
+    if (this.elicitations.has(sessionId)) {
+      return Promise.resolve({ behavior: 'deny', message: 'Another user input request is pending' })
+    }
     const questions = this.claudeQuestions(input)
     if (questions.length === 0) {
       return Promise.resolve({
@@ -2263,6 +2294,7 @@ export class ClaudeAgentService
       void this.store
         .update(sessionId, (session) => {
           if (this.stopped || this.deletingSessions.has(sessionId) ||
+              this.elicitations.has(sessionId) ||
               this.userInputs.get(requestId) !== pending) {
             throw new Error('User input request is no longer pending')
           }
@@ -2282,6 +2314,154 @@ export class ClaudeAgentService
           })
         })
     })
+  }
+
+  private requestElicitation(
+    sessionId: string,
+    turn: ActiveClaudeQuery | undefined,
+    request: ElicitationRequest,
+    nativeRequestId: string,
+    providerSignal: AbortSignal,
+  ): Promise<ElicitationResult> {
+    if (!turn || this.active.get(sessionId) !== turn || typeof nativeRequestId !== 'string' || !nativeRequestId.trim() ||
+        providerSignal.aborted || turn.abortController.signal.aborted ||
+        this.stopped || this.deletingSessions.has(sessionId) || this.elicitations.has(sessionId)) {
+      return Promise.resolve({ action: 'decline' })
+    }
+    const stored = this.store.get(sessionId)
+    const clearing = this.elicitationClears.get(sessionId)
+    if (!stored || (stored.pendingUserInput && !clearing) || stored.launchStopping) {
+      return Promise.resolve({ action: 'decline' })
+    }
+    const question = typeof request.message === 'string' ? request.message.trim() : ''
+    const mcpServerName = typeof request.serverName === 'string' ? request.serverName.trim() : ''
+    const form = request.mode === undefined || request.mode === 'form'
+      ? mcpUserInputFormFromSchema(request.requestedSchema) : undefined
+    if (!question || !form || !mcpServerName || mcpServerName.length > 200 ||
+        /[\p{Cc}\p{Bidi_Control}]/u.test(mcpServerName)) {
+      this.publishError(sessionId, new Error('Claude requested unsupported MCP elicitation. The request was declined.'))
+      return Promise.resolve({ action: 'decline' })
+    }
+
+    return new Promise((resolve) => {
+      const requestId = `${CLAUDE_ELICITATION_PREFIX}${randomUUID()}`
+      const signal = AbortSignal.any([providerSignal, turn.abortController.signal])
+      const expire = () => this.declineElicitation(sessionId, pending)
+      const timer = setTimeout(expire, CLAUDE_ELICITATION_TIMEOUT_MS)
+      timer.unref()
+      const pending: PendingClaudeElicitation = {
+        requestId, turn, form, signal, expiresAt: Date.now() + CLAUDE_ELICITATION_TIMEOUT_MS,
+        finish: (result) => {
+          if (this.elicitations.get(sessionId) !== pending) return false
+          this.elicitations.delete(sessionId)
+          signal.removeEventListener('abort', expire)
+          clearTimeout(timer)
+          resolve(result)
+          return true
+        },
+      }
+      this.elicitations.set(sessionId, pending)
+      signal.addEventListener('abort', expire, { once: true })
+      const card: PendingUserInput = { requestId, question, mcpServerName, form, choices: [], allowFreeform: false }
+      const publishCard = async () => {
+        if (!this.ownsElicitation(sessionId, pending)) {
+          expire()
+          return
+        }
+        pending.publishing = true
+        const updated = await this.store.updateIf(sessionId, (session) => {
+          if (!this.ownsElicitation(sessionId, pending) || session.pendingUserInput ||
+              session.closedAt || session.interruption || session.archivedAt || session.launchStopping) return false
+          session.pendingUserInput = card
+          session.status = 'waiting'
+          session.activity = session.pendingPermission?.title || question
+          return true
+        })
+        if (!updated || !this.ownsElicitation(sessionId, pending)) expire()
+        else this.publish(updated)
+      }
+      // The SDK can ask again as soon as the old callback declines, before
+      // the previous card's guarded clear has reached durable storage.
+      void (clearing ? clearing.then(publishCard) : publishCard()).catch((error: unknown) => {
+        expire()
+        this.publishError(sessionId, error)
+      })
+    })
+  }
+
+  private ownsElicitation(sessionId: string, pending: PendingClaudeElicitation): boolean {
+    return !this.stopped && !this.deletingSessions.has(sessionId) &&
+      this.elicitations.get(sessionId) === pending && this.active.get(sessionId) === pending.turn &&
+      !pending.signal.aborted && Date.now() < pending.expiresAt
+  }
+
+  private clearElicitation(sessionId: string, pending: PendingClaudeElicitation, requireLive = false) {
+    return this.store.updateIf(sessionId, (session) => {
+      if (session.pendingUserInput?.requestId !== pending.requestId ||
+          (requireLive && (!this.ownsElicitation(sessionId, pending) ||
+            session.pendingUserInput.stale || session.closedAt || session.interruption ||
+            session.archivedAt || session.launchStopping))) return false
+      session.pendingUserInput = undefined
+      if (session.status === 'waiting') {
+        session.status = session.pendingPermission ? 'waiting' : this.active.has(sessionId) ? 'running' : 'idle'
+        session.activity = session.pendingPermission?.title || (session.status === 'running' ? 'Continuing' : undefined)
+      }
+      return true
+    })
+  }
+
+  private declineElicitation(sessionId: string, pending: PendingClaudeElicitation): void {
+    if (!pending.finish({ action: 'decline' }) || !pending.publishing) return
+    const clear = () => this.clearElicitation(sessionId, pending)
+    const write = this.stopped ? clear() : retryPromptSettlement(
+      () => !this.stopped && !this.deletingSessions.has(sessionId) && this.store.has(sessionId),
+      clear,
+      (error) => this.publishError(sessionId, error),
+    )
+    const clearing = write.then((updated) => {
+      if (updated && !this.deletingSessions.has(sessionId)) this.publish(updated)
+    }).catch((error: unknown) => this.publishError(sessionId, error))
+    this.elicitationClears.set(sessionId, clearing)
+    void clearing.finally(() => {
+      if (this.elicitationClears.get(sessionId) === clearing) this.elicitationClears.delete(sessionId)
+    })
+  }
+
+  private async replyElicitation(
+    sessionId: string, requestId: string, input: UserInputReplyInput,
+  ): Promise<SessionDetail> {
+    const pending = this.elicitations.get(sessionId)
+    const stale = () => Object.assign(new Error('Elicitation request is no longer pending'), { statusCode: 409 })
+    if (!pending || pending.requestId !== requestId) throw stale()
+    if (pending.replying) throw queueConflict('An elicitation reply is already being processed.')
+    const card = this.store.get(sessionId)?.pendingUserInput
+    if (!this.ownsElicitation(sessionId, pending) || card?.requestId !== requestId || card.stale) {
+      this.declineElicitation(sessionId, pending)
+      throw stale()
+    }
+    let response: ElicitationResult = { action: 'decline' }
+    if (!input.action || input.action === 'accept') {
+      const values = input.values
+      try {
+        if (!values) throw new Error('Structured elicitation values are required')
+        validateUserInputForm(pending.form, values, { mcp: true })
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error('Invalid elicitation response'), { statusCode: 400 })
+      }
+      response = { action: 'accept', content: structuredClone(values) }
+    }
+    pending.replying = true
+    try {
+      const updated = await this.clearElicitation(sessionId, pending, true)
+      if (!updated) throw stale()
+      const delivered = this.ownsElicitation(sessionId, pending) && pending.finish(response)
+      this.publish(updated)
+      if (!delivered) throw stale()
+      return this.queuedDispatches.view(updated)
+    } catch (error) {
+      this.declineElicitation(sessionId, pending)
+      throw error
+    }
   }
 
   private watchPromptAbort(
@@ -2404,6 +2584,8 @@ export class ClaudeAgentService
   }
 
   private resolvePending(sessionId: string, message: string): void {
+    const elicitation = this.elicitations.get(sessionId)
+    if (elicitation) this.declineElicitation(sessionId, elicitation)
     for (const [requestId, permission] of this.permissions) {
       if (permission.sessionId === sessionId) {
         permission.resolve({ behavior: 'deny', message })

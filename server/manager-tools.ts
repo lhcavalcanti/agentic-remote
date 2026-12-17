@@ -1168,7 +1168,9 @@ export function createManagerTools(
         options.length ? ` Options: ${options.join(', ')}.` : ''}`)
     }
     const question = session.pendingUserInput
-    if (question && !question.stale) {
+    if (question?.mcpServerName && !question.stale) {
+      lines.push('Waiting for the user to review the MCP form in the session card.')
+    } else if (question && !question.stale) {
       const details = [
         ...(question.choices?.length ? [`Choices: ${question.choices.map((choice) => `"${choice}"`).join(', ')}`] : []),
         ...(question.multiSelect ? ['several may be chosen'] : []),
@@ -1784,7 +1786,7 @@ export function createManagerTools(
     ),
     define(
       'answer_session',
-      "Answer what a session is waiting on: a permission request, including Copilot's folder-trust prompt, or a question or form. Read it first with get_session. For a permission, response names an option or says approve or deny. Permanent folder trust can only be chosen by the user in the permission card. For a question, response is one of its choices or your own answer where it allows one; responses picks several; values fills a form; dismiss cancels a question.",
+      "Answer what a session is waiting on: a permission request, including Copilot's folder-trust prompt, or a question or form. Read it first with get_session. For a permission, response names an option or says approve or deny. Permanent folder trust can only be chosen by the user in the permission card. For a question, response is one of its choices or your own answer where it allows one; responses picks several; values fills a form; dismiss cancels a question. Only the user can submit a Claude MCP form from the session card.",
       z.object({
         sessionId: sessionIdField,
         computer: computerField.optional(),
@@ -1824,6 +1826,9 @@ export function createManagerTools(
           return `Chose "${option.name}" for "${permission.title}" on ${link(found)}.`
         }
         const asked = question!
+        if (asked.mcpServerName && !dismiss) {
+          throw new ToolFailure(`The user must review and submit the MCP form in the session card for ${link(found)}.`)
+        }
         const choice = (text: string) => asked.choices.find((candidate) => candidate.toLowerCase() === text.trim().toLowerCase())
         let reply: UserInputReplyInput
         if (dismiss) {

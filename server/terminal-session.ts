@@ -141,7 +141,7 @@ export interface TerminalPlanRequest {
 export interface TerminalPlanObservation {
   active?: TerminalPlanRequest
   priorPlans: readonly string[]
-  completedInLatestTurn: ReadonlySet<string>
+  completedInLatestTurn: ReadonlyMap<string, TerminalPlanRequest | undefined>
   terminalEnded: boolean
   delivery?: TerminalPlanDelivery
   deliveryLimitReached: boolean
@@ -1227,9 +1227,13 @@ export class TmuxTerminalSessionController
     }
     const { active: request, priorPlans, completedInLatestTurn, terminalEnded, delivery, deliveryLimitReached } = await read()
     if (!request) {
-      const completedRepaint = sameOwner && previous.frameId === frame?.id &&
-        (completedInLatestTurn.has(previous.request.id) || (terminalEnded && !previous.cleared))
-      if (!outline || completedRepaint) return undefined
+      if (!outline) return undefined
+      const completedRepaint = frame && [...completedInLatestTurn].some(([id, completed]) => {
+        const bound = sameOwner && previous.request.id === id ? previous : undefined
+        return bound?.frameId === frame.id || matchTerminalPlanContent(frame, completed ?? bound?.request)
+      })
+      if (completedRepaint ||
+          (terminalEnded && sameOwner && !previous.cleared && previous.frameId === frame?.id)) return undefined
       return { card: terminalPlanCard(
         terminalPermissionId([owner, frame?.id ?? outline.heading, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX), '', [], {}, 'review-in-terminal',
       ) }
@@ -5507,24 +5511,24 @@ function readTerminalPlanFrame(pane: string) {
     if (!heading || !planMenuHeading.test(heading) || footer <= first ||
         !/^\s*╰─+╯\s*$/u.test(raw.at(-1) ?? '') || !raw.slice(first, -1).every(hasSidewalls) ||
         !PERMISSION_MENU_FOOTER.test(lines.slice(footer, -1).filter(Boolean).join(' '))) return undefined
-    // The remaining dialog identifies a handoff, not a frame safe for keys.
-    return { raw, lines, heading, frame: undefined }
+    // The remaining dialog identifies the menu but cannot authorize keys.
+    return { raw, lines, heading, first, end: raw.length - 1, frame: undefined }
   }
   const heading = lines[start + 1]
   if (!heading || !planMenuHeading.test(heading)) return undefined
   const frame = activeBottomFrame(raw, start + 1)
   if (!frame && !raw.slice(start + 1).every(hasSidewalls)) return undefined
-  return { raw, lines, heading, frame }
+  return { raw, lines, heading, first: start + 1, end: frame?.end, frame }
 }
 
 function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<typeof readTerminalPlanFrame>>) {
-  const { raw, lines, frame, heading } = outline
-  if (!frame) return undefined
+  const { raw, lines, frame, heading, first, end } = outline
+  if (end === undefined) return undefined
   const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
-  if (footer <= frame.start + 1 || footer >= frame.end ||
-      !PERMISSION_MENU_FOOTER.test(lines.slice(footer, frame.end).filter(Boolean).join(' '))) return undefined
+  if (footer <= first || footer >= end ||
+      !PERMISSION_MENU_FOOTER.test(lines.slice(footer, end).filter(Boolean).join(' '))) return undefined
   const menuStart = lines.findLastIndex((line, index) =>
-    index > frame.start + 1 && index < footer && /^(?:❯\s*)?1\.\s+/u.test(line))
+    index > first && index < footer && /^(?:❯\s*)?1\.\s+/u.test(line))
   if (menuStart < 0) return undefined
   const menu = lines.slice(menuStart, footer)
   const choices = terminalDialogChoices(menu)
@@ -5533,19 +5537,26 @@ function readTerminalPlanMenu(pane: string, outline: NonNullable<ReturnType<type
     return row ? [Number(row[1])] : []
   })
   const parsedRows = choices.reduce((count, choice) => count + choice.rows.length, 0)
-  const exactSelection = selected.length === 1 && choices.some(({ index }) => index === selected[0]) &&
-    choices.every(({ index }, position) => index === position + 1) && parsedRows === menu.filter(Boolean).length
-  const bodyStart = frame.start + (/^[─━]+$/u.test(lines[frame.start + 2] ?? '') ? 3 : 2)
+  const completeChoices = choices.every(({ index }, position) => index === position + 1) && parsedRows === menu.filter(Boolean).length
+  const exactSelection = selected.length === 1 && choices.some(({ index }) => index === selected[0]) && completeChoices
+  const bodyStart = first + (/^[─━]+$/u.test(lines[first + 1] ?? '') ? 2 : 1)
   const content = raw.slice(bodyStart, menuStart).map((line) => /^│ (.*?) *│$/u.exec(line.trim())?.[1])
   const markdown = content.some((line) => line === undefined) ? undefined : content.join('\n').trimEnd()
   return {
     id: terminalPermissionId([heading, content, choices]),
-    markdown, choices, selected: selected[0], guard: exactSelection ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
+    markdown, choices, completeChoices, selected: selected[0],
+    guard: frame && frame.start + 1 === first && exactSelection ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
   }
 }
 
 function matchTerminalPlan(frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest) {
-  if (!frame.guard || !frame.markdown || frame.markdown !== request.markdown.trimEnd()) return undefined
+  return frame.guard ? matchTerminalPlanContent(frame, request) : undefined
+}
+
+function matchTerminalPlanContent(
+  frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest | undefined,
+) {
+  if (!request || !frame.completeChoices || !frame.markdown || frame.markdown !== request.markdown.trimEnd()) return undefined
   const actions: TerminalPlanAction[] = []
   const labels: NonNullable<PlanApproval['nativeLabels']> = {}
   for (const { label } of frame.choices) {

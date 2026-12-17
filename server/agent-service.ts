@@ -11106,7 +11106,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async observeTerminalPlan(sessionId: string, reclaim = false): Promise<TerminalPlanObservation> {
     const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
     const completed = new Set<string>()
-    const completedInLatestTurn = new Set<string>()
+    const completedInLatestTurn = new Map<string, TerminalPlanRequest | undefined>()
     const priorPlans = new Set<string>()
     let active: TerminalPlanRequest | undefined
     let latestTurn = true
@@ -11128,7 +11128,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       if (event.type === 'exit_plan_mode.completed') {
         completed.add(event.data.requestId)
-        if (latestTurn) completedInLatestTurn.add(event.data.requestId)
+        if (latestTurn) completedInLatestTurn.set(event.data.requestId, undefined)
       }
       if (event.type !== 'exit_plan_mode.requested') continue
       const { requestId, planContent, actions } = event.data
@@ -11136,6 +11136,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           typeof planContent !== 'string' || Buffer.byteLength(planContent) > 256 * 1024 || !Array.isArray(actions)) {
         if (currentTurn) ambiguous = true
         continue
+      }
+      if (completedInLatestTurn.has(requestId)) {
+        completedInLatestTurn.set(requestId, { id: requestId, markdown: planContent, actions })
       }
       if (!currentTurn || completed.has(requestId)) {
         priorPlans.add(planContent.trimEnd())

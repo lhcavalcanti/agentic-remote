@@ -835,9 +835,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 283,
+  "communities": 292,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33506,
+  "edges": 33509,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1321,7 +1321,7 @@
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
     "server/agent-service.test.ts": "529171f68faecc0c959e5ab97ee5204084590c6ae5faa446525a4b2a6d7abcd0",
-    "server/agent-service.ts": "69c1ef6aa52b732426d403425680fda4643bc2e553a081a282cc9772cd470c29",
+    "server/agent-service.ts": "c8ea6887089766a1a13c778b34e9f52d9403c4c0b94f130920497c25bf407e8d",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1654,7 +1654,7 @@
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
     "server/terminal-session.test.ts": "73979f9076baceeb3fb2abe29d3f02ca08fbab38e1292b1b0cb43921b3316ccc",
-    "server/terminal-session.ts": "fa2fdd3ade129519508049e4e3bd31956ee901d6b53571f7740492e8601a4d83",
+    "server/terminal-session.ts": "4eaf528d5209fb0fc6fab05621aa42c2f48dc2b54849af0fb1408f8aead4d6dd",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -1663,7 +1663,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "5e6d3c0582666cf0f6ae7c125a65ef94dcd231dfdfb12d98e9b2f62b486a4278",
+    "server/tmux-socket-routing.test.ts": "22851ddd817f436c6a5293e7ef564f910e8fde9e1127748d6eca3692cca61150",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2095,7 +2095,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11456,
+  "nodes": 11458,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2517,14 +2517,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ab0a25f35dea6a28e0e74fcfad08d5d569f1a5630892ff6524dcbe2f58ae0827",
-    "communities.json": "a5658c9b43d4bc82b27a68a5a6c5608e2d52db40bf5e8cd6b8177e79aee78feb",
-    "graph.html": "a7e360439b77fc2407215472b310d36d29703449796b5198f10af9cb4a36418f",
-    "graph.json": "39cc7ba2929063e00460f21c4c220cbe121682d70b9fba745635435bdf487c67"
+    "GRAPH_REPORT.md": "f8bbaca32272fb10b559bac71b51fb4a45351520e1317ccc49af3ed123661c05",
+    "communities.json": "6ab2d2eb0f61222ed1707ce1225a614453de78faf90c1c372ce3abcfe422bcc1",
+    "graph.html": "f95af5853d2b02789beb89cf09496cec62e4a9fc8db7a0a592a00e0b99d434fe",
+    "graph.json": "9a14070214dc59a4948c652814b0d7ddf936ad34478a96a43ab7bb505a0ce05f"
   },
   "schema_version": 1,
-  "source_commit": "e472ab6bc218acd8655d1e57b046fd173d7d435c",
-  "source_fingerprint": "3fddd56ed08ece97a66f910324ae316d129dfd3f735e090c47d3717b354269bc",
+  "source_commit": "4d68cc8dc136a38b63866814e1433463f9b47d71",
+  "source_fingerprint": "a7d8ca55f906199c63cc57cc37be02147cacb5715ac74892b7ecf2e9c7dd2e8b",
   "working_tree_changes": [
     "server/agent-service.ts",
     "server/terminal-session.ts",

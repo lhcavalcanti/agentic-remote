@@ -186,6 +186,10 @@ const planCompleted = (requestId: string): SessionEvent => ({
   type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
   ephemeral: true, data: { requestId, selectedAction: 'exit_only', approved: true },
 })
+const planSuccessorTurn = (): SessionEvent => ({
+  type: 'assistant.turn_start', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+  data: { turnId: 'new-turn' },
+})
 
 it('answers only the advertised terminal plan row with a guarded Enter and never replays it', async () => {
   const { controller, keys, setPane } = await fakePermission(terminalPlanPane())
@@ -234,7 +238,7 @@ it('answers only the advertised terminal plan row with a guarded Enter and never
 
 it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden extra row', 'clipped footer',
   'clipped unlogged footer', 'clipped unlogged top border', 'clipped logged top border',
-  'unlogged repeat of a completed plan', 'identical request after completion',
+  'unlogged repeat of a completed plan', 'same plan text with different native actions', 'identical request after completion',
   'newer image-only request', 'pane replaced before Enter'] as const)(
   'keeps terminal plan approval no-key when there is a %s',
   async (scenario) => {
@@ -243,6 +247,9 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     if (scenario === 'clipped unlogged footer') pane = pane.split('\n').slice(0, -2).join('\n')
     if (scenario === 'clipped unlogged top border' || scenario === 'clipped logged top border') {
       pane = pane.split('\n').slice(1).join('\n')
+    }
+    if (scenario === 'same plan text with different native actions') {
+      pane = pane.replace('Exit plan only', 'Start interactively')
     }
     if (scenario === 'hidden extra row') {
       pane = pane.split('\n').flatMap((line) => line.includes('↑/↓')
@@ -255,7 +262,10 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
     const id = randomUUID()
     const events = scenario === 'missing request' || scenario === 'clipped unlogged footer' ||
       scenario === 'clipped unlogged top border' ? [] : [planRequested()]
-    if (scenario === 'unlogged repeat of a completed plan') events.push(planCompleted('native-plan'))
+    if (scenario === 'unlogged repeat of a completed plan') {
+      events.push(planCompleted('native-plan'), planSuccessorTurn())
+    }
+    if (scenario === 'same plan text with different native actions') events.push(planCompleted('native-plan'))
     if (scenario === 'identical request after completion') {
       events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
         ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'exit_only', approved: true } })
@@ -288,7 +298,7 @@ it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'hidden ex
   },
 )
 
-it('clears a completed terminal plan even when the same menu remains painted', async () => {
+it.each(['same', 'wrapped', 'top-clipped'] as const)('clears a completed terminal plan when the %s menu remains painted', async (redraw) => {
   const { controller, setPane, keys } = await fakePermission(terminalPlanPane())
   const id = randomUUID()
   const events = [planRequested()]
@@ -297,8 +307,29 @@ it('clears a completed terminal plan even when the same menu remains painted', a
     await service.start()
     expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
     events.push(planCompleted('native-plan'))
-    await setPane(terminalPlanPane(reviewPlan, 2))
+    let pane = terminalPlanPane(reviewPlan, 2)
+    if (redraw === 'wrapped') {
+      pane = pane.split('\n').flatMap((line) => line.includes('Accept plan')
+        ? [`│ ${'❯ 2. Accept plan and continue'.padEnd(104)} │`, `│ ${'in Autopilot execution mode'.padEnd(104)} │`] : [line]).join('\n')
+    } else if (redraw === 'top-clipped') {
+      pane = pane.split('\n').slice(1).join('\n')
+    }
+    await setPane(pane)
     await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    expect(await keys()).toEqual([])
+  } finally {
+    await service.stop()
+  }
+})
+
+it('does not restore a completed native plan menu when the hub has no in-memory binding', async () => {
+  const { controller, keys } = await fakePermission(terminalPlanPane())
+  const id = randomUUID()
+  const events = [planRequested(), planCompleted('native-plan')]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
     expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
     expect(await keys()).toEqual([])
   } finally {
@@ -314,10 +345,7 @@ it('offers only a handoff when a later unlogged terminal plan repeats a previous
   try {
     await service.start()
     expect(service.getSession(id)?.pendingUserInput?.planApproval?.actions).toContain('exit_only')
-    events.push(planCompleted('native-plan'), {
-      type: 'assistant.turn_start', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
-      data: { turnId: 'new-turn' },
-    })
+    events.push(planCompleted('native-plan'), planSuccessorTurn())
     await setPane(terminalPlanPane(reviewPlan, 2))
     await service.refreshTranscripts()
     expect(service.getSession(id)?.pendingUserInput?.planApproval).toMatchObject({

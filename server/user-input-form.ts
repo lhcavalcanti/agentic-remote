@@ -1,5 +1,6 @@
+import { z } from 'zod'
 import type { UserInputField, UserInputFieldOption, UserInputFieldValue, UserInputForm } from '../shared/contracts.js'
-import { USER_INPUT_ARRAY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../shared/contracts.js'
+import { USER_INPUT_ARRAY_LIMIT, USER_INPUT_REPLY_BODY_LIMIT, USER_INPUT_TEXT_LIMIT } from '../shared/contracts.js'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -131,10 +132,59 @@ function supportedOptions(raw: Record<string, unknown>, options: UserInputField[
     : isRecord(entry) && hasOnlyKeys(entry, ['const', ...metadata]) && entry.const === options[index].value)
 }
 
-function validDateDefault(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false
-  const date = new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+function validMcpFormat(value: string, format: UserInputField['format']): boolean {
+  if (format === 'date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false
+    const date = new Date(`${value}T00:00:00Z`)
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  }
+  if (format === 'email') return value === value.trim() && z.regexes.html5Email.test(value)
+  if (format === 'uri') return !/[\p{White_Space}\p{Cc}]/u.test(value) && URL.canParse(value)
+  return true
+}
+
+function usableMcpText(field: UserInputField, value: string): boolean {
+  if (value.length > USER_INPUT_TEXT_LIMIT || !validMcpFormat(value, field.format)) return false
+  if (field.minLength === undefined && field.maxLength === undefined) return true
+  const length = Array.from(value).length
+  return length >= (field.minLength ?? 0) && length <= (field.maxLength ?? Infinity)
+}
+
+function minMcpTextLength(field: UserInputField): number {
+  const formatLength = field.format === 'date' ? 10 : field.format === 'email' ? 3 : field.format === 'uri' ? 2 : 1
+  return Math.max(field.minLength ?? 0, formatLength)
+}
+
+function minimumMcpValueBytes(field: UserInputField): number | undefined {
+  if (field.type === 'boolean') return 4
+  if (field.type === 'array') {
+    const count = field.minItems ?? 0
+    if (!count) return 2
+    if (!field.required) return undefined
+    const sizes = field.options!.map(({ value }) => Buffer.byteLength(JSON.stringify(value))).sort((a, b) => a - b)
+    return 2 + count - 1 + sizes.slice(0, count).reduce((sum, size) => sum + size, 0)
+  }
+  if (!field.required) return undefined
+  if (field.type === 'string') {
+    if (field.options) return field.options.reduce(
+      (min, { value }) => Math.min(min, Buffer.byteLength(JSON.stringify(value))), Infinity,
+    )
+    return 2 + minMcpTextLength(field)
+  }
+  return 1
+}
+
+function minimumMcpReplyFits(form: UserInputForm): boolean {
+  let bytes = Buffer.byteLength(JSON.stringify({ answer: '', wasFreeform: false, values: {} }))
+  let separatorBytes = 0
+  for (const field of form.fields) {
+    const valueBytes = minimumMcpValueBytes(field)
+    if (valueBytes === undefined) continue
+    bytes += separatorBytes + Buffer.byteLength(JSON.stringify(field.name)) + 1 + valueBytes
+    if (bytes > USER_INPUT_REPLY_BODY_LIMIT) return false
+    separatorBytes = 1
+  }
+  return true
 }
 
 /** Refuse MCP schemas whose constraints cannot be represented by the existing form. */
@@ -172,14 +222,18 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
           (!Number.isSafeInteger(bound) || bound < 0))) return undefined
     }
     if (field.options) {
-      field.options = field.options.filter(({ value }) => value.length <= USER_INPUT_TEXT_LIMIT)
+      field.options = field.options.filter(({ value }) => usableMcpText(field, value))
       if (!field.options.length) return undefined
+    } else if (field.type === 'string' && field.required && (
+      minMcpTextLength(field) > (field.maxLength ?? Infinity) ||
+      (field.format === 'date' && minMcpTextLength(field) > 10)
+    )) {
+      return undefined
     }
     const optionValues = field.options && new Set(field.options.map(({ value }) => value))
     const initial = field.default
     if (typeof initial === 'string' && (
-      initial.length > USER_INPUT_TEXT_LIMIT ||
-      (optionValues ? !optionValues.has(initial) : field.format === 'date' && !validDateDefault(initial))
+      optionValues ? !optionValues.has(initial) : /[\r\n]/.test(initial) || !usableMcpText(field, initial)
     )) delete field.default
     if (field.type === 'array' && optionValues) {
       field.maxItems = Math.min(field.maxItems ?? USER_INPUT_ARRAY_LIMIT, USER_INPUT_ARRAY_LIMIT, optionValues.size)
@@ -191,13 +245,13 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
       }
     }
   }
-  return form
+  return minimumMcpReplyFits(form) ? form : undefined
 }
 
 export function validateUserInputForm(
   form: UserInputForm,
   values: Record<string, UserInputFieldValue>,
-  { codePointLimits = false }: { codePointLimits?: boolean } = {},
+  { mcp = false }: { mcp?: boolean } = {},
 ): void {
   const fields = new Map(form.fields.map((field) => [field.name, field]))
   for (const name of Object.keys(values)) {
@@ -214,7 +268,8 @@ export function validateUserInputForm(
     const invalid = () => new Error(`Invalid value for elicitation field: ${field.title}`)
     if (field.type === 'string') {
       if (typeof value !== 'string' || (options && !options.has(value))) throw invalid()
-      const length = codePointLimits ? Array.from(value).length : value.length
+      if (mcp && (value.length > USER_INPUT_TEXT_LIMIT || !validMcpFormat(value, field.format))) throw invalid()
+      const length = mcp ? Array.from(value).length : value.length
       if (field.minLength !== undefined && length < field.minLength) throw new Error(`Elicitation field is too short: ${field.title}`)
       if (field.maxLength !== undefined && length > field.maxLength) throw new Error(`Elicitation field is too long: ${field.title}`)
     } else if (field.type === 'array') {

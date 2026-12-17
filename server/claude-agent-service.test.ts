@@ -901,6 +901,184 @@ describe('ClaudeAgentService', () => {
     },
   )
 
+  const mcpFormRequest = {
+    serverName: 'preview-index',
+    mode: 'form' as const,
+    message: 'Which preview should I read?',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', title: 'Preview', enum: ['Graphite', 'Light'] },
+        includeNotes: { type: 'boolean', title: 'Include notes' },
+      },
+      required: ['target', 'includeNotes'],
+    },
+  }
+
+  it.each(['accept', 'decline', 'cancel', 'provider abort', 'Stop', 'timeout', 'shutdown', 'failed clear'] as const)(
+    'settles a Claude MCP form through %s without answering a different request',
+    async (action) => {
+      const request = new AbortController()
+      let sessionId = ''
+      let finishTurn = () => {}
+      const held = new Promise<void>((resolve) => { finishTurn = resolve })
+      const native = vi.fn()
+      const { directory, service } = await fixture(async function* (options) {
+        native(await (options.onElicitation?.(mcpFormRequest, {
+          signal: request.signal, requestId: 'native-form',
+        }) ?? { action: 'decline' }))
+        await held
+        yield* textResult(sessionId)
+      })
+      sessionId = (await service.createSession(directory, false, false, 'claude')).id
+      const other = (await service.createSession(directory, false, false, 'claude')).id
+      try {
+        if (action === 'timeout') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await service.sendMessage(sessionId, 'Review the sample.')
+        const card = await vi.waitFor(() => {
+          const current = service.getSession(sessionId)
+          expect(current?.pendingUserInput).toMatchObject({
+            question: mcpFormRequest.message, allowFreeform: false,
+            form: { fields: [
+              { name: 'target', required: true, options: [{ value: 'Graphite' }, { value: 'Light' }] },
+              { name: 'includeNotes', required: true, type: 'boolean' },
+            ] },
+          })
+          expect(current?.status).toBe('waiting')
+          return current!.pendingUserInput!
+        })
+        expect(service.listSessions().find(({ id }) => id === sessionId)?.pendingUserInput).toEqual(card)
+        expect(service.getSession(sessionId)?.messages.find(({ role }) => role === 'user')?.deliveryConfirmed).toBe(true)
+        const reply = { answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false } }
+        await expect(service.replyUserInput(other, card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
+        await expect(service.replyUserInput(sessionId, 'native-form', reply)).rejects.toThrow('no longer pending')
+        expect(native).not.toHaveBeenCalled()
+        expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
+        if (action === 'accept') {
+          await expect(service.replyUserInput(sessionId, card.requestId, {
+            ...reply, values: { target: 'Unlisted' },
+          })).rejects.toMatchObject({ statusCode: 400 })
+          expect(service.getSession(sessionId)?.pendingUserInput).toEqual(card)
+        }
+
+        let stopping: Promise<void> | undefined
+        if (action === 'provider abort') request.abort()
+        else if (action === 'Stop') await service.cancel(sessionId)
+        else if (action === 'timeout') await vi.advanceTimersByTimeAsync(300_000)
+        else if (action === 'shutdown') stopping = service.stop()
+        else if (action === 'failed clear') {
+          vi.spyOn(service.store, 'updateIf').mockRejectedValueOnce(new Error('Fixture storage unavailable'))
+          await expect(service.replyUserInput(sessionId, card.requestId, reply)).rejects.toThrow('Fixture storage unavailable')
+        }
+        else {
+          const updated = await service.replyUserInput(sessionId, card.requestId, { ...reply, action })
+          expect(updated.pendingUserInput).toBeUndefined()
+        }
+        await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith(
+          action === 'accept' ? { action: 'accept', content: reply.values } : { action: 'decline' },
+        ))
+        if (action === 'shutdown') {
+          finishTurn()
+          await stopping
+          const reopened = new SessionStore(path.join(directory, 'state'))
+          await reopened.initialize()
+          try {
+            expect(reopened.get(sessionId)?.pendingUserInput).toBeUndefined()
+          } finally {
+            await reopened.close()
+          }
+        } else {
+          await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
+          await expect(service.replyUserInput(sessionId, card.requestId, reply)).rejects.toThrow('no longer pending')
+        }
+      } finally {
+        finishTurn()
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it.each([
+    ['URL elicitation', { ...mcpFormRequest, mode: 'url' as const, url: 'https://example.test/authorize' }],
+    ['a nested schema', { ...mcpFormRequest, requestedSchema: { properties: { external: { type: 'object' } } } }],
+    ['a field rule the card cannot enforce', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', properties: { target: { type: 'string', pattern: '^preview-' } },
+    } }],
+  ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
+    let sessionId = ''
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation?.(input, { signal: new AbortController().signal, requestId: 'native-form' }))
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    const events: unknown[] = []
+    service.on('event', (event) => events.push(event))
+    await service.sendMessage(sessionId, 'Read the preview.')
+    await waitForIdle(service, sessionId)
+    expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'decline' })
+    expect(events).toContainEqual(expect.objectContaining({ type: 'error', sessionId, message: expect.stringMatching(/unsupported/i) }))
+    expect(events).not.toContainEqual(expect.objectContaining({
+      type: 'session.upserted', session: expect.objectContaining({ pendingUserInput: expect.anything() }),
+    }))
+  })
+
+  it.each(['provider cancellation', 'duplicate reply'] as const)('settles a saved Claude MCP form correctly when it races a %s', async (race) => {
+    const request = new AbortController()
+    let sessionId = ''
+    let finishTurn = () => {}
+    let finishWrite = () => {}
+    const held = new Promise<void>((resolve) => { finishTurn = resolve })
+    const saveReceipt = new Promise<void>((resolve) => { finishWrite = resolve })
+    const native = vi.fn()
+    const { directory, service } = await fixture(async function* (options) {
+      native(await options.onElicitation!(mcpFormRequest, { signal: request.signal, requestId: 'native-form' }))
+      await held
+      yield* textResult(sessionId)
+    })
+    sessionId = (await service.createSession(directory, false, false, 'claude')).id
+    try {
+      await service.sendMessage(sessionId, 'Review the sample.')
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeDefined())
+      const card = service.getSession(sessionId)!.pendingUserInput!
+      const updates: Array<string | undefined> = []
+      service.on('event', (event) => {
+        if (event.type === 'session.upserted' && event.session.id === sessionId) {
+          updates.push(event.session.pendingUserInput?.requestId)
+        }
+      })
+      const write = service.store.updateIf.bind(service.store)
+      vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+        const updated = await write(...args)
+        await saveReceipt
+        return updated
+      })
+      const input = {
+        answer: '', wasFreeform: false, values: { target: 'Light', includeNotes: false },
+      }
+      const reply = service.replyUserInput(sessionId, card.requestId, input).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
+      if (race === 'provider cancellation') request.abort()
+      else {
+        await expect(service.replyUserInput(sessionId, card.requestId, input)).rejects.toMatchObject({ statusCode: 409 })
+        expect(native).not.toHaveBeenCalled()
+      }
+      finishWrite()
+      if (race === 'provider cancellation') {
+        expect(await reply).toMatchObject({ statusCode: 409 })
+        expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'decline' })
+      } else {
+        expect(await reply).toMatchObject({ id: sessionId, pendingUserInput: undefined })
+        expect(native).toHaveBeenCalledExactlyOnceWith({ action: 'accept', content: input.values })
+      }
+      await vi.waitFor(() => expect(updates).toContain(undefined))
+      expect(updates).not.toContain(card.requestId)
+    } finally {
+      finishWrite()
+      finishTurn()
+    }
+  })
+
   it('handles rename, clear, and delete before Claude creates a transcript', async () => {
     const fixtureResult = await fixture(async function* () {})
     const {

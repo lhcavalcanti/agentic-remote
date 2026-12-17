@@ -661,6 +661,7 @@
     "src/features/prompts/PlanApprovalCard.tsx",
     "src/features/prompts/PromptCards.test.tsx",
     "src/features/prompts/PromptCards.tsx",
+    "src/features/prompts/prompt-markdown.ts",
     "src/features/registry.test.ts",
     "src/features/registry.ts",
     "src/held-messages.ts",
@@ -834,9 +835,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 304,
+  "communities": 302,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33392,
+  "edges": 33396,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -992,7 +993,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "fe7025b79de431a1488079eddf4b7efd52f90e1391d1ab0e898b26f0a07ea2c8",
+    "e2e/ui-locks.pw.ts": "a6a0b7cd94fbd853a9877c525bd769bdacf4b94cff27aa722a00c7c0d61605e1",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -1251,7 +1252,7 @@
     "e2e/ui-locks.pw.ts-snapshots/phone-v2-shell-sessions-light-chromium-linux.png": "cb7594f20c36d9b20aeea80352dc2c05dadbd1bf1b299b3edd1315b4b23202a5",
     "e2e/ui-locks.pw.ts-snapshots/phone-workspace-overview-chromium-linux.png": "ac1dfba1c8ce196759bfb752e41825c2f211142c023ada7f64b7716c53035cca",
     "e2e/ui-locks.pw.ts-snapshots/plan-approval-claude-desktop-chromium-linux.png": "9843fb9a362a9c26a083d7b015ece613b8280d7a4fe7a10fd1756bf2c1984248",
-    "e2e/ui-locks.pw.ts-snapshots/plan-approval-claude-phone-chromium-linux.png": "08cf94fed8bafdaad49809290ab26f8d0d59353509fa8426ecb93c076504cf61",
+    "e2e/ui-locks.pw.ts-snapshots/plan-approval-claude-phone-chromium-linux.png": "60811b6c2b508e4180f33fea146bd7c67fddf3acd6173a8e623109ea9cb8dab8",
     "e2e/ui-locks.pw.ts-snapshots/plan-approval-copilot-desktop-chromium-linux.png": "14d5bc3b64faa1e1acbfa1c179d29527e62b566829e38d0069686ac8973ebc6f",
     "e2e/ui-locks.pw.ts-snapshots/plan-approval-copilot-phone-chromium-linux.png": "39c74e6194a9753b878c5a9a9f3a06bb08a28cd6af874171450bcc129153f4b5",
     "e2e/ui-locks.pw.ts-snapshots/scheduler-abandon-desktop-chromium-linux.png": "9740a90fa68278781625930871e8a9e8fefe580fdebbefbde8f110636fb5553c",
@@ -1889,11 +1890,12 @@
     "src/features/background-tasks/task-order.ts": "556d47763909bbd8a86525a838155bb6abedb1f08bfe6b00a58f94c1f61ddbc0",
     "src/features/background-tasks/task-summary.ts": "23c6ec471a104c661c60c0a794c9c06484e7245bc796363caee7e6d3f4ed38f6",
     "src/features/events.ts": "53ecbfcaafc03c53f420fd0ba39e55877565c0701eb9747451deff846913a269",
-    "src/features/prompts/PlanApprovalCard.test.tsx": "2880d1d3124ce7bde55351efc679d9a2e72ef9d8989e439e0be028532ac530d5",
-    "src/features/prompts/PlanApprovalCard.tsx": "b48e131d01b571289b66e786a012629b286f50b6d0d8e24ce84f211a4d80cbad",
+    "src/features/prompts/PlanApprovalCard.test.tsx": "64148dc1a81f5060b544b6d6ca7fe678f0e89e2d54b7a8037663bc6595d65537",
+    "src/features/prompts/PlanApprovalCard.tsx": "c710dddeaeeadc5d66afc5cb074795a2453df11a298a5512b3bea19455c46167",
     "src/features/prompts/PromptCards.test.tsx": "773252d11c1da6c0d1ba72c2afee155fcd5bc53c21a45c9c90ffb62653c50059",
-    "src/features/prompts/PromptCards.tsx": "1d77420ce3904d2a136a95a5c3f588de9ca306808f892b958e723c410678ae77",
-    "src/features/prompts/plan-approval.css": "228346d0edcd0d14eb7a600cfe29380f0a797560a3c341bce360fac558006993",
+    "src/features/prompts/PromptCards.tsx": "6e7c64ab72b84cf904457c60b6c194f9e15300eaeef90eeaa787a6b8e08e2d76",
+    "src/features/prompts/plan-approval.css": "e66614244a33a8c3d8d7eb0a65c611be5178cf946eac8af0bfa1244f7cdbea38",
+    "src/features/prompts/prompt-markdown.ts": "20d687c8ca85d4e6ffc2dc7df150b79f570a01e7ed37f74f6b2419be1345cf26",
     "src/features/registry.test.ts": "adb01b77d4785dd706992c3f015f2f5ed99a0110cd906f94299088e2d859fdb0",
     "src/features/registry.ts": "99c6cc90ad33a84b1daa11a61cf2c684959ed89fc5a1b68e7e2412a4d905135b",
     "src/held-messages.ts": "66d0aa376799d3803e54ea62c15adf7d4c5a047413b9b8f2825a3fa5a06b944b",
@@ -2089,7 +2091,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11425,
+  "nodes": 11426,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2507,16 +2509,21 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3eed4c8733799f7cfbc7ca0c286bbc2f91652ab4c4234d6bb184c857c83b4fc6",
-    "communities.json": "6d72fbf888437fb4efd9fd806ca29dd21170d731983a084ed0857fda048612d0",
-    "graph.html": "ba92ef1d9b5b06f19d456b48382d87a8645a5f703e665c04bbd2e8ce6a6a8096",
-    "graph.json": "43cdd433d1d524cb9d1ae00cd3ddf5aada35fc18288a22db16884d5692b7c527"
+    "GRAPH_REPORT.md": "5a536b9dc791950c520ffdc99000c6be6712e6b7f664af2d081d5bc1dc2c99e8",
+    "communities.json": "8dcc6c1b73d9dd604d7e3a1c0decd63de9f1251858e87ede97455a61f032cd09",
+    "graph.html": "f4c655716227a4b721bdce3a5ffa921d0dfaf5ae4040c95da7abef87aa2e3fd5",
+    "graph.json": "e89ed778078d59e8e43cf23ad47cca9e7dc68ef5378f184e60d5ebbf4e1dc8c4"
   },
   "schema_version": 1,
-  "source_commit": "a7ed7db96ca9ae22ba114e6c3d59cfce044be5d1",
-  "source_fingerprint": "ea1f472702a7470acf6c31d44428a0f7e67016ca7ad099abe810d9164a3f6823",
+  "source_commit": "17b5adaa5b3db3c78c2aaa16f9a6d826a9355015",
+  "source_fingerprint": "225fc5d1977374015f7ca154256640bad41b4499199c13d46c792b80e84bac66",
   "working_tree_changes": [
-    "server/claude-agent-service.test.ts",
-    "server/claude-agent-service.ts"
+    "e2e/ui-locks.pw.ts",
+    "e2e/ui-locks.pw.ts-snapshots/plan-approval-claude-phone-chromium-linux.png",
+    "src/features/prompts/PlanApprovalCard.test.tsx",
+    "src/features/prompts/PlanApprovalCard.tsx",
+    "src/features/prompts/PromptCards.tsx",
+    "src/features/prompts/plan-approval.css",
+    "src/features/prompts/prompt-markdown.ts"
   ]
 }

@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { PLAN_FEEDBACK_LIMIT } from '../../../shared/contracts'
 import type { PlanApproval, PlanApprovalAction, UserInputReplyInput } from '../../../shared/contracts'
 import { hasReviewablePlanMarkdown } from '../../../shared/plan-markdown'
+import { promptImageText } from './prompt-markdown'
 import './plan-approval.css'
 
 const actionLabels: Record<PlanApprovalAction, string> = {
@@ -16,7 +17,11 @@ const actionLabels: Record<PlanApprovalAction, string> = {
 }
 
 const PlanMarkdown = memo(function PlanMarkdown({ markdown }: { markdown: string }) {
-  return <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
+  return (
+    <ReactMarkdown skipHtml disallowedElements={['img']} rehypePlugins={[promptImageText]} remarkPlugins={[remarkGfm]}>
+      {markdown}
+    </ReactMarkdown>
+  )
 })
 
 export function PlanApprovalCard({
@@ -49,9 +54,12 @@ export function PlanApprovalCard({
   const actionButton = (action: PlanApprovalAction) => (
     <button
       className={action === 'interactive' || action === 'approve_plan' ? 'primary-button' : 'secondary-button'}
-      disabled={disabled || requestChanges}
+      aria-disabled={disabled || requestChanges || undefined}
       key={action}
-      onClick={() => onReply({ action: 'accept', answer: '', wasFreeform: false, planAction: action })}
+      onClick={() => {
+        if (!disabled && !requestChanges) onReply({ action: 'accept', answer: '', wasFreeform: false, planAction: action })
+      }}
+      tabIndex={disabled || requestChanges ? -1 : undefined}
       type="button"
     >
       {actionLabels[action]}
@@ -78,10 +86,11 @@ export function PlanApprovalCard({
           {ordinary.map(actionButton)}
           <button
             aria-expanded={requestChanges}
-            className="secondary-button plan-approval-card__changes"
-            disabled={disabled}
-            onClick={() => setRequestChanges((current) => !current)}
+            aria-disabled={disabled || undefined}
+            className={ordinary.length > 1 ? 'secondary-button plan-approval-card__changes--full' : 'secondary-button'}
+            onClick={() => { if (!disabled) setRequestChanges((current) => !current) }}
             ref={changes}
+            tabIndex={disabled ? -1 : undefined}
             type="button"
           >
             Request changes
@@ -95,11 +104,13 @@ export function PlanApprovalCard({
         }}>
           <label>
             Feedback (optional)
-            <textarea maxLength={PLAN_FEEDBACK_LIMIT} onChange={(event) => setFeedback(event.target.value)} ref={feedbackInput} rows={2} value={feedback} />
+            <textarea maxLength={PLAN_FEEDBACK_LIMIT} onChange={(event) => setFeedback(event.target.value)} readOnly={disabled}
+              ref={feedbackInput} rows={2} value={feedback} />
           </label>
           <div className="plan-approval-card__actions">
-            <button className="primary-button" disabled={disabled} type="submit">Send change request</button>
-            <button className="secondary-button" disabled={disabled} onClick={() => {
+            <button className="primary-button" aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined} type="submit">Send change request</button>
+            <button className="secondary-button" aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined} onClick={() => {
+              if (disabled) return
               setRequestChanges(false)
               changes.current?.focus()
             }} type="button">Back</button>

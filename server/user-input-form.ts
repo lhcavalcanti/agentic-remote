@@ -148,7 +148,9 @@ export function mcpUserInputFormFromSchema(schema: unknown): UserInputForm | und
     if (!field.name || Object.hasOwn(Object.prototype, field.name) ||
         !hasOnlyKeys(raw, ['type', 'default', ...metadata, ...fieldRules[field.type]])) return undefined
     if (field.type === 'string' && (
-      (raw.format !== undefined && (!field.format || field.format === 'date-time')) || !supportedOptions(raw, field.options)
+      (field.required && field.maxLength === 0) ||
+      (raw.format !== undefined && (!field.format || field.format === 'date-time')) ||
+      !supportedOptions(raw, field.options)
     )) return undefined
     if (field.type === 'array') {
       if (!field.options?.length || !isRecord(raw.items) ||

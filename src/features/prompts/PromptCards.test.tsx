@@ -119,11 +119,16 @@ describe('agent question Markdown', () => {
     const { container } = render(<UserInputCard request={{
       ...request,
       mcpServerName: 'preview-index',
-      question: 'Choose a preview.\n\n![remote pixel](https://example.test/preview.png)\n\n**Read only**',
+      question: 'Choose a preview.\n\n![Preview unavailable](https://example.test/preview.png)\n\n' +
+        '[![Open preview](https://example.test/link.png)](https://example.test/preview)\n\n' +
+        '[![](https://example.test/unlabeled.png)](https://example.test/unlabeled)\n\n**Read only**',
       form: { fields: [] },
     }} disabled={false} onReply={vi.fn()} />)
     expect(screen.getByText('preview-index')).toBeVisible()
     expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('Preview unavailable')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open preview' })).toHaveAttribute('href', 'https://example.test/preview')
+    expect(container.querySelectorAll('a')).toHaveLength(1)
     expect(screen.getByText('Read only')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Submit' }).closest('form')).toHaveAccessibleDescription(
       'Answers are sent to MCP server preview-index.',

@@ -51,7 +51,9 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       session.pendingUserInput = {
         requestId: 'fixture-mcp-form',
         mcpServerName: recipient,
-        question: 'Choose a preview scale.\n\n![Remote image](https://example.test/fixture-mcp.png)',
+        question: 'Choose a preview scale.\n\n' +
+          '[![Preview details](https://example.test/fixture-mcp.png)](https://example.test/details)\n\n' +
+          '[![](https://example.test/fixture-mcp.png)](https://example.test/unlabeled)',
         choices: [],
         allowFreeform: false,
         form: { fields: [
@@ -84,6 +86,8 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
       const card = page.locator('.user-input-card')
       await expect(card.getByText(recipient, { exact: true })).toBeVisible()
       await expect(card.getByRole('img')).toHaveCount(0)
+      await expect(card.getByRole('link', { name: 'Preview details' })).toBeVisible()
+      await expect(card.locator('a')).toHaveCount(1)
       await expect(card.getByRole('textbox', { name: 'Short label' })).toHaveAccessibleDescription('Use exactly 1 character.')
       await expect(card.getByText('Use exactly 1 character.')).toBeVisible()
       await assertNoHorizontalOverflow(page)

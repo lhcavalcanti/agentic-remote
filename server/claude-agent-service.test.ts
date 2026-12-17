@@ -1020,6 +1020,9 @@ describe('ClaudeAgentService', () => {
     ['an empty field key', { ...mcpFormRequest, requestedSchema: {
       type: 'object', required: [''], properties: { '': { type: 'string', title: 'Unnamed' } },
     } }],
+    ['a required zero-length string', { ...mcpFormRequest, requestedSchema: {
+      type: 'object', required: ['label'], properties: { label: { type: 'string', maxLength: 0 } },
+    } }],
   ])('explicitly declines unsupported Claude MCP %s without publishing a card', async (_label, input) => {
     let sessionId = ''
     const native = vi.fn()

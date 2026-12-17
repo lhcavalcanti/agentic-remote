@@ -312,42 +312,57 @@
   white-space: nowrap;
 }
 
-:root[data-ui="v2"] .new-session-dialog__detail > summary {
+:root[data-ui="v2"] .new-session-dialog__detail {
+  position: relative;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > button {
   display: flex;
+  inline-size: 100%;
   min-block-size: var(--target-min);
   align-items: center;
   gap: var(--space-2);
-  padding-inline: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 0;
   border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
-  list-style: none;
 }
 
-:root[data-ui="v2"] .new-session-dialog__detail > summary::-webkit-details-marker {
-  display: none;
-}
-
-:root[data-ui="v2"] .new-session-dialog__detail > summary:focus-visible {
+:root[data-ui="v2"] .dialog :is(.new-session-dialog__detail > button, .new-session-dialog__detail-popover):focus-visible {
   outline-offset: -2px;
 }
 
-:root[data-ui="v2"] .new-session-dialog__detail > summary > svg {
+:root[data-ui="v2"] .new-session-dialog__detail > button > svg {
   flex: none;
 }
 
-:root[data-ui="v2"] .new-session-dialog__detail > summary > :last-child {
+:root[data-ui="v2"] .new-session-dialog__detail > button > :last-child {
   margin-inline-start: auto;
 }
 
-:root[data-ui="v2"] .new-session-dialog__detail[open] > summary > svg:last-child {
+:root[data-ui="v2"] .new-session-dialog__detail > button[aria-expanded="true"] > svg:last-child {
   transform: rotate(180deg);
 }
 
-:root[data-ui="v2"] .new-session-dialog__detail > p {
-  margin: 0;
-  padding: var(--space-1) var(--space-2);
-  color: var(--muted-strong);
+:root[data-ui="v2"] .new-session-dialog__detail-popover {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-start: calc(100% + var(--space-1));
+  max-block-size: min(8rem, 26dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
 }
 
 :root[data-ui="v2"] .new-session-dialog__default-mode {
@@ -355,9 +370,15 @@
   white-space: nowrap;
 }
 
-:root[data-ui="v2"] .new-session-dialog__folder > p {
+:root[data-ui="v2"] .new-session-dialog__folder > .new-session-dialog__detail-popover {
   font-family: "SFMono-Regular", Consolas, monospace;
   font-size: var(--font-size-xs);
+}
+
+@media (max-height: 520px) {
+  :root[data-ui="v2"] .new-session-dialog__detail-popover {
+    inset-block: auto calc(100% + var(--space-1));
+  }
 }
 
 :root[data-ui="v2"] .new-session-dialog--fit .folder-picker {

@@ -1843,7 +1843,7 @@ for (const [width, height] of [
           await expect(checkbox).toBeChecked()
           expect((await checkbox.locator('xpath=..').boundingBox())!.height).toBeGreaterThanOrEqual(44)
         }
-        const geometry = await dialog.evaluate((panel) => {
+        const measure = () => dialog.evaluate((panel) => {
           const form = panel.querySelector('form')!
           const list = panel.querySelector<HTMLElement>('.folder-picker__list')!
           const row = list.querySelector('button')!.getBoundingClientRect()
@@ -1868,6 +1868,7 @@ for (const [width, height] of [
             fields,
           }
         })
+        const geometry = await measure()
         await testInfo.attach('layout measurements', { body: JSON.stringify(geometry), contentType: 'application/json' })
         expect.soft(geometry.panelOverflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1)
         expect.soft(geometry.formOverflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1)
@@ -1882,6 +1883,19 @@ for (const [width, height] of [
         if (phone) {
           expect.soft(geometry.buttons[0]!.y).toBeCloseTo(geometry.buttons[1]!.y, 0)
           expect.soft(geometry.fields.map(({ font }) => font)).toEqual(['16px', '16px'])
+        }
+        for (const label of ['Defaults', 'Start folder']) {
+          const trigger = dialog.getByRole('button', { name: new RegExp(`^${label}:`) })
+          await trigger.click()
+          await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+          await expect.soft(await measure(), `${label} open at ${width}x${height}`).toEqual(geometry)
+          for (const name of ['Cancel', 'Create session']) {
+            const action = dialog.getByRole('button', { name, exact: true })
+            await expect(action).toBeInViewport({ ratio: 1 })
+            await action.click({ scroll: 'none', trial: true })
+          }
+          await trigger.click()
+          await expect(trigger).toHaveAttribute('aria-expanded', 'false')
         }
 
         const last = folders.getByRole('option', { name: 'project-30' })
@@ -1942,7 +1956,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
   })
 
   test('reveals long start paths and defaults without hover', async ({ page, baseURL }) => {
-    const path = '/home/demo/projects/engineering/long-lived-release-tracking/review-workspaces/handbook-drafts'
+    const path = `/home/demo${'/engineering-release-workspace-for-the-review-team'.repeat(10)}/handbook-drafts`
     const model = 'fixture-extended-reasoning-model-for-quarterly-documentation-review'
     const state = createWorkspaceFixtureState()
     state.models = [{ ...state.models[0]!, id: model }]
@@ -1953,7 +1967,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
     }
     const fixture = await setupWorkspaceFixture(page, {
       baseUrl: baseURL!, state, knowledgeMode: 'hidden',
-      directoryListings: { [path]: ['/docs', '/notes', '/src'].map((child) => `${path}${child}`) },
+      directoryListings: { [path]: Array.from({ length: 30 }, (_, index) => `${path}/project-${index + 1}`) },
     })
     try {
       await page.goto(fixture.url)
@@ -1961,27 +1975,65 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
       const create = dialog.getByRole('button', { name: 'Create session', exact: true })
       await expect(create).toBeEnabled()
-      const folder = dialog.locator('summary').filter({ hasText: path })
-      const fullText = async (control: Locator, text: string) => {
-        const content = control.locator('xpath=..').locator('p')
+      const form = dialog.locator('form')
+      const verifyFit = async () => {
+        expect.soft(await form.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0)
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        expect.soft(await folders.evaluate((list) =>
+          list.clientHeight - 3 * list.querySelector('button')!.getBoundingClientRect().height,
+        )).toBeGreaterThanOrEqual(0)
+        for (const action of [create, dialog.getByRole('button', { name: 'Cancel', exact: true })]) {
+          await expect.soft(action).toBeInViewport({ ratio: 1, timeout: 500 })
+          await action.tap({ scroll: 'none', trial: true })
+        }
+      }
+      await verifyFit()
+      const folder = dialog.getByRole('button', { name: `Start folder: ${path}`, exact: true })
+      const defaults = dialog.getByRole('button', { name: /^Defaults:.*Autopilot mode/ })
+      const fullText = async (control: Locator, label: string, text: string) => {
+        await expect(control).toHaveAttribute('aria-expanded', 'true')
+        const content = dialog.getByRole('region', { name: label, exact: true })
         await expect(content).toBeVisible()
         await expect(content).toHaveText(text)
+        const id = await content.getAttribute('id')
+        expect(id).toBeTruthy()
+        await expect(control).toHaveAttribute('aria-controls', id!)
         const overflow = await content.evaluate((element) => element.scrollWidth - element.clientWidth)
         expect(overflow).toBeLessThanOrEqual(1)
+        const [overlay, panel] = await Promise.all([content.boundingBox(), dialog.boundingBox()])
+        expect(overlay!.x).toBeGreaterThanOrEqual(panel!.x)
+        expect(overlay!.x + overlay!.width).toBeLessThanOrEqual(panel!.x + panel!.width)
+        return content
       }
-      await expect(folder).toHaveAccessibleName(`Start folder: ${path}`)
       await folder.tap()
-      await fullText(folder, path)
+      const fullFolder = await fullText(folder, 'Full start folder', path)
+      await verifyFit()
+      expect(await fullFolder.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+      await fullFolder.focus()
+      await page.keyboard.press('Escape')
+      await expect(fullFolder).toBeHidden()
+      await expect(folder).toBeFocused()
+
       await folder.tap()
-      const defaults = dialog.locator('summary').filter({ hasText: 'Autopilot mode' })
-      await expect(defaults).toHaveAccessibleName(/^Defaults:.*Autopilot mode/)
       await defaults.focus()
       await page.keyboard.press('Enter')
-      await fullText(defaults, `${model} · high effort · default context · Autopilot mode`)
+      const fullDefaults = await fullText(defaults, 'Full defaults', `${model} · high effort · default context · Autopilot mode`)
+      await expect(fullFolder).toBeHidden()
+      await expect(folder).toHaveAttribute('aria-expanded', 'false')
+      await verifyFit()
       const mode = defaults.getByText('Autopilot mode', { exact: true })
       await expect(mode).toBeVisible()
       const [modeBox, disclosureBox] = await Promise.all([mode.boundingBox(), defaults.boundingBox()])
       expect(modeBox!.x + modeBox!.width).toBeLessThanOrEqual(disclosureBox!.x + disclosureBox!.width)
+      await dialog.getByRole('heading', { name: 'New session', exact: true }).tap()
+      await expect(fullDefaults).toBeHidden()
+      await expect(defaults).toBeFocused()
+
+      await folder.tap()
+      await dialog.locator('xpath=..').tap({ position: { x: 10, y: 2 } })
+      await expect(dialog).toBeVisible()
+      await expect(fullFolder).toBeHidden()
+      await expect(folder).toBeFocused()
     } finally { fixture.assertHealthy() }
   })
 })

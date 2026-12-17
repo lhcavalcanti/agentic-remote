@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
   ChevronDown,
   ChevronLeft,
@@ -51,6 +51,84 @@ export type SessionStartRequest = (options: {
   assertPairingCurrent(): void
 }) => Promise<ManagedSession>
 
+type SetupDetail = 'defaults' | 'folder'
+
+function SessionSetupDetail({ kind, label, value, openDetail, onDetailChange, children }: {
+  kind: SetupDetail
+  label: string
+  value: string
+  openDetail: SetupDetail | null
+  onDetailChange: (detail: SetupDetail | null) => void
+  children: ReactNode
+}) {
+  const id = useId()
+  const wrapper = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const expanded = openDetail === kind
+  const folder = kind === 'folder'
+
+  useEffect(() => {
+    if (!expanded) return
+    const close = () => {
+      onDetailChange(null)
+      trigger.current?.focus({ preventScroll: true })
+    }
+    const onOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) close()
+    }
+    const onBackdropPress = (event: MouseEvent) => {
+      if (event.target !== wrapper.current?.closest('.dialog-backdrop')) return
+      // The backdrop normally dismisses the entire dialog on mouse down.
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
+      close()
+    }
+    document.addEventListener('click', onOutsideClick, true)
+    document.addEventListener('mousedown', onBackdropPress, true)
+    document.addEventListener('keydown', onEscape)
+    return () => {
+      document.removeEventListener('click', onOutsideClick, true)
+      document.removeEventListener('mousedown', onBackdropPress, true)
+      document.removeEventListener('keydown', onEscape)
+    }
+  }, [expanded, onDetailChange])
+
+  return (
+    <div className={`new-session-dialog__detail ${folder ? 'new-session-dialog__folder' : 'field__hint'}`} ref={wrapper}>
+      <button
+        aria-controls={id}
+        aria-expanded={expanded}
+        aria-label={label}
+        className={folder ? 'folder-picker__path' : undefined}
+        onClick={() => {
+          onDetailChange(expanded ? null : kind)
+          trigger.current?.focus({ preventScroll: true })
+        }}
+        ref={trigger}
+        type="button"
+      >
+        {children}
+        <ChevronDown aria-hidden="true" size={14} />
+      </button>
+      <div
+        aria-label={folder ? 'Full start folder' : 'Full defaults'}
+        className="new-session-dialog__detail-popover"
+        hidden={!expanded}
+        id={id}
+        role="region"
+        tabIndex={0}
+      >
+        {value}
+      </div>
+    </div>
+  )
+}
+
 export function NewSessionDialog({
   open,
   computers,
@@ -91,6 +169,7 @@ export function NewSessionDialog({
   const [terminalBacked, setTerminalBacked] = useState(true)
   const [allowAllPermissions, setAllowAllPermissions] = useState(true)
   const [mode, setMode] = useState<'new' | 'previous'>('new')
+  const [openDetail, setOpenDetail] = useState<SetupDetail | null>(null)
   const startsInId = useId()
   const compact = uiV2 && mode === 'new'
   const Selectors = compact ? 'div' : Fragment
@@ -153,6 +232,7 @@ export function NewSessionDialog({
     setTerminalBacked(defaultBackend !== 'sdk')
     setAllowAllPermissions(true)
     setMode('new')
+    setOpenDetail(null)
     setHistoryKey('')
     setError(undefined)
     setLoadingHistory(true)
@@ -428,7 +508,10 @@ export function NewSessionDialog({
             className={
               mode === 'previous' ? 'dialog-tab dialog-tab--active' : 'dialog-tab'
             }
-            onClick={() => setMode('previous')}
+            onClick={() => {
+              setOpenDetail(null)
+              setMode('previous')
+            }}
             role="tab"
             type="button"
           >
@@ -443,6 +526,7 @@ export function NewSessionDialog({
               className="dialog-select"
               onChange={(event) => {
                 const nextComputerId = event.target.value
+                setOpenDetail(null)
                 directoryRequest.current += 1
                 setComputerId(nextComputerId)
                 setProvider(DEFAULT_SESSION_PROVIDER)
@@ -467,9 +551,10 @@ export function NewSessionDialog({
               <select
                 aria-label="Agent provider"
                 className="dialog-select"
-                onChange={(event) =>
+                onChange={(event) => {
+                  setOpenDetail(null)
                   setProvider(event.target.value as AgentProvider)
-                }
+                }}
                 value={provider}
               >
                 {providers.map((entry) => (
@@ -516,16 +601,18 @@ export function NewSessionDialog({
           ) : null}
         </Selectors>
         {compact && runtimeSummary ? (
-          <details className="field__hint new-session-dialog__detail" name={startsInId}>
-            <summary aria-label={`Defaults: ${runtimeSummary}`}>
-              <span className="new-session-dialog__defaults">
-                Defaults{modelSummary ? `: ${modelSummary}` : ''}
-              </span>
-              {defaultMode ? <span className="new-session-dialog__default-mode">{defaultMode}</span> : null}
-              <ChevronDown aria-hidden="true" size={14} />
-            </summary>
-            <p>{runtimeSummary}</p>
-          </details>
+          <SessionSetupDetail
+            kind="defaults"
+            label={`Defaults: ${runtimeSummary}`}
+            onDetailChange={setOpenDetail}
+            openDetail={openDetail}
+            value={runtimeSummary}
+          >
+            <span className="new-session-dialog__defaults">
+              Defaults{modelSummary ? `: ${modelSummary}` : ''}
+            </span>
+            {defaultMode ? <span className="new-session-dialog__default-mode">{defaultMode}</span> : null}
+          </SessionSetupDetail>
         ) : null}
         {compact && unavailableReason ? <p className="field__hint">{unavailableReason}</p> : null}
         {compact && runtimeError ? <p className="field__hint" role="alert">{runtimeError}</p> : null}
@@ -544,14 +631,16 @@ export function NewSessionDialog({
                 <ChevronLeft size={18} />
               </button>
               {compact ? (
-                <details className="new-session-dialog__detail new-session-dialog__folder" name={startsInId}>
-                  <summary aria-label={`Start folder: ${startFolder}`} className="folder-picker__path">
-                    <Folder aria-hidden="true" size={15} />
-                    <strong>{startFolder}</strong>
-                    <ChevronDown aria-hidden="true" size={14} />
-                  </summary>
-                  <p>{startFolder}</p>
-                </details>
+                <SessionSetupDetail
+                  kind="folder"
+                  label={`Start folder: ${startFolder}`}
+                  onDetailChange={setOpenDetail}
+                  openDetail={openDetail}
+                  value={startFolder}
+                >
+                  <Folder aria-hidden="true" size={15} />
+                  <strong>{startFolder}</strong>
+                </SessionSetupDetail>
               ) : (
                 <div className="folder-picker__path">
                   <Folder size={15} />

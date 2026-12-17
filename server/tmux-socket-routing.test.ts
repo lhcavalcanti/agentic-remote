@@ -380,13 +380,24 @@ it.each([
   'shell successor projected during cleanup', 'same-ID control changes',
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
   'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
-  'continuation read sees newer successor',
+  'continuation read sees newer successor', 'background agent outlives the foreground turn',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
   const sessionId = randomUUID()
   const timestamp = new Date().toISOString()
   const events: SessionEvent[] = []
+  const backgroundContinues = scenario === 'background agent outlives the foreground turn'
+  if (backgroundContinues) {
+    events.push({
+      type: 'subagent.started', id: 'background-start', parentId: null, agentId: 'fixture-agent',
+      timestamp: new Date(Date.now() - 1_000).toISOString(),
+      data: {
+        toolCallId: 'fixture-task', agentName: 'explore', agentDisplayName: 'Fixture agent',
+        agentDescription: 'Inspect fixture files', executionMode: 'background',
+      },
+    })
+  }
   const client: CopilotClientLike = {
     start: async () => {}, stop: async () => [],
     listSessions: async () => [], deleteSession: async () => {},
@@ -622,8 +633,30 @@ it.each([
             data: { requestId: 'next-request', permissionRequest: { ...native, kind: 'mcp', readOnly: true } },
           })
         }
+        if (backgroundContinues) {
+          let projected = false
+          Object.assign(service, {
+            sessionEventReader: async () => {
+              const snapshot = events.slice()
+              if (!projected && snapshot.at(-1)?.id === 'foreground-ended') {
+                projected = true
+                await service.refreshTranscripts()
+              }
+              return snapshot
+            },
+          })
+          events.push({
+            type: 'assistant.turn_end', id: 'foreground-ended', parentId: 'acked', timestamp: new Date().toISOString(),
+            data: { turnId: 'fixture-turn' },
+          })
+        }
         const answered = await reply
         expect(answered.pendingPermission).toBeUndefined()
+        if (backgroundContinues) {
+          expect(answered.status).toBe('running')
+          expect(await keys()).toEqual([['Enter']])
+          return
+        }
         if (endedSuccessor) {
           expect(answered.status).toBe('idle')
           return

@@ -9116,14 +9116,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return undefined
   }
 
-  private async terminalMcpContinuationState(sessionId: string, providerRequestId: string, since?: string) {
+  private async terminalMcpContinuationState(sessionId: string, providerRequestId: string) {
     const reply = this.answeredTerminalPermissions.get(sessionId)
     const projected = reply?.projectedPermissions
     let read: { count: number; events: readonly SessionEvent[] } | undefined
-    const continuation = await this.terminalContinuationState(sessionId, since, {
-      providerRequestId,
-      onRead: (events) => { read = { count: events.length, events } },
-    })
+    const resume = (status: SessionStatus): { status: SessionStatus; activity?: string } =>
+      status === 'waiting' || status === 'running' ? { status: 'running', activity: 'Continuing' } : { status }
+    let continuation = resume('running')
+    try {
+      const log = await this.sessionEventReader(sessionId)
+      const events = this.liveForkEvents(sessionId, log)
+      // Earlier turns may still own background agents. Derive status from
+      // the same full journal scope as the transcript projection.
+      continuation = hasOtherPendingTerminalPermission(events, providerRequestId)
+        ? { status: 'waiting' }
+        : resume(events.some(isForegroundLifecycleEvent) ? statusFromEvents(events) : 'running')
+      read = { count: log.length, events: log }
+    } catch (error) {
+      console.warn('Unable to derive MCP permission continuation state:', error)
+    }
     return (): typeof continuation => {
       const latest = reply?.projectedPermissions
       if (!latest) return continuation
@@ -9136,17 +9147,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         return continuation
       }
       if (latest.requestIds.some((requestId) => requestId !== providerRequestId)) return { status: 'waiting' }
-      if (!latest.status) return continuation
-      return latest.status === 'waiting' || latest.status === 'running'
-        ? { status: 'running', activity: 'Continuing' }
-        : { status: latest.status }
+      return latest.status ? resume(latest.status) : continuation
     }
   }
 
   private async settleTerminalMcpReply(sessionId: string, reply: TerminalPermissionReplyState, providerRequestId: string) {
     this.liveTranscriptWatermarks.set(sessionId, reply.repliedAt)
     await this.store.claimTerminalRecovery(sessionId)
-    const continuation = await this.terminalMcpContinuationState(sessionId, providerRequestId, reply.repliedAt)
+    const continuation = await this.terminalMcpContinuationState(sessionId, providerRequestId)
     const updated = await this.store.clearPendingRequest(sessionId, 'pendingPermission', reply.requestId, continuation)
     this.publish(updated)
     return updated
@@ -11256,16 +11264,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async terminalContinuationState(
     sessionId: string,
     since?: string,
-    mcp?: { providerRequestId: string; onRead: (events: readonly SessionEvent[]) => void },
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
-      const log = await this.sessionEventReader(sessionId)
-      const events = this.liveForkEvents(sessionId, log)
-      if (mcp) {
-        const stillWaiting = hasOtherPendingTerminalPermission(events, mcp.providerRequestId)
-        mcp.onRead(log)
-        if (stillWaiting) return { status: 'waiting' }
-      }
+      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const relevant = since
         ? events.filter(
             (event) =>

@@ -1,0 +1,111 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { FileText } from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { PLAN_FEEDBACK_LIMIT } from '../../../shared/contracts'
+import type { PlanApproval, PlanApprovalAction, UserInputReplyInput } from '../../../shared/contracts'
+import './plan-approval.css'
+
+const actionLabels: Record<PlanApprovalAction, string> = {
+  interactive: 'Start interactively',
+  exit_only: 'Exit plan only',
+  autopilot: 'Start Autopilot',
+  autopilot_fleet: 'Start Autopilot with parallel agents',
+  approve_plan: 'Approve plan',
+}
+
+export function PlanApprovalCard({
+  plan, disabled, onReply,
+}: {
+  plan: PlanApproval
+  disabled: boolean
+  onReply: (reply: UserInputReplyInput) => void
+}) {
+  const headingId = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const changes = useRef<HTMLButtonElement>(null)
+  const feedbackInput = useRef<HTMLTextAreaElement>(null)
+  const [requestChanges, setRequestChanges] = useState(false)
+  const [feedback, setFeedback] = useState('')
+
+  useLayoutEffect(() => {
+    heading.current?.focus()
+  }, [])
+  useLayoutEffect(() => {
+    if (requestChanges) feedbackInput.current?.focus()
+  }, [requestChanges])
+
+  const actions = plan.provider === 'claude'
+    ? plan.actions.filter((action) => action === 'approve_plan')
+    : plan.actions.filter((action) => action !== 'approve_plan')
+  const ordinary = actions.filter((action) => action === 'interactive' || action === 'exit_only' || action === 'approve_plan')
+  const autopilot = actions.filter((action) => action === 'autopilot' || action === 'autopilot_fleet')
+  const actionButton = (action: PlanApprovalAction) => (
+    <button
+      className={action === 'interactive' || action === 'approve_plan' ? 'primary-button' : 'secondary-button'}
+      disabled={disabled || requestChanges}
+      key={action}
+      onClick={() => onReply({ action: 'accept', answer: '', wasFreeform: false, planAction: action })}
+      type="button"
+    >
+      {actionLabels[action]}
+    </button>
+  )
+
+  return (
+    <section aria-labelledby={headingId} className="plan-approval-card">
+      <header className="plan-approval-card__header">
+        <span className="plan-approval-card__mark"><FileText aria-hidden="true" size={15} /></span>
+        <div>
+          <h3 id={headingId} ref={heading} tabIndex={-1}>Plan approval</h3>
+          <strong>{plan.provider === 'claude' ? 'Claude Agent' : 'GitHub Copilot'} · SDK</strong>
+        </div>
+        <span className="plan-approval-card__proposal">Proposal</span>
+      </header>
+      <section aria-label="Proposed plan" className="plan-approval-card__plan markdown-body" tabIndex={0}>
+        <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{plan.markdown}</ReactMarkdown>
+      </section>
+      <div className="plan-approval-card__actions">
+        {ordinary.map(actionButton)}
+        <button
+          aria-expanded={requestChanges}
+          className="secondary-button plan-approval-card__changes"
+          disabled={disabled}
+          onClick={() => setRequestChanges((current) => !current)}
+          ref={changes}
+          type="button"
+        >
+          Request changes
+        </button>
+      </div>
+      {requestChanges ? (
+        <form className="plan-approval-card__feedback" onSubmit={(event) => {
+          event.preventDefault()
+          if (!disabled) onReply({ action: 'decline', answer: feedback.trim(), wasFreeform: false })
+        }}>
+          <label>
+            Feedback (optional)
+            <textarea maxLength={PLAN_FEEDBACK_LIMIT} onChange={(event) => setFeedback(event.target.value)} ref={feedbackInput} rows={2} value={feedback} />
+          </label>
+          <div className="plan-approval-card__actions">
+            <button className="primary-button" disabled={disabled} type="submit">Send change request</button>
+            <button className="secondary-button" disabled={disabled} onClick={() => {
+              setRequestChanges(false)
+              changes.current?.focus()
+            }} type="button">Back</button>
+          </div>
+        </form>
+      ) : null}
+      {autopilot.length ? (
+        <details className="plan-approval-card__autopilot">
+          <summary>Autopilot options</summary>
+          <div className="plan-approval-card__actions">{autopilot.map(actionButton)}</div>
+        </details>
+      ) : null}
+      <p className="plan-approval-card__note">
+        {plan.provider === 'claude' ? 'Approves this plan only. Tool approval settings stay in place.'
+          : 'No mode is preselected. Current tool approvals stay in place.'}
+      </p>
+    </section>
+  )
+}

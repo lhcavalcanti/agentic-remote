@@ -16,6 +16,8 @@ import {
   type AssistantMessageEvent,
   type CopilotSession,
   type ElicitationResult,
+  type ExitPlanModeHandler,
+  type ExitPlanModeResult,
   type PermissionRequest,
   type PermissionRequestResult,
   type ResumeSessionConfig,
@@ -107,6 +109,8 @@ import {
   type TerminalQueueOutcome,
 } from './session-store.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
+import { SDK_PLAN_REQUEST_PREFIX, SdkPlanApprovals, verifiedPlanMarkdown } from './plan-approval.js'
+import { COPILOT_PLAN_ACTIONS } from '../shared/contracts.js'
 import { userInputFormFromSchema, validateUserInputForm } from './user-input-form.js'
 import { SessionAdmissions, type PendingQueueAdmission } from './session-admissions.js'
 import { isCliCanarySessionId } from './cli-canary.js'
@@ -2657,6 +2661,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     { requestId: string; expiresAt: number }
   >()
   private readonly elicitations = new Map<string, PendingSdkElicitation>()
+  private readonly planApprovals: SdkPlanApprovals<ExitPlanModeResult>
   private discoveryTimer?: NodeJS.Timeout
   private discoveryInFlight?: Promise<void>
   private transcriptTimer?: NodeJS.Timeout
@@ -2733,6 +2738,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       createCopilotSdkClient(),
   ) {
     super()
+    this.planApprovals = new SdkPlanApprovals(
+      store, (session) => this.publish(session), (id, error) => this.publishError(id, error),
+      (id) => !this.stopped && !this.deletingSessions.has(id),
+    )
     this.client = client
     this.queuedDispatches = new QueuedDispatches(store, (session) => this.publish(session))
   }
@@ -2839,6 +2848,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             onPermissionRequest: (request, invocation) => this.requestPermission(invocation.sessionId, request),
             onUserInputRequest: (request, invocation) => this.requestUserInput(invocation.sessionId, request),
             onElicitationRequest: (context) => this.requestElicitation(context),
+            onExitPlanModeRequest: this.copilotPlanHandler(() => sdk),
           })
           if (resumed.sessionId !== forkId) throw new SideQuestionError('Copilot returned the wrong session while resuming the fork.', 502)
           sdk = resumed
@@ -2941,6 +2951,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const resuming = client.resumeSession(forkId, {
           streaming: false,
           onPermissionRequest: () => ({ kind: 'user-not-available' }),
+          onExitPlanModeRequest: () => ({ approved: false }),
         })
         forked = await inTime(resuming).catch((error: unknown) => {
           void resuming.then((late) => late.disconnect(), () => undefined).catch(() => undefined)
@@ -3522,14 +3533,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       elicitation.resolve({ action: 'cancel' })
     }
     this.elicitations.clear()
-    await Promise.allSettled(
-      [...this.recoverySeedPromptRuns.keys()].map(async (sessionId) => {
+    await Promise.allSettled([
+      this.planApprovals.stop(),
+      ...[...this.recoverySeedPromptRuns.keys()].map(async (sessionId) => {
         const session = this.sessions.get(sessionId)
         if (!session) return
         await session.disconnect()
         this.removeSdkOwner(sessionId, session)
       }),
-    )
+    ])
     await this.admissions.wait()
     // An already-admitted send can register its tracker after the first sweep.
     // Admission quiescence guarantees nothing can register after this one.
@@ -4039,7 +4051,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     mode?: AgentMode,
     launchId?: string,
   ): Promise<SessionDetail> {
-    const sdkSession = await this.client.createSession({
+    let sdkSession: CopilotSessionLike
+    sdkSession = await this.client.createSession({
       ...COPILOT_SDK_SESSION_DISCOVERY,
       ...COPILOT_SDK_SESSION_INTERACTION,
       workingDirectory: cwd,
@@ -4052,6 +4065,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       onUserInputRequest: (request, invocation) =>
         this.requestUserInput(invocation.sessionId, request),
       onElicitationRequest: (context) => this.requestElicitation(context),
+      onExitPlanModeRequest: this.copilotPlanHandler(() => sdkSession),
     })
     if (this.store.get(sdkSession.sessionId) || this.sessions.has(sdkSession.sessionId)) {
       throw new Error('The provider returned an existing session identity')
@@ -4935,6 +4949,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             onUserInputRequest: (request, invocation) =>
               this.requestUserInput(invocation.sessionId, request),
             onElicitationRequest: (context) => this.requestElicitation(context),
+            onExitPlanModeRequest: this.copilotPlanHandler(() => fresh),
           })
         } catch (error) {
           this.publishError(replacementId, error)
@@ -7115,6 +7130,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         streaming: false,
         infiniteSessions: { enabled: false },
         onPermissionRequest: () => ({ kind: 'user-not-available' }),
+        onExitPlanModeRequest: () => ({ approved: false }),
       })
       try {
         const commands = (
@@ -7909,6 +7925,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   async cancel(sessionId: string): Promise<void> {
+    const planClear = this.planApprovals.cancel(sessionId)
+    if (planClear) await planClear
     const permission = this.terminalEventCard(sessionId)
     if (permission) {
       if (permission.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
@@ -8322,6 +8340,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /** Drops what this service kept in memory for a session's runtime. */
   private forgetSessionRuntime(sessionId: string): void {
+    void this.planApprovals.cancel(sessionId)
     this.pendingSdkQueueAdmissions.delete(sessionId)
     this.forgetSdkReplies(sessionId)
     this.hydratedSessions.delete(sessionId)
@@ -8915,6 +8934,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     requestId: string,
     input: UserInputReplyInput,
   ): Promise<SessionDetail> {
+    if (requestId.startsWith(SDK_PLAN_REQUEST_PREFIX)) {
+      return this.publicSession(await this.planApprovals.reply(sessionId, requestId, input))
+    }
     if (!requestId.startsWith('persisted-user-input:')) {
       return this.publicSession(await this.replyUserInputInternal(sessionId, requestId, input))
     }
@@ -9588,6 +9610,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         onUserInputRequest: (request, invocation) =>
           this.requestUserInput(invocation.sessionId, request),
         onElicitationRequest: (context) => this.requestElicitation(context),
+        onExitPlanModeRequest: this.copilotPlanHandler(() => sdkSession),
         suppressResumeEvent: true,
         continuePendingWork,
       })
@@ -9608,6 +9631,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         onUserInputRequest: (request, invocation) =>
           this.requestUserInput(invocation.sessionId, request),
         onElicitationRequest: (context) => this.requestElicitation(context),
+        onExitPlanModeRequest: this.copilotPlanHandler(() => sdkSession),
       })
       // The replacement starts Interactive; the session keeps the mode it
       // was created or configured with.
@@ -11594,6 +11618,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (expected && this.sessions.get(sessionId) !== expected) return false
     const removed = this.sessions.delete(sessionId)
     if (removed) {
+      void this.planApprovals.cancel(sessionId)
       this.sdkOwnerGenerations.delete(sessionId)
       this.clearSdkRosterRetry(sessionId)
     }
@@ -11727,6 +11752,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private handleSessionEvent(sessionId: string, event: SessionEvent): void {
+    if (event.type === 'exit_plan_mode.completed') {
+      if (!eventAgentId(event)) void this.planApprovals.cancel(sessionId, event.data.requestId)
+      return
+    }
+    if (!eventAgentId(event) && (event.type === 'abort' || event.type === 'session.idle' ||
+        event.type === 'session.shutdown' || event.type === 'session.error')) {
+      void this.planApprovals.cancel(sessionId)
+    }
     if (event.type === 'user_input.completed') {
       this.completeSdkUserInput(sessionId, event.data)
       return
@@ -13284,6 +13317,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.publishError(sessionId, error)
         })
     })
+  }
+
+  private copilotPlanHandler(owner: () => CopilotSessionLike | undefined): ExitPlanModeHandler {
+    return (request, { sessionId }) => {
+      const session = owner()
+      if (!session || this.sessions.get(sessionId) !== session) return { approved: false }
+      const generation = this.sdkOwnerGenerations.get(sessionId)
+      const isLive = () => !this.stopped && !this.closingSessions.has(sessionId) &&
+        !this.deletingSessions.has(sessionId) && this.sessions.get(sessionId) === session &&
+        this.sdkOwnerGenerations.get(sessionId) === generation
+      const markdown = verifiedPlanMarkdown(request.planContent)
+      const actions = COPILOT_PLAN_ACTIONS.filter((action) => request.actions.includes(action))
+      if (!markdown || !actions.length || !request.requestId?.trim()) {
+        this.publishError(sessionId, new Error('Copilot did not supply a verifiable plan and choices. The plan was not approved.'))
+        return { approved: false }
+      }
+      return this.planApprovals.request(sessionId, request.requestId, { provider: 'copilot', markdown, actions }, isLive,
+        (action, feedback) => action
+          ? { approved: true, selectedAction: action }
+          : { approved: false, ...(feedback ? { feedback } : {}) })
+    }
   }
 
   private requestElicitation(

@@ -1,0 +1,111 @@
+.plan-approval-card {
+  box-sizing: border-box;
+  width: min(100%, 42rem);
+  min-width: 0;
+  align-self: flex-start;
+  display: grid;
+  gap: 8px;
+  margin-block-start: 16px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--warning, #f2c96d) 55%, var(--border));
+  border-radius: 13px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.plan-approval-card__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-approval-card__mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  color: var(--warning, #f2c96d);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.plan-approval-card__header h3 {
+  margin: 0;
+  color: var(--warning, #f2c96d);
+  font-size: 12px;
+}
+
+.plan-approval-card__proposal {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.plan-approval-card__plan {
+  min-width: 0;
+  max-height: min(14rem, 42svh);
+  padding: 10px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-soft);
+  font-size: 13px;
+}
+
+.plan-approval-card__plan > :first-child { margin-block-start: 0; }
+.plan-approval-card__plan > :last-child { margin-block-end: 0; }
+
+.plan-approval-card :is(h3, [tabindex], summary):focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+}
+
+.plan-approval-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.plan-approval-card :is(button, summary) { min-height: 44px; }
+.plan-approval-card__actions button { white-space: normal; }
+
+.plan-approval-card__autopilot summary {
+  align-content: center;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.plan-approval-card__feedback {
+  display: grid;
+  gap: 8px;
+}
+
+.plan-approval-card__feedback label {
+  display: grid;
+  gap: 4px;
+}
+
+.plan-approval-card__feedback textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+.plan-approval-card__note { margin: 0; }
+
+@media (max-width: 600px) {
+  .plan-approval-card__plan { max-height: min(8.5rem, 32svh); }
+  .plan-approval-card__actions button { flex: 1 1 8rem; }
+  .plan-approval-card__actions .plan-approval-card__changes { flex-basis: 100%; }
+}

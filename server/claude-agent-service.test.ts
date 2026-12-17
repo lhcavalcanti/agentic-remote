@@ -795,6 +795,49 @@ describe('ClaudeAgentService', () => {
     })
   })
 
+  it.each(['approve', 'request changes', 'provider abort', 'missing plan'] as const)(
+    'settles a Claude ExitPlanMode callback with %s without granting tool permissions',
+    async (action) => {
+      let sessionId = ''
+      const abort = new AbortController()
+      const native = vi.fn()
+      const plan = '# Review the release index\n\nKeep archived notes read-only.'
+      const input = {
+        ...(action === 'missing plan' ? {} : { plan }),
+        allowedPrompts: [{ tool: 'Bash', prompt: 'Run commands without asking' }],
+      }
+      const { directory, service } = await fixture(async function* (options) {
+        native(await options.canUseTool!('ExitPlanMode', input, {
+          signal: abort.signal, toolUseID: 'plan-tool', requestId: 'native-plan',
+        }))
+        yield* textResult(sessionId)
+      })
+      sessionId = (await service.createSession(directory, false, true, 'claude')).id
+      await service.sendMessage(sessionId, 'Review the index.')
+      if (action === 'missing plan') {
+        await vi.waitFor(() => expect(native).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'deny' })))
+        expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined()
+      } else {
+        const card = await vi.waitFor(() => {
+          const current = service.getSession(sessionId)?.pendingUserInput
+          expect(current?.planApproval).toEqual({ provider: 'claude', markdown: plan, actions: ['approve_plan'] })
+          return current!
+        })
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+        if (action === 'provider abort') abort.abort()
+        else await service.replyUserInput(sessionId, card.requestId, action === 'approve'
+          ? { action: 'accept', answer: '', wasFreeform: false, planAction: 'approve_plan' }
+          : { action: 'decline', answer: 'Keep archives read-only.', wasFreeform: false })
+        await vi.waitFor(() => expect(native).toHaveBeenCalledExactlyOnceWith(action === 'approve'
+          ? { behavior: 'allow', updatedInput: { plan } }
+          : action === 'request changes' ? { behavior: 'deny', message: 'Keep archives read-only.' }
+            : expect.objectContaining({ behavior: 'deny' })))
+        await vi.waitFor(() => expect(service.getSession(sessionId)?.pendingUserInput).toBeUndefined())
+      }
+      expect(service.getSession(sessionId)?.runtime?.allowAllPermissions).toBe(true)
+    },
+  )
+
   const claudeOptionPrefix = 'Keep the archived preview index read-only while reviewing the synthetic sample. '.repeat(5)
   it.each([
     { scenario: 'offered choice', choices: ['PostgreSQL', 'SQLite'], answer: 'PostgreSQL', wasFreeform: false },

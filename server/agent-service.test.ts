@@ -5225,6 +5225,63 @@ describe('AgentService deletion', () => {
     })
   })
 
+  it('answers only the owning Copilot SDK plan callback with an explicitly offered action', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined)
+    await service.start()
+    const { id } = await service.createSession(directory, false, false)
+    const handler = client.createdConfigs.at(-1)?.onExitPlanModeRequest
+    expect(handler).toBeTypeOf('function')
+    const offered = {
+      requestId: 'native-plan', planContent: '# Review the release index\n\nCheck missing headings.',
+      summary: 'Review the index', actions: ['exit_only', 'autopilot_fleet'], recommendedAction: 'autopilot_fleet',
+    }
+    const decision = Promise.resolve(handler!(offered, { sessionId: id }))
+    const getCard = () => vi.waitFor(() => {
+      const current = service.getSession(id)?.pendingUserInput
+      expect(current?.planApproval).toEqual({ provider: 'copilot', markdown: offered.planContent, actions: offered.actions })
+      return current!
+    })
+    const card = await getCard()
+    const reply = { answer: '', wasFreeform: false, action: 'accept' as const, planAction: 'exit_only' as const }
+    await expect(service.replyUserInput('different-session', card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(service.replyUserInput(id, card.requestId, { ...reply, planAction: 'autopilot' })).rejects.toMatchObject({ statusCode: 400 })
+    expect(service.getSession(id)?.pendingUserInput).toEqual(card)
+    vi.spyOn(service.store, 'updateIf').mockRejectedValueOnce(new Error('Fixture disk error'))
+    await expect(service.replyUserInput(id, card.requestId, reply)).rejects.toThrow('Fixture disk error')
+    expect(service.getSession(id)?.pendingUserInput).toEqual(card)
+    const submitted = await service.replyUserInput(id, card.requestId, reply)
+    expect(submitted.pendingUserInput).toBeUndefined()
+    await expect(decision).resolves.toEqual({ approved: true, selectedAction: 'exit_only' })
+    expect(submitted.runtime?.allowAllPermissions).toBe(false)
+    await expect(service.replyUserInput(id, card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
+
+    const replaced = Promise.resolve(handler!({ ...offered, requestId: 'second-plan' }, { sessionId: id }))
+    const second = await getCard()
+    const complete = (requestId: string) => client.session.emit({
+      id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+      type: 'exit_plan_mode.completed', ephemeral: true, data: { requestId },
+    })
+    complete('native-plan')
+    expect(service.getSession(id)?.pendingUserInput?.requestId).toBe(second.requestId)
+    complete('second-plan')
+    await expect(replaced).resolves.toEqual({ approved: false })
+    await vi.waitFor(() => expect(service.getSession(id)?.pendingUserInput).toBeUndefined())
+
+    const declined = Promise.resolve(handler!({ ...offered, requestId: 'third-plan' }, { sessionId: id }))
+    const third = await getCard()
+    await service.replyUserInput(id, third.requestId, { action: 'decline', answer: 'Keep archives read-only.', wasFreeform: false })
+    await expect(declined).resolves.toEqual({ approved: false, feedback: 'Keep archives read-only.' })
+    const stopped = Promise.resolve(handler!({ ...offered, requestId: 'fourth-plan' }, { sessionId: id }))
+    await getCard()
+    await service.cancel(id)
+    await expect(stopped).resolves.toEqual({ approved: false })
+    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+    await service.stop()
+  })
+
   it('handles SDK elicitation forms with the same UTF-16 limits as the browser', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

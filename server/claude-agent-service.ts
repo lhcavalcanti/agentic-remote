@@ -53,6 +53,7 @@ import {
 } from './session-directory.js'
 import type { SessionService } from './session-service.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
+import { SDK_PLAN_REQUEST_PREFIX, SdkPlanApprovals, verifiedPlanMarkdown } from './plan-approval.js'
 import { mcpUserInputFormFromSchema, validateUserInputForm } from './user-input-form.js'
 import {
   assertSessionNotRetained, SessionReplacementCleanupError, SessionStore, StaleQueuedPromptReservationError,
@@ -306,6 +307,7 @@ export class ClaudeAgentService
   private readonly permissions = new Map<string, PendingClaudePermission>()
   private readonly userInputs = new Map<string, PendingClaudeInput>()
   private readonly elicitations = new Map<string, PendingClaudeElicitation>()
+  private readonly planApprovals: SdkPlanApprovals<PermissionResult>
   private readonly elicitationClears = new Map<string, Promise<void>>()
   private readonly pendingReplies = new Map<string, PendingClaudeReply>()
   private stopped = false
@@ -338,6 +340,10 @@ export class ClaudeAgentService
     },
   ) {
     super()
+    this.planApprovals = new SdkPlanApprovals(
+      store, (session) => this.publish(session), (id, error) => this.publishError(id, error),
+      (id) => !this.stopped && !this.deletingSessions.has(id),
+    )
     this.queuedDispatches = new QueuedDispatches(store, (session) => this.publish(session))
   }
 
@@ -714,6 +720,9 @@ export class ClaudeAgentService
     requestId: string,
     input: UserInputReplyInput,
   ): Promise<SessionDetail> {
+    if (requestId.startsWith(SDK_PLAN_REQUEST_PREFIX)) {
+      return this.queuedDispatches.view(await this.planApprovals.reply(sessionId, requestId, input))
+    }
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no input can resume it.')
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       throw new Error('Session is no longer available')
@@ -1913,8 +1922,23 @@ export class ClaudeAgentService
           abortController,
           allowDangerouslySkipPermissions:
             runtime?.allowAllPermissions === true,
-          canUseTool: (toolName, input, { signal }) => {
+          canUseTool: (toolName, input, { signal, requestId }) => {
             accept()
+            if (toolName === 'ExitPlanMode') {
+              const markdown = verifiedPlanMarkdown(input.plan)
+              if (!markdown || !owned || typeof requestId !== 'string') {
+                return Promise.resolve({ behavior: 'deny', message: 'Claude did not supply a verifiable plan for review.' })
+              }
+              const isLive = () => this.active.get(sessionId) === owned &&
+                !this.stopped && !this.deletingSessions.has(sessionId) && !abortController.signal.aborted
+              return this.planApprovals.request(
+                sessionId, requestId, { provider: 'claude', markdown, actions: ['approve_plan'] },
+                isLive, (action, feedback) => action
+                  ? { behavior: 'allow', updatedInput: { plan: markdown } }
+                  : { behavior: 'deny', message: feedback || 'Plan was not approved.' },
+                AbortSignal.any([signal, abortController.signal]),
+              )
+            }
             return this.canUseTool(sessionId, toolName, input, signal)
           },
           onElicitation: (request, { signal, requestId }) => {
@@ -2584,6 +2608,7 @@ export class ClaudeAgentService
   }
 
   private resolvePending(sessionId: string, message: string): void {
+    void this.planApprovals.cancel(sessionId)
     const elicitation = this.elicitations.get(sessionId)
     if (elicitation) this.declineElicitation(sessionId, elicitation)
     for (const [requestId, permission] of this.permissions) {

@@ -166,6 +166,85 @@ function fakePermissionService(root: string, controller: TmuxTerminalSessionCont
   )
 }
 
+const reviewPlan = '# Review the release index\nKeep archived notes read-only.'
+const terminalPlanPane = (plan = reviewPlan, selected = 1) => [
+  '╭' + '─'.repeat(106) + '╮',
+  ...[
+    'Plan approval', ...plan.split('\n'),
+    `${selected === 1 ? '❯' : ' '} 1. Exit plan only`,
+    `${selected === 2 ? '❯' : ' '} 2. Accept plan and continue in Autopilot execution mode`,
+    '↑/↓ to navigate · enter to select · esc to cancel',
+  ].map((line) => `│ ${line.padEnd(104)} │`),
+  '╰' + '─'.repeat(106) + '╯',
+].join('\n')
+const planRequested = (requestId = 'native-plan'): SessionEvent => ({
+  type: 'exit_plan_mode.requested', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+  ephemeral: true, data: { requestId, summary: 'Review the release index', planContent: reviewPlan,
+    actions: ['exit_only', 'autopilot'], recommendedAction: 'autopilot' },
+})
+
+it('answers only the advertised terminal plan row with a guarded Enter and never replays it', async () => {
+  const { controller, keys, setPane } = await fakePermission(terminalPlanPane())
+  vi.stubEnv('FAKE_MOVED_PANE', terminalPlanPane(reviewPlan, 2))
+  const id = randomUUID()
+  const events = [planRequested()]
+  const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+  try {
+    await service.start()
+    const card = await vi.waitFor(() => {
+      const request = service.getSession(id)?.pendingUserInput
+      expect(request?.planApproval).toMatchObject({ provider: 'copilot', backend: 'terminal', markdown: reviewPlan,
+        actions: ['exit_only', 'autopilot'] })
+      return request!
+    })
+    const reply = { action: 'accept' as const, answer: '', wasFreeform: false, planAction: 'autopilot' as const }
+    const sent = await service.replyUserInput(id, card.requestId, reply)
+    expect(await keys()).toEqual([['Down'], ['Enter']])
+    expect(sent.pendingUserInput?.planApproval).toMatchObject({ actions: [], terminalState: 'submitted' })
+    await expect(service.replyUserInput(id, card.requestId, reply)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await keys()).toEqual([['Down'], ['Enter']])
+    events.push({ type: 'exit_plan_mode.completed', id: randomUUID(), parentId: null, timestamp: new Date().toISOString(),
+      ephemeral: true, data: { requestId: 'native-plan', selectedAction: 'autopilot', approved: true } })
+    await setPane(readyComposer())
+    await service.refreshTranscripts()
+    expect(service.getSession(id)?.pendingUserInput).toBeUndefined()
+  } finally {
+    await service.stop()
+  }
+})
+
+it.each(['missing request', 'mismatched plan', 'ambiguous selection', 'pane replaced before Enter'] as const)(
+  'keeps terminal plan approval no-key when there is a %s',
+  async (scenario) => {
+    const pane = terminalPlanPane(scenario === 'mismatched plan' ? '# Different plan' : reviewPlan, scenario === 'ambiguous selection' ? 0 : 1)
+    const { controller, keys } = await fakePermission(pane)
+    if (scenario === 'pane replaced before Enter') {
+      vi.stubEnv('FAKE_PANE_AT_ENTER', terminalPlanPane('# Different plan'))
+    }
+    const id = randomUUID()
+    const events = scenario === 'missing request' ? [] : [planRequested()]
+    const service = fakePermissionService(roots.at(-1)!, controller, id, events)
+    try {
+      await service.start()
+      const card = await vi.waitFor(() => {
+        const request = service.getSession(id)?.pendingUserInput
+        expect(request?.planApproval).toMatchObject({ backend: 'terminal',
+          actions: scenario === 'pane replaced before Enter' ? ['exit_only', 'autopilot'] : [] })
+        return request!
+      })
+      await expect(service.replyUserInput(id, card.requestId, {
+        action: 'accept', answer: '', wasFreeform: false, planAction: 'exit_only',
+      })).rejects.toMatchObject({ statusCode: 409 })
+      if (scenario !== 'pane replaced before Enter') {
+        await expect(service.cancel(id)).rejects.toMatchObject({ statusCode: 409 })
+      }
+      expect(await keys()).toEqual([])
+    } finally {
+      await service.stop()
+    }
+  },
+)
+
 it.each(terminalApprovalFixtures)('binds native $name to its event and never selects a broader approval', async (fixture) => {
   const pane = terminalApprovalPane(fixture)
   const { controller, keys, setPane } = await fakePermission(pane)

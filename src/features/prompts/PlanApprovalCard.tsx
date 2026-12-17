@@ -27,6 +27,7 @@ export function PlanApprovalCard({
   const feedbackInput = useRef<HTMLTextAreaElement>(null)
   const [requestChanges, setRequestChanges] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const [terminalHelp, setTerminalHelp] = useState(false)
 
   useLayoutEffect(() => {
     heading.current?.focus()
@@ -35,7 +36,8 @@ export function PlanApprovalCard({
     if (requestChanges) feedbackInput.current?.focus()
   }, [requestChanges])
 
-  const actions = plan.provider === 'claude'
+  const terminal = plan.backend === 'terminal'
+  const actions = plan.terminalState ? [] : plan.provider === 'claude'
     ? plan.actions.filter((action) => action === 'approve_plan')
     : plan.actions.filter((action) => action !== 'approve_plan')
   const ordinary = actions.filter((action) => action === 'interactive' || action === 'exit_only' || action === 'approve_plan')
@@ -48,7 +50,7 @@ export function PlanApprovalCard({
       onClick={() => onReply({ action: 'accept', answer: '', wasFreeform: false, planAction: action })}
       type="button"
     >
-      {actionLabels[action]}
+      {plan.nativeLabels?.[action] ?? actionLabels[action]}
     </button>
   )
 
@@ -58,26 +60,32 @@ export function PlanApprovalCard({
         <span className="plan-approval-card__mark"><FileText aria-hidden="true" size={15} /></span>
         <div>
           <h3 id={headingId} ref={heading} tabIndex={-1}>Plan approval</h3>
-          <strong>{plan.provider === 'claude' ? 'Claude Agent' : 'GitHub Copilot'} · SDK</strong>
+          <strong>{plan.provider === 'claude' ? 'Claude Agent' : 'GitHub Copilot'} · {terminal ? 'Terminal' : 'SDK'}</strong>
         </div>
         <span className="plan-approval-card__proposal">Proposal</span>
       </header>
-      <section aria-label="Proposed plan" className="plan-approval-card__plan markdown-body" tabIndex={0}>
-        <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{plan.markdown}</ReactMarkdown>
-      </section>
-      <div className="plan-approval-card__actions">
-        {ordinary.map(actionButton)}
-        <button
-          aria-expanded={requestChanges}
-          className="secondary-button plan-approval-card__changes"
-          disabled={disabled}
-          onClick={() => setRequestChanges((current) => !current)}
-          ref={changes}
-          type="button"
-        >
-          Request changes
-        </button>
-      </div>
+      {plan.markdown ? (
+        <section aria-label="Proposed plan" className="plan-approval-card__plan markdown-body" tabIndex={0}>
+          <ReactMarkdown skipHtml disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{plan.markdown}</ReactMarkdown>
+        </section>
+      ) : null}
+      {ordinary.length || !terminal ? (
+        <div className="plan-approval-card__actions">
+          {ordinary.map(actionButton)}
+          {!terminal ? (
+            <button
+              aria-expanded={requestChanges}
+              className="secondary-button plan-approval-card__changes"
+              disabled={disabled}
+              onClick={() => setRequestChanges((current) => !current)}
+              ref={changes}
+              type="button"
+            >
+              Request changes
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {requestChanges ? (
         <form className="plan-approval-card__feedback" onSubmit={(event) => {
           event.preventDefault()
@@ -102,10 +110,26 @@ export function PlanApprovalCard({
           <div className="plan-approval-card__actions">{autopilot.map(actionButton)}</div>
         </details>
       ) : null}
-      <p className="plan-approval-card__note">
-        {plan.provider === 'claude' ? 'Approves this plan only. Tool approval settings stay in place.'
-          : 'No mode is preselected. Current tool approvals stay in place.'}
-      </p>
+      {plan.terminalState ? (
+        <>
+          <p role="status" className="plan-approval-card__note">
+            {plan.terminalState === 'review-in-terminal' ? "The terminal's choices couldn't be verified. No answer has been sent."
+              : plan.terminalState === 'submitted' ? 'Answer sent. Waiting for Copilot to finish this request.'
+                : 'The terminal may have received this answer. Check the terminal rather than resending.'}
+          </p>
+          <div className="plan-approval-card__actions">
+            <button aria-expanded={terminalHelp} className="secondary-button" onClick={() => setTerminalHelp((current) => !current)} type="button">
+              Review in Terminal
+            </button>
+          </div>
+          {terminalHelp ? <p className="plan-approval-card__note">Open the owning Copilot session in tmux to review and answer there.</p> : null}
+        </>
+      ) : (
+        <p className="plan-approval-card__note">
+          {plan.provider === 'claude' ? 'Approves this plan only. Tool approval settings stay in place.'
+            : 'No mode is preselected. Current tool approvals stay in place.'}
+        </p>
+      )}
     </section>
   )
 }

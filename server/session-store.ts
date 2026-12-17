@@ -1009,6 +1009,10 @@ export class SessionStore {
         staleSdkInteractionMarked = true
       } else if (session.backend !== 'terminal') {
         session.pendingUserInput = undefined
+      } else if (session.pendingUserInput?.planApproval) {
+        // The terminal must advertise a freshly verified pane after restart.
+        session.pendingUserInput = undefined
+        staleSdkInteractionMarked = true
       }
       const resend = session.recoveryResend
       if (resend !== undefined && (

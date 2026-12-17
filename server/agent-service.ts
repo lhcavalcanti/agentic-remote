@@ -184,10 +184,12 @@ import {
   TmuxTerminalSessionController,
   TerminalFormReplyError,
   TerminalApprovalDeliveryUncertain,
+  TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
   type BackgroundShellsEvidence,
   type TerminalFormStep,
   type TerminalApprovalRequest,
+  type TerminalPlanRequest,
   type TerminalSendOptions,
   type TerminalSessionController,
 } from './terminal-session.js'
@@ -7925,6 +7927,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   async cancel(sessionId: string): Promise<void> {
+    const pendingPlan = this.store.inspect(sessionId, ({ pendingUserInput }) =>
+      pendingUserInput?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? pendingUserInput.requestId : undefined)
+    if (pendingPlan) {
+      await this.replyTerminalPlan(sessionId, pendingPlan, { action: 'cancel', answer: '', wasFreeform: false })
+      return
+    }
     const planClear = this.planApprovals.cancel(sessionId)
     if (planClear) await planClear
     const permission = this.terminalEventCard(sessionId)
@@ -8937,6 +8945,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (requestId.startsWith(SDK_PLAN_REQUEST_PREFIX)) {
       return this.publicSession(await this.planApprovals.reply(sessionId, requestId, input))
     }
+    if (requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX)) {
+      return this.publicSession(await this.replyTerminalPlan(sessionId, requestId, input))
+    }
     if (!requestId.startsWith('persisted-user-input:')) {
       return this.publicSession(await this.replyUserInputInternal(sessionId, requestId, input))
     }
@@ -8952,6 +8963,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       .finally(() => this.terminalInputReplies.delete(key))
     this.terminalInputReplies.set(key, { input: structuredClone(input), completion })
     return this.publicSession(await completion)
+  }
+
+  private async replyTerminalPlan(sessionId: string, requestId: string, input: UserInputReplyInput): Promise<SessionDetail> {
+    const refused = () => queueConflict('Review this plan in the Copilot terminal. The browser could not verify its live choices.')
+    const current = () => this.store.inspect(sessionId, (session) => {
+      const card = session.pendingUserInput
+      return card?.requestId === requestId && !card.stale && !session.launchStopping &&
+        !session.pendingPermission && !session.closedAt && session.isOpen !== false ? card.planApproval : undefined
+    })
+    const plan = current()
+    if (!plan || plan.backend !== 'terminal' || plan.terminalState || this.stopped ||
+        this.deletingSessions.has(sessionId) || !this.terminalController.replyPlanApproval) throw refused()
+    const { planAction } = input
+    const action = input.action === 'cancel' && !planAction ? 'cancel'
+      : input.action === 'accept' && planAction && planAction !== 'approve_plan' && plan.actions.includes(planAction)
+        ? planAction : undefined
+    if (!action || input.answer || input.wasFreeform || input.values || input.answers) throw refused()
+    const ownsSession = this.store.captureOwnership(sessionId)
+    const disposition = await this.terminalController.replyPlanApproval(
+      sessionId, requestId, action, () => this.terminalPlanRequest(sessionId),
+      () => ownsSession() && !this.stopped && !this.deletingSessions.has(sessionId) && isDeepStrictEqual(current(), plan),
+    )
+    const updated = await this.store.updateIf(sessionId, (session) => {
+      const card = session.pendingUserInput
+      if (card?.requestId !== requestId || !card.planApproval) return false
+      card.planApproval = { ...card.planApproval, actions: [], terminalState: disposition }
+      return true
+    })
+    if (updated) this.publish(updated)
+    const latest = updated || this.store.get(sessionId)
+    if (!latest) throw queueConflict('The plan session is no longer available.')
+    return latest
   }
 
   private async handleTerminalFormReplyError(
@@ -10632,10 +10675,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : workingDirectoryFromEvents(metadata, session.cwd),
       contextCwd,
       (session) => {
-        const storedUserInput =
-          !external || session.pendingUserInput?.requestId.startsWith('terminal:')
-            ? session.pendingUserInput
-            : undefined
+        const request = session.pendingUserInput
+        const storedUserInput = !external || request?.requestId.startsWith('terminal:') ||
+          request?.requestId.startsWith(TERMINAL_PLAN_REQUEST_PREFIX) ? request : undefined
         return storedUserInput || eventUserInput || null
       },
       queueDispatchAt,
@@ -10878,7 +10920,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async syncTerminalUserInput(sessionId: string, logChanged = false): Promise<void> {
     if (
       !this.terminalController.pendingUserInput &&
-      !this.terminalController.pendingPermission
+      !this.terminalController.pendingPermission &&
+      !this.terminalController.pendingPlanApproval
     ) {
       return
     }
@@ -10891,6 +10934,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       eventBacked: session.pendingPermission && isEventBackedTerminalPermission(session.pendingPermission),
       terminalOnly: session.pendingPermission?.answerInTerminal,
       userInputId: session.pendingUserInput?.requestId,
+      planMode: session.runtime?.mode === 'plan',
     }))
     if (!stored || this.deletedSessionIds.has(sessionId)) {
       return
@@ -10983,7 +11027,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const answered = this.answeredTerminalInputs.get(sessionId)
     if (answered && answered.expiresAt <= now) this.answeredTerminalInputs.delete(sessionId)
-    const pending = await this.terminalController.pendingUserInput?.(
+    const wasPlan = stored.userInputId?.startsWith(TERMINAL_PLAN_REQUEST_PREFIX)
+    const livePlan = wasPlan || stored.planMode || stored.waiting || stored.status === 'running' || logChanged
+      ? await this.terminalController.pendingPlanApproval?.(sessionId, () => this.terminalPlanRequest(sessionId))
+      : undefined
+    const pending = livePlan ?? await this.terminalController.pendingUserInput?.(
       sessionId, this.eventProjections.get(sessionId)?.pendingUserInput(),
       stored.userInputId, answered && answered.expiresAt > now ? answered.requestId : undefined,
     )
@@ -10997,11 +11045,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (answered && answered.expiresAt > now && answered.requestId === pending.requestId) {
         return
       }
-      if (stored.userInputId === pending.requestId) {
+      if (!pending.planApproval && stored.userInputId === pending.requestId) {
         return
       }
       const updated = await this.store.updateIf(sessionId, (session) => {
-        if (!stillObserved(session)) return false
+        if (!stillObserved(session) || isDeepStrictEqual(session.pendingUserInput, pending)) return false
+        if (session.pendingUserInput?.requestId === pending.requestId && session.pendingUserInput.planApproval?.terminalState &&
+            (session.pendingUserInput.planApproval.terminalState === 'submitted' ||
+             session.pendingUserInput.planApproval.terminalState === 'uncertain')) return false
         session.pendingUserInput = pending
         session.status = 'waiting'
         session.activity = pending.question
@@ -11010,7 +11061,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (updated) this.publish(updated)
       return
     }
-    if (stored.userInputId?.startsWith('terminal:')) {
+    if (wasPlan || stored.userInputId?.startsWith('terminal:')) {
       const continuation = await this.terminalContinuationState(
         sessionId,
         this.answeredTerminalInputs.get(sessionId)?.repliedAt,
@@ -11024,6 +11075,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       if (updated) this.publish(updated)
     }
+  }
+
+  private async terminalPlanRequest(sessionId: string): Promise<TerminalPlanRequest | undefined> {
+    const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+    const completed = new Set<string>()
+    let plan: TerminalPlanRequest | undefined
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event.checkpoint || eventAgentId(event)) continue
+      if (event.type === 'session.start' || event.type === 'session.resume' || event.type === 'assistant.turn_start' ||
+          isForegroundCompletionEvent(event)) break
+      if (event.type === 'exit_plan_mode.completed') completed.add(event.data.requestId)
+      if (event.type !== 'exit_plan_mode.requested') continue
+      const { requestId, planContent, actions } = event.data
+      const markdown = verifiedPlanMarkdown(planContent)
+      if (typeof requestId !== 'string' || !requestId.trim() || !markdown || !Array.isArray(actions)) return undefined
+      if (!plan) plan = { id: requestId, markdown, actions, completed: completed.has(requestId) }
+      else if (plan.id !== requestId && !completed.has(requestId)) return undefined
+    }
+    return plan
   }
 
   private async terminalApprovalRequests(sessionId: string): Promise<TerminalApprovalRequest[]> {

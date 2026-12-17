@@ -210,6 +210,9 @@ export interface PlanApproval {
   provider: 'copilot' | 'claude'
   markdown: string
   actions: PlanApprovalAction[]
+  backend?: 'terminal'
+  terminalState?: 'review-in-terminal' | 'submitted' | 'uncertain'
+  nativeLabels?: Partial<Record<PlanApprovalAction, string>>
 }
 
 export interface PendingUserInput {

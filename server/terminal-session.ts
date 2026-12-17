@@ -25,6 +25,7 @@ import type {
   ConfigureRuntimeInput,
   PendingPermission,
   PendingUserInput,
+  PlanApproval,
   SessionRuntimeInfo,
 } from '../shared/contracts.js'
 
@@ -129,6 +130,16 @@ export interface TerminalMcpRequest {
 export type TerminalApprovalRequest = TerminalMcpRequest | TerminalNativeApproval
 type ReadTerminalApprovals = () => Promise<readonly TerminalApprovalRequest[]>
 
+export const TERMINAL_PLAN_REQUEST_PREFIX = 'terminal-plan:'
+type TerminalPlanAction = 'interactive' | 'exit_only' | 'autopilot' | 'autopilot_fleet'
+export interface TerminalPlanRequest {
+  id: string
+  markdown: string
+  actions: readonly string[]
+  completed: boolean
+}
+type ReadTerminalPlan = () => Promise<TerminalPlanRequest | undefined>
+
 export function isEventBackedTerminalPermission(permission: PendingPermission) {
   return isNativeTerminalApproval(permission) ||
     (permission.kind === 'mcp' && permission.requestId.startsWith('terminal-permission:'))
@@ -197,6 +208,11 @@ export interface TerminalSessionController {
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
   pendingPermission?(sessionId: string, readApprovals?: ReadTerminalApprovals): Promise<PendingPermission | undefined>
+  pendingPlanApproval?(sessionId: string, read: ReadTerminalPlan): Promise<PendingUserInput | undefined>
+  replyPlanApproval?(
+    sessionId: string, requestId: string, action: TerminalPlanAction | 'cancel', read: ReadTerminalPlan,
+    isCurrent: () => boolean,
+  ): Promise<'submitted' | 'uncertain'>
   replyPermission?(
     sessionId: string,
     request: PendingPermission,
@@ -298,6 +314,15 @@ interface TerminalApprovalBinding {
   providerId: string
   advertisedFrame?: string
   completedBeforePaint: ReadonlySet<string>
+  cleared?: boolean
+}
+
+interface TerminalPlanBinding {
+  owner: TerminalOwner
+  request: TerminalPlanRequest
+  frameId: string
+  card: PendingUserInput
+  submitted?: 'submitted' | 'uncertain'
   cleared?: boolean
 }
 
@@ -521,6 +546,7 @@ export class TmuxTerminalSessionController
   /** Owner identity observed without claiming that its composer is ready. */
   private readonly knownOwners = new Map<string, TerminalOwner>()
   private readonly approvalBindings = new Map<string, TerminalApprovalBinding>()
+  private readonly planBindings = new Map<string, TerminalPlanBinding>()
   private creationQueue: Promise<void> = Promise.resolve()
   private readonly activeProcessCache = new Map<string | null | undefined, {
     expiresAt: number
@@ -1167,6 +1193,99 @@ export class TmuxTerminalSessionController
     if (endOfIdentity < 0 ||
         stdout.slice(0, endOfIdentity) !== `${tmuxTargetId(owner.target)}\t${owner.rootPid}\t0`) return undefined
     return stdout.slice(endOfIdentity + 1)
+  }
+
+  async pendingPlanApproval(sessionId: string, read: ReadTerminalPlan): Promise<PendingUserInput | undefined> {
+    const owner = await this.boundOwner(sessionId)
+    if (!owner) return undefined
+    const capture = await this.captureApprovalInput(owner)
+    const frame = capture && readTerminalPlanMenu(capture)
+    const previous = this.planBindings.get(sessionId)
+    const sameOwner = previous && matchesTerminalOwner(previous.owner, owner)
+    if (!frame) {
+      if (capture && terminalInputReady(capture, true)) {
+        if (sameOwner) previous.cleared = true
+      } else if (sameOwner && !previous.cleared) {
+        const request = await read()
+        if (request?.id === previous.request.id && !request.completed) {
+          if (previous.submitted) return terminalPlanHandoff(previous.card, previous.submitted)
+          return terminalPlanCard(
+            terminalPermissionId([owner, request.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX),
+            request.markdown, [], {}, 'review-in-terminal',
+          )
+        }
+      }
+      return undefined
+    }
+    const request = await read()
+    const samePlan = request && frame.markdown === request.markdown.trimEnd()
+    if (samePlan && request.completed) return undefined
+    if (sameOwner && previous.frameId === frame.id && (!request || previous.request.id === request.id) && previous.submitted) {
+      return terminalPlanHandoff(previous.card, previous.submitted)
+    }
+    const matched = request && matchTerminalPlan(frame, request)
+    if (!request || !matched || (sameOwner && (previous.cleared
+      ? previous.request.id === request.id
+      : previous.request.id !== request.id && previous.frameId === frame.id))) {
+      return terminalPlanCard(
+        terminalPermissionId([owner, frame.id, request?.id, 'handoff'], TERMINAL_PLAN_REQUEST_PREFIX),
+        samePlan ? request.markdown : '', [], {}, 'review-in-terminal',
+      )
+    }
+    const card = terminalPlanCard(
+      terminalPermissionId([owner, frame.id, request.id], TERMINAL_PLAN_REQUEST_PREFIX),
+      request.markdown, matched.actions, matched.labels,
+    )
+    if (sameOwner && isDeepStrictEqual(request, previous.request) && previous.frameId === frame.id) return previous.card
+    this.planBindings.set(sessionId, { owner, request, frameId: frame.id, card })
+    return card
+  }
+
+  async replyPlanApproval(
+    sessionId: string, requestId: string, action: TerminalPlanAction | 'cancel', read: ReadTerminalPlan,
+    isCurrent: () => boolean,
+  ): Promise<'submitted' | 'uncertain'> {
+    return this.serialize(sessionId, async () => {
+      const entry = this.planBindings.get(sessionId)
+      const changed = () => Object.assign(new Error('The active plan could not be verified. Review it in the Copilot terminal.'), { statusCode: 409 })
+      if (!entry || entry.card.requestId !== requestId || entry.cleared || entry.submitted) throw changed()
+      const { owner } = entry
+      const recheck = async () => {
+        const request = await read()
+        if (!isCurrent() || !request || request.completed || !isDeepStrictEqual(request, entry.request) ||
+            !(await this.sameOwner(sessionId, owner))) throw changed()
+        const pane = await this.captureApprovalInput(owner)
+        const frame = pane && readTerminalPlanMenu(pane)
+        const matched = frame && matchTerminalPlan(frame, request)
+        if (!isCurrent() || this.planBindings.get(sessionId) !== entry ||
+            !frame || !frame.guard || frame.id !== entry.frameId || !matched) throw changed()
+        return { frame, guard: frame.guard, matched }
+      }
+      let verified = await recheck()
+      if (action !== 'cancel') {
+        const desired = verified.matched.actions.indexOf(action) + 1
+        if (!desired) throw changed()
+        const offset = desired - verified.frame.selected
+        if (offset) {
+          await this.sendApprovalKeys(owner, Array<'Up' | 'Down'>(Math.abs(offset)).fill(offset > 0 ? 'Down' : 'Up'), verified.guard)
+          for (let attempt = 0; ; attempt += 1) {
+            verified = await recheck()
+            if (verified.frame.selected === desired) break
+            if (attempt === 10) throw changed()
+            await new Promise((resolve) => setTimeout(resolve, 30))
+          }
+        }
+      }
+      if (!isCurrent() || this.planBindings.get(sessionId) !== entry) throw changed()
+      try {
+        await this.sendApprovalKeys(owner, [action === 'cancel' ? 'Escape' : 'Enter'], verified.guard, entry.request.id)
+        entry.submitted = 'submitted'
+      } catch (error) {
+        if (!(error instanceof TerminalApprovalDeliveryUncertain)) throw changed()
+        entry.submitted = 'uncertain'
+      }
+      return entry.submitted
+    })
   }
 
   private async sendApprovalKeys(
@@ -2058,6 +2177,9 @@ export class TmuxTerminalSessionController
         return false
       }
       const pane = await capturePane(target)
+      if (readTerminalPlanMenu(pane)) {
+        throw Object.assign(new Error('Review this plan in the Copilot terminal.'), { statusCode: 409 })
+      }
       const controls = terminalBottomControlRegion(terminalControlLines(pane))
       const overlay = hasDismissibleTerminalOverlay(controls)
       const working = terminalControlsShowWork(controls.rows)
@@ -4357,6 +4479,7 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
     !isTerminalSessionInUseConflict(pane) &&
     !isTerminalDesktopInstallPrompt(pane) &&
     !parseTerminalPermission(pane) &&
+    !readTerminalPlanMenu(pane) &&
     !hasTerminalQuestionFrame(pane) &&
     !parseTerminalFormPrompt(pane)
   )
@@ -5324,6 +5447,72 @@ function readNativeApprovalMenu(pane: string) {
       hasPlainPermissionSelection(lines, start - 1, frame.end, yes[0].index),
     pane, raw, frame,
   }
+}
+
+const planMenuHeading = /^(?:Plan approval|Approve (?:this )?plan\??|Review (?:this |the )?plan|Do you want to proceed with (?:this |the )?plan\?)$/iu
+const terminalPlanLabels = new Map<string, TerminalPlanAction>([
+  ['Start interactively', 'interactive'],
+  ['Accept plan and continue in interactive execution mode', 'interactive'],
+  ['Exit plan only', 'exit_only'],
+  ['Start Autopilot', 'autopilot'],
+  ['Accept plan and continue in Autopilot execution mode', 'autopilot'],
+  ['Start Autopilot with parallel agents', 'autopilot_fleet'],
+])
+
+function readTerminalPlanMenu(pane: string) {
+  if (!/\b(?:plan approval|approve (?:this )?plan|review (?:this |the )?plan|proceed with (?:this |the )?plan)\b/iu.test(pane) ||
+      hasLiveTerminalComposer(pane)) return undefined
+  const raw = terminalControlLines(pane)
+  const lines = raw.map(stripOuterFrameEdge)
+  const footer = lines.findLastIndex((line) => /^↑\/↓/u.test(line))
+  const frame = activeBottomFrame(raw, footer)
+  if (!frame || !planMenuHeading.test(lines[frame.start + 1] ?? '') ||
+      !PERMISSION_MENU_FOOTER.test(lines.slice(footer, frame.end).filter(Boolean).join(' '))) return undefined
+  const first = lines.findIndex((line, index) => index > frame.start + 1 && /^(?:❯\s*)?1\.\s+/u.test(line))
+  const menuStart = first >= 0 && first < footer ? first : footer
+  const menu = lines.slice(menuStart, footer)
+  const choices = terminalDialogChoices(menu)
+  const selected = menu.flatMap((line) => {
+    const row = /^❯\s*(\d+)\.\s+/u.exec(line)
+    return row ? [Number(row[1])] : []
+  })
+  const exactSelection = selected.length === 1 && choices.some(({ index }) => index === selected[0]) &&
+    choices.every(({ index }, position) => index === position + 1)
+  const bodyStart = frame.start + (/^[─━]+$/u.test(lines[frame.start + 2] ?? '') ? 3 : 2)
+  const content = raw.slice(bodyStart, menuStart).map((line) => /^│ (.*?) *│$/u.exec(line.trim())?.[1])
+  const markdown = content.some((line) => line === undefined) ? undefined : content.join('\n').trimEnd()
+  return {
+    id: terminalPermissionId([lines[frame.start + 1], content, choices]),
+    markdown, choices, selected: selected[0], guard: exactSelection ? terminalApprovalFrameGuard(pane, raw, frame) : undefined,
+  }
+}
+
+function matchTerminalPlan(frame: NonNullable<ReturnType<typeof readTerminalPlanMenu>>, request: TerminalPlanRequest) {
+  if (request.completed || !frame.guard || !frame.markdown || frame.markdown !== request.markdown.trimEnd()) return undefined
+  const actions: TerminalPlanAction[] = []
+  const labels: NonNullable<PlanApproval['nativeLabels']> = {}
+  for (const { label } of frame.choices) {
+    const action = terminalPlanLabels.get(label)
+    if (!action || labels[action] || !request.actions.includes(action)) return undefined
+    labels[action] = label
+    actions.push(action)
+  }
+  if (actions.length !== request.actions.length) return undefined
+  return { actions, labels }
+}
+
+function terminalPlanCard(
+  requestId: string, markdown: string, actions: TerminalPlanAction[],
+  nativeLabels: PlanApproval['nativeLabels'], terminalState?: PlanApproval['terminalState'],
+): PendingUserInput {
+  return {
+    requestId, question: 'Plan approval', choices: [], allowFreeform: false,
+    planApproval: { provider: 'copilot', backend: 'terminal', markdown, actions, nativeLabels, terminalState },
+  }
+}
+
+function terminalPlanHandoff(card: PendingUserInput, terminalState: 'submitted' | 'uncertain'): PendingUserInput {
+  return { ...card, planApproval: { ...card.planApproval!, actions: [], terminalState } }
 }
 
 function matchNativeApproval(menu: ReturnType<typeof readNativeApprovalMenu>, request: TerminalNativeApproval) {

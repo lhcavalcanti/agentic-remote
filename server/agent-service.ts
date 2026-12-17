@@ -8995,20 +8995,40 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ) {
         throw new Error('Terminal permission reply is not available')
       }
-      const repliedAt = new Date().toISOString()
-      if (request.kind === 'mcp' && this.answeredTerminalPermissions.get(sessionId)?.requestId === requestId) {
-        throw queueConflict('A terminal permission response is already awaiting confirmation.')
+      const reserve = (): TerminalPermissionReplyState => {
+        if (request.kind === 'mcp' && this.answeredTerminalPermissions.get(sessionId)?.requestId === requestId) {
+          throw queueConflict('A terminal permission response is already awaiting confirmation.')
+        }
+        const answer: TerminalPermissionReplyState = {
+          requestId,
+          expiresAt: Date.now() + 5_000,
+          repliedAt: new Date().toISOString(),
+          ...(request.kind === 'mcp' ? {
+            ...(optionId === 'terminal:stop' ? { mcpStop: true as const } : {}),
+            projectedPermissions: { requestIds: this.eventProjections.get(sessionId)?.terminalPermissionRequestIds() ?? [] },
+          } : {}),
+        }
+        this.answeredTerminalPermissions.set(sessionId, answer)
+        return answer
       }
-      const answer: TerminalPermissionReplyState = {
-        requestId,
-        expiresAt: Date.now() + 5_000,
-        repliedAt,
-        ...(request.kind === 'mcp' ? {
-          ...(optionId === 'terminal:stop' ? { mcpStop: true as const } : {}),
-          projectedPermissions: { requestIds: this.eventProjections.get(sessionId)?.terminalPermissionRequestIds() ?? [] },
-        } : {}),
-      }
-      this.answeredTerminalPermissions.set(sessionId, answer)
+      const answer = request.kind === 'mcp'
+        ? await this.store.inspectAfterWrites(sessionId, (latest) => {
+            if (this.stopped || this.deletingSessions.has(sessionId)) throw new Error('Session is no longer available')
+            const current = latest.pendingPermission
+            if (current?.requestId !== requestId || current.kind !== 'mcp' || current.stale) {
+              throw new Error('Permission request is no longer pending')
+            }
+            if (latest.launchStopping && !cancellingMcp) throw queueConflict('The launch is stopping; no input can resume it.')
+            if (current.answerInTerminal) throw queueConflict('This permission must be answered in the Copilot terminal.')
+            if (!current.options.some((option) => option.optionId === optionId)) {
+              throw new Error('The selected permission option is not available')
+            }
+            // The poll's staged write is now visible. Register before its
+            // next mutation can decide whether to replace or clear the card.
+            return reserve()
+          })
+        : reserve()
+      const { repliedAt } = answer
       let replied: Awaited<ReturnType<NonNullable<TerminalSessionController['replyPermission']>>> = false
       try {
         replied = await this.terminalController.replyPermission(

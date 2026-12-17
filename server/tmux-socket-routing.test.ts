@@ -16,9 +16,22 @@ import { parseTerminalPermission, TmuxTerminalSessionController } from './termin
 import { mcpPermissionPane, readyComposer } from './terminal-test-fixtures.js'
 import { launchTmuxSocket, tmuxSockets, tmuxTarget } from './tmux-socket-routing.js'
 
+const persistence = vi.hoisted(() => ({ beforeRename: undefined as ((destination: unknown) => Promise<void>) | undefined }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    rename: async (...args: Parameters<typeof actual.rename>) => {
+      await persistence.beforeRename?.(args[1])
+      return actual.rename(...args)
+    },
+  }
+})
+
 const roots: string[] = []
 
 afterEach(async () => {
+  persistence.beforeRename = undefined
   vi.unstubAllEnvs()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
@@ -381,6 +394,7 @@ it.each([
   'confirmed reply store failure', 'poll raced with a reply', 'fenced Stop ended the turn',
   'tmux timed out after Escape', 'successor ended during cleanup', 'fenced Stop joins an awaiting Escape',
   'continuation read sees newer successor', 'background agent outlives the foreground turn',
+  'reply arrives during poll persistence',
 ] as const)('handles MCP event and card lifecycle (%s)', async (scenario) => {
   const { controller, keys, setPane } = await fakePermission(readyComposer())
   const root = roots.at(-1)!
@@ -431,6 +445,37 @@ it.each([
         status: 'waiting', pendingPermission: { kind: 'mcp', title: 'Use List branches from Source Control' },
       })
     }, { timeout: 4_000, interval: 200 })
+    if (scenario === 'reply arrives during poll persistence') {
+      const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
+      const enter = vi.spyOn(controller, 'replyPermission')
+      let writing = false
+      let commit = () => {}
+      const diskWrite = new Promise<void>((resolve) => { commit = resolve })
+      persistence.beforeRename = async (destination) => {
+        if (destination !== path.join(root, 'state', 'state.json')) return
+        persistence.beforeRename = undefined
+        writing = true
+        await diskWrite
+      }
+      await setPane(mcpPermissionPane().replace('· esc to cancel', ''))
+      const poll = service.refreshTranscripts()
+      let reply: Promise<unknown> | undefined
+      try {
+        await vi.waitFor(() => expect(writing).toBe(true))
+        expect(service.getSession(sessionId)?.pendingPermission?.requestId).toBe(requestId)
+        await setPane(mcpPermissionPane())
+        reply = service.replyPermission(sessionId, requestId, 'terminal:allow').catch((error: unknown) => error)
+        expect(enter).not.toHaveBeenCalled()
+        commit()
+        await poll
+        expect(await reply).toMatchObject({ message: 'Permission request is no longer pending' })
+        expect(await keys()).toEqual([])
+      } finally {
+        commit()
+        await Promise.allSettled([poll, reply])
+      }
+      return
+    }
     if (scenario === 'same-ID control changes') {
       const requestId = service.getSession(sessionId)!.pendingPermission!.requestId
       const pane = mcpPermissionPane()
@@ -489,8 +534,11 @@ it.each([
         await expect(service.replyPermission(sessionId, requestId, 'terminal:stop')).rejects.toThrow(/already awaiting/u)
         ack('cancelled')
       }
-      await service.refreshTranscripts()
-      expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      // The manual refresh may join a pass already holding the in-flight card.
+      await vi.waitFor(async () => {
+        await service.refreshTranscripts()
+        expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
+      })
       expect(await keys()).toEqual([[scenario === 'tmux timed out after Escape' ? 'Escape' : 'Enter']])
       return
     }

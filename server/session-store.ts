@@ -1230,6 +1230,15 @@ export class SessionStore {
     })
   }
 
+  /** Inspect committed state synchronously before the next write batch can start. */
+  async inspectAfterWrites<T>(sessionId: string, inspect: (session: Readonly<SessionDetail>) => T): Promise<T> {
+    return this.change(() => () => {
+      const session = this.state.sessions[sessionId]
+      if (!session || this.isRetiredSession(sessionId)) throw new Error(`Session ${sessionId} does not exist`)
+      return inspect(session)
+    })
+  }
+
   backend(id: string): StoredSession['backend'] | undefined {
     return this.isRetiredSession(id) ? undefined : this.state.sessions[id]?.backend
   }

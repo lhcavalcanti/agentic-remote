@@ -2521,6 +2521,145 @@ describe('AgentService deletion', () => {
   })
 
   it.each([
+    ['an interrupted', (session: SessionDetail) => {
+      session.interruption = { detectedAt: '2026-12-17T15:00:00.000Z', previousStatus: 'idle', cause: 'restart' }
+    }],
+    ['an archived', (session: SessionDetail) => {
+      session.archivedAt = '2026-12-17T15:00:00.000Z'
+    }],
+  ])('lists no tasks for %s SDK session without asking its attached runtime until it is reopened', async (_retained, retain) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    client.session.backgroundTasks.push({
+      type: 'shell',
+      id: 'shell-task',
+      description: 'Run the build',
+      status: 'running',
+      startedAt: '2026-12-17T15:00:01.000Z',
+    })
+    await service.store.update(created.id, retain)
+    expect(service['sessions'].has(created.id)).toBe(true)
+    const asked = vi.spyOn(client.session.rpc.tasks, 'list')
+    const published: unknown[] = []
+    service.on('event', (event) => {
+      if (event.type === 'session.tasks.updated' && event.sessionId === created.id) published.push(event)
+    })
+    const reopenFirst = {
+      statusCode: 409,
+      message: 'Reopen the retained session before using its provider runtime.',
+    }
+
+    // Reading one task with nothing listed yet would ask the runtime.
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
+    // The browser lists every session's tasks, not just the open one's.
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
+      supported: true,
+      runningCount: 0,
+      tasks: [],
+    })
+    expect(asked).not.toHaveBeenCalled()
+    // That passive list is not the runtime's, so reading a task still needs Reopen.
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
+    // Using the runtime still takes an explicit reopen.
+    await expect(service.cancelBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
+    expect(asked).not.toHaveBeenCalled()
+
+    await service.activateSession(created.id)
+    // No task event corrects the empty list a browser kept, so Reopen does.
+    await vi.waitFor(() => expect(published.at(-1)).toMatchObject({
+      runningCount: 1,
+      tasks: [{ id: 'shell-task', status: 'running' }],
+    }))
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
+      runningCount: 1,
+      tasks: [{ id: 'shell-task', status: 'running' }],
+    })
+    expect(asked).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('keeps a retained SDK session\'s published tasks for its list and reads, without asking its runtime', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    client.session.backgroundTasks.push({
+      type: 'shell',
+      id: 'shell-task',
+      description: 'Run the build',
+      status: 'running',
+      startedAt: '2026-12-18T04:00:01.000Z',
+    })
+    await service.listBackgroundTasks(created.id)
+    await service.store.update(created.id, (session) => {
+      session.interruption = { detectedAt: '2026-12-18T04:00:02.000Z', previousStatus: 'idle', cause: 'restart' }
+    })
+    const asked = vi.spyOn(client.session.rpc.tasks, 'list')
+
+    // A passive list answers with what the runtime last published, uncleared.
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
+      runningCount: 1,
+      tasks: [{ id: 'shell-task', status: 'running' }],
+    })
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).resolves.toMatchObject({
+      id: 'shell-task',
+      status: 'running',
+    })
+    expect(asked).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('keeps the close refusal for a retained SDK session that is closing or closed', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.update(created.id, (session) => {
+      session.interruption = { detectedAt: '2026-12-17T15:00:00.000Z', previousStatus: 'idle', cause: 'restart' }
+    })
+    const closedFirst = {
+      statusCode: 409,
+      message: 'Reopen the closed session before using its provider runtime.',
+    }
+    // A passive list just before Close leaves nothing a task read could be answered from.
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({ tasks: [] })
+
+    service['closingSessions'].add(created.id)
+    await expect(service.listBackgroundTasks(created.id)).rejects.toMatchObject(closedFirst)
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(closedFirst)
+    service['closingSessions'].delete(created.id)
+    await service.store.update(created.id, (session) => {
+      session.closedAt = '2026-12-17T15:00:02.000Z'
+    })
+    await expect(service.listBackgroundTasks(created.id)).rejects.toMatchObject(closedFirst)
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(closedFirst)
+    await service.stop()
+  })
+
+  it.each([
     [{ kind: 'set-model', model: 'fixture-model', warning: 'Uses premium requests' }, 'Model set to fixture-model\n\nUses premium requests'],
     [{ kind: 'set-plan-model', planModel: 'plan-model', message: 'Plan model set to plan-model' }, 'Plan model set to plan-model'],
     [{ kind: 'add-timeline-entry', entry: { type: 'info', text: '\u001b[1mTimeline note\u001b[0m' } }, 'Timeline note'],

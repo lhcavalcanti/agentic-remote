@@ -97,7 +97,7 @@ import {
   type CopilotTaskProgress,
   type CopilotTasksApi,
 } from './background-task-adapter.js'
-import { BackgroundTaskTracker, backgroundTaskNotFound, listedBackgroundTask } from './background-task-tracker.js'
+import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, listedBackgroundTask } from './background-task-tracker.js'
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
@@ -3914,6 +3914,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // A context brief held while the session was retained goes out now,
     // once, ahead of its queue; the dispatcher takes the lifecycle lock itself.
     if (this.store.recoverySeed(id)?.state === 'pending') this.scheduleRecoverySeedDispatch(id)
+    // While retained, an attached runtime's tasks were listed as none, and no
+    // task event corrects what a browser kept from that.
+    if (!this.externalSessionIds.has(id) && (this.sessions.has(id) || this.loadingSessions.has(id))) {
+      void this.listBackgroundTasks(id).catch(() => undefined)
+    }
     return this.publicSession(activated)
   }
 
@@ -8011,7 +8016,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // The first Escape may be accepted while the same dialog is still
       // painted. Wait for provider termination rather than pressing it twice.
       if (!approval && !terminalPlan) await this.cancel(sessionId)
-      const tasks = await this.listBackgroundTasks(sessionId)
+      const tasks = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
       if (tasks.supported) {
         for (const task of tasks.tasks) {
           if (task.status === 'running' || task.status === 'queued') await this.cancelBackgroundTask(sessionId, task.id)
@@ -8023,7 +8028,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.drainingSessions.has(sessionId) || this.dispatchingSessions.has(sessionId) ||
           this.admissions.hasPending(sessionId) ||
           current.pendingPermission || current.pendingUserInput) return false
-      const tasks = await this.listBackgroundTasks(sessionId)
+      const tasks = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
       if (!tasks.supported || tasks.tasks.some((task) => task.status === 'running' || task.status === 'queued')) return false
       const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
       const lifecycle = events.findLast(isForegroundLifecycleEvent)
@@ -8067,7 +8072,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return
     }
-    const tasks = await this.listBackgroundTasks(sessionId)
+    const tasks = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
     if (
       !tasks.supported ||
       tasks.tasks.some(
@@ -8127,6 +8132,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async listBackgroundTasks(
     sessionId: string,
+    { forRuntimeAction = false }: { forRuntimeAction?: boolean } = {},
   ): Promise<BackgroundTaskSnapshot> {
     // Asked for every session as the app loads, so the session is read where
     // it is kept rather than copied with its whole transcript.
@@ -8151,16 +8157,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // loads, so this is answered rather than left unknown.
       return this.replaceBackgroundTasks(sessionId, [], true)
     }
+    if (!forRuntimeAction && this.retainedAttachedRuntime(sessionId)) {
+      // A retained session's runtime stays unused until it is explicitly
+      // reopened, and the app lists every session's tasks, not just the open
+      // one's. Answered with what that runtime last published, uncleared, or
+      // as having none rather than refused. None is not cached, so a later
+      // read still meets the runtime's refusal.
+      return this.backgroundTaskTracker.has(sessionId)
+        ? this.backgroundTaskTracker.get(sessionId)
+        : backgroundTaskSnapshot([], true)
+    }
     const owner = await this.ensureLoaded(sessionId)
     const sync = this.syncSdkBackgroundRoster(sessionId, owner, { replayRoster: true })
     return this.syncBackgroundTasks(sessionId, owner, sync)
+  }
+
+  /** An attached SDK runtime that its interrupted or archived session must be reopened to use. */
+  private retainedAttachedRuntime(sessionId: string): boolean {
+    return !this.externalSessionIds.has(sessionId) &&
+      (this.sessions.has(sessionId) || this.loadingSessions.has(sessionId)) &&
+      !this.closingSessions.has(sessionId) &&
+      Boolean(this.store.inspect(sessionId, ({ closedAt, interruption, archivedAt }) =>
+        !closedAt && Boolean(interruption || archivedAt)))
   }
 
   /**
    * One task whole, as the list last published it. Asked as a browser opens a
    * task and again each time it changes, so it answers from what is already
    * known, 404 for a task that list does not have, rather than asking the
-   * runtime for every task again. Only a session with no list yet is listed.
+   * runtime for every task again. Only a session with no list yet is listed,
+   * and a retained one missing the task, whose list was answered without its
+   * runtime.
    */
   async readBackgroundTask(
     sessionId: string,
@@ -8169,19 +8196,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.store.has(sessionId)) {
       throw new Error('Session not found')
     }
-    if (!this.backgroundTaskTracker.has(sessionId)) {
-      return listedBackgroundTask(await this.listBackgroundTasks(sessionId), taskId)
+    const listed = this.backgroundTaskTracker.has(sessionId)
+    const task = listed ? this.backgroundTaskTracker.task(sessionId, taskId) : undefined
+    if (task) return task
+    if (!listed || this.retainedAttachedRuntime(sessionId)) {
+      return listedBackgroundTask(await this.listBackgroundTasks(sessionId, { forRuntimeAction: true }), taskId)
     }
-    const task = this.backgroundTaskTracker.task(sessionId, taskId)
-    if (!task) throw backgroundTaskNotFound()
-    return task
+    throw backgroundTaskNotFound()
   }
 
   async cancelBackgroundTask(
     sessionId: string,
     taskId: string,
   ): Promise<BackgroundTaskSnapshot> {
-    const current = await this.listBackgroundTasks(sessionId)
+    const current = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
     const task = current.tasks.find((candidate) => candidate.id === taskId)
     if (!task) {
       throw new Error('Background task not found')
@@ -13190,7 +13218,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<void> {
     let snapshot: BackgroundTaskSnapshot
     try {
-      snapshot = await this.listBackgroundTasks(sessionId)
+      snapshot = await this.listBackgroundTasks(sessionId, { forRuntimeAction: true })
     } catch (error) {
       throw Object.assign(new Error(
         'Background tasks could not be checked. Retry before recovering the conversation.',

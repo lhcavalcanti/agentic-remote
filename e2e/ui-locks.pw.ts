@@ -836,7 +836,7 @@ for (const viewport of uiViewports) {
           if (sessionsSurface) {
             await expect(page.locator('html')).toHaveAttribute('data-ui', 'v2')
             await expect(sessionsSurface).toHaveScreenshot(snapshot, lockedScreenshot)
-          } else if (name === 'v2-dialogs-new-session' || name === 'v2-dialogs-close-session-light') {
+          } else if (name.startsWith('v2-dialogs-new-session') || name === 'v2-dialogs-close-session-light') {
             const dialog = page.getByRole('dialog')
             const phoneLayout = viewport.viewport.width <= 960
             await expect(dialog).toHaveCSS('border-top-left-radius', phoneLayout ? '16px' : '12px')
@@ -2021,10 +2021,390 @@ test.describe('v2-dialogs keyboard and contrast', () => {
   })
 })
 
+for (const [width, height] of [
+  [375, 667], [390, 844], [402, 874], [1280, 720], [1366, 650], [1440, 780], [1440, 900],
+] as const) {
+  test.describe(`v2 New session fit at ${width}x${height}`, () => {
+    const phone = width < 960
+    test.use({ viewport: { width, height }, isMobile: phone, hasTouch: phone })
+    test('fits the actions and scrolls only the folder list', async ({ page, baseURL }, testInfo) => {
+      const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session-many-folders')
+      try {
+        const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        await expect(folders.getByRole('option')).toHaveCount(30)
+        const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+        await expect(create).toHaveAccessibleDescription('The session will start in /home/demo.')
+        const defaults = dialog.getByText('Defaults: fixture-model · high effort · default context', { exact: true })
+        await expect(defaults).toBeVisible()
+        await expect(defaults).toHaveCSS('white-space', 'nowrap')
+        for (const name of [
+          'Create in tmux Opens a new window that remains accessible from SSH.',
+          'Allow all permissions Runs tools without asking for individual approval.',
+        ]) {
+          const checkbox = dialog.getByRole('checkbox', { name, exact: true })
+          await expect(checkbox).toBeChecked()
+          expect((await checkbox.locator('xpath=..').boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        }
+        const measure = () => dialog.evaluate((panel) => {
+          const form = panel.querySelector('form')!
+          const list = panel.querySelector<HTMLElement>('.folder-picker__list')!
+          const row = list.querySelector('button')!.getBoundingClientRect()
+          const buttons = Array.from(form.querySelectorAll('.dialog__actions > button'), (button) => {
+            const { x, y, width, height } = button.getBoundingClientRect()
+            return { x, y, width, height }
+          })
+          const fields = Array.from(form.querySelectorAll('select'), (select) => ({
+            y: select.getBoundingClientRect().y, font: getComputedStyle(select).fontSize,
+          }))
+          const listStyle = getComputedStyle(list)
+          return {
+            panelOverflow: panel.scrollHeight - panel.clientHeight,
+            formOverflow: form.scrollHeight - form.clientHeight,
+            formHeight: form.clientHeight,
+            folderHeight: list.clientHeight,
+            folderContent: list.scrollHeight,
+            rowHeight: row.height,
+            listScrollable: ['auto', 'scroll'].includes(listStyle.overflowY),
+            formBottom: form.getBoundingClientRect().bottom,
+            buttons,
+            fields,
+          }
+        })
+        const geometry = await measure()
+        await testInfo.attach('layout measurements', { body: JSON.stringify(geometry), contentType: 'application/json' })
+        expect.soft(geometry.panelOverflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1)
+        expect.soft(geometry.formOverflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1)
+        expect.soft(geometry.folderHeight).toBeGreaterThanOrEqual(geometry.rowHeight * 3)
+        expect.soft(geometry.folderContent).toBeGreaterThan(geometry.folderHeight)
+        expect.soft(geometry.listScrollable).toBe(true)
+        expect.soft(geometry.fields[0]!.y).toBeCloseTo(geometry.fields[1]!.y, 0)
+        for (const button of geometry.buttons) {
+          expect.soft(button.y).toBeGreaterThanOrEqual(0)
+          expect.soft(button.y + button.height).toBeLessThanOrEqual(Math.min(height, geometry.formBottom) + 1)
+        }
+        if (phone) {
+          expect.soft(geometry.buttons[0]!.y).toBeCloseTo(geometry.buttons[1]!.y, 0)
+          expect.soft(geometry.fields.map(({ font }) => font)).toEqual(['16px', '16px'])
+        }
+        for (const label of ['Defaults', 'Start folder']) {
+          const trigger = dialog.getByRole('button', { name: new RegExp(`^${label}:`) })
+          await trigger.click()
+          await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+          await expect.soft(await measure(), `${label} open at ${width}x${height}`).toEqual(geometry)
+          for (const name of ['Cancel', 'Create session']) {
+            const action = dialog.getByRole('button', { name, exact: true })
+            await expect(action).toBeInViewport({ ratio: 1 })
+            await action.click({ scroll: 'none', trial: true })
+          }
+          await trigger.click()
+          await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+        }
+
+        const last = folders.getByRole('option', { name: 'project-30' })
+        await folders.getByRole('option', { name: 'project-29' }).focus()
+        await page.keyboard.press('Tab')
+        await expect(last).toBeFocused()
+        const [scrollTop, formTop] = await folders.evaluate((list) => [list.scrollTop, list.closest('form')!.scrollTop])
+        expect.soft(scrollTop).toBeGreaterThan(0)
+        expect.soft(formTop).toBe(0)
+        await expect(last).toHaveCSS('outline-offset', '-2px')
+        if (width === 375) {
+          await page.keyboard.press('Enter')
+          await expect(folders).toContainText('No subfolders here.')
+          await expect(dialog.locator('.folder-picker__path')).toHaveText('/home/demo/project-30')
+          await expect(create).toHaveAccessibleDescription('The session will start in /home/demo/project-30.')
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
+
+test.describe('v2-dialogs New session fallback and disclosures', () => {
+  test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
+
+  async function openLongDetails(
+    page: Page, baseUrl: string, count: number,
+    { runtimeFailure, savedModel = true }: { runtimeFailure?: string; savedModel?: boolean } = {},
+  ) {
+    const path = `/home/demo${'/engineering-release-workspace-for-the-review-team'.repeat(10)}/handbook  drafts`
+    const model = 'fixture-extended-reasoning-model-for-quarterly-documentation-review'
+    const state = createWorkspaceFixtureState()
+    state.models = [{ ...state.models[0]!, id: model }]
+    state.settings.values.previewFeatures = { uiV2: true }
+    state.settings.values.newSessionFolders = { 'fixture-studio': path }
+    state.settings.values.newSessionRuntimes = {
+      copilot: { model: savedModel ? model : '', reasoningEffort: 'high', contextTier: 'default', mode: 'autopilot' },
+    }
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl, state, knowledgeMode: 'hidden',
+      directoryListings: { [path]: Array.from({ length: count }, (_, index) => `${path}/project-${index + 1}`) },
+    })
+    if (runtimeFailure) {
+      await page.route('**/api/computers/fixture-studio/providers/copilot/runtime', (route) =>
+        route.fulfill({ status: 500, json: { error: runtimeFailure } }))
+    }
+    await page.goto(fixture.url)
+    await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
+    const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+    await expect(dialog.getByRole('listbox', { name: 'Folders', exact: true }).getByRole('option')).toHaveCount(count)
+    return { fixture, dialog, path, model }
+  }
+
+  test('announces a model-options error without clipping the actions', async ({ page, baseURL }) => {
+    const failure = 'Could not load model options. The synthetic runtime catalog did not finish loading. Retry after the computer has reconnected and its configured model and effort are available again.'
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30, { runtimeFailure: failure })
+    try {
+      await expect(dialog.getByRole('alert')).toContainText('Could not load model options.')
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+      await expect(create).toBeDisabled()
+      const expectFit = async () => {
+        expect.soft(await dialog.locator('form').evaluate((form) => form.scrollHeight - form.clientHeight)).toBe(0)
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        expect.soft(await folders.evaluate((list) =>
+          list.clientHeight - 3 * list.querySelector('button')!.getBoundingClientRect().height,
+        )).toBeGreaterThanOrEqual(0)
+        await expect.soft(create).toBeInViewport({ ratio: 1, timeout: 500 })
+        await expect.soft(cancel).toBeInViewport({ ratio: 1, timeout: 500 })
+        await cancel.tap({ scroll: 'none', trial: true })
+      }
+      await expectFit()
+      const details = dialog.getByRole('button', { name: 'Could not load model options. Autopilot mode. Show details.', exact: true })
+      await expect(details).toBeVisible()
+      await details.tap()
+      await expect(dialog.getByRole('region', { name: 'Full defaults', exact: true })).toContainText(failure)
+      await expectFit()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('names the launch mode when model options fail without a saved model', async ({ page, baseURL }) => {
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30, {
+      runtimeFailure: 'The synthetic runtime catalog is unavailable.',
+      savedModel: false,
+    })
+    try {
+      await expect(dialog.getByRole('alert')).toContainText('Could not load model options.')
+      await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
+      await expect(dialog.getByRole('button', { name: /^Could not load model options/ }))
+        .toHaveAccessibleName('Could not load model options. Autopilot mode. Show details.')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps both actions in view with a long creation error and saved defaults', async ({ page, baseURL }) => {
+    const { fixture, dialog, model } = await openLongDetails(page, baseURL!, 30)
+    const failure = 'The synthetic session could not be created. '.repeat(8).trim()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    try {
+      await page.route('**/api/computers/fixture-studio/sessions', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        await pending
+        await route.fulfill({ status: 400, json: { error: failure } })
+      })
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+      await create.tap()
+      await expect(dialog).toBeHidden()
+      await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
+      const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+      await expect(folders.getByRole('option')).toHaveCount(30)
+      release()
+      await expect(dialog.getByRole('alert')).toContainText(/could not (be created|create session)/i)
+      await expect(create).toBeEnabled()
+      const expectFit = async () => {
+        expect.soft(await dialog.locator('form').evaluate((form) => form.scrollHeight - form.clientHeight)).toBe(0)
+        expect.soft(await folders.evaluate((list) =>
+          list.clientHeight - 3 * list.querySelector('button')!.getBoundingClientRect().height,
+        )).toBeGreaterThanOrEqual(0)
+        for (const action of [create, cancel]) await expect.soft(action).toBeInViewport({ ratio: 1, timeout: 500 })
+      }
+      await expectFit()
+      await dialog.getByRole('button', { name: /^Could not create session/ }).tap({ timeout: 2000 })
+      const details = dialog.getByRole('region', { name: 'Full defaults', exact: true })
+      await expect(details).toContainText(failure)
+      await expect(details).toContainText(`Defaults: ${model} · high effort · default context · Autopilot mode`)
+      await expectFit()
+      await create.tap({ scroll: 'none', trial: true })
+      await cancel.tap({ scroll: 'none', trial: true })
+    } finally {
+      release()
+      fixture.assertHealthy()
+    }
+  })
+
+  for (const count of [1, 2]) {
+    test(`a short phone keeps all ${count} folder rows in the scrollable form`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 667, height: 375 })
+      const { fixture, dialog } = await openLongDetails(page, baseURL!, count)
+      try {
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        const { height, rows } = await folders.evaluate((list) => ({
+          height: list.clientHeight,
+          rows: [...list.querySelectorAll('button')].reduce((sum, button) => sum + button.getBoundingClientRect().height, 0),
+        }))
+        expect(height).toBeGreaterThanOrEqual(rows)
+        const last = folders.getByRole('option').last()
+        await last.focus()
+        await last.tap({ scroll: 'none', trial: true })
+      } finally { fixture.assertHealthy() }
+    })
+  }
+
+  test('keeps a popover within the form after its trigger scrolls near the top', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 667, height: 375 })
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30)
+    try {
+      const trigger = dialog.getByRole('button', { name: /^Start folder:/ })
+      await trigger.evaluate((button) => {
+        const form = button.closest('form')!
+        form.scrollTop += button.getBoundingClientRect().top - form.getBoundingClientRect().top - 8
+      })
+      await trigger.tap({ scroll: 'none' })
+      const popover = dialog.getByRole('region', { name: 'Full start folder', exact: true })
+      await expect.poll(async () => (await popover.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40)
+      const [box, port] = await Promise.all([popover.boundingBox(), dialog.locator('form').boundingBox()])
+      expect(box!.y).toBeGreaterThanOrEqual(port!.y)
+      expect(box!.y + box!.height).toBeLessThanOrEqual(port!.y + port!.height)
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('a long folder popover stays clear of Claude actions with one subfolder', async ({ page, baseURL }) => {
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 1)
+    try {
+      await dialog.getByRole('combobox', { name: 'Agent provider' }).selectOption('claude')
+      await expect(dialog.getByRole('checkbox', { name: /Create in tmux/ })).toHaveCount(0)
+      await dialog.getByRole('button', { name: /^Start folder:/ }).tap()
+      const popover = (await dialog.getByRole('region', { name: 'Full start folder', exact: true }).boundingBox())!
+      for (const name of ['Create session', 'Cancel']) {
+        const action = dialog.getByRole('button', { name, exact: true })
+        expect.soft(popover.y + popover.height).toBeLessThanOrEqual((await action.boundingBox())!.y)
+        await action.tap({ scroll: 'none', trial: true })
+      }
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('a swipe can leave the folder scrollport on a short phone', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 667, height: 375 })
+    const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session-many-folders')
+    try {
+      const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
+      const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+      await expect(folders.getByRole('option')).toHaveCount(30)
+      const form = dialog.locator('form')
+      expect(await form.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+      await folders.evaluate((list) => { list.scrollTop = list.scrollHeight })
+      const { x, y } = await folders.evaluate((list) => {
+        const bounds = list.getBoundingClientRect()
+        const formBottom = list.closest('form')!.getBoundingClientRect().bottom
+        return {
+          x: Math.round(bounds.x + bounds.width / 2),
+          y: Math.floor(Math.min(bounds.bottom, formBottom) - 6),
+        }
+      })
+      expect(await folders.evaluate((list, point) => list.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true)
+      const client = await page.context().newCDPSession(page)
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let step = 1; step <= 10; step++) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x, y: y - Math.round((y - 10) * step / 10) }],
+        })
+      }
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect.poll(() => form.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport()
+      await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeInViewport()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('reveals long start paths and defaults without hover', async ({ page, baseURL }) => {
+    const { fixture, dialog, path, model } = await openLongDetails(page, baseURL!, 30)
+    try {
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      await expect(create).toBeEnabled()
+      const form = dialog.locator('form')
+      const verifyFit = async () => {
+        expect.soft(await form.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0)
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        expect.soft(await folders.evaluate((list) =>
+          list.clientHeight - 3 * list.querySelector('button')!.getBoundingClientRect().height,
+        )).toBeGreaterThanOrEqual(0)
+        for (const action of [create, dialog.getByRole('button', { name: 'Cancel', exact: true })]) {
+          await expect.soft(action).toBeInViewport({ ratio: 1, timeout: 500 })
+          await action.tap({ scroll: 'none', trial: true })
+        }
+      }
+      await verifyFit()
+      const folder = dialog.getByRole('button', { name: `Start folder: ${path}`, exact: true })
+      const defaults = dialog.getByRole('button', { name: /^Defaults:.*Autopilot mode/ })
+      const fullText = async (control: Locator, label: string, text: string) => {
+        await expect(control).toHaveAttribute('aria-expanded', 'true')
+        const content = dialog.getByRole('region', { name: label, exact: true })
+        await expect(content).toBeVisible()
+        await expect(content).toHaveText(text)
+        const id = await content.getAttribute('id')
+        expect(id).toBeTruthy()
+        await expect(control).toHaveAttribute('aria-controls', id!)
+        const overflow = await content.evaluate((element) => element.scrollWidth - element.clientWidth)
+        expect(overflow).toBeLessThanOrEqual(1)
+        const [overlay, panel] = await Promise.all([content.boundingBox(), dialog.boundingBox()])
+        expect(overlay!.x).toBeGreaterThanOrEqual(panel!.x)
+        expect(overlay!.x + overlay!.width).toBeLessThanOrEqual(panel!.x + panel!.width)
+        return content
+      }
+      await folder.tap()
+      const fullFolder = await fullText(folder, 'Full start folder', path)
+      expect.soft(await fullFolder.innerText()).toContain('handbook  drafts')
+      await verifyFit()
+      expect(await fullFolder.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+      await fullFolder.focus()
+      await page.keyboard.press('Escape')
+      await expect(fullFolder).toBeHidden()
+      await expect(folder).toBeFocused()
+
+      await folder.tap()
+      await defaults.focus()
+      await page.keyboard.press('Enter')
+      const fullDefaults = await fullText(defaults, 'Full defaults', `${model} · high effort · default context · Autopilot mode`)
+      await expect(fullFolder).toBeHidden()
+      await expect(folder).toHaveAttribute('aria-expanded', 'false')
+      await verifyFit()
+      const mode = defaults.getByText('Autopilot mode', { exact: true })
+      await expect(mode).toBeVisible()
+      const [modeBox, disclosureBox] = await Promise.all([mode.boundingBox(), defaults.boundingBox()])
+      expect(modeBox!.x + modeBox!.width).toBeLessThanOrEqual(disclosureBox!.x + disclosureBox!.width)
+      await dialog.getByRole('heading', { name: 'New session', exact: true }).tap()
+      await expect(fullDefaults).toBeHidden()
+      await expect(defaults).toBeFocused()
+
+      await defaults.tap()
+      await fullDefaults.focus()
+      await page.keyboard.press('Tab')
+      await expect(dialog.getByRole('button', { name: 'Parent folder', exact: true })).toBeFocused()
+      await expect.soft(fullDefaults).toBeHidden({ timeout: 500 })
+
+      await folder.tap()
+      const permissions = dialog.getByRole('checkbox', { name: /^Allow all permissions/ })
+      await permissions.click()
+      await expect(permissions).not.toBeChecked()
+      await expect.soft(permissions).toBeFocused({ timeout: 500 })
+      await expect(fullFolder).toBeHidden()
+
+      await folder.tap()
+      await dialog.locator('xpath=..').tap({ position: { x: 10, y: 2 } })
+      await expect(dialog).toBeVisible()
+      await expect(fullFolder).toBeHidden()
+      await expect(folder).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+})
+
 test.describe('v2-dialogs on a narrow touch viewport', () => {
   test.use({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('puts Cancel above Create session and dismisses without submitting', async ({ page, baseURL }) => {
+  test('puts Cancel beside Create session and dismisses without submitting', async ({ page, baseURL }) => {
     const fixture = await openScene(page, baseURL, 'v2-dialogs-new-session')
     try {
       const dialog = page.getByRole('dialog')
@@ -2033,8 +2413,8 @@ test.describe('v2-dialogs on a narrow touch viewport', () => {
       await cancel.scrollIntoViewIfNeeded()
       const cancelBox = (await cancel.boundingBox())!
       const createBox = (await create.boundingBox())!
-      expect(cancelBox.y + cancelBox.height).toBeLessThan(createBox.y)
-      expect(cancelBox.width).toBe(createBox.width)
+      expect(cancelBox.y).toBeCloseTo(createBox.y, 0)
+      expect(cancelBox.x + cancelBox.width).toBeLessThan(createBox.x)
       await expectTouchTargets([cancel, create], { width: 44, height: 44 })
       await cancel.focus()
       await page.keyboard.press('Tab')

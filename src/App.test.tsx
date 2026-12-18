@@ -14971,6 +14971,20 @@ describe('App', () => {
     expect(sidebar).not.toHaveClass('sidebar--open')
   })
 
+  it('shows Interactive as the UI v2 launch mode when Settings leaves it blank', async () => {
+    seedHubSettings({
+      previewFeatures: { uiV2: true },
+      newSessionRuntimes: { copilot: { model: '', reasoningEffort: '', contextTier: 'default', mode: '' } },
+    })
+    render(<App />)
+    await screen.findAllByText('Project chat')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'New session' })[0]!)
+    const dialog = await screen.findByRole('dialog', { name: 'New session' })
+    const defaults = await within(dialog).findByRole('button', { name: 'Defaults: Interactive mode' })
+    expect(within(defaults).getByText('Interactive mode', { exact: true })).toBeVisible()
+  })
+
   it('opens the folder-first new session dialog', async () => {
     render(<App />)
     await screen.findAllByText('Project chat')

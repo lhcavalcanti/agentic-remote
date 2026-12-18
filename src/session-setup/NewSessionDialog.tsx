@@ -500,7 +500,9 @@ export function NewSessionDialog({
   const defaultsLabel = failureLabel
     ? `${failureLabel} ${defaultMode}. Show details.`
     : `Defaults: ${runtimeSummary}`
-  const details = [setupError, runtimeError].filter(Boolean).join('\n') || runtimeSummary
+  const details = failureLabel
+    ? [setupError, runtimeError, `Defaults: ${runtimeSummary}`].filter(Boolean).join('\n\n')
+    : runtimeSummary
   const startFolder = cwd || '~'
   const unavailableReason = !selectedProvider?.available ? selectedProvider?.unavailableReason : undefined
   const submitButton = (

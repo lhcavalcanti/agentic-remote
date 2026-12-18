@@ -993,7 +993,7 @@
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "2204d1d004ca11b0995180268f6ad8c21cb8165020a965b3da29a452a643f619",
+    "e2e/ui-locks.pw.ts": "925a1058c3d93db83ba671a7cb1f7c478c46b6d1bc5bc84795b275f16b81c296",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -2005,7 +2005,7 @@
     "src/session-response-order.ts": "88fefaa9745fb2a0dda485a07185f5bfb1cd5a978e44dc0f1c7f31231d02739c",
     "src/session-setup/ForkSessionDialog.tsx": "4236545c17ed86f952fa31bc45c148097abb98c4866017e71c2667ede5da6207",
     "src/session-setup/NewSessionDialog.test.tsx": "effe6a8f3dc6c28063d36b5ab45122c706fd70ba95e66a26d986b4ff06a23435",
-    "src/session-setup/NewSessionDialog.tsx": "d38b407d05ce428193c7b53160c709830452a139d210403732b6d0726384b866",
+    "src/session-setup/NewSessionDialog.tsx": "a90830c98c816d5725342eb47959b9f13d983fb6907a405aeb47308c351d5e08",
     "src/session-setup/RuntimeDialog.tsx": "f8c3d2bfcf5ff8a6f876bf554b2537fb100e6815d6cd9bf100d3ee6a9d2e9cc4",
     "src/session-setup/runtime-presentation.ts": "563a6837cb687d0b247a1bb18e15e8afabc1880036dd216ef3b22989bf89c7a1",
     "src/session-setup/session-fork.css": "2fc0ae81d46ce18045132857e1f2fb7c661d1df5e8eca24e42453d0b5c0c84e4",
@@ -2523,21 +2523,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a32017461df8a85c4ea4daf4860803599ddfee76fc2b7b47570359262f078d98",
+    "GRAPH_REPORT.md": "3a80fb11d714aebfc25ce6843be5806a805d230e2cc5faef6c8117b0b411e032",
     "communities.json": "3e6093f4c9722eacb1c69d988454373edbcb515f837517961e28a0ac3e5bc355",
-    "graph.html": "50836ccba6215c7bf3ca5df4e3e6ad72b343db112543e235526367812487dcd5",
-    "graph.json": "87c9c88a148816eb94dbf050e01ba8c9501194a76419dc450c9ed5c1a4f8e3a5"
+    "graph.html": "864b990114a6495b1c08504130a391a569a67cb040fb22a60c7e4899ec5abeb6",
+    "graph.json": "c87d7dcfef33a96126bf234e9822a836e8f4149dda74dee8d1cf6cf3008bfe1d"
   },
   "schema_version": 1,
-  "source_commit": "19950a7995c2a1e470ce782efe9cae1130712d8c",
-  "source_fingerprint": "5e3016a401f146b2b8860356eb8f5c53fed3184ab5415499234b064f659217ce",
+  "source_commit": "90d6535f7dc9707a4c6e669d83c07a5bfdb61627",
+  "source_fingerprint": "7d7fe486de45e0ef89cb33f5a8cbccd7469b18686db0699d83b4a4749c6b82b3",
   "working_tree_changes": [
     "e2e/ui-locks.pw.ts",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/foldable-v2-dialogs-new-session-chromium-linux.png",
-    "e2e/ui-locks.pw.ts-snapshots/phone-v2-dialogs-new-session-chromium-linux.png",
-    "src/App.test.tsx",
-    "src/session-setup/NewSessionDialog.tsx",
-    "src/ui/v2/dialogs.css"
+    "src/session-setup/NewSessionDialog.tsx"
   ]
 }

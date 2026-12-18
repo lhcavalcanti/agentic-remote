@@ -2194,7 +2194,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
   })
 
   test('keeps both actions in view with a long creation error and saved defaults', async ({ page, baseURL }) => {
-    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30)
+    const { fixture, dialog, model } = await openLongDetails(page, baseURL!, 30)
     const failure = 'The synthetic session could not be created. '.repeat(8).trim()
     let release!: () => void
     const pending = new Promise<void>((resolve) => { release = resolve })
@@ -2213,6 +2213,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       await expect(folders.getByRole('option')).toHaveCount(30)
       release()
       await expect(dialog.getByRole('alert')).toContainText(/could not (be created|create session)/i)
+      await expect(create).toBeEnabled()
       const expectFit = async () => {
         expect.soft(await dialog.locator('form').evaluate((form) => form.scrollHeight - form.clientHeight)).toBe(0)
         expect.soft(await folders.evaluate((list) =>
@@ -2222,7 +2223,9 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       }
       await expectFit()
       await dialog.getByRole('button', { name: /^Could not create session/ }).tap({ timeout: 2000 })
-      await expect(dialog.getByRole('region', { name: 'Full defaults', exact: true })).toHaveText(failure)
+      const details = dialog.getByRole('region', { name: 'Full defaults', exact: true })
+      await expect(details).toContainText(failure)
+      await expect(details).toContainText(`Defaults: ${model} · high effort · default context · Autopilot mode`)
       await expectFit()
       await create.tap({ scroll: 'none', trial: true })
       await cancel.tap({ scroll: 'none', trial: true })

@@ -2644,14 +2644,18 @@ describe('AgentService deletion', () => {
       statusCode: 409,
       message: 'Reopen the closed session before using its provider runtime.',
     }
+    // A passive list just before Close leaves nothing a task read could be answered from.
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({ tasks: [] })
 
     service['closingSessions'].add(created.id)
     await expect(service.listBackgroundTasks(created.id)).rejects.toMatchObject(closedFirst)
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(closedFirst)
     service['closingSessions'].delete(created.id)
     await service.store.update(created.id, (session) => {
       session.closedAt = '2026-12-17T15:00:02.000Z'
     })
     await expect(service.listBackgroundTasks(created.id)).rejects.toMatchObject(closedFirst)
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(closedFirst)
     await service.stop()
   })
 

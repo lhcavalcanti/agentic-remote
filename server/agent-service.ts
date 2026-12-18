@@ -97,7 +97,7 @@ import {
   type CopilotTaskProgress,
   type CopilotTasksApi,
 } from './background-task-adapter.js'
-import { BackgroundTaskTracker, backgroundTaskNotFound, listedBackgroundTask } from './background-task-tracker.js'
+import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, listedBackgroundTask } from './background-task-tracker.js'
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
@@ -8161,10 +8161,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // A retained session's runtime stays unused until it is explicitly
       // reopened, and the app lists every session's tasks, not just the open
       // one's. Answered with what that runtime last published, uncleared, or
-      // as having none rather than refused.
+      // as having none rather than refused. None is not cached, so a later
+      // read still meets the runtime's refusal.
       return this.backgroundTaskTracker.has(sessionId)
         ? this.backgroundTaskTracker.get(sessionId)
-        : this.replaceBackgroundTasks(sessionId, [], true)
+        : backgroundTaskSnapshot([], true)
     }
     const owner = await this.ensureLoaded(sessionId)
     const sync = this.syncSdkBackgroundRoster(sessionId, owner, { replayRoster: true })

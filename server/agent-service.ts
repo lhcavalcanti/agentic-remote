@@ -8157,12 +8157,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // loads, so this is answered rather than left unknown.
       return this.replaceBackgroundTasks(sessionId, [], true)
     }
-    if (
-      !forRuntimeAction &&
-      !this.closingSessions.has(sessionId) &&
-      this.store.inspect(sessionId, ({ closedAt, interruption, archivedAt }) =>
-        !closedAt && Boolean(interruption || archivedAt))
-    ) {
+    if (!forRuntimeAction && this.retainedAttachedRuntime(sessionId)) {
       // A retained session's runtime stays unused until it is explicitly
       // reopened, and the app lists every session's tasks, not just the open
       // one's. Answered as having none rather than refused.
@@ -8173,11 +8168,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.syncBackgroundTasks(sessionId, owner, sync)
   }
 
+  /** An attached SDK runtime that its interrupted or archived session must be reopened to use. */
+  private retainedAttachedRuntime(sessionId: string): boolean {
+    return !this.externalSessionIds.has(sessionId) &&
+      (this.sessions.has(sessionId) || this.loadingSessions.has(sessionId)) &&
+      !this.closingSessions.has(sessionId) &&
+      Boolean(this.store.inspect(sessionId, ({ closedAt, interruption, archivedAt }) =>
+        !closedAt && Boolean(interruption || archivedAt)))
+  }
+
   /**
    * One task whole, as the list last published it. Asked as a browser opens a
    * task and again each time it changes, so it answers from what is already
    * known, 404 for a task that list does not have, rather than asking the
-   * runtime for every task again. Only a session with no list yet is listed.
+   * runtime for every task again. Only a session with no list yet is listed,
+   * and a retained one, whose list was answered without its runtime.
    */
   async readBackgroundTask(
     sessionId: string,
@@ -8186,7 +8191,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.store.has(sessionId)) {
       throw new Error('Session not found')
     }
-    if (!this.backgroundTaskTracker.has(sessionId)) {
+    if (!this.backgroundTaskTracker.has(sessionId) || this.retainedAttachedRuntime(sessionId)) {
       return listedBackgroundTask(await this.listBackgroundTasks(sessionId, { forRuntimeAction: true }), taskId)
     }
     const task = this.backgroundTaskTracker.task(sessionId, taskId)

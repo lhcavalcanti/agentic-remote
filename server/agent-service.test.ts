@@ -2567,6 +2567,8 @@ describe('AgentService deletion', () => {
       tasks: [],
     })
     expect(asked).not.toHaveBeenCalled()
+    // That passive list is not the runtime's, so reading a task still needs Reopen.
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
     // Using the runtime still takes an explicit reopen.
     await expect(service.cancelBackgroundTask(created.id, 'shell-task')).rejects.toMatchObject(reopenFirst)
     expect(asked).not.toHaveBeenCalled()

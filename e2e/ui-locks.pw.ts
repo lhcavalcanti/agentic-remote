@@ -2125,7 +2125,10 @@ for (const [width, height] of [
 test.describe('v2-dialogs New session fallback and disclosures', () => {
   test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
 
-  async function openLongDetails(page: Page, baseUrl: string, count: number, runtimeFailure?: string) {
+  async function openLongDetails(
+    page: Page, baseUrl: string, count: number,
+    { runtimeFailure, savedModel = true }: { runtimeFailure?: string; savedModel?: boolean } = {},
+  ) {
     const path = `/home/demo${'/engineering-release-workspace-for-the-review-team'.repeat(10)}/handbook-drafts`
     const model = 'fixture-extended-reasoning-model-for-quarterly-documentation-review'
     const state = createWorkspaceFixtureState()
@@ -2133,7 +2136,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
     state.settings.values.previewFeatures = { uiV2: true }
     state.settings.values.newSessionFolders = { 'fixture-studio': path }
     state.settings.values.newSessionRuntimes = {
-      copilot: { model, reasoningEffort: 'high', contextTier: 'default', mode: 'autopilot' },
+      copilot: { model: savedModel ? model : '', reasoningEffort: 'high', contextTier: 'default', mode: 'autopilot' },
     }
     const fixture = await setupWorkspaceFixture(page, {
       baseUrl, state, knowledgeMode: 'hidden',
@@ -2152,7 +2155,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
 
   test('announces a model-options error without clipping the actions', async ({ page, baseURL }) => {
     const failure = 'Could not load model options. The synthetic runtime catalog did not finish loading. Retry after the computer has reconnected and its configured model and effort are available again.'
-    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30, failure)
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30, { runtimeFailure: failure })
     try {
       await expect(dialog.getByRole('alert')).toContainText('Could not load model options.')
       const create = dialog.getByRole('button', { name: 'Create session', exact: true })
@@ -2169,11 +2172,24 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
         await cancel.tap({ scroll: 'none', trial: true })
       }
       await expectFit()
-      const details = dialog.getByRole('button', { name: 'Could not load model options. Show details.', exact: true })
+      const details = dialog.getByRole('button', { name: 'Could not load model options. Autopilot mode. Show details.', exact: true })
       await expect(details).toBeVisible()
       await details.tap()
       await expect(dialog.getByRole('region', { name: 'Full defaults', exact: true })).toContainText(failure)
       await expectFit()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('names the launch mode when model options fail without a saved model', async ({ page, baseURL }) => {
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30, {
+      runtimeFailure: 'The synthetic runtime catalog is unavailable.',
+      savedModel: false,
+    })
+    try {
+      await expect(dialog.getByRole('alert')).toContainText('Could not load model options.')
+      await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
+      await expect(dialog.getByRole('button', { name: /^Could not load model options/ }))
+        .toHaveAccessibleName('Could not load model options. Autopilot mode. Show details.')
     } finally { fixture.assertHealthy() }
   })
 
@@ -2206,10 +2222,10 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       })
       await trigger.tap({ scroll: 'none' })
       const popover = dialog.getByRole('region', { name: 'Full start folder', exact: true })
+      await expect.poll(async () => (await popover.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40)
       const [box, port] = await Promise.all([popover.boundingBox(), dialog.locator('form').boundingBox()])
       expect(box!.y).toBeGreaterThanOrEqual(port!.y)
       expect(box!.y + box!.height).toBeLessThanOrEqual(port!.y + port!.height)
-      expect(box!.height).toBeGreaterThanOrEqual(40)
     } finally { fixture.assertHealthy() }
   })
 

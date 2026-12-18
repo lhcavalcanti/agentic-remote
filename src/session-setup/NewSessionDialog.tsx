@@ -494,6 +494,9 @@ export function NewSessionDialog({
   ].filter(Boolean).join(' · ')
   const runtimeSummary = [modelSummary, defaultMode].filter(Boolean).join(' · ')
   const runtimeFailureLabel = 'Could not load model options.'
+  const defaultsLabel = runtimeError
+    ? [runtimeFailureLabel, defaultMode && `${defaultMode}.`, 'Show details.'].filter(Boolean).join(' ')
+    : `Defaults: ${runtimeSummary}`
   const startFolder = cwd || '~'
   const unavailableReason = !selectedProvider?.available ? selectedProvider?.unavailableReason : undefined
   const submitButton = (
@@ -643,7 +646,7 @@ export function NewSessionDialog({
         {compact && (runtimeError || runtimeSummary) ? (
           <SessionSetupDetail
             kind="defaults"
-            label={runtimeError ? `${runtimeFailureLabel} Show details.` : `Defaults: ${runtimeSummary}`}
+            label={defaultsLabel}
             onDetailChange={setOpenDetail}
             openDetail={openDetail}
             value={runtimeError || runtimeSummary}

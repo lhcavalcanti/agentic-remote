@@ -493,6 +493,7 @@ export function NewSessionDialog({
     defaultModel && `${defaultRuntime?.contextTier.replace('_', ' ')} context`,
   ].filter(Boolean).join(' · ')
   const runtimeSummary = [modelSummary, defaultMode].filter(Boolean).join(' · ')
+  const runtimeFailureLabel = 'Could not load model options.'
   const startFolder = cwd || '~'
   const unavailableReason = !selectedProvider?.available ? selectedProvider?.unavailableReason : undefined
   const submitButton = (
@@ -639,22 +640,22 @@ export function NewSessionDialog({
             </label>
           ) : null}
         </Selectors>
-        {compact && runtimeSummary ? (
+        {compact && (runtimeError || runtimeSummary) ? (
           <SessionSetupDetail
             kind="defaults"
-            label={`Defaults: ${runtimeSummary}`}
+            label={runtimeError ? `${runtimeFailureLabel} Show details.` : `Defaults: ${runtimeSummary}`}
             onDetailChange={setOpenDetail}
             openDetail={openDetail}
-            value={runtimeSummary}
+            value={runtimeError || runtimeSummary}
           >
-            <span className="new-session-dialog__defaults">
-              Defaults{modelSummary ? `: ${modelSummary}` : ''}
+            <span className={`new-session-dialog__defaults${runtimeError ? ' new-session-dialog__defaults--error' : ''}`}>
+              {runtimeError ? runtimeFailureLabel : `Defaults${modelSummary ? `: ${modelSummary}` : ''}`}
             </span>
             {defaultMode ? <span className="new-session-dialog__default-mode">{defaultMode}</span> : null}
           </SessionSetupDetail>
         ) : null}
         {compact && unavailableReason ? <p className="field__hint">{unavailableReason}</p> : null}
-        {compact && runtimeError ? <p className="field__hint" role="alert">{runtimeError}</p> : null}
+        {compact && runtimeError ? <p className="visually-hidden" role="alert">{runtimeFailureLabel}</p> : null}
         {mode === 'new' ? (
           <div className="folder-picker">
             <div className="folder-picker__toolbar">

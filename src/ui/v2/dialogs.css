@@ -312,6 +312,10 @@
   white-space: nowrap;
 }
 
+:root[data-ui="v2"] .new-session-dialog__defaults--error {
+  color: var(--danger);
+}
+
 :root[data-ui="v2"] .new-session-dialog__detail {
   position: relative;
 }

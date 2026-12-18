@@ -2125,7 +2125,7 @@ for (const [width, height] of [
 test.describe('v2-dialogs New session fallback and disclosures', () => {
   test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
 
-  async function openLongDetails(page: Page, baseUrl: string, count: number) {
+  async function openLongDetails(page: Page, baseUrl: string, count: number, runtimeFailure?: string) {
     const path = `/home/demo${'/engineering-release-workspace-for-the-review-team'.repeat(10)}/handbook-drafts`
     const model = 'fixture-extended-reasoning-model-for-quarterly-documentation-review'
     const state = createWorkspaceFixtureState()
@@ -2139,12 +2139,43 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       baseUrl, state, knowledgeMode: 'hidden',
       directoryListings: { [path]: Array.from({ length: count }, (_, index) => `${path}/project-${index + 1}`) },
     })
+    if (runtimeFailure) {
+      await page.route('**/api/computers/fixture-studio/providers/copilot/runtime', (route) =>
+        route.fulfill({ status: 500, json: { error: runtimeFailure } }))
+    }
     await page.goto(fixture.url)
     await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
     const dialog = page.getByRole('dialog', { name: 'New session', exact: true })
     await expect(dialog.getByRole('listbox', { name: 'Folders', exact: true }).getByRole('option')).toHaveCount(count)
     return { fixture, dialog, path, model }
   }
+
+  test('announces a model-options error without clipping the actions', async ({ page, baseURL }) => {
+    const failure = 'Could not load model options. The synthetic runtime catalog did not finish loading. Retry after the computer has reconnected and its configured model and effort are available again.'
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30, failure)
+    try {
+      await expect(dialog.getByRole('alert')).toContainText('Could not load model options.')
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+      await expect(create).toBeDisabled()
+      const expectFit = async () => {
+        expect.soft(await dialog.locator('form').evaluate((form) => form.scrollHeight - form.clientHeight)).toBe(0)
+        const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+        expect.soft(await folders.evaluate((list) =>
+          list.clientHeight - 3 * list.querySelector('button')!.getBoundingClientRect().height,
+        )).toBeGreaterThanOrEqual(0)
+        await expect.soft(create).toBeInViewport({ ratio: 1, timeout: 500 })
+        await expect.soft(cancel).toBeInViewport({ ratio: 1, timeout: 500 })
+        await cancel.tap({ scroll: 'none', trial: true })
+      }
+      await expectFit()
+      const details = dialog.getByRole('button', { name: 'Could not load model options. Show details.', exact: true })
+      await expect(details).toBeVisible()
+      await details.tap()
+      await expect(dialog.getByRole('region', { name: 'Full defaults', exact: true })).toContainText(failure)
+      await expectFit()
+    } finally { fixture.assertHealthy() }
+  })
 
   for (const count of [1, 2]) {
     test(`a short phone keeps all ${count} folder rows in the scrollable form`, async ({ page, baseURL }) => {

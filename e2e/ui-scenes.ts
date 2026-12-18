@@ -87,6 +87,7 @@ export const uiSceneNames = [
   'v2-oracle-panel',
   'v2-oracle-launcher-light',
   'v2-dialogs-new-session',
+  'v2-dialogs-new-session-many-folders',
   'v2-dialogs-close-session-light',
   'session-categories',
   'session-actions',
@@ -268,12 +269,18 @@ export function createUIScenes(
       const v2Composer = name === 'v2-composer' || name === 'v2-composer-light' || name === 'v2-composer-queue'
       const v2Shell = name === 'v2-shell-sessions' || name === 'v2-shell-sessions-light'
       const v2Oracle = name === 'v2-oracle-panel' || name === 'v2-oracle-launcher-light'
+      const manySessionFolders = name === 'v2-dialogs-new-session-many-folders'
       if (v2Baseline || v2SessionsList || v2SessionsHeader || v2Shell || v2Settings || v2Oracle ||
           name.startsWith('v2-dialogs-') || v2Conversation || v2ConversationDensity || v2Permission || v2Composer) {
         state.settings = {
           revision: 1,
           values: { previewFeatures: { uiV2: true, ...(v2Shell ? { desktopRail: false } : {}) } },
           keyRevisions: { previewFeatures: 1 },
+        }
+        if (manySessionFolders) {
+          state.settings.values.newSessionRuntimes = {
+            copilot: { model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan' },
+          }
         }
       }
       if (v2SessionsList) {
@@ -558,6 +565,11 @@ export function createUIScenes(
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         selectedSessionId: v2Permission ? PERMISSION_SESSION_ID : undefined,
         state,
+        directoryListings: manySessionFolders ? {
+          '/home/demo': Array.from({ length: 30 }, (_, index) =>
+            `/home/demo/project-${String(index + 1).padStart(2, '0')}`),
+          '/home/demo/project-30': [],
+        } : undefined,
         notifications: name === 'notification-panel' ? fixtureNotifications : undefined,
         activityDetails: toolRows ? fixtureActivityDetails : activityRuns ? fixtureActivityRunDetails : undefined,
         hostMonitor: Boolean(hostStatus) || name === 'host-monitor' || name === 'host-processes' || name === 'settings-navigation' || name === 'settings-remote-machines' || name === 'settings-health' || name === 'settings-skills' || name === 'settings-skill-confirmation',
@@ -944,12 +956,12 @@ export function createUIScenes(
       } else if (name === 'runtime-dialog' || name === 'composer-session-setup') {
         await page.getByRole('button', { name: 'Configure model, effort, and context', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'Model and context' }).getByRole('combobox', { name: 'Model', exact: true })).toBeVisible()
-      } else if (name === 'new-session-dialog' || name === 'v2-dialogs-new-session') {
-        const surface = name === 'v2-dialogs-new-session' && page.viewportSize()!.width <= 960
+      } else if (name === 'new-session-dialog' || name.startsWith('v2-dialogs-new-session')) {
+        const surface = name !== 'new-session-dialog' && page.viewportSize()!.width <= 960
           ? page.locator('.v2-phone-nav')
           : page.getByRole('main')
         await surface.getByRole('button', { name: 'New session', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: name === 'v2-dialogs-new-session' ? 'New session' : 'Choose a folder', exact: true })
+        const dialog = page.getByRole('dialog', { name: name === 'new-session-dialog' ? 'Choose a folder' : 'New session', exact: true })
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
       } else if (name === 'v2-oracle-launcher-light') {

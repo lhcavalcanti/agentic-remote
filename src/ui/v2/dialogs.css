@@ -215,14 +215,6 @@
   margin-inline: calc(-1 * var(--space-1));
 }
 
-:root[data-ui="v2"] .new-session-dialog__folder-label {
-  margin: var(--space-3) 0 0;
-}
-
-:root[data-ui="v2"] .new-session-dialog__folder-label + .folder-picker {
-  margin-block-start: var(--space-2);
-}
-
 @media (min-width: 961px) {
   :root[data-ui="v2"] .dialog-backdrop:has(> .notification-panel) {
     place-items: center;
@@ -282,5 +274,184 @@
     .dialog-input, .dialog-select, .composer-history__search, .notification-search input
   ) {
     font-size: max(16px, var(--font-size-lg));
+  }
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit > form {
+  --folder-row-height: max(42px, var(--target-min));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit > form > :not(.folder-picker),
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker > :not(.folder-picker__list) {
+  flex: none;
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit :is(.dialog-tabs, .dialog__actions, p.field__hint) {
+  margin: 0;
+}
+
+:root[data-ui="v2"] .new-session-dialog__selectors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+:root[data-ui="v2"] .new-session-dialog__selectors .field {
+  min-inline-size: 0;
+  margin: 0;
+  gap: var(--space-1);
+}
+
+:root[data-ui="v2"] .new-session-dialog__defaults {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-ui="v2"] .new-session-dialog__defaults--error {
+  color: var(--danger);
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail {
+  position: relative;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > button {
+  display: flex;
+  inline-size: 100%;
+  min-block-size: var(--target-min);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+:root[data-ui="v2"] .dialog :is(.new-session-dialog__detail > button, .new-session-dialog__detail-popover):focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > button > svg {
+  flex: none;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > button > :last-child {
+  margin-inline-start: auto;
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail > button[aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail-popover {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  inset-block-start: calc(100% + var(--space-1));
+  max-block-size: min(8rem, 26dvh, max(0px, calc(var(--setup-detail-room, 0px) - var(--space-1))));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
+}
+
+:root[data-ui="v2"] .new-session-dialog__default-mode {
+  flex: none;
+  white-space: nowrap;
+}
+
+:root[data-ui="v2"] .new-session-dialog__folder > .new-session-dialog__detail-popover {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: var(--font-size-xs);
+}
+
+:root[data-ui="v2"] .new-session-dialog__detail-popover[data-above] {
+  inset-block: auto calc(100% + var(--space-1));
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker {
+  display: contents;
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit :is(.folder-picker__toolbar, .folder-picker__list) {
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__toolbar {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--space-1);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list {
+  flex: 0 1 auto;
+  max-block-size: none;
+  margin-block-start: calc(-1 * var(--space-2));
+  padding: var(--space-1);
+  border-block-start: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  scroll-padding: var(--space-1);
+}
+
+/* Preserve up to three rows; short viewports can scroll the form instead. */
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list:has(> button) {
+  min-block-size: calc(var(--folder-min-rows, 1) * var(--folder-row-height) + 2 * var(--space-1) + 1px);
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list:has(> button:nth-child(2)) {
+  --folder-min-rows: 2;
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list:has(> button:nth-child(3)) {
+  --folder-min-rows: 3;
+}
+
+:root[data-ui="v2"] .dialog.new-session-dialog--fit .folder-picker__list > button {
+  min-block-size: var(--folder-row-height);
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker__list > button:focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .folder-picker > label.tmux-session-option {
+  min-block-size: 44px;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-xs);
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .tmux-session-option input {
+  flex: none;
+  margin: 0;
+}
+
+:root[data-ui="v2"] .new-session-dialog--fit .tmux-session-option span {
+  gap: 0;
+}
+
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .dialog.new-session-dialog--fit .dialog__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

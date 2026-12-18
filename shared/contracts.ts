@@ -201,6 +201,20 @@ export interface UserInputForm {
   fields: UserInputField[]
 }
 
+export const COPILOT_PLAN_ACTIONS = ['interactive', 'exit_only', 'autopilot', 'autopilot_fleet'] as const
+export const PLAN_APPROVAL_ACTIONS = [...COPILOT_PLAN_ACTIONS, 'approve_plan'] as const
+export type PlanApprovalAction = typeof PLAN_APPROVAL_ACTIONS[number]
+export const PLAN_FEEDBACK_LIMIT = 2_000
+
+export interface PlanApproval {
+  provider: 'copilot' | 'claude'
+  markdown: string
+  actions: PlanApprovalAction[]
+  backend?: 'terminal'
+  terminalState?: 'review-in-terminal' | 'submitted' | 'uncertain'
+  nativeLabels?: Partial<Record<PlanApprovalAction, string>>
+}
+
 export interface PendingUserInput {
   requestId: string
   question: string
@@ -209,6 +223,7 @@ export interface PendingUserInput {
   multiSelect?: boolean
   form?: UserInputForm
   mcpServerName?: string
+  planApproval?: PlanApproval
   stale?: boolean
 }
 
@@ -900,6 +915,7 @@ export interface UserInputReplyInput {
   answers?: string[]
   values?: Record<string, UserInputFieldValue>
   action?: 'accept' | 'decline' | 'cancel'
+  planAction?: PlanApprovalAction
 }
 
 export interface AddComputerInput {

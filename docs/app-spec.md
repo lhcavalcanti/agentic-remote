@@ -454,7 +454,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   record so a retention committed mid-drain sends nothing. Reopen sends a
   held context brief once, ahead of the queue, and then drains the queue once
   in order. A refresh MUST NOT
-  keep a deleted archived session selected.
+  keep a deleted archived session selected. Listing an SDK record's
+  background tasks MUST NOT use its provider runtime before Reopen; the list
+  answers with the tasks that runtime last published, or none, instead of
+  refusing. Reading a task the runtime has
+  not already published, or cancelling one, still requires Reopen, and Reopen
+  MUST list the runtime's tasks again.
 - A node resync MUST NOT blank a transcript a browser already holds: roster
   summaries update metadata only. A cached session that reopened after the
   roster snapshot MUST stay listed.

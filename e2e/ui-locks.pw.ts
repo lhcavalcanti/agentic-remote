@@ -37,6 +37,99 @@ import { PWA_UPDATE_EVENT } from '../src/pwa'
 test.use(uiContextOptions)
 
 for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  test.describe(`v2 terminal plan ${name}`, () => {
+    test.use({ viewport, isMobile, hasTouch })
+    for (const verified of [false, true]) {
+      test(verified ? 'only renders verified native actions' : 'hands the review to the terminal without sending a reply', async ({ page, baseURL }, testInfo) => {
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        session.title = 'Review the release index'
+        session.provider = 'copilot'
+        session.executionMode = 'tmux'
+        session.status = 'waiting'
+        session.pendingPermission = undefined
+        session.pendingUserInput = {
+          requestId: 'terminal-plan:synthetic', question: 'Plan approval', choices: [], allowFreeform: false,
+          planApproval: {
+            provider: 'copilot', backend: 'terminal',
+            markdown: '### Keep release notes easy to find\n\nMake the release index easier to scan without moving or rewriting archived notes.\n\n' +
+              '1. **Group by release.** Add version headings and keep existing links.\n' +
+              '2. **Flag missing notes.** Show an explicit empty state.\n\n' +
+              'No changes to release automation, permissions, or published notes.',
+            actions: verified ? ['exit_only', 'autopilot'] : [],
+            ...(verified ? { nativeLabels: { exit_only: 'Exit plan only', autopilot: 'Accept plan and continue in Autopilot execution mode' } }
+              : { terminalState: 'review-in-terminal' }),
+          },
+        }
+        const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state, knowledgeMode: 'hidden' })
+        const replies: unknown[] = []
+        await page.route('**/user-input/*', async (route) => {
+          replies.push(route.request().postDataJSON())
+          session.pendingUserInput = undefined
+          session.status = 'running'
+          session.revision = (session.revision ?? 0) + 1
+          await route.fulfill({ json: { session } })
+        })
+        await page.goto(fixture.url)
+        const card = page.getByRole('region', { name: 'Plan approval', exact: true })
+        await expect(card.getByRole('heading', { name: 'Plan approval' })).toBeFocused()
+        await expect(card.getByText('GitHub Copilot · Terminal')).toBeVisible()
+        await expect(card.getByRole('button', { name: 'Request changes' })).toHaveCount(0)
+        await assertNoHorizontalOverflow(page)
+        const kind = verified ? 'verified' : 'handoff'
+        await expect(card).toHaveScreenshot(`plan-approval-terminal-${kind}-${name}.png`, lockedScreenshot)
+        await testInfo.attach('synthetic terminal plan approval', { body: await card.screenshot(), contentType: 'image/png' })
+        if (verified) {
+          const currentRequest = session.pendingUserInput!
+          const terminalOnly = {
+            ...currentRequest,
+            planApproval: { ...currentRequest.planApproval!, actions: [], terminalState: 'review-in-terminal' as const },
+          }
+          const show = (request: typeof currentRequest) => {
+            session.pendingUserInput = request
+            session.revision = (session.revision ?? 0) + 1
+            fixture.emit({ type: 'session.upserted', session })
+          }
+          const exit = card.getByRole('button', { name: 'Exit plan only', exact: true })
+          const handoff = card.getByRole('button', { name: 'Review in Terminal' })
+          await exit.focus()
+          await expect(exit).toBeFocused()
+          show(terminalOnly)
+          await expect(handoff).toBeFocused()
+          show(currentRequest)
+          await expect(card.getByRole('heading', { name: 'Plan approval' })).toBeFocused()
+
+          const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+          await composer.focus()
+          show(terminalOnly)
+          await expect(handoff).toBeVisible()
+          await expect(composer).toBeFocused()
+          show(currentRequest)
+          await expect(exit).toBeVisible()
+          await expect(composer).toBeFocused()
+
+          await expect(card.getByRole('button', { name: 'Start interactively' })).toHaveCount(0)
+          await expect(card.getByRole('button', { name: 'Accept plan and continue in Autopilot execution mode' })).toBeHidden()
+          await card.getByText('Autopilot options', { exact: true }).click()
+          await card.getByRole('button', { name: 'Accept plan and continue in Autopilot execution mode' }).click()
+          expect(replies).toEqual([{ action: 'accept', answer: '', wasFreeform: false, planAction: 'autopilot' }])
+          await expect(card).toBeHidden()
+        } else {
+          await expect(card.getByRole('button')).toHaveCount(1)
+          const handoff = card.getByRole('button', { name: 'Review in Terminal' })
+          if (hasTouch) expect((await handoff.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+          await handoff.click()
+          await expect(card.getByText('Open the owning Copilot session in tmux to review and answer there.')).toBeVisible()
+          expect(replies).toEqual([])
+        }
+        fixture.assertHealthy()
+      })
+    }
+  })
+}
+
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
   test.describe(`v2 plan approval ${name}`, () => {
     test.use({ viewport, isMobile, hasTouch })
     for (const provider of ['copilot', 'claude'] as const) {

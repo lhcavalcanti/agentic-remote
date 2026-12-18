@@ -2587,6 +2587,39 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('reads a retained SDK session\'s task its runtime already published, without asking it again', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    client.session.backgroundTasks.push({
+      type: 'shell',
+      id: 'shell-task',
+      description: 'Run the build',
+      status: 'running',
+      startedAt: '2026-12-18T04:00:01.000Z',
+    })
+    await service.listBackgroundTasks(created.id)
+    await service.store.update(created.id, (session) => {
+      session.interruption = { detectedAt: '2026-12-18T04:00:02.000Z', previousStatus: 'idle', cause: 'restart' }
+    })
+    const asked = vi.spyOn(client.session.rpc.tasks, 'list')
+
+    await expect(service.readBackgroundTask(created.id, 'shell-task')).resolves.toMatchObject({
+      id: 'shell-task',
+      status: 'running',
+    })
+    expect(asked).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
   it('keeps the close refusal for a retained SDK session that is closing or closed', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)

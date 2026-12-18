@@ -8182,7 +8182,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * task and again each time it changes, so it answers from what is already
    * known, 404 for a task that list does not have, rather than asking the
    * runtime for every task again. Only a session with no list yet is listed,
-   * and a retained one, whose list was answered without its runtime.
+   * and a retained one missing the task, whose list was answered without its
+   * runtime.
    */
   async readBackgroundTask(
     sessionId: string,
@@ -8191,12 +8192,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!this.store.has(sessionId)) {
       throw new Error('Session not found')
     }
-    if (!this.backgroundTaskTracker.has(sessionId) || this.retainedAttachedRuntime(sessionId)) {
+    const listed = this.backgroundTaskTracker.has(sessionId)
+    const task = listed ? this.backgroundTaskTracker.task(sessionId, taskId) : undefined
+    if (task) return task
+    if (!listed || this.retainedAttachedRuntime(sessionId)) {
       return listedBackgroundTask(await this.listBackgroundTasks(sessionId, { forRuntimeAction: true }), taskId)
     }
-    const task = this.backgroundTaskTracker.task(sessionId, taskId)
-    if (!task) throw backgroundTaskNotFound()
-    return task
+    throw backgroundTaskNotFound()
   }
 
   async cancelBackgroundTask(

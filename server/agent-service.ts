@@ -8160,8 +8160,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!forRuntimeAction && this.retainedAttachedRuntime(sessionId)) {
       // A retained session's runtime stays unused until it is explicitly
       // reopened, and the app lists every session's tasks, not just the open
-      // one's. Answered as having none rather than refused.
-      return this.replaceBackgroundTasks(sessionId, [], true)
+      // one's. Answered with what that runtime last published, uncleared, or
+      // as having none rather than refused.
+      return this.backgroundTaskTracker.has(sessionId)
+        ? this.backgroundTaskTracker.get(sessionId)
+        : this.replaceBackgroundTasks(sessionId, [], true)
     }
     const owner = await this.ensureLoaded(sessionId)
     const sync = this.syncSdkBackgroundRoster(sessionId, owner, { replayRoster: true })

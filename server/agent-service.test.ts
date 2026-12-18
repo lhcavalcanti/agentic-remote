@@ -2587,7 +2587,7 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('reads a retained SDK session\'s task its runtime already published, without asking it again', async () => {
+  it('keeps a retained SDK session\'s published tasks for its list and reads, without asking its runtime', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-tasks-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -2612,6 +2612,11 @@ describe('AgentService deletion', () => {
     })
     const asked = vi.spyOn(client.session.rpc.tasks, 'list')
 
+    // A passive list answers with what the runtime last published, uncleared.
+    await expect(service.listBackgroundTasks(created.id)).resolves.toMatchObject({
+      runningCount: 1,
+      tasks: [{ id: 'shell-task', status: 'running' }],
+    })
     await expect(service.readBackgroundTask(created.id, 'shell-task')).resolves.toMatchObject({
       id: 'shell-task',
       status: 'running',

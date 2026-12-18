@@ -2129,7 +2129,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
     page: Page, baseUrl: string, count: number,
     { runtimeFailure, savedModel = true }: { runtimeFailure?: string; savedModel?: boolean } = {},
   ) {
-    const path = `/home/demo${'/engineering-release-workspace-for-the-review-team'.repeat(10)}/handbook-drafts`
+    const path = `/home/demo${'/engineering-release-workspace-for-the-review-team'.repeat(10)}/handbook  drafts`
     const model = 'fixture-extended-reasoning-model-for-quarterly-documentation-review'
     const state = createWorkspaceFixtureState()
     state.models = [{ ...state.models[0]!, id: model }]
@@ -2191,6 +2191,45 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       await expect(dialog.getByRole('button', { name: /^Could not load model options/ }))
         .toHaveAccessibleName('Could not load model options. Autopilot mode. Show details.')
     } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps both actions in view with a long creation error and saved defaults', async ({ page, baseURL }) => {
+    const { fixture, dialog } = await openLongDetails(page, baseURL!, 30)
+    const failure = 'The synthetic session could not be created. '.repeat(8).trim()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    try {
+      await page.route('**/api/computers/fixture-studio/sessions', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        await pending
+        await route.fulfill({ status: 400, json: { error: failure } })
+      })
+      const create = dialog.getByRole('button', { name: 'Create session', exact: true })
+      const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+      await create.tap()
+      await expect(dialog).toBeHidden()
+      await page.locator('.v2-phone-nav').getByRole('button', { name: 'New session', exact: true }).tap()
+      const folders = dialog.getByRole('listbox', { name: 'Folders', exact: true })
+      await expect(folders.getByRole('option')).toHaveCount(30)
+      release()
+      await expect(dialog.getByRole('alert')).toContainText(/could not (be created|create session)/i)
+      const expectFit = async () => {
+        expect.soft(await dialog.locator('form').evaluate((form) => form.scrollHeight - form.clientHeight)).toBe(0)
+        expect.soft(await folders.evaluate((list) =>
+          list.clientHeight - 3 * list.querySelector('button')!.getBoundingClientRect().height,
+        )).toBeGreaterThanOrEqual(0)
+        for (const action of [create, cancel]) await expect.soft(action).toBeInViewport({ ratio: 1, timeout: 500 })
+      }
+      await expectFit()
+      await dialog.getByRole('button', { name: /^Could not create session/ }).tap({ timeout: 2000 })
+      await expect(dialog.getByRole('region', { name: 'Full defaults', exact: true })).toHaveText(failure)
+      await expectFit()
+      await create.tap({ scroll: 'none', trial: true })
+      await cancel.tap({ scroll: 'none', trial: true })
+    } finally {
+      release()
+      fixture.assertHealthy()
+    }
   })
 
   for (const count of [1, 2]) {
@@ -2314,6 +2353,7 @@ test.describe('v2-dialogs New session fallback and disclosures', () => {
       }
       await folder.tap()
       const fullFolder = await fullText(folder, 'Full start folder', path)
+      expect.soft(await fullFolder.innerText()).toContain('handbook  drafts')
       await verifyFit()
       expect(await fullFolder.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
       await fullFolder.focus()

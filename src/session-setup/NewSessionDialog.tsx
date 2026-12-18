@@ -486,17 +486,21 @@ export function NewSessionDialog({
     ? normalizedRuntimeSelection(savedDefaultRuntime, providerRuntimeModels)
     : savedDefaultRuntime
   const defaultModel = defaultRuntime?.model.trim() || ''
-  const defaultMode = savedDefaultRuntime.mode && `${agentModeName(savedDefaultRuntime.mode, provider)} mode`
+  const defaultMode = `${agentModeName(savedDefaultRuntime.mode || 'interactive', provider)} mode`
   const modelSummary = [
     defaultModel,
     defaultModel && defaultRuntime?.reasoningEffort && `${defaultRuntime.reasoningEffort} effort`,
     defaultModel && `${defaultRuntime?.contextTier.replace('_', ' ')} context`,
   ].filter(Boolean).join(' · ')
   const runtimeSummary = [modelSummary, defaultMode].filter(Boolean).join(' · ')
-  const runtimeFailureLabel = 'Could not load model options.'
-  const defaultsLabel = runtimeError
-    ? [runtimeFailureLabel, defaultMode && `${defaultMode}.`, 'Show details.'].filter(Boolean).join(' ')
+  const setupError = error || creationError
+  const failureLabel = error ? 'Session setup error.'
+    : creationError ? 'Could not create session.'
+    : runtimeError ? 'Could not load model options.' : undefined
+  const defaultsLabel = failureLabel
+    ? `${failureLabel} ${defaultMode}. Show details.`
     : `Defaults: ${runtimeSummary}`
+  const details = [setupError, runtimeError].filter(Boolean).join('\n') || runtimeSummary
   const startFolder = cwd || '~'
   const unavailableReason = !selectedProvider?.available ? selectedProvider?.unavailableReason : undefined
   const submitButton = (
@@ -643,22 +647,22 @@ export function NewSessionDialog({
             </label>
           ) : null}
         </Selectors>
-        {compact && (runtimeError || runtimeSummary) ? (
+        {compact ? (
           <SessionSetupDetail
             kind="defaults"
             label={defaultsLabel}
             onDetailChange={setOpenDetail}
             openDetail={openDetail}
-            value={runtimeError || runtimeSummary}
+            value={details}
           >
-            <span className={`new-session-dialog__defaults${runtimeError ? ' new-session-dialog__defaults--error' : ''}`}>
-              {runtimeError ? runtimeFailureLabel : `Defaults${modelSummary ? `: ${modelSummary}` : ''}`}
+            <span className={`new-session-dialog__defaults${failureLabel ? ' new-session-dialog__defaults--error' : ''}`}>
+              {failureLabel ?? `Defaults${modelSummary ? `: ${modelSummary}` : ''}`}
             </span>
-            {defaultMode ? <span className="new-session-dialog__default-mode">{defaultMode}</span> : null}
+            <span className="new-session-dialog__default-mode">{defaultMode}</span>
           </SessionSetupDetail>
         ) : null}
         {compact && unavailableReason ? <p className="field__hint">{unavailableReason}</p> : null}
-        {compact && runtimeError ? <p className="visually-hidden" role="alert">{runtimeFailureLabel}</p> : null}
+        {compact && failureLabel ? <p className="visually-hidden" role="alert">{failureLabel}</p> : null}
         {mode === 'new' ? (
           <div className="folder-picker">
             <div className="folder-picker__toolbar">
@@ -779,9 +783,9 @@ export function NewSessionDialog({
             </select>
           </label>
         )}
-        {error || creationError ? (
+        {!compact && setupError ? (
           <p className="form-error" role="alert">
-            {error || creationError}
+            {setupError}
           </p>
         ) : null}
         {uiV2 ? (

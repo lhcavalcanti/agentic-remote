@@ -289,7 +289,7 @@
   flex: none;
 }
 
-:root[data-ui="v2"] .new-session-dialog--fit :is(.dialog-tabs, .dialog__actions, p.field__hint, .form-error) {
+:root[data-ui="v2"] .new-session-dialog--fit :is(.dialog-tabs, .dialog__actions, p.field__hint) {
   margin: 0;
 }
 
@@ -361,6 +361,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
   padding: var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);

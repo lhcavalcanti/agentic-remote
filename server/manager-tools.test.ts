@@ -1010,6 +1010,22 @@ describe('manager tools', () => {
     expect(host.replyUserInput).toHaveBeenLastCalledWith('hub', 'abc12345-aaaa', 'q1', { action: 'cancel', answer: '', wasFreeform: false })
   })
 
+  it('leaves a plan decision to the user even if Oracle has the exact request id', async () => {
+    vi.mocked(host.readSession).mockResolvedValue(session('abc12345-aaaa', {
+      status: 'waiting',
+      pendingUserInput: {
+        requestId: 'sdk-plan:fixture', question: 'Plan approval', choices: [], allowFreeform: false,
+        planApproval: { provider: 'copilot', markdown: '# Review only', actions: ['interactive'] },
+      },
+    }))
+    const args = { sessionId: 'abc12345', requestId: 'sdk-plan:fixture' }
+    for (const input of [{ response: 'interactive' }, { dismiss: true }, { values: {} }]) {
+      expect(await call('answer_session', { ...args, ...input })).toMatchObject({ resultType: 'failure' })
+    }
+    expect(host.replyUserInput).not.toHaveBeenCalled()
+    expect(await call('get_session', { sessionId: 'abc12345' })).toContain('review the plan in the session card')
+  })
+
   it('requires the user to review a Claude MCP form instead of accepting it through Oracle', async () => {
     vi.mocked(host.readSession).mockResolvedValue(session('abc12345-aaaa', {
       provider: 'claude',

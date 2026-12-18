@@ -480,6 +480,7 @@ import {
   StaleInteractionRecoveryCard,
   UserInputCard,
 } from './features/prompts/PromptCards'
+import { PlanApprovalCard } from './features/prompts/PlanApprovalCard'
 import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewSessionDialog'
 import { ForkOrigin, ForkSessionDialog } from './session-setup/ForkSessionDialog'
 import type { ForkSessionInput } from '../shared/session-fork'
@@ -16661,20 +16662,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             />
           ) : null}
           {selected?.pendingUserInput && !selected.pendingUserInput.stale ? (
-            <UserInputCard
-              disabled={userInputBusy || selectedRetained}
-              // The answer being composed belongs to this question on this
-              // session. Keying on it lets a new question start from a blank
-              // card, and keeps the card being filled in from being emptied
-              // by the session upserts that carry the same request through.
-              // The session is part of the key because a terminal request id
-              // describes the question, not the session, so the same question
-              // on two sessions would otherwise share one card -- and the
-              // answer typed into the first would appear in the second.
-              key={`${selected.computerId}:${selected.id}:${selected.pendingUserInput.requestId}`}
-              onReply={(input) => void answerUserInput(input)}
-              request={selected.pendingUserInput}
-            />
+            // Both the field draft and plan feedback belong to one request on
+            // one computer, even if a different owner reports the same ID.
+            selected.pendingUserInput.planApproval ? (
+              <PlanApprovalCard
+                disabled={userInputBusy || selectedRetained}
+                key={`${selected.computerId}:${selected.id}:${selected.pendingUserInput.requestId}`}
+                onReply={(input) => void answerUserInput(input)}
+                plan={selected.pendingUserInput.planApproval}
+              />
+            ) : (
+              <UserInputCard
+                disabled={userInputBusy || selectedRetained}
+                key={`${selected.computerId}:${selected.id}:${selected.pendingUserInput.requestId}`}
+                onReply={(input) => void answerUserInput(input)}
+                request={selected.pendingUserInput}
+              />
+            )
           ) : null}
           {selected?.activity &&
           !selected.pendingPermission &&

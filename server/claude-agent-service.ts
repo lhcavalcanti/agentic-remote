@@ -53,6 +53,7 @@ import {
 } from './session-directory.js'
 import type { SessionService } from './session-service.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
+import { SDK_PLAN_REQUEST_PREFIX, SdkPlanApprovals, verifiedPlanMarkdown } from './plan-approval.js'
 import { mcpUserInputFormFromSchema, validateUserInputForm } from './user-input-form.js'
 import {
   assertSessionNotRetained, SessionReplacementCleanupError, SessionStore, StaleQueuedPromptReservationError,
@@ -306,6 +307,7 @@ export class ClaudeAgentService
   private readonly permissions = new Map<string, PendingClaudePermission>()
   private readonly userInputs = new Map<string, PendingClaudeInput>()
   private readonly elicitations = new Map<string, PendingClaudeElicitation>()
+  private readonly planApprovals: SdkPlanApprovals<PermissionResult>
   private readonly elicitationClears = new Map<string, Promise<void>>()
   private readonly pendingReplies = new Map<string, PendingClaudeReply>()
   private stopped = false
@@ -338,6 +340,10 @@ export class ClaudeAgentService
     },
   ) {
     super()
+    this.planApprovals = new SdkPlanApprovals(
+      store, (session) => this.publish(session), (id, error) => this.publishError(id, error),
+      (id) => !this.stopped && !this.deletingSessions.has(id),
+    )
     this.queuedDispatches = new QueuedDispatches(store, (session) => this.publish(session))
   }
 
@@ -714,6 +720,9 @@ export class ClaudeAgentService
     requestId: string,
     input: UserInputReplyInput,
   ): Promise<SessionDetail> {
+    if (requestId.startsWith(SDK_PLAN_REQUEST_PREFIX)) {
+      return this.queuedDispatches.view(await this.planApprovals.reply(sessionId, requestId, input))
+    }
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no input can resume it.')
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       throw new Error('Session is no longer available')
@@ -1913,8 +1922,11 @@ export class ClaudeAgentService
           abortController,
           allowDangerouslySkipPermissions:
             runtime?.allowAllPermissions === true,
-          canUseTool: (toolName, input, { signal }) => {
+          canUseTool: (toolName, input, { signal, requestId }) => {
             accept()
+            if (toolName === 'ExitPlanMode') {
+              return this.requestPlanApproval(sessionId, owned, input.plan, requestId, signal)
+            }
             return this.canUseTool(sessionId, toolName, input, signal)
           },
           onElicitation: (request, { signal, requestId }) => {
@@ -2267,7 +2279,7 @@ export class ClaudeAgentService
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Session is no longer available' })
     }
-    if (this.elicitations.has(sessionId)) {
+    if (this.elicitations.has(sessionId) || this.planApprovals.has(sessionId)) {
       return Promise.resolve({ behavior: 'deny', message: 'Another user input request is pending' })
     }
     const questions = this.claudeQuestions(input)
@@ -2295,6 +2307,7 @@ export class ClaudeAgentService
         .update(sessionId, (session) => {
           if (this.stopped || this.deletingSessions.has(sessionId) ||
               this.elicitations.has(sessionId) ||
+              session.pendingUserInput?.planApproval || this.planApprovals.has(sessionId) ||
               this.userInputs.get(requestId) !== pending) {
             throw new Error('User input request is no longer pending')
           }
@@ -2314,6 +2327,35 @@ export class ClaudeAgentService
           })
         })
     })
+  }
+
+  private async requestPlanApproval(
+    sessionId: string, turn: ActiveClaudeQuery | undefined, content: unknown, nativeId: string, signal: AbortSignal,
+  ): Promise<PermissionResult> {
+    const isLive = () => Boolean(turn && this.active.get(sessionId) === turn &&
+      !this.stopped && !this.deletingSessions.has(sessionId) && !turn.abortController.signal.aborted && !signal.aborted)
+    if (!turn || !isLive()) return { behavior: 'deny', message: 'The plan request is no longer active.' }
+    const markdown = verifiedPlanMarkdown(content)
+    if (!markdown || typeof nativeId !== 'string' || !nativeId.trim()) {
+      const message = 'Claude supplied no reviewable plan for this request. The plan was not approved.'
+      const ownsSession = this.store.captureOwnership(sessionId)
+      void this.store.updateIf(sessionId, (session) => {
+          if (!ownsSession() || this.stopped || this.deletingSessions.has(sessionId) ||
+              session.closedAt || session.isOpen === false || session.archivedAt) return false
+          session.messages.push({ id: randomUUID(), role: 'notice', content: message, createdAt: new Date().toISOString() })
+          return true
+        })
+        .then((updated) => { if (updated && ownsSession()) this.publish(updated) })
+        .catch((error: unknown) => this.publishError(sessionId, error))
+      return { behavior: 'deny', message }
+    }
+    return this.planApprovals.request(
+      sessionId, nativeId, { provider: 'claude', markdown, actions: ['approve_plan'] },
+      isLive, (action, feedback) => action
+        ? { behavior: 'allow', updatedInput: { plan: markdown } }
+        : { behavior: 'deny', message: feedback || 'Plan was not approved.' },
+      AbortSignal.any([signal, turn.abortController.signal]),
+    )
   }
 
   private requestElicitation(
@@ -2584,6 +2626,7 @@ export class ClaudeAgentService
   }
 
   private resolvePending(sessionId: string, message: string): void {
+    void this.planApprovals.cancel(sessionId)
     const elicitation = this.elicitations.get(sessionId)
     if (elicitation) this.declineElicitation(sessionId, elicitation)
     for (const [requestId, permission] of this.permissions) {

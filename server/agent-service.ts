@@ -2672,6 +2672,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private discoveryInFlight?: Promise<void>
   private transcriptTimer?: NodeJS.Timeout
   private transcriptInFlight?: Promise<void>
+  // The pass direct calls made during a running pass share once it ends.
+  private transcriptRefreshAfterPass?: Promise<void>
   private transcriptWakeTimer?: NodeJS.Timeout
   private transcriptWake?: Promise<void>
   // One transcript sync per session at a time, whether the watcher or a wake
@@ -10411,11 +10413,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Takes in every session's latest events. The watcher passes when it
    * started, so a session a wake took in within its interval waits for the
-   * next pass; a direct call takes everything in now.
+   * next pass, and it joins a pass already running. A direct call takes
+   * everything in now: a running pass or session sync may have read a log
+   * before it changed, so a direct call takes it in again once that ends.
+   * Startup recovery is the only direct caller outside tests; when discovery
+   * defers it until after the watcher starts, it can take one extra pass.
    */
   refreshTranscripts(passStartedAt?: number): Promise<void> {
     if (this.transcriptInFlight) {
-      return this.transcriptInFlight
+      if (passStartedAt !== undefined) return this.transcriptInFlight
+      return this.transcriptRefreshAfterPass ??= this.transcriptInFlight.then(() => {
+        this.transcriptRefreshAfterPass = undefined
+        return this.refreshTranscripts()
+      })
     }
     const refresh = this.syncTranscripts(passStartedAt)
       .catch((error: unknown) => {
@@ -10525,7 +10535,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private syncSessionTranscript(sessionId: string, pacedAt?: number): Promise<void> {
     const running = this.transcriptSessionSyncs.get(sessionId)
-    if (running) return running
+    if (running) {
+      if (pacedAt !== undefined) return running
+      // A direct pass takes in what changed before it, which a sync already
+      // running may have read too early, so it takes the session in again
+      // unless the service is stopping.
+      const again = async () => {
+        if (!this.stopped) await this.syncSessionTranscript(sessionId)
+      }
+      return running.then(again, again)
+    }
     const sync = this.syncTranscriptFor(sessionId, pacedAt).finally(() => {
       if (this.transcriptSessionSyncs.get(sessionId) === sync) {
         this.transcriptSessionSyncs.delete(sessionId)

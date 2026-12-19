@@ -10414,8 +10414,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * Takes in every session's latest events. The watcher passes when it
    * started, so a session a wake took in within its interval waits for the
    * next pass, and it joins a pass already running. A direct call takes
-   * everything in now: a running pass may have read a log before it changed,
-   * so a direct call takes everything in again once that pass ends.
+   * everything in now: a running pass or session sync may have read a log
+   * before it changed, so a direct call takes it in again once that ends.
+   * Startup recovery is the only direct caller outside tests; when discovery
+   * defers it until after the watcher starts, it can take one extra pass.
    */
   refreshTranscripts(passStartedAt?: number): Promise<void> {
     if (this.transcriptInFlight) {
@@ -10533,7 +10535,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private syncSessionTranscript(sessionId: string, pacedAt?: number): Promise<void> {
     const running = this.transcriptSessionSyncs.get(sessionId)
-    if (running) return running
+    if (running) {
+      if (pacedAt !== undefined) return running
+      // A direct pass takes in what changed before it, which a sync already
+      // running may have read too early, so it takes the session in again
+      // unless the service is stopping.
+      const again = async () => {
+        if (!this.stopped) await this.syncSessionTranscript(sessionId)
+      }
+      return running.then(again, again)
+    }
     const sync = this.syncTranscriptFor(sessionId, pacedAt).finally(() => {
       if (this.transcriptSessionSyncs.get(sessionId) === sync) {
         this.transcriptSessionSyncs.delete(sessionId)

@@ -1323,8 +1323,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
-    "server/agent-service.test.ts": "a0772d0fadaef52b66822134cdd75992ec9b3cdf0bc5318d0cf923b08db67d10",
-    "server/agent-service.ts": "4b6aceadc548fa92fd88642d526fb93be5c8a1d76aa7a9ebf502865439218073",
+    "server/agent-service.test.ts": "b2d22196b7bc8f2233876b95cb5e0705a383985bf4c646deaf0ea4db8b9504f8",
+    "server/agent-service.ts": "bb1caca51226af8c6d6ce79e98d7db3e9b7d74930da7e076f885d242e8a44e3f",
     "server/api-origin.test.ts": "2bdb7b58ab367b8a15cfb4614a6939a7cefdc59a325f41f021b712fbff5fbf3a",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2523,20 +2523,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d6afa24c21d5ad4a4d9a7806b1837d8b17cbe8a180ccacf095459e2ddc810ea5",
+    "GRAPH_REPORT.md": "908e667fb6dc387ea41b41ae27f259c34fe073e4f0a8db0c9f9262ea23e01f47",
     "communities.json": "731dda6bf7a858b2205a680199f5f53fa012f1807c4e9d8ff31d8ce56e909ec7",
-    "graph.html": "aac3efa3ced0427c10f1ab69236d74cc293fdf1b3186db448ad725eafc1a4d03",
-    "graph.json": "9a63b6a92c68f150dda53f5f4d9d7deb2e3dfe0ad19834b03d8439d96b7f54af"
+    "graph.html": "8f030e2ab3bdc4c25eca3f99c96c1b3dcdb3fefbde01aa668d034598db13d7ec",
+    "graph.json": "d128596e6b4e60194473d1216973e6d929f75f6ecf83f783885fd800e6ba2d2c"
   },
   "schema_version": 1,
-  "source_commit": "deeca6cd79f640208e5a2358c015aa36b2f41bff",
-  "source_fingerprint": "9e640f712c5f264d454b3e660b97adc573c06e515d2fe6a58fdc48d002373da1",
+  "source_commit": "89e858c6e8a67516116124cc283f88c96281aac7",
+  "source_fingerprint": "568b69fffd23359d3c15f009d3b192cfabd32e851fae5d889255b8e7ce1e3951",
   "working_tree_changes": [
-    "package.json",
     "server/agent-service.test.ts",
-    "server/agent-service.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/agent-service.ts"
   ]
 }

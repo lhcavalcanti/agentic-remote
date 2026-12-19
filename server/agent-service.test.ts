@@ -8107,6 +8107,7 @@ describe('AgentService deletion', () => {
     ])) as SessionEvent[]
     let versionReads = 0
     let gate: Promise<void> | undefined
+    let release = () => {}
     const store = new SessionStore(path.join(directory, 'state'))
     const service = new AgentService(
       store,
@@ -8131,7 +8132,6 @@ describe('AgentService deletion', () => {
       await service.refreshTranscripts()
       expect(store.get(sessionId)?.messages.map((message) => message.content)).toEqual(['build it'])
 
-      let release!: () => void
       gate = new Promise((resolve) => { release = resolve })
       const before = versionReads
       const watcher = service.refreshTranscripts(Date.now())
@@ -8144,6 +8144,63 @@ describe('AgentService deletion', () => {
       expect(store.get(sessionId)?.messages.map((message) => message.content)).toEqual(['build it', 'and test it'])
     } finally {
       gate = undefined
+      release()
+      await service.stop()
+    }
+  })
+
+  it('takes a session in again on a direct refresh when a wake read its log before a change', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', path.join(directory, 'copilot'))
+    const sessionId = randomUUID()
+    let events = JSON.parse(JSON.stringify([
+      { type: 'user.message', id: 'user-1', parentId: null, timestamp: '2026-07-22T00:00:00.000Z', data: { content: 'build it' } },
+    ])) as SessionEvent[]
+    let eventReads = 0
+    let gate: Promise<void> | undefined
+    let release = () => {}
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(
+      store,
+      new FakeCopilotClient(),
+      async () => [{ id: sessionId, cwd: directory, title: 'Active', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => {
+        const read = events
+        eventReads += 1
+        await gate
+        return read
+      },
+      async () => `events-${events.length}`,
+      { has: async () => false, send: async () => false, cancel: async () => false },
+    )
+    const message = (id: string, content: string) => ({ ...events[0], id, data: { content } }) as SessionEvent
+    try {
+      await service.start()
+      if (service['transcriptTimer']) clearInterval(service['transcriptTimer'])
+      if (service['transcriptWakeTimer']) clearInterval(service['transcriptWakeTimer'])
+      service['transcriptTimer'] = undefined
+      service['transcriptWakeTimer'] = undefined
+      await service.refreshTranscripts()
+      expect(store.get(sessionId)?.messages.map((entry) => entry.content)).toEqual(['build it'])
+
+      events = [...events, message('user-2', 'and test it')]
+      service['transcriptChangesTakenAt'].clear()
+      gate = new Promise((resolve) => { release = resolve })
+      const before = eventReads
+      const waking = service['wakeChangedTranscripts']()
+      await vi.waitFor(() => expect(eventReads).toBeGreaterThan(before))
+      events = [...events, message('user-3', 'then ship it')]
+      const direct = service.refreshTranscripts()
+      gate = undefined
+      release()
+      await Promise.all([waking, direct])
+      expect(store.get(sessionId)?.messages.map((entry) => entry.content))
+        .toEqual(['build it', 'and test it', 'then ship it'])
+    } finally {
+      gate = undefined
+      release()
       await service.stop()
     }
   })

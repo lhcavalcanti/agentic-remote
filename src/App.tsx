@@ -4970,10 +4970,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (uiV2 && composingField.current && composingField.current === document.activeElement) return
       const desktop = window.innerWidth > 960
       if (uiV2 && desktopLayout !== desktop && !settingsOpen && !modalOpen) {
-        const editing = oracleControlRef.current?.prepareLayoutChange() === true
-        if (editing) setClosedPanel(undefined)
+        const oracleFocused = oracleControlRef.current?.prepareLayoutChange() === true
+        if (oracleFocused) setClosedPanel(undefined)
         if (!desktop) {
-          setOverlayOracleOpen(editing)
+          setOverlayOracleOpen(oracleFocused)
           const origin = document.activeElement
           if (origin?.matches('.reader-resizer')) {
             if (knowledgeMode !== 'hidden') knowledgeFocusRequest.current = { opening: true, origin }

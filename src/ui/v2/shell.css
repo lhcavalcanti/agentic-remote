@@ -224,10 +224,14 @@
 }
 
 @media (max-width: 960px) {
-  /* The phone rule for docked Knowledge would hide the focused chat before
-     React has removed the desktop split, even when Oracle was beside it. */
+  /* Let React hand off focus before the phone rules hide the desktop
+     divider or the chat beside Oracle. */
   :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .conversation:not([hidden]) {
     display: grid;
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer:focus {
+    display: block;
   }
 
   :root[data-ui="v2"] .app-shell {

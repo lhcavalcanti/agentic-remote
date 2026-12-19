@@ -688,6 +688,21 @@ function visibleTrigger(): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>('[aria-controls="oracle-panel"]')].find(canTakeFocus)
 }
 
+type OracleLayoutFocus = {
+  queueId?: string
+} & (
+  | { kind: 'editor'; start: number; end: number; direction: HTMLTextAreaElement['selectionDirection'] }
+  | { kind: 'control'; label: string }
+)
+
+function controlLabel(control: HTMLElement) {
+  return control.getAttribute('aria-label') ?? control.textContent?.trim() ?? ''
+}
+
+function queueOwner(control: HTMLElement) {
+  return control.closest<HTMLElement>('[data-queue-id]')?.dataset.queueId
+}
+
 /** Lets the rest of the app hand Oracle a prompt, as `/oracle` does. */
 export interface OracleControl {
   ask(text: string, options: { answerOnly: boolean }): Promise<void>
@@ -916,7 +931,8 @@ export function ManagerAssistant({
     else followLatest()
   }, [embedded, followLatest])
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const layoutSelection = useRef<Pick<HTMLTextAreaElement, 'selectionStart' | 'selectionEnd' | 'selectionDirection'> | undefined>(undefined)
+  const panelRef = useRef<HTMLElement>(null)
+  const layoutFocus = useRef<OracleLayoutFocus | undefined>(undefined)
   const modelButtonRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const focusRequestRef = useRef(focusRequest)
@@ -1170,16 +1186,26 @@ export function ManagerAssistant({
     .join('\n') ?? ''
   useOnNewId(spokenPrompts, followLatest, conversationActive)
 
-  // Moving into or out of the desktop portal replaces the textarea. The
-  // desktop host itself mounts one commit before the editor is available.
+  // The portal remounts controls a commit after its host. Match a queued
+  // message by ID, never its position, and never redirect an edit to Send.
   useLayoutEffect(() => {
-    const selection = layoutSelection.current
-    if (!selection || (panelHost === null && visible)) return
-    layoutSelection.current = undefined
-    const input = inputRef.current
-    if (!visible || !input || document.activeElement !== document.body || !canTakeFocus(input)) return
-    input.focus({ preventScroll: true })
-    input.setSelectionRange(selection.selectionStart, selection.selectionEnd, selection.selectionDirection)
+    const focus = layoutFocus.current
+    if (!focus || (panelHost === null && visible)) return
+    layoutFocus.current = undefined
+    const panel = panelRef.current
+    if (!visible || !panel || document.activeElement !== document.body) return
+    if (focus.kind === 'editor') {
+      const input = focus.queueId === undefined ? inputRef.current : editInputRef.current
+      if (!input || input.disabled || queueOwner(input) !== focus.queueId) return
+      if (focus.queueId !== undefined) input.closest('li')?.scrollIntoView?.({ block: 'nearest' })
+      if (!canTakeFocus(input)) return
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(focus.start, focus.end, focus.direction)
+      return
+    }
+    const matches = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex="0"]')]
+      .filter((control) => queueOwner(control) === focus.queueId && controlLabel(control) === focus.label)
+    if (matches.length === 1 && canTakeFocus(matches[0])) matches[0].focus()
   }, [panelHost, visible])
 
   const wasOpenRef = useRef(false)
@@ -1307,11 +1333,19 @@ export function ManagerAssistant({
         return document.activeElement === input
       },
       prepareLayoutChange: () => {
-        layoutSelection.current = undefined
-        const input = inputRef.current
-        if (!openRef.current || !input || document.activeElement !== input) return false
-        const { selectionStart, selectionEnd, selectionDirection } = input
-        layoutSelection.current = { selectionStart, selectionEnd, selectionDirection }
+        layoutFocus.current = undefined
+        const active = document.activeElement
+        if (!openRef.current || !(active instanceof HTMLElement) || !panelRef.current?.contains(active)) return false
+        const queueId = queueOwner(active)
+        if (active instanceof HTMLTextAreaElement && (active === inputRef.current || active === editInputRef.current)) {
+          layoutFocus.current = {
+            kind: 'editor', queueId,
+            start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection,
+          }
+        } else {
+          const label = controlLabel(active)
+          if (label) layoutFocus.current = { kind: 'control', queueId, label }
+        }
         return true
       },
     }
@@ -1546,6 +1580,7 @@ export function ManagerAssistant({
       data-placement={placement}
       data-resizing={panelWidth.resizing}
       id="oracle-panel"
+      ref={panelRef}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault()
@@ -1710,7 +1745,7 @@ export function ManagerAssistant({
               const automatic = automaticTurnSummary(message)
               const shown = automatic ? automaticTurnText(automatic) : message.content
               return (
-                <li className={`oracle-queue__item${rewriting ? ' oracle-queue__item--editing' : ''}`} key={message.id}>
+                <li className={`oracle-queue__item${rewriting ? ' oracle-queue__item--editing' : ''}`} data-queue-id={message.id} key={message.id}>
                   <span aria-hidden="true" className="oracle-queue__position">{index + 1}</span>
                   {rewriting ? (
                     <div className="oracle-queue__editor">

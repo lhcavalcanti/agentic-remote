@@ -2936,6 +2936,8 @@ people sharing a hub share its profile. See
   Only a visible Oracle tab counts as open for voice and notifications.
 - Resizing MUST preserve the active Oracle editor's draft, selection and
   focus without interrupting composition or taking focus from another pane.
+  A queue edit MUST stay with its message without saving or sending it.
+  A focused Oracle control that remains available keeps the sheet open.
   If Sessions collapses while its controls have focus, focus moves to the
   Sessions rail button. A focused side-panel divider stays focused while visible.
 - Switching to Oracle MUST let a pending Knowledge file selection finish

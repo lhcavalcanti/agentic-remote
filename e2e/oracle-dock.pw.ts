@@ -101,6 +101,54 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('keeps a queued Oracle edit and its selection separate from both drafts on a phone round trip', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 960, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      const session = page.getByRole('textbox', { name: 'Message', exact: true })
+      await session.fill('Session draft')
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Oracle', exact: true }).click()
+      const composer = page.getByRole('textbox', { name: 'Message Oracle' })
+      await composer.fill('Oracle draft')
+      fixture.emit({ type: 'manager.message', message: {
+        id: 'pending-review', role: 'user', state: 'queued', content: 'Review the guide', createdAt: FIXTURE_NOW,
+      } })
+      await page.getByRole('button', { name: 'Edit queued message: Review the guide' }).click()
+      const editor = page.getByRole('textbox', { name: 'Edit queued message 1' })
+      await editor.fill('Review these notes')
+      await editor.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(7, 12, 'backward'))
+      for (const width of [1440, 960]) {
+        await page.setViewportSize({ width, height: 800 })
+        await expect(page.getByRole(width > 960 ? 'tabpanel' : 'dialog', { name: 'Oracle' })).toBeVisible()
+        await expect(editor).toBeFocused()
+        await expect(editor).toHaveValue('Review these notes')
+        expect(await editor.evaluate((field: HTMLTextAreaElement) =>
+          [field.selectionStart, field.selectionEnd, field.selectionDirection])).toEqual([7, 12, 'backward'])
+      }
+      await page.keyboard.type('X')
+      await expect(editor).toHaveValue('Review X notes')
+      await expect(composer).toHaveValue('Oracle draft')
+      await expect(page.locator('main textarea[aria-label="Message"]')).toHaveValue('Session draft')
+      expect(fixture.requests.filter(({ method, path }) => method !== 'GET' && path.startsWith('/api/manager/messages'))).toEqual([])
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps the focused Oracle model control available across phone and desktop layouts', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const model = page.getByRole('button', { name: /^Oracle model:/ })
+      await model.focus()
+      for (const width of [960, 961]) {
+        await page.setViewportSize({ width, height: 800 })
+        await expect(page.getByRole(width > 960 ? 'tabpanel' : 'dialog', { name: 'Oracle' })).toBeVisible()
+        await expect(model).toBeFocused()
+      }
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('main', { name: 'App settings' })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
   test('does not take focus from the session or Settings when crossing 960px', async ({ page, baseURL }) => {
     const fixture = await launch(page, baseURL!)
     try {

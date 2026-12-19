@@ -692,6 +692,7 @@ function visibleTrigger(): HTMLElement | undefined {
 export interface OracleControl {
   ask(text: string, options: { answerOnly: boolean }): Promise<void>
   focusComposer(): boolean
+  prepareLayoutChange(): boolean
 }
 
 /**
@@ -915,6 +916,7 @@ export function ManagerAssistant({
     else followLatest()
   }, [embedded, followLatest])
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const layoutSelection = useRef<Pick<HTMLTextAreaElement, 'selectionStart' | 'selectionEnd' | 'selectionDirection'> | undefined>(undefined)
   const modelButtonRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const focusRequestRef = useRef(focusRequest)
@@ -1168,13 +1170,28 @@ export function ManagerAssistant({
     .join('\n') ?? ''
   useOnNewId(spokenPrompts, followLatest, conversationActive)
 
+  // Moving into or out of the desktop portal replaces the textarea. The
+  // desktop host itself mounts one commit before the editor is available.
+  useLayoutEffect(() => {
+    const selection = layoutSelection.current
+    if (!selection || (panelHost === null && visible)) return
+    layoutSelection.current = undefined
+    const input = inputRef.current
+    if (!visible || !input || document.activeElement !== document.body || !canTakeFocus(input)) return
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(selection.selectionStart, selection.selectionEnd, selection.selectionDirection)
+  }, [panelHost, visible])
+
   const wasOpenRef = useRef(false)
+  const wasEmbedded = useRef(embedded)
   useEffect(() => {
     const wasOpen = wasOpenRef.current
+    const moved = embedded !== wasEmbedded.current
+    wasEmbedded.current = embedded
     const focusRequested = focusRequestRef.current !== focusRequest
     focusRequestRef.current = focusRequest
     wasOpenRef.current = open
-    if (embedded && !focusRequested) return
+    if ((embedded || moved) && !focusRequested) return
     if (open) {
       const active = document.activeElement
       returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null
@@ -1288,6 +1305,14 @@ export function ManagerAssistant({
         const end = input.value.length
         input.setSelectionRange(end, end)
         return document.activeElement === input
+      },
+      prepareLayoutChange: () => {
+        layoutSelection.current = undefined
+        const input = inputRef.current
+        if (!openRef.current || !input || document.activeElement !== input) return false
+        const { selectionStart, selectionEnd, selectionDirection } = input
+        layoutSelection.current = { selectionStart, selectionEnd, selectionDirection }
+        return true
       },
     }
     return () => {

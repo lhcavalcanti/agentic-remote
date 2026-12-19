@@ -59,9 +59,7 @@ export default function ReaderWorkspace({
   } | undefined>(undefined)
 
   // Preserve 360px for chat whenever the reader can keep its own minimum.
-  // The legacy reader splits constrained workspaces evenly. The v2 panel
-  // replaces the conversation instead, with its hide action as the way back.
-  const singlePane = sidePanel && mode === 'docked' && workspaceWidth > 0 && workspaceWidth < SPLIT_MIN
+  // Only the legacy reader splits constrained workspaces evenly.
   const conversationReserve = workspaceWidth - READER_WIDTH_MIN >= CONVERSATION_MIN
     ? CONVERSATION_MIN
     : workspaceWidth / 2
@@ -162,15 +160,14 @@ export default function ReaderWorkspace({
 
   return (
     <div
-      className={`workspace workspace--${singlePane ? 'expanded' : mode}`}
-      data-single-pane={singlePane || undefined}
+      className={`workspace workspace--${mode}`}
       data-resizing-reader={resizing}
       inert={inert}
       ref={workspaceRef}
       style={{ '--knowledge-width': `${width}px` } as CSSProperties}
     >
       {children}
-      {mode === 'docked' && !singlePane ? (
+      {mode === 'docked' ? (
         <div
           aria-controls={sidePanel ? 'side-panel' : 'knowledge-panel'}
           aria-label={sidePanel ? 'Resize side panel' : 'Resize reader'}

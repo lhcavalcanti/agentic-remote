@@ -77,7 +77,172 @@ test.describe('desktop v2 side panel', () => {
     await page.route('**/api/computers', (route) => route.fulfill({ json: { computers } }))
     await page.goto(fixture.url)
     await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
-    return fixture
+    return { ...fixture, state }
+  }
+
+  for (const from of [960, 961]) {
+    test(`moves a focused Oracle selection from ${from}px without dropping the next key`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: from, height: 800 })
+      const fixture = await launch(page, baseURL!)
+      try {
+        if (from === 960) await page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Oracle', exact: true }).click()
+        const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+        await editor.fill('Review these notes')
+        await editor.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(7, 12, 'backward'))
+        await page.setViewportSize({ width: from === 960 ? 961 : 960, height: 800 })
+        await expect(page.getByRole(from === 960 ? 'tabpanel' : 'dialog', { name: 'Oracle' })).toBeVisible()
+        await expect(editor).toBeFocused()
+        expect(await editor.evaluate((field: HTMLTextAreaElement) =>
+          [field.selectionStart, field.selectionEnd, field.selectionDirection])).toEqual([7, 12, 'backward'])
+        await page.keyboard.type('X')
+        await expect(editor).toHaveValue('Review X notes')
+      } finally { fixture.assertHealthy() }
+    })
+  }
+
+  test('does not take focus from the session or Settings when crossing 960px', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      await message.fill('Keep typing here')
+      for (const width of [960, 961]) {
+        await page.setViewportSize({ width, height: 800 })
+        await expect(page.getByRole('tab', { name: 'Oracle' })).toBeVisible({ visible: width > 960 })
+        await expect(message).toBeFocused()
+      }
+      await page.getByRole('button', { name: 'App settings', exact: true }).click()
+      const search = page.getByRole('searchbox', { name: 'Search settings' })
+      await search.fill('Models')
+      for (const width of [960, 961]) {
+        await page.setViewportSize({ width, height: 800 })
+        await expect(page.getByRole('navigation', { name: 'Phone navigation' })).toBeVisible({ visible: width <= 960 })
+        await expect(search).toBeFocused()
+      }
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('waits for Oracle composition to finish before moving the editor', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 960, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      await page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Oracle', exact: true }).click()
+      const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+      await editor.fill('Editing')
+      const original = await editor.elementHandle()
+      await editor.dispatchEvent('compositionstart')
+      await page.setViewportSize({ width: 961, height: 800 })
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      expect(await original.evaluate((field) => field === document.activeElement)).toBe(true)
+      await editor.dispatchEvent('compositionend')
+      await expect(page.getByRole('tab', { name: 'Oracle' })).toBeVisible()
+      await expect(editor).toBeFocused()
+      await expect(editor).toHaveValue('Editing')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps keyboard sidebar resizing reversible at the split minimum', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1056, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      await expect(page.getByRole('tab', { name: 'Oracle' })).toBeVisible()
+      const sidebar = page.getByRole('separator', { name: 'Resize sidebar' })
+      await sidebar.press('Shift+ArrowRight')
+      await expect(sidebar).toBeFocused()
+      await page.keyboard.press('ArrowLeft')
+      await expect(sidebar).toHaveAttribute('aria-valuenow', '292')
+      await page.keyboard.press('Home')
+      await page.setViewportSize({ width: 1055, height: 800 })
+      await expect(page.getByRole('navigation', { name: 'App navigation' })
+        .getByRole('button', { name: 'Sessions', exact: true })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('retains divider focus and hands collapsed Sessions focus to its rail button', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const rail = page.getByRole('navigation', { name: 'App navigation' }).getByRole('button', { name: 'Sessions', exact: true })
+      const panel = page.getByRole('separator', { name: 'Resize side panel' })
+      const search = page.getByRole('searchbox', { name: 'Search sessions' })
+      for (const source of [panel, search, page.getByRole('button', { name: /^Review session recovery,/ }),
+        page.getByRole('separator', { name: 'Resize sidebar' })]) {
+        await page.setViewportSize({ width: 1080, height: 800 })
+        await expect(search).toBeVisible()
+        await source.focus()
+        await expect(source).toBeFocused()
+        await page.setViewportSize({ width: 961, height: 800 })
+        await expect(search).toBeHidden()
+        await expect(source === panel ? panel : rail).toBeFocused()
+      }
+      await panel.focus()
+      await page.setViewportSize({ width: 960, height: 800 })
+      await expect(page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Oracle', exact: true })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  for (const action of ['immediate', 'switch tabs', 'return before read', 'close', 'change session', 'change root', 'navigate again'] as const) {
+    test(`handles a Knowledge file selection: ${action}`, async ({ page, baseURL }) => {
+      const fixture = await launch(page, baseURL!)
+      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+        url.searchParams.get('path') === 'handbook/release-checklist.md'
+      try {
+        await knowledge.click()
+        await expect(title).toHaveText('agent-workspace.md')
+        if (action !== 'immediate') await page.route(checklist, async (route) => {
+          await gate
+          await route.fallback()
+        }, { times: 1 })
+        const response = page.waitForResponse((res) => checklist(new URL(res.url())))
+        await Promise.all([
+          page.waitForRequest((req) => checklist(new URL(req.url()))),
+          page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
+        ])
+        if (action === 'immediate') await expect(title).toHaveText('release-checklist.md')
+        await oracle.click()
+        const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+        await editor.fill('Keep this focus')
+        if (action === 'close') await page.getByRole('button', { name: 'Hide side panel' }).click()
+        if (action === 'change session') await page.getByRole('button', { name: /^Draft the weekly summary,/ }).click()
+        if (action === 'change root') {
+          const key = 'fixture-studio:fixture-plan-workspace'
+          const binding = { ...fixture.state.bindings.get(key)!, revision: 2, root: fixture.state.roots[1], rootId: fixture.state.roots[1].id }
+          fixture.state.bindings.set(key, binding)
+          fixture.emit({ type: 'session.knowledge.updated', computerId: binding.computerId, sessionId: binding.sessionId, binding })
+        }
+        if (action === 'return before read') await knowledge.click()
+        if (action === 'navigate again') {
+          await knowledge.click()
+          await page.getByRole('treeitem', { name: /agent-workspace\.md/ }).click()
+        }
+        release()
+        expect((await response).status()).toBe(200)
+        if (action === 'return before read') {
+          await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible()
+          await expect(knowledge).toBeFocused()
+        } else if (action === 'switch tabs' || action === 'immediate') {
+          await expect(title).toHaveText('release-checklist.md')
+          await expect(editor).toBeFocused()
+          await knowledge.click()
+          await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible()
+        } else {
+          if (action === 'close') await page.getByRole('button', { name: 'Show side panel' }).click()
+          await knowledge.click()
+          if (action === 'change root') await expect(page.locator('#knowledge-panel')).toContainText('Build playbooks')
+          else await expect(page.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE })).toBeVisible()
+          await expect(page.locator('#knowledge-panel [aria-current="page"][data-knowledge-path="handbook/release-checklist.md"]')).toHaveCount(0)
+        }
+      } finally {
+        release()
+        fixture.assertHealthy()
+      }
+    })
   }
 
   test('keeps drafts, reader position and one width while switching tabs and hiding', async ({ page, baseURL }) => {

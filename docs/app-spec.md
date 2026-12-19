@@ -2934,6 +2934,13 @@ people sharing a hub share its profile. See
   show one with a way back. Hiding and reopening restores the selected tab.
   Arrow keys, Home and End switch tabs without moving focus into a composer.
   Only a visible Oracle tab counts as open for voice and notifications.
+- Resizing MUST preserve the active Oracle editor's draft, selection and
+  focus without interrupting composition or taking focus from another pane.
+  If Sessions collapses while its controls have focus, focus moves to the
+  Sessions rail button. A focused side-panel divider stays focused while visible.
+- Switching to Oracle MUST let a pending Knowledge file selection finish
+  without changing focus. Closing the panel, changing session or root, or
+  navigating elsewhere in Knowledge MUST invalidate that pending read.
 - In the v2 transcript, agent replies and activity rows use the available
   width inside the conversation gutters. User prompts stay right-aligned
   with inline sender and time. Sent uploads show as chips that copy the full

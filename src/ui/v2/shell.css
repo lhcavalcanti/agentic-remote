@@ -55,8 +55,7 @@
     border-right: 0;
   }
 
-  :root[data-ui="v2"] .app-shell[data-sessions-collapsed] :is(.sidebar__body, .sidebar-resizer),
-  :root[data-ui="v2"] .workspace[data-single-pane] > .conversation {
+  :root[data-ui="v2"] .app-shell[data-sessions-collapsed] :is(.sidebar__body, .sidebar-resizer) {
     display: none;
   }
 
@@ -225,6 +224,12 @@
 }
 
 @media (max-width: 960px) {
+  /* The phone rule for docked Knowledge would hide the focused chat before
+     React has removed the desktop split, even when Oracle was beside it. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .conversation:not([hidden]) {
+    display: grid;
+  }
+
   :root[data-ui="v2"] .app-shell {
     --v2-phone-nav-height: 62px;
     --v2-phone-nav-bottom: calc(var(--app-safe-area-bottom) + var(--space-3));

@@ -2,7 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import type { DreamerSnapshot } from '../shared/dreamer'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { oracleLauncher } from './ui-scenes'
-import { createWorkspaceFixtureState, FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
+import {
+  createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, KNOWLEDGE_DOCUMENT_TITLE, setupWorkspaceFixture,
+} from './workspace-fixtures'
 
 // Several windows tall, so only the transcript's own scroll can hold it.
 function longConversation(): ManagerSnapshot {
@@ -59,6 +61,221 @@ async function openDockedOracle(page: Page) {
   await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
 }
 
+test.describe('desktop v2 side panel', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false })
+
+  async function launch(page: Page, baseUrl: string) {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl, knowledgeMode: 'hidden', manager: longConversation(), state, preserveStorageOnReload: true,
+    })
+    const computers = structuredClone(fixtureComputers)
+    for (const provider of computers[0].providers ?? []) {
+      if (provider.id === 'copilot') provider.supportsSideQuestions = true
+    }
+    await page.route('**/api/computers', (route) => route.fulfill({ json: { computers } }))
+    await page.goto(fixture.url)
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+    return fixture
+  }
+
+  test('keeps drafts, reader position and one width while switching tabs and hiding', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const tabs = page.getByRole('tablist', { name: 'Side panel' })
+      const oracle = tabs.getByRole('tab', { name: 'Oracle' })
+      const knowledge = tabs.getByRole('tab', { name: 'Knowledge' })
+      await expect(tabs.getByRole('tab')).toHaveText(['Oracle', 'Knowledge'])
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+      await expect(editor).not.toBeFocused()
+      await message.fill('Keep the session draft')
+      await editor.fill('Only for Oracle')
+      const resize = page.getByRole('separator', { name: 'Resize side panel' })
+      await expect(resize).toHaveAttribute('aria-valuenow', '388')
+      await resize.press('Shift+ArrowLeft')
+      await oracle.press('ArrowRight')
+      await expect(knowledge).toBeFocused()
+      const reader = page.getByRole('tabpanel', { name: 'Knowledge' })
+      await expect(reader).toHaveCSS('width', '420px')
+      await expect(reader.getByRole('tree')).toBeVisible()
+      await expect(reader.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE })).toBeVisible()
+      const content = reader.locator('.workspace-preview__content')
+      await content.evaluate((element) => { element.scrollTop = 120 })
+      await expect(content).toHaveJSProperty('scrollTop', 120)
+      await knowledge.press('Home')
+      await expect(oracle).toBeFocused()
+      await expect(editor).toHaveValue('Only for Oracle')
+      await expect(message).toHaveValue('Keep the session draft')
+      await oracle.press('End')
+      await expect(content).toHaveJSProperty('scrollTop', 120)
+      await page.getByRole('button', { name: 'Hide side panel' }).press('Enter')
+      await expect(tabs).toBeHidden()
+      const show = page.getByRole('button', { name: 'Show side panel' })
+      await expect(show).toBeFocused()
+      await show.press('Enter')
+      await expect(knowledge).toBeFocused()
+      await expect(content).toHaveJSProperty('scrollTop', 120)
+      await page.reload()
+      await expect(reader).toHaveCSS('width', '420px')
+      await resize.press('Home')
+      await expect(reader).toHaveCSS('width', '388px')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('collapses Sessions before chat is squeezed and keeps Ask and settings independent', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const panel = page.getByRole('tabpanel', { name: 'Oracle' })
+      const chat = page.locator('main.conversation')
+      const sessions = page.getByRole('searchbox', { name: 'Search sessions' })
+      for (const width of [1440, 1080, 961]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect(panel).toBeVisible()
+        await expect(sessions).toBeVisible({ visible: width !== 961 })
+        const bounds = (await chat.boundingBox())!
+        expect(bounds.width).toBeGreaterThanOrEqual(360)
+        expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(bounds.x + bounds.width)
+        await expect(page.getByRole('button', { name: /^(Un)?dock Oracle/i })).toHaveCount(0)
+        await expect(chat.locator('.oracle-bubble')).toHaveCount(0)
+      }
+      const rail = page.getByRole('navigation', { name: 'App navigation' })
+      await rail.getByRole('button', { name: 'Sessions', exact: true }).click()
+      await expect(sessions).toBeFocused()
+      await expect(panel).toBeHidden()
+      await page.getByRole('button', { name: 'Show side panel' }).click()
+      await chat.getByRole('button', { name: 'Ask a side question' }).click()
+      await chat.getByRole('textbox', { name: 'Side question' }).fill('Which section?')
+      await expect(chat.getByRole('region', { name: 'Side questions' })).toBeVisible()
+      await expect(panel).toBeVisible()
+      await panel.getByRole('button', { name: /^Oracle model:/ }).click()
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await expect(settings).toBeVisible()
+      expect((await settings.boundingBox())!.y).toBeGreaterThan(0)
+      await page.keyboard.press('Escape')
+      await expect(panel.getByRole('button', { name: /^Oracle model:/ })).toBeFocused()
+      await expect(chat.getByRole('textbox', { name: 'Side question' })).toHaveValue('Which section?')
+      await chat.getByRole('textbox', { name: 'Side question' }).press('Escape')
+      await chat.getByRole('button', { name: 'Configure model, effort, and context' }).click()
+      await expect(page.getByRole('dialog', { name: 'Model and context' })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(panel).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps the session reader and Oracle shortcut separate across session changes and links', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      await message.fill('First session draft')
+      await message.press('ControlOrMeta+Alt+o')
+      await expect(editor).toBeFocused()
+      await editor.press('ControlOrMeta+Alt+p')
+      await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
+      await editor.press('ControlOrMeta+Alt+o')
+      await expect(message).toBeFocused()
+      await page.getByRole('tab', { name: 'Knowledge' }).click()
+      const guide = page.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE })
+      await expect(guide).toBeVisible()
+      await page.getByRole('button', { name: /^Review session recovery,/ }).click()
+      await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible()
+      await expect(guide).toBeHidden()
+      await page.getByRole('button', { name: /^Plan the knowledge workspace,/ }).click()
+      await expect(guide).toBeVisible()
+      await expect(message).toHaveValue('First session draft')
+      await page.goto(`${fixture.url}&oracle=open`)
+      await expect(editor).toBeVisible()
+      await expect(guide).toBeHidden()
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      await page.goto(fixture.url)
+      await expect(page.getByRole('button', { name: 'Show side panel' })).toBeVisible()
+      await page.goto(`${fixture.url}&file=handbook/release-checklist.md`)
+      await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('offers Knowledge alone when the hub has no Oracle', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state, knowledgeMode: 'hidden' })
+    try {
+      await page.goto(fixture.url)
+      await expect(page.getByRole('tablist', { name: 'Side panel' }).getByRole('tab')).toHaveText(['Knowledge'])
+      await expect(page.getByRole('heading', { name: KNOWLEDGE_DOCUMENT_TITLE })).toBeVisible()
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      await page.getByRole('button', { name: 'Show side panel' }).click()
+      await expect(page.getByRole('tab', { name: 'Knowledge' })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('does not recall session history from an inspector control', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      await page.getByRole('tab', { name: 'Oracle' }).press('ArrowUp')
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEmpty()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps a paused Oracle reader in place unless a new decision is waiting', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+      await transcript.evaluate((element) => { element.scrollTop = 140 })
+      await expect(page.locator('#oracle-panel .manager-transcript__follow')).toBeVisible()
+      await knowledge.click()
+      await oracle.click()
+      await expect(transcript).toHaveJSProperty('scrollTop', 140)
+      await knowledge.click()
+      fixture.emit({ type: 'manager.message', message: {
+        id: 'decision', role: 'activity', content: 'Close the review?', createdAt: FIXTURE_NOW,
+        confirmation: { kind: 'close-session', computerId: 'fixture-studio', sessionId: 'review', title: 'Review', state: 'pending' },
+      } })
+      fixture.emit({ type: 'manager.message', message: {
+        id: 'reply', role: 'assistant', content: 'Please confirm.', createdAt: FIXTURE_NOW,
+      } })
+      await expect(page.getByRole('button', { name: 'Oracle, new reply', exact: true })).toBeVisible()
+      await oracle.click()
+      await expect(transcript.getByRole('button', { name: 'Keep it' })).toBeInViewport()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps Source through the phone breakpoint and room for expanded reading with a wide sidebar', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const sidebar = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let i = 0; i < 8; i++) await sidebar.press('Shift+ArrowRight')
+      await page.getByRole('tab', { name: 'Knowledge' }).click()
+      const source = page.locator('#knowledge-panel').getByRole('button', { name: 'Source' })
+      await source.click()
+      await page.setViewportSize({ width: 960, height: 650 })
+      await expect(page.getByRole('navigation', { name: 'Phone navigation' })).toBeVisible()
+      await expect(source).toHaveAttribute('aria-pressed', 'true')
+      await page.setViewportSize({ width: 961, height: 650 })
+      await page.getByRole('button', { name: 'Expand knowledge panel' }).click()
+      await expect(source).toHaveAttribute('aria-pressed', 'true')
+      expect((await page.locator('.knowledge-panel__reader').boundingBox())!.width).toBeGreaterThanOrEqual(340)
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('reserves the legacy placement shortcut without offering unpinning in Settings', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      await page.getByRole('button', { name: 'App settings', exact: true }).click()
+      const settings = page.getByRole('main', { name: 'App settings' })
+      await settings.getByRole('button', { name: /^Interface/ }).click()
+      await expect(settings.getByRole('button', { name: /Dock or undock Oracle/ })).toHaveCount(0)
+      await settings.getByRole('button', { name: 'Change the keys for Open or close knowledge' }).click()
+      await page.keyboard.press('ControlOrMeta+Alt+p')
+      await expect(settings.getByText(/already does|reserved/)).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+})
+
 const followUpTitle = 'Review the checklist'
 const dreamerWithTasks: DreamerSnapshot = {
   available: true,
@@ -105,8 +322,8 @@ for (const viewport of [
         await expect(launcher).toBeVisible()
         const reads = () => fixture.requests.filter(({ path }) => path.startsWith('/api/manager/dreamer')).length
         const beforeOpen = reads()
-        await launcher.click()
-        const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        if (!uiV2 || viewport.name === 'phone') await launcher.click()
+        const oracle = page.locator('#oracle-panel')
         await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).toBeVisible()
         await expect(oracle).not.toContainText(/Morning plan|Loading Dreamer|Retry Dreamer/)
         await expect(oracle).not.toContainText(followUpTitle)
@@ -125,8 +342,7 @@ test('still loads and saves Dreamer in Oracle Settings', async ({ page, baseURL 
   try {
     await page.goto(fixture.url)
     await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
-    await oracleLauncher(page).click()
-    await page.getByRole('dialog', { name: 'Oracle', exact: true }).getByRole('button', { name: /^Oracle model:/ }).click()
+    await page.getByRole('tabpanel', { name: 'Oracle' }).getByRole('button', { name: /^Oracle model:/ }).click()
     const dreamer = page.getByRole('main', { name: 'App settings' }).getByRole('region', { name: 'Dreamer settings' })
     const enabled = dreamer.getByRole('checkbox', { name: 'Enable Dreamer' })
     const timezone = dreamer.getByRole('textbox', { name: 'Dreamer timezone' })

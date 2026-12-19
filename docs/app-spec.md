@@ -913,7 +913,7 @@ Oracle is the session manager agent. Its design is in
 user-facing name is Oracle; routes (`/api/manager`), events (`manager.*`),
 settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
 
-- A hub MUST offer Oracle from a round 48px bubble at the bottom right of the
+- In the original UI, a hub MUST offer Oracle from a round 48px bubble at the bottom right of the
   conversation, above the status line and message bar. **Scroll to latest**
   shares its dock and stacks above it, so neither MUST ever cover the other or
   Send. While Oracle's desktop panel is open over that corner, the dock moves
@@ -931,7 +931,7 @@ settings (`AGENTIC_REMOTE_MANAGER*`), and the data folder keep the manager name.
   focus between those two fields while either one owns focus. It MUST NOT take
   a key from another field, a dialog, a pending permission or question, or an
   IME composition.
-- On desktop, Oracle opens as a non-modal overlay by default and MAY be pinned
+- On the original desktop UI, Oracle opens as a non-modal overlay by default and MAY be pinned
   beside the working session with the visible **Dock Oracle** control in its
   header; the same control becomes **Undock Oracle** while pinned. Pinned, it
   is exactly the window's height: its transcript scrolls inside the panel, and
@@ -2922,6 +2922,18 @@ people sharing a hub share its profile. See
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.
+- Above 960 px, v2 MUST keep Sessions on the left and use one resizable
+  side panel on the right. It starts open with Oracle first when available;
+  Knowledge contains both the tree and reader. Oracle MUST NOT float over
+  chat, offer an undock action or occupy another column. Its shortcut moves
+  focus between the two composers. Session **Ask** stays above the session
+  composer (§3.6), independent of both tabs.
+- The tabs MUST share a browser-local width (388 px by default, 340 px
+  minimum), with the reader's resize controls (§8.3). Reserve 360 px for
+  chat, collapsing Sessions to its rail first. If both surfaces cannot fit,
+  show one with a way back. Hiding and reopening restores the selected tab.
+  Arrow keys, Home and End switch tabs without moving focus into a composer.
+  Only a visible Oracle tab counts as open for voice and notifications.
 - In the v2 transcript, agent replies and activity rows use the available
   width inside the conversation gutters. User prompts stay right-aligned
   with inline sender and time. Sent uploads show as chips that copy the full
@@ -2930,10 +2942,10 @@ people sharing a hub share its profile. See
   row, with background tasks, session status, and the queue first. When the
   row overflows, it scrolls by touch or keyboard without hiding items from
   assistive technology.
-- In v2, Settings is a page rather than a modal, with category navigation
-  beside the detail on desktop and full-screen category and detail views on
-  phones. It retains the existing settings groups and the same scope, sync,
-  and validation rules.
+- In v2, Settings floats above the desktop workspace with category navigation
+  beside the detail. Session model configuration remains a separate dialog.
+  Neither is a side-panel tab. Phones retain full-screen category and detail
+  views. The existing settings groups, scope, sync and validation rules apply.
 
 ### 9.4 Scheduler service preview
 

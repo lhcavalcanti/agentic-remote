@@ -2,25 +2,28 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 
 const WIDTH_KEY = 'agentic-remote:reader-width'
+const PANEL_WIDTH_KEY = 'agentic-remote:side-panel-width'
 export const READER_WIDTH_MIN = 320
 const WIDTH_MAX = 960
 const CONVERSATION_MIN = 360
+export const SIDE_PANEL_MIN = 340
+export const SPLIT_MIN = SIDE_PANEL_MIN + CONVERSATION_MIN
 
-function readWidth(): number | undefined {
+function readWidth(key: string): number | undefined {
   try {
-    const value = Number(localStorage.getItem(WIDTH_KEY))
+    const value = Number(localStorage.getItem(key))
     return Number.isFinite(value) && value > 0
-      ? Math.min(WIDTH_MAX, Math.max(READER_WIDTH_MIN, Math.round(value)))
+      ? Math.round(value)
       : undefined
   } catch {
     return undefined
   }
 }
 
-function storeWidth(width: number | undefined) {
+function storeWidth(key: string, width: number | undefined) {
   try {
-    if (width === undefined) localStorage.removeItem(WIDTH_KEY)
-    else localStorage.setItem(WIDTH_KEY, String(width))
+    if (width === undefined) localStorage.removeItem(key)
+    else localStorage.setItem(key, String(width))
   } catch {
     // Resizing still works when browser storage is unavailable.
   }
@@ -29,15 +32,21 @@ function storeWidth(width: number | undefined) {
 export default function ReaderWorkspace({
   mode,
   inert,
+  sidePanel = false,
   children,
 }: {
   mode: 'hidden' | 'docked' | 'expanded'
   inert?: boolean
+  sidePanel?: boolean
   children: ReactNode
 }) {
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [workspaceWidth, setWorkspaceWidth] = useState(0)
-  const [preferredWidth, setPreferredWidth] = useState(readWidth)
+  const [readerWidth, setReaderWidth] = useState(() => readWidth(WIDTH_KEY))
+  const [panelWidth, setPanelWidth] = useState(() => readWidth(PANEL_WIDTH_KEY))
+  const preferredWidth = sidePanel ? panelWidth : readerWidth
+  const setPreferredWidth = sidePanel ? setPanelWidth : setReaderWidth
+  const widthKey = sidePanel ? PANEL_WIDTH_KEY : WIDTH_KEY
   const [resizing, setResizing] = useState(false)
   const gestureRef = useRef<{
     target: HTMLDivElement
@@ -50,17 +59,19 @@ export default function ReaderWorkspace({
   } | undefined>(undefined)
 
   // Preserve 360px for chat whenever the reader can keep its own minimum.
-  // Below that combined width, split the constrained workspace evenly.
+  // The legacy reader splits constrained workspaces evenly. The v2 panel
+  // replaces the conversation instead, with its hide action as the way back.
+  const singlePane = sidePanel && mode === 'docked' && workspaceWidth > 0 && workspaceWidth < SPLIT_MIN
   const conversationReserve = workspaceWidth - READER_WIDTH_MIN >= CONVERSATION_MIN
     ? CONVERSATION_MIN
     : workspaceWidth / 2
-  const maximum = workspaceWidth > 0
-    ? Math.min(WIDTH_MAX, Math.floor(workspaceWidth - conversationReserve))
-    : WIDTH_MAX
-  const minimum = Math.min(READER_WIDTH_MIN, maximum)
+  const maximum = sidePanel
+    ? Math.max(SIDE_PANEL_MIN, Math.floor(workspaceWidth - CONVERSATION_MIN))
+    : workspaceWidth > 0 ? Math.min(WIDTH_MAX, Math.floor(workspaceWidth - conversationReserve)) : WIDTH_MAX
+  const minimum = sidePanel ? SIDE_PANEL_MIN : Math.min(READER_WIDTH_MIN, maximum)
   const clamp = (value: number) =>
     Math.min(maximum, Math.max(minimum, Math.round(value)))
-  const defaultWidth = workspaceWidth > 0 ? workspaceWidth / 2 : READER_WIDTH_MIN
+  const defaultWidth = sidePanel ? 388 : workspaceWidth > 0 ? workspaceWidth / 2 : READER_WIDTH_MIN
   const width = clamp(preferredWidth ?? defaultWidth)
 
   const finishResize = useCallback(() => {
@@ -70,14 +81,14 @@ export default function ReaderWorkspace({
     setResizing(false)
     if (gesture.delta !== 0 && gesture.width !== gesture.startWidth) {
       setPreferredWidth(gesture.width)
-      storeWidth(gesture.width)
+      storeWidth(widthKey, gesture.width)
     } else {
       setPreferredWidth(gesture.preferredWidth)
     }
     if (gesture.target.hasPointerCapture?.(gesture.pointerId)) {
       gesture.target.releasePointerCapture?.(gesture.pointerId)
     }
-  }, [])
+  }, [setPreferredWidth, widthKey])
 
   useLayoutEffect(() => {
     const workspace = workspaceRef.current
@@ -100,7 +111,7 @@ export default function ReaderWorkspace({
     const value = next === undefined ? undefined : clamp(next)
     if (next !== undefined && value === width) return
     setPreferredWidth(value)
-    storeWidth(value)
+    storeWidth(widthKey, value)
   }
 
   function resizeStart(event: PointerEvent<HTMLDivElement>) {
@@ -151,17 +162,18 @@ export default function ReaderWorkspace({
 
   return (
     <div
-      className={`workspace workspace--${mode}`}
+      className={`workspace workspace--${singlePane ? 'expanded' : mode}`}
+      data-single-pane={singlePane || undefined}
       data-resizing-reader={resizing}
       inert={inert}
       ref={workspaceRef}
       style={{ '--knowledge-width': `${width}px` } as CSSProperties}
     >
       {children}
-      {mode === 'docked' ? (
+      {mode === 'docked' && !singlePane ? (
         <div
-          aria-controls="knowledge-panel"
-          aria-label="Resize reader"
+          aria-controls={sidePanel ? 'side-panel' : 'knowledge-panel'}
+          aria-label={sidePanel ? 'Resize side panel' : 'Resize reader'}
           aria-orientation="vertical"
           aria-valuemax={maximum}
           aria-valuemin={minimum}

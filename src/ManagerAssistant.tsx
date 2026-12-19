@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent, MutableRefObject, PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -177,9 +178,10 @@ function conversationStateLabel(state: OracleConversation['state']): string {
 const followThreshold = 48
 
 /** Calls `onNew` when the newline-joined `ids` gain an id, while `enabled`. */
-function useOnNewId(ids: string, onNew: () => void, enabled = true): void {
+function useOnNewId(ids: string | undefined, onNew: () => void, enabled = true): void {
   const knownRef = useRef<ReadonlySet<string>>(new Set())
   useEffect(() => {
+    if (ids === undefined) return
     const known = knownRef.current
     const current = new Set(ids ? ids.split('\n') : [])
     knownRef.current = current
@@ -774,6 +776,8 @@ export function ManagerAssistant({
   controlRef,
   reservedLeft = 0,
   onWidthChange,
+  panelHost,
+  covered = false,
   placement = 'overlay',
   placementShortcutLabel,
   preferredPlacement = 'overlay',
@@ -797,6 +801,10 @@ export function ManagerAssistant({
   reservedLeft?: number
   /** The open panel's width, or undefined while it is closed, for whatever it covers to move beside it. */
   onWidthChange?: (width: number | undefined) => void
+  /** Desktop v2 owns the tab, sizing and focus. Null while its host mounts. */
+  panelHost?: HTMLDivElement | null
+  /** Keep the desktop pane mounted behind settings without listening or marking replies read. */
+  covered?: boolean
   /** Desktop placement. Narrow layouts always pass overlay. */
   placement?: 'overlay' | 'docked'
   /** Shortcut shown with the placement action. */
@@ -872,6 +880,9 @@ export function ManagerAssistant({
   const editInputRef = useRef<HTMLTextAreaElement>(null)
   const editButtons = useRef(new Map<string, HTMLButtonElement>())
   const listRef = useRef<HTMLOListElement | null>(null)
+  const embedded = panelHost !== undefined
+  const visible = open && !covered
+  const pausedOffset = useRef(0)
   // New text moves the transcript only while the reader is at its end.
   const followingRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
@@ -896,12 +907,13 @@ export function ManagerAssistant({
     list.scrollTop = list.scrollHeight
     revealedAtRef.current = !followingRef.current && list.scrollTop !== from ? list.scrollTop : undefined
   }, [])
-  // A transcript that appears, as Oracle opens or a conversation starts,
-  // starts at its end.
+  // Changing tabs is not a new conversation. Keep a paused reader's place.
   const transcriptRef = useCallback((list: HTMLOListElement | null) => {
     listRef.current = list
-    if (list) followLatest()
-  }, [followLatest])
+    if (!list) return
+    if (embedded && !followingRef.current) list.scrollTop = pausedOffset.current
+    else followLatest()
+  }, [embedded, followLatest])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const modelButtonRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -927,7 +939,7 @@ export function ManagerAssistant({
   const conversation = useOracleConversation({
     defaults,
     answerOnly: true,
-    open,
+    open: visible,
     onFinalTranscript: returnFinalTranscript,
     onError: announce,
   })
@@ -964,8 +976,8 @@ export function ManagerAssistant({
   useEffect(() => {
     if (!sendAfterDictation || dictating) return
     setSendAfterDictation(undefined)
-    void send(sendAfterDictation.content, sendAfterDictation.onlyOracle)
-  }, [sendAfterDictation, dictating, send])
+    if (visible) void send(sendAfterDictation.content, sendAfterDictation.onlyOracle)
+  }, [sendAfterDictation, dictating, send, visible])
   // The microphone control becomes Stop while dictating; Cancel hands focus back to it.
   const microphoneRef = useRef<HTMLButtonElement>(null)
   const dictationKeyboard = useDictationKeyboard(dictation.status, inputRef, phoneEnterCreatesNewline())
@@ -996,11 +1008,11 @@ export function ManagerAssistant({
   // what it heard, but a send waiting for its final words is dropped.
   const { status: dictationStatus, stop: stopDictation } = dictation
   useLayoutEffect(() => {
-    if (open) return
+    if (visible) return
     dictationSendRef.current = undefined
     stopVoice(true)
     if (dictationStatus === 'connecting' || dictationStatus === 'listening') stopDictation()
-  }, [open, stopVoice, dictationStatus, stopDictation])
+  }, [visible, stopVoice, dictationStatus, stopDictation])
 
   const editingId = editing?.id
   useEffect(() => {
@@ -1044,14 +1056,14 @@ export function ManagerAssistant({
       setSendError('Oracle started on that message before your edit was saved. Your edit is in the message bar to send.')
     }
   }
-  const openRef = useRef(open)
+  const openRef = useRef(visible)
   const indicatorRef = useRef(onIndicatorChange)
   useEffect(() => {
-    openRef.current = open
+    openRef.current = visible
     indicatorRef.current = onIndicatorChange
   })
   // Opening is reading: a reply waiting for you is seen once the panel shows.
-  if (open && unread) setUnread(false)
+  if (visible && unread) setUnread(false)
 
   const refreshManager = useCallback(async (signal?: AbortSignal, retryable?: (error: unknown) => boolean) => {
     const generation = managerRefreshGeneration.current + 1
@@ -1105,7 +1117,7 @@ export function ManagerAssistant({
   }), [subscribe, updateSnapshot])
 
   const available = Boolean(snapshot?.available)
-  const shownWidth = available && open ? panelWidth.width : undefined
+  const shownWidth = available && open && !embedded ? panelWidth.width : undefined
   const widthRef = useRef(onWidthChange)
   useLayoutEffect(() => {
     widthRef.current = onWidthChange
@@ -1146,7 +1158,8 @@ export function ManagerAssistant({
     .filter((message) => message.confirmation?.state === 'pending')
     .map((message) => message.id)
     .join('\n') ?? ''
-  useOnNewId(pendingConfirmations, revealLatest)
+  // A confirmation arriving on another tab still needs to be revealed once.
+  useOnNewId(embedded && !visible ? undefined : pendingConfirmations, revealLatest)
   // The hub sends what you say in Conversation, so a new spoken prompt follows
   // like a typed send. One spoken on another device leaves this reader alone.
   const spokenPrompts = snapshot?.messages
@@ -1161,6 +1174,7 @@ export function ManagerAssistant({
     const focusRequested = focusRequestRef.current !== focusRequest
     focusRequestRef.current = focusRequest
     wasOpenRef.current = open
+    if (embedded && !focusRequested) return
     if (open) {
       const active = document.activeElement
       returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null
@@ -1195,7 +1209,7 @@ export function ManagerAssistant({
     if (destination && document.activeElement !== destination && !document.querySelector('[role="dialog"]:focus-within')) {
       destination.focus()
     }
-  }, [focusRequest, open])
+  }, [embedded, focusRequest, open])
 
   useEffect(() => {
     sessionFocusRef.current = onRequestSessionFocus
@@ -1284,6 +1298,7 @@ export function ManagerAssistant({
   function transcriptScrolled() {
     const list = listRef.current
     if (!list) return
+    pausedOffset.current = list.scrollTop
     const revealedAt = revealedAtRef.current
     revealedAtRef.current = undefined
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return
@@ -1458,7 +1473,7 @@ export function ManagerAssistant({
     await conversation.start()
   }
 
-  if (!snapshot?.available || !open) {
+  if (!snapshot?.available || !open || panelHost === null) {
     return <p aria-live="polite" className="visually-hidden">{liveAnnouncement}</p>
   }
 
@@ -1499,7 +1514,7 @@ export function ManagerAssistant({
     else if (conversation.state === 'speaking') faceState = 'speaking'
   }
 
-  return (
+  const panel = (
     <section
       aria-label="Oracle"
       className={`manager-panel manager-panel--${placement}`}
@@ -1512,10 +1527,10 @@ export function ManagerAssistant({
           close()
         }
       }}
-      role="dialog"
-      style={{ '--oracle-width': `${panelWidth.width}px` } as CSSProperties}
+      role={embedded ? undefined : 'dialog'}
+      style={embedded ? undefined : { '--oracle-width': `${panelWidth.width}px` } as CSSProperties}
     >
-      <div className="oracle-resizer" {...panelWidth.separator} />
+      {!embedded && <div className="oracle-resizer" {...panelWidth.separator} />}
       <header className="manager-panel__header">
         {preview ? <Avatar variant="oracle" size={48} state={faceState} /> : <span aria-hidden="true" className={`manager-panel__mark${working ? ' manager-panel__mark--working' : ''}`}>
           <OracleIcon size={18} strokeWidth={1.8} />
@@ -1559,9 +1574,9 @@ export function ManagerAssistant({
             )}
           </button>
         ) : null}
-        <button aria-label="Close Oracle" className="icon-button" onClick={close} title="Close (Esc)" type="button">
+        {!embedded && <button aria-label="Close Oracle" className="icon-button" onClick={close} title="Close (Esc)" type="button">
           <X aria-hidden="true" size={19} />
-        </button>
+        </button>}
       </header>
       {refreshing && snapshot ? (
         <p aria-label="Oracle freshness" className="manager-panel__freshness" role="status">
@@ -1579,7 +1594,7 @@ export function ManagerAssistant({
           </button>
         </p>
       ) : null}
-      <ScheduleProposalCards active={open} refreshKey={scheduleProposalEpoch} />
+      <ScheduleProposalCards active={visible} refreshKey={scheduleProposalEpoch} />
       {confirmReset ? (
         <div className="manager-panel__confirm" role="alertdialog" aria-label="Start a new conversation">
           <p>Start a new conversation? Oracle keeps its notes and memory.</p>
@@ -2065,4 +2080,5 @@ export function ManagerAssistant({
       <p aria-live="polite" className="visually-hidden">{liveAnnouncement}</p>
     </section>
   )
+  return panelHost ? createPortal(panel, panelHost) : panel
 }

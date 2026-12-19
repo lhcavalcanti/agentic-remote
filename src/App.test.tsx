@@ -179,7 +179,7 @@ function savedSetting<K extends keyof SettingsProfileValues>(key: K): SettingsPr
 }
 
 function submitComposerMessage(enqueue = false) {
-  fireEvent.click(screen.getByRole('button', { name: enqueue ? 'Queue message' : 'Send message' }))
+  fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: enqueue ? 'Queue message' : 'Send message' }))
   const steer = screen.queryByRole('menuitem', { name: /Steer —/ })
   if (!enqueue && steer) fireEvent.click(steer)
 }

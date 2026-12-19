@@ -687,12 +687,13 @@ for (const viewport of uiViewports) {
             const settings = page.getByRole('main', { name: 'App settings', exact: true })
             await expect(settings).toBeInViewport({ ratio: 1 })
             const rect = (await settings.boundingBox())!
-            expect(rect.y).toBe(0)
             if (viewport.name === 'desktop') {
-              expect(rect.height).toBe(viewport.viewport.height)
-              expect(rect.x).toBeGreaterThanOrEqual(56)
-              expect(rect.x + rect.width).toBe(viewport.viewport.width)
+              expect(rect.y).toBeGreaterThan(0)
+              expect(rect.y + rect.height).toBeLessThan(viewport.viewport.height)
+              expect(rect.x).toBeGreaterThan(56)
+              expect(rect.x + rect.width).toBeLessThan(viewport.viewport.width)
             } else {
+              expect(rect.y).toBe(0)
               expect(rect.x).toBe(0)
               expect(rect.width).toBe(viewport.viewport.width)
               const bar = page.locator('.v2-phone-nav')
@@ -857,7 +858,7 @@ for (const viewport of uiViewports) {
             }
             await expect(dialog).toHaveScreenshot(snapshot, lockedScreenshot)
           } else if (name === 'v2-oracle-panel') {
-            const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+            const panel = page.getByRole(viewport.name === 'desktop' ? 'tabpanel' : 'dialog', { name: 'Oracle', exact: true })
             const header = panel.getByRole('img', { name: 'Oracle, idle', exact: true })
             const message = panel.locator('.manager-message--assistant')
             await expect(message.getByText('Oracle', { exact: true })).toBeVisible()
@@ -881,19 +882,11 @@ for (const viewport of uiViewports) {
             expect(dot.x + dot.width).toBeLessThanOrEqual(button.x + button.width)
             const glyph = launcher.locator('svg')
             await expect(glyph).toHaveCount(1)
-            if (viewport.viewport.width > 960) {
-              expect(button.width).toBe(64)
-              expect(button.height).toBe(64)
-              expect(dot.width).toBe(12)
-              expect(dot.height).toBe(12)
-              await expect(glyph).toHaveAttribute('data-avatar', 'oracle')
-              await expect(glyph).toHaveCSS('width', '48px')
-              await expect(glyph).toHaveCSS('height', '48px')
-            } else {
-              await expect(glyph).not.toHaveAttribute('data-avatar')
-              await expect(glyph).toHaveCSS('width', '22px')
-              await expect(glyph).toHaveCSS('height', '22px')
-              await expect(launcher.locator('.v2-state-dot--work')).toBeVisible()
+            await expect(glyph).not.toHaveAttribute('data-avatar')
+            await expect(glyph).toHaveCSS('width', '22px')
+            await expect(glyph).toHaveCSS('height', '22px')
+            await expect(launcher.locator('.v2-state-dot--work')).toBeVisible()
+            if (viewport.viewport.width <= 960) {
               const label = launcher.getByText('Oracle', { exact: true })
               const mark = (await glyph.boundingBox())!
               expect(mark.y + mark.height).toBeLessThanOrEqual((await label.boundingBox())!.y)
@@ -979,14 +972,15 @@ for (const viewport of uiViewports) {
               const actions = Array.from(element.querySelectorAll('button, a[href]')).filter((button) =>
                 button.getClientRects().length && getComputedStyle(button).visibility === 'visible')
               const header = element.getBoundingClientRect()
+              const firstAction = element.querySelector('.knowledge-toggle, .conversation-header__session-entry, button[aria-label="New session"]')!
               return {
                 centerDelta: Math.abs((bounds.top + bounds.bottom - text.top - text.bottom) / 2),
                 inset: bounds.top - header.top,
                 headerHeight: header.height,
-                actionInset: element.querySelector('.knowledge-toggle')!.getBoundingClientRect().top - header.top,
+                actionInset: firstAction.getBoundingClientRect().top - header.top,
                 actionEndInset: direction === 'rtl'
-                  ? element.querySelector('.knowledge-toggle')!.getBoundingClientRect().left - header.left
-                  : header.right - element.querySelector('.knowledge-toggle')!.getBoundingClientRect().right,
+                  ? firstAction.getBoundingClientRect().left - header.left
+                  : header.right - firstAction.getBoundingClientRect().right,
                 folderWrapped: Math.abs(element.querySelector('.conversation-header__cwd')!.getBoundingClientRect().top -
                   element.querySelector('.conversation-header__identity')!.getBoundingClientRect().top) > 16,
                 titleTruncated: text.width > titleBox.width,
@@ -1009,7 +1003,7 @@ for (const viewport of uiViewports) {
               expect(geometry.folderWrapped, `${dir} folder wraps at the previous threshold`).toBe(true)
             } else if (label === 'Idle') {
               expect(geometry.headerHeight, `${dir} header height`).toBe({ desktop: 73, foldable: 77, phone: 101 }[viewport.name])
-              expect(geometry.actionInset, `${dir} knowledge button top`).toBe(viewport.name === 'phone' ? 56 : 16)
+              expect(geometry.actionInset, `${dir} first action top`).toBe(viewport.name === 'phone' ? 56 : 16)
             }
             if (label === 'Check delivery' && viewport.name === 'phone') {
               expect(geometry.actionEndInset, `${dir} knowledge button inline-end inset`).toBeGreaterThan(104)
@@ -1569,7 +1563,7 @@ test.describe('v2-settings desktop navigation', () => {
         await action.press('Enter')
         await expect(page.getByRole('main', { name: 'App settings' })).toBeHidden()
         const result = destination === 'Sessions' ? page.getByRole('searchbox', { name: 'Search sessions' })
-          : destination === 'Knowledge' ? page.locator('#knowledge-panel').getByRole('button', { name: 'New knowledge root' })
+          : destination === 'Knowledge' ? page.getByRole('tab', { name: 'Knowledge' })
           : page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle' })
         await expect(result).toBeVisible()
         await expect(result).toBeFocused()
@@ -1719,7 +1713,7 @@ test.describe('v2-oracle keyboard focus', () => {
   test('shows contrast-safe keyboard focus on the editor, send, and model controls', async ({ page, baseURL }) => {
     const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
     try {
-      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const panel = page.getByRole('tabpanel', { name: 'Oracle', exact: true })
       const shell = page.locator('.app-shell[data-ui="v2"]')
       const editor = panel.getByRole('textbox', { name: 'Message Oracle', exact: true })
       await editor.fill('Synthetic keyboard focus check')
@@ -1757,7 +1751,7 @@ test.describe('v2-oracle keyboard focus', () => {
   test('shows contrast-safe keyboard focus when editing a queued Oracle message', async ({ page, baseURL }) => {
     const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
     try {
-      const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+      const panel = page.getByRole('tabpanel', { name: 'Oracle', exact: true })
       const shell = page.locator('.app-shell[data-ui="v2"]')
       fixture.emit({ type: 'manager.message', message: {
         id: 'fixture-oracle-queued-edit', role: 'user', state: 'queued',
@@ -1792,7 +1786,7 @@ for (const viewport of uiViewports) {
       if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
       const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
       try {
-        const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        const panel = page.getByRole(viewport.name === 'desktop' ? 'tabpanel' : 'dialog', { name: 'Oracle', exact: true })
         await panel.getByRole('textbox', { name: 'Message Oracle', exact: true }).fill('Synthetic target check')
         const controls = [
           ...await panel.getByRole('group', { name: 'Oracle mode', exact: true }).getByRole('button').all(),
@@ -1833,7 +1827,7 @@ for (const viewport of uiViewports) {
       if (viewport.name === 'phone') await page.setViewportSize({ width: 320, height: 844 })
       const fixture = await createUIScenes(baseURL).find(({ name }) => name === 'v2-oracle-panel')!.setup(page)
       try {
-        const panel = page.getByRole('dialog', { name: 'Oracle', exact: true })
+        const panel = page.getByRole(viewport.name === 'desktop' ? 'tabpanel' : 'dialog', { name: 'Oracle', exact: true })
         const box = panel.locator('.manager-composer__row')
         const editor = box.getByRole('textbox', { name: 'Message Oracle', exact: true })
         const mode = box.getByRole('group', { name: 'Oracle mode', exact: true })
@@ -1996,7 +1990,7 @@ test.describe('v2-dialogs keyboard and contrast', () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
       const composer = page.getByRole('textbox', { name: 'Message', exact: true })
       const background = (await composer.elementHandle())!
-      await page.getByRole('button', { name: 'Session knowledge', exact: true }).click()
+      await page.getByRole('tab', { name: 'Knowledge', exact: true }).click()
       await page.getByRole('button', { name: 'Choose Knowledge root', exact: true }).click()
       const chooser = page.getByRole('dialog', { name: 'Choose a session root' })
       await chooser.getByText('Manage shared folders', { exact: true }).click()
@@ -2768,6 +2762,7 @@ test.describe('v2-shell desktop rail', () => {
         await page.locator('.app-shell').evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
         expect(await mark.evaluate(paintedContrast), accent).toBeGreaterThanOrEqual(3)
       }
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
       fixture.emit({ type: 'manager.message', message: {
         id: 'synthetic-desktop-oracle-reply', role: 'assistant', content: 'The review is ready.', createdAt: FIXTURE_NOW,
       } })
@@ -2788,7 +2783,7 @@ test.describe('v2-shell desktop rail', () => {
       for (const width of [1440, 961]) {
         await page.setViewportSize({ width, height: 900 })
         await expect(rail).toHaveCSS('width', '56px')
-        await expect(sidebar).toHaveCSS('width', '356px')
+        await expect(sidebar).toHaveCSS('width', width === 961 ? '56px' : '356px')
         await assertNoHorizontalOverflow(page)
       }
       await rail.getByRole('button', { name: 'Sessions', exact: true }).click()
@@ -3010,7 +3005,7 @@ test.describe('v2-shell phone geometry', () => {
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
       await sessionsTrigger.tap()
       await expect(search).toBeVisible()
-      await page.keyboard.press('Control+Alt+o')
+      await page.keyboard.press('ControlOrMeta+Alt+o')
       await expect(oracle).toBeVisible()
       await expect(drawer).toHaveClass(/sidebar--open/)
       await expect(drawer).toHaveAttribute('inert')
@@ -3029,7 +3024,7 @@ test.describe('v2-shell phone geometry', () => {
       await expect(search).toBeFocused()
 
       await oracleTrigger.focus()
-      await page.keyboard.press('Control+Alt+o')
+      await page.keyboard.press('ControlOrMeta+Alt+o')
       await expect(oracle).toBeVisible()
       await sessionsTrigger.tap()
       await expect(oracle).toHaveCount(0)
@@ -3037,7 +3032,7 @@ test.describe('v2-shell phone geometry', () => {
       await expect(drawer).not.toHaveAttribute('inert')
 
       await oracleTrigger.focus()
-      await page.keyboard.press('Control+Alt+o')
+      await page.keyboard.press('ControlOrMeta+Alt+o')
       await expect(oracle).toBeVisible()
       await sessionsTrigger.focus()
       await page.keyboard.press('Escape')
@@ -3068,7 +3063,7 @@ test.describe('v2-shell phone geometry', () => {
       const bar = page.getByRole('navigation', { name: 'Phone navigation' })
       await expect(bar.getByRole('button', { name: 'Oracle' })).toBeEnabled()
       await bar.getByRole('button', { name: 'Sessions', exact: true }).tap()
-      await page.keyboard.press('Control+Alt+o')
+      await page.keyboard.press('ControlOrMeta+Alt+o')
       const oracle = page.getByRole('dialog', { name: 'Oracle', exact: true })
       await expect(oracle.getByRole('textbox', { name: 'Message Oracle' })).toBeFocused()
       await resize(400)

@@ -8134,14 +8134,18 @@ describe('AgentService deletion', () => {
 
       gate = new Promise((resolve) => { release = resolve })
       const before = versionReads
+      const passes = vi.spyOn(service as unknown as { syncTranscripts: (passStartedAt?: number) => Promise<void> }, 'syncTranscripts')
       const watcher = service.refreshTranscripts(Date.now())
       await vi.waitFor(() => expect(versionReads).toBeGreaterThan(before))
       events = [...events, { ...events[0], id: 'user-2', data: { content: 'and test it' } } as SessionEvent]
       const direct = service.refreshTranscripts()
+      const overlapping = service.refreshTranscripts()
       gate = undefined
       release()
-      await Promise.all([watcher, direct])
+      await Promise.all([watcher, direct, overlapping])
       expect(store.get(sessionId)?.messages.map((message) => message.content)).toEqual(['build it', 'and test it'])
+      // The watcher's pass, then one follow-up both direct calls share.
+      expect(passes.mock.calls.map(([passStartedAt]) => passStartedAt === undefined)).toEqual([false, true])
     } finally {
       gate = undefined
       release()

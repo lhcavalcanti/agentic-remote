@@ -2672,6 +2672,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private discoveryInFlight?: Promise<void>
   private transcriptTimer?: NodeJS.Timeout
   private transcriptInFlight?: Promise<void>
+  // The pass direct calls made during a running pass share once it ends.
+  private transcriptRefreshAfterPass?: Promise<void>
   private transcriptWakeTimer?: NodeJS.Timeout
   private transcriptWake?: Promise<void>
   // One transcript sync per session at a time, whether the watcher or a wake
@@ -10411,11 +10413,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Takes in every session's latest events. The watcher passes when it
    * started, so a session a wake took in within its interval waits for the
-   * next pass; a direct call takes everything in now.
+   * next pass, and it joins a pass already running. A direct call takes
+   * everything in now: a running pass may have read a log before it changed,
+   * so a direct call takes everything in again once that pass ends.
    */
   refreshTranscripts(passStartedAt?: number): Promise<void> {
     if (this.transcriptInFlight) {
-      return this.transcriptInFlight
+      if (passStartedAt !== undefined) return this.transcriptInFlight
+      return this.transcriptRefreshAfterPass ??= this.transcriptInFlight.then(() => {
+        this.transcriptRefreshAfterPass = undefined
+        return this.refreshTranscripts()
+      })
     }
     const refresh = this.syncTranscripts(passStartedAt)
       .catch((error: unknown) => {

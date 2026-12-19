@@ -8097,6 +8097,57 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('takes in a change logged while the watcher is mid-pass when refreshed directly', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    vi.stubEnv('COPILOT_HOME', path.join(directory, 'copilot'))
+    const sessionId = randomUUID()
+    let events = JSON.parse(JSON.stringify([
+      { type: 'user.message', id: 'user-1', parentId: null, timestamp: '2026-07-22T00:00:00.000Z', data: { content: 'build it' } },
+    ])) as SessionEvent[]
+    let versionReads = 0
+    let gate: Promise<void> | undefined
+    const store = new SessionStore(path.join(directory, 'state'))
+    const service = new AgentService(
+      store,
+      new FakeCopilotClient(),
+      async () => [{ id: sessionId, cwd: directory, title: 'Active', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => events,
+      async () => {
+        const version = `events-${events.length}`
+        versionReads += 1
+        await gate
+        return version
+      },
+      { has: async () => false, send: async () => false, cancel: async () => false },
+    )
+    try {
+      await service.start()
+      if (service['transcriptTimer']) clearInterval(service['transcriptTimer'])
+      if (service['transcriptWakeTimer']) clearInterval(service['transcriptWakeTimer'])
+      service['transcriptTimer'] = undefined
+      service['transcriptWakeTimer'] = undefined
+      await service.refreshTranscripts()
+      expect(store.get(sessionId)?.messages.map((message) => message.content)).toEqual(['build it'])
+
+      let release!: () => void
+      gate = new Promise((resolve) => { release = resolve })
+      const before = versionReads
+      const watcher = service.refreshTranscripts(Date.now())
+      await vi.waitFor(() => expect(versionReads).toBeGreaterThan(before))
+      events = [...events, { ...events[0], id: 'user-2', data: { content: 'and test it' } } as SessionEvent]
+      const direct = service.refreshTranscripts()
+      gate = undefined
+      release()
+      await Promise.all([watcher, direct])
+      expect(store.get(sessionId)?.messages.map((message) => message.content)).toEqual(['build it', 'and test it'])
+    } finally {
+      gate = undefined
+      await service.stop()
+    }
+  })
+
   it('waits for a transcript wake that is still running when it stops', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
